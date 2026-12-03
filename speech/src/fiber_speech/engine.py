@@ -1,39 +1,97 @@
+import os
 import threading
 from collections.abc import Callable
 
+import numpy as np
+
 from .asr import Word, place, segment, transcribe
-from .feed import Chunk
+from .feed import RATE, Chunk
+from .speakers import Registry, Turn, split_by_speaker, word_speakers
 from .store import Segment
+
+DIARIZATION_MODEL = "pyannote/speaker-diarization-3.1"
+
+Diarize = Callable[[np.ndarray], tuple[list[Turn], dict[str, np.ndarray]]]
 
 
 class Transcriber:
-    def __init__(self, asr: Callable[[bytes], list[list[Word]]]):
-        self.asr = asr
+    """One session's ASR and diarization state: the rolling diarization window and its speaker registry."""
+
+    def __init__(self, asr: Callable[[bytes], list[list[Word]]], diarize: Diarize | None, threshold: float, window_s: float):
+        self.asr, self.diarize, self.window = asr, diarize, int(window_s * RATE)
+        self.registry = Registry(threshold)
+        self.audio = np.zeros(0, dtype=np.float32)
+        self.audio_t0 = 0.0
 
     def process(self, chunk: Chunk) -> list[Segment]:
-        return [segment(words) for words in place(chunk.t0, chunk.seconds, self.asr(chunk.pcm))]
+        spoken = place(chunk.t0, chunk.seconds, self.asr(chunk.pcm))
+        if self.diarize is None:
+            return [segment(words) for words in spoken]
+        turns = self.turns(chunk)
+        return [part for words in spoken for part in split_by_speaker(words, word_speakers(words, turns))]
+
+    def turns(self, chunk: Chunk) -> list[Turn]:
+        """Diarizes the last window_s of contiguous audio, so a speaker heard before this chunk keeps context."""
+        if abs(chunk.t0 - (self.audio_t0 + len(self.audio) / RATE)) > 0.5:
+            self.audio, self.audio_t0 = np.zeros(0, dtype=np.float32), chunk.t0
+        self.audio = np.concatenate([self.audio, np.frombuffer(chunk.pcm, dtype=np.int16).astype(np.float32) / 32768])
+        if (drop := len(self.audio) - self.window) > 0:
+            self.audio, self.audio_t0 = self.audio[drop:], self.audio_t0 + drop / RATE
+        local, embeddings = self.diarize(self.audio)
+        names = self.registry.assign(embeddings)
+        return [Turn(self.audio_t0 + t.t0, self.audio_t0 + t.t1, names[t.speaker]) for t in local if t.speaker in names]
+
+
+class Diarizer:
+    def __init__(self, device: str, token: str):
+        import torch
+        from pyannote.audio import Pipeline
+
+        self.torch = torch
+        self.pipeline = Pipeline.from_pretrained(DIARIZATION_MODEL, use_auth_token=token)
+        if self.pipeline is None:
+            raise RuntimeError(f"could not load {DIARIZATION_MODEL}: accept its terms on huggingface.co with the HF_TOKEN account")
+        self.pipeline.to(torch.device(device))
+
+    def __call__(self, audio: np.ndarray) -> tuple[list[Turn], dict[str, np.ndarray]]:
+        waveform = self.torch.from_numpy(audio).unsqueeze(0)
+        annotation, centroids = self.pipeline({"waveform": waveform, "sample_rate": RATE}, return_embeddings=True)
+        turns = [Turn(s.start, s.end, label) for s, _, label in annotation.itertracks(yield_label=True)]
+        return turns, dict(zip(annotation.labels(), centroids))
 
 
 class Engine:
-    """The loaded model, shared by every session. One lock serialises GPU work across sessions."""
+    """The loaded models, shared by every session. One lock serialises GPU work across sessions."""
 
-    def __init__(self, device: str, asr_model: str, compute_type: str):
+    def __init__(self, device: str, asr_model: str, compute_type: str, diarize: bool, threshold: float = 0.7, window_s: float = 60.0):
         from faster_whisper import WhisperModel
 
-        self.device, self.compute_type = device, compute_type
+        token = os.environ.get("HF_TOKEN")
+        if diarize and not token:
+            raise SystemExit(f"HF_TOKEN is not set: diarization needs it for the gated {DIARIZATION_MODEL} (or pass --no-diarize)")
+        self.device, self.compute_type, self.threshold, self.window_s = device, compute_type, threshold, window_s
         self.model = f"faster-whisper {asr_model} {compute_type}"
         self.whisper = WhisperModel(asr_model, device=device, compute_type=compute_type)
-        self.diarization = False
+        self.diarizer = Diarizer(device, token) if diarize else None
+        self.diarization = diarize
         self.lock = threading.Lock()
 
     def info(self) -> dict:
         import ctranslate2
 
-        return {"device": self.device, "cuda": ctranslate2.get_cuda_device_count() > 0, "models": {"asr": self.model, "diarization": None}}
+        return {
+            "device": self.device,
+            "cuda": ctranslate2.get_cuda_device_count() > 0,
+            "models": {"asr": self.model, "diarization": DIARIZATION_MODEL if self.diarizer else None},
+        }
 
     def open(self) -> Transcriber:
         def asr(pcm: bytes) -> list[list[Word]]:
             with self.lock:
                 return transcribe(self.whisper, pcm)
 
-        return Transcriber(asr)
+        def diarize(audio: np.ndarray):
+            with self.lock:
+                return self.diarizer(audio)
+
+        return Transcriber(asr, diarize if self.diarizer else None, self.threshold, self.window_s)

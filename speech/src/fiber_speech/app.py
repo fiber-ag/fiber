@@ -82,6 +82,9 @@ def main() -> None:
     ap.add_argument("--device", choices=["cuda", "cpu"], default="cuda")
     ap.add_argument("--asr-model", default="large-v3")
     ap.add_argument("--compute-type", default="float16", help="float16 on GPU, int8 on CPU")
+    ap.add_argument("--no-diarize", dest="diarize", action="store_false")
+    ap.add_argument("--speaker-threshold", type=float, default=0.7, help="cosine similarity that keeps a speaker id")
+    ap.add_argument("--diarize-window-s", type=float, default=60.0)
     ap.add_argument("--chunk-s", type=float, default=30.0)
     ap.add_argument("--db", default="speech.sqlite")
     ap.add_argument("--host", default="127.0.0.1")
@@ -96,10 +99,11 @@ def main() -> None:
     from .engine import Engine
     from .feed import ffmpeg_audio, video_id
 
-    engine = Engine(args.device, args.asr_model, args.compute_type)
+    engine = Engine(args.device, args.asr_model, args.compute_type, args.diarize, args.speaker_threshold, args.diarize_window_s)
     manager = Manager(Store(args.db), engine, ffmpeg_audio, video_id, args.chunk_s)
     manager.resume()
-    print(f"fiber-speech on {args.host}:{args.port}: {engine.model}, resumed {len(manager.workers)} sessions", flush=True)
+    print(f"fiber-speech on {args.host}:{args.port}: {engine.model}, diarization {'on' if args.diarize else 'off'}, "
+          f"resumed {len(manager.workers)} sessions", flush=True)
     try:
         uvicorn.run(create_app(manager, token), host=args.host, port=args.port)
     finally:
