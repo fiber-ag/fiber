@@ -3,8 +3,12 @@ import { migrate } from './db/migrate.ts';
 import { seed } from './registry.ts';
 import { pollForever, pollOnce } from './poll.ts';
 import { extractForever, extractOnce, type Summary } from './extract.ts';
+import { loadPrompt } from './prompt.ts';
 
-const C: Record<string, string> = { reset: '\x1b[0m', dim: '\x1b[2m', bold: '\x1b[1m', asset: '\x1b[33m', person: '\x1b[35m', org: '\x1b[36m' };
+const C: Record<string, string> = {
+  reset: '\x1b[0m', dim: '\x1b[2m', bold: '\x1b[1m', asset: '\x1b[33m', person: '\x1b[35m', org: '\x1b[36m',
+  red: '\x1b[31m', green: '\x1b[32m', major: '\x1b[1;41;97m',
+};
 
 type Row = {
   id: string;
@@ -32,7 +36,7 @@ function line(r: Row): string {
   return `${time} ${source} ${r.title}  ${names}`;
 }
 
-async function tail(db: Db, all: boolean) {
+async function tailItems(db: Db, all: boolean) {
   const filter = all ? '' : `where i.triage = 'in'`;
   const latest: Row[] = (await db.query(`${ROW_SQL} ${filter} group by i.id order by at desc limit 30`)).rows;
   for (const r of latest.reverse()) console.log(line(r));
@@ -49,6 +53,55 @@ async function tail(db: Db, all: boolean) {
     )).rows;
     for (const r of fresh) console.log(line(r));
     if (fresh.length) cursor = { at: fresh.at(-1)!.ingested_at, id: fresh.at(-1)!.id };
+  }
+}
+
+type SignalRow = {
+  id: string;
+  status: 'ok' | 'unverified' | 'duplicate';
+  kind: string;
+  polarity: 'bullish' | 'bearish' | 'neutral' | 'none';
+  major: boolean;
+  statement: string;
+  source_id: string;
+  at: Date;
+  speaker: string | null;
+  entities: { name: string; type: 'asset' | 'person' | 'org' }[];
+};
+
+const SIGNAL_SQL = `
+  select s.id, s.status, s.kind, s.polarity, s.major, s.statement, i.source_id,
+         coalesce(i.published_at, i.ingested_at) as at, sp.name as speaker,
+         (select json_agg(json_build_object('name', e.name, 'type', e.type) order by se.role desc, e.name)
+          from signal_entities se join entities e on e.id = se.entity_id where se.signal_id = s.id) as entities
+  from signals s
+  join items i on i.id = s.item_id
+  join llm_calls c on c.id = s.call_id
+  left join entities sp on sp.id = s.speaker_entity_id
+  where c.prompt_version = $1 and ($2 or s.status = 'ok')`;
+
+const ARROW = { bullish: `${C.green}▲${C.reset}`, bearish: `${C.red}▼${C.reset}`, neutral: '•', none: ' ' };
+
+function signalLine(r: SignalRow): string {
+  const head = `${r.at.toTimeString().slice(0, 5)} ${r.source_id.padEnd(13)} ${r.kind.padEnd(12)}`;
+  const names = (r.entities ?? []).map((e) => e.name).join(', ');
+  const speaker = r.speaker ? `  said by ${r.speaker}` : '';
+  if (r.status !== 'ok') return `${C.dim}${head} ${r.status.toUpperCase().padEnd(5)} ${r.statement}  [${names}]${speaker}${C.reset}`;
+  const major = r.major ? `${C.major}MAJOR${C.reset}` : '     ';
+  const colored = (r.entities ?? []).map((e) => `${C[e.type]}${e.name}${C.reset}`).join(', ');
+  return `${head} ${major} ${ARROW[r.polarity]} ${r.statement}  [${colored}]${speaker}`;
+}
+
+async function tailSignals(db: Db, all: boolean) {
+  const { version } = await loadPrompt();
+  const latest: SignalRow[] = (await db.query(`${SIGNAL_SQL} order by s.id desc limit 30`, [version, all])).rows;
+  for (const r of latest.reverse()) console.log(signalLine(r));
+  let cursor = latest.at(-1)?.id ?? '0';
+  for (;;) {
+    await new Promise((r) => setTimeout(r, 5_000));
+    const fresh: SignalRow[] = (await db.query(`${SIGNAL_SQL} and s.id > $3 order by s.id`, [version, all, cursor])).rows;
+    for (const r of fresh) console.log(signalLine(r));
+    if (fresh.length) cursor = fresh.at(-1)!.id;
   }
 }
 
@@ -113,13 +166,13 @@ try {
       break;
     }
     case 'tail':
-      await tail(db, args.includes('--all'));
+      await (args.includes('--items') ? tailItems : tailSignals)(db, args.includes('--all'));
       break;
     case 'stats':
       await stats(db);
       break;
     default:
-      console.log('usage: fiber <migrate | seed | poll [--once] | extract [--once] [--limit N] [--prompt vN] | tail [--all] | stats>');
+      console.log('usage: fiber <migrate | seed | poll [--once] | extract [--once] [--limit N] [--prompt vN] | tail [--all] [--items] | stats>');
       process.exitCode = cmd ? 1 : 0;
   }
 } finally {
