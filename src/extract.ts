@@ -112,14 +112,15 @@ export async function extractItem(db: Db, item: Item, prompt: Prompt, run: RunCl
 
 async function pendingItems(db: Db, version: string, limit: number | null): Promise<Item[]> {
   return (await db.query(
-    `select i.id, i.source_id, i.title, i.body,
+    `select i.id, i.source_id, src.kind as source_kind, i.title, i.body,
             json_agg(json_build_object('id', e.id, 'name', e.name, 'type', e.type) order by e.id) as candidates
      from items i
+     join sources src on src.id = i.source_id
      join item_mentions m on m.item_id = i.id
      join entities e on e.id = m.entity_id
      where i.triage = 'in'
        and not exists (select 1 from llm_calls c where c.item_id = i.id and c.step = 'extract' and c.prompt_version = $1)
-     group by i.id
+     group by i.id, src.kind
      order by i.ingested_at, i.id
      limit $2`,
     [version, limit],

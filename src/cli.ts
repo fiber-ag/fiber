@@ -31,7 +31,7 @@ const ROW_SQL = `
 
 function line(r: Row): string {
   const time = r.at.toTimeString().slice(0, 5);
-  const source = r.source_id.padEnd(13);
+  const source = r.source_id.padEnd(14);
   if (r.triage === 'out') return `${C.dim}${time} ${source} ${r.title}${C.reset}`;
   const names = r.mentions.map((m) => `${C[m.type]}${m.name}${C.reset}`).join(' ');
   return `${time} ${source} ${r.title}  ${names}`;
@@ -84,7 +84,7 @@ const SIGNAL_SQL = `
 const ARROW = { bullish: `${C.green}▲${C.reset}`, bearish: `${C.red}▼${C.reset}`, neutral: '•', none: ' ' };
 
 function signalLine(r: SignalRow): string {
-  const head = `${r.at.toTimeString().slice(0, 5)} ${r.source_id.padEnd(13)} ${r.kind.padEnd(12)}`;
+  const head = `${r.at.toTimeString().slice(0, 5)} ${r.source_id.padEnd(14)} ${r.kind.padEnd(12)}`;
   const names = (r.entities ?? []).map((e) => e.name).join(', ');
   const speaker = r.speaker ? `  said by ${r.speaker}` : '';
   if (r.status !== 'ok') return `${C.dim}${head} ${r.status.toUpperCase().padEnd(5)} ${r.statement}  [${names}]${speaker}${C.reset}`;

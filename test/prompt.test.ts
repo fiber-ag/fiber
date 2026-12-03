@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildSchema } from '../src/prompt.ts';
+import { buildSchema, userMessage } from '../src/prompt.ts';
 
 test('schema limits entity ids and speaker to the item candidates', () => {
   const signal = buildSchema(['cg:bitcoin', 'p:michael-saylor']).properties.signals.items.properties;
@@ -8,4 +8,14 @@ test('schema limits entity ids and speaker to the item candidates', () => {
   assert.deepEqual(signal.speaker, {
     anyOf: [{ type: 'string', enum: ['cg:bitcoin', 'p:michael-saylor'] }, { type: 'null' }],
   });
+});
+
+test('a stream item tells the model its body is a speech-to-text transcript', () => {
+  const item = { source_id: 'bloomberg-live', title: 'Bloomberg Live 14:00-14:01 UTC', body: 'Bitcoin is up.', candidates: [] };
+  assert.deepEqual(userMessage({ ...item, source_kind: 'stream' }, []).split('\n').slice(0, 3), [
+    'Source: bloomberg-live',
+    'Source: live TV speech-to-text transcript. Capitalisation and names may be misspelt; quote the transcript exactly as written.',
+    'Title: Bloomberg Live 14:00-14:01 UTC',
+  ]);
+  assert.equal(userMessage({ ...item, source_kind: 'rss' }, []).split('\n')[1], 'Title: Bloomberg Live 14:00-14:01 UTC');
 });
