@@ -93,11 +93,10 @@ function signalLine(r: SignalRow): string {
   return `${head} ${major} ${ARROW[r.polarity]} ${r.statement}  [${colored}]${speaker}`;
 }
 
-async function tailSignals(db: Db, all: boolean) {
-  const { version } = await loadPrompt();
-  const latest: SignalRow[] = (await db.query(`${SIGNAL_SQL} order by s.id desc limit 30`, [version, all])).rows;
+async function tailSignals(db: Db, all: boolean, version: string) {
+  const latest: SignalRow[] = (await db.query(`${SIGNAL_SQL} order by at desc, s.id desc limit 30`, [version, all])).rows;
   for (const r of latest.reverse()) console.log(signalLine(r));
-  let cursor = latest.at(-1)?.id ?? '0';
+  let cursor: string = (await db.query('select coalesce(max(id), 0) as id from signals')).rows[0].id;
   for (;;) {
     await new Promise((r) => setTimeout(r, 5_000));
     const fresh: SignalRow[] = (await db.query(`${SIGNAL_SQL} and s.id > $3 order by s.id`, [version, all, cursor])).rows;
@@ -252,7 +251,8 @@ try {
       break;
     }
     case 'tail':
-      await (args.includes('--items') ? tailItems : tailSignals)(db, args.includes('--all'));
+      if (args.includes('--items')) await tailItems(db, args.includes('--all'));
+      else await tailSignals(db, args.includes('--all'), flag(args, '--prompt') ?? (await loadPrompt()).version);
       break;
     case 'label':
       await label(db, flag(args, '--prompt') ?? (await loadPrompt()).version);
@@ -264,7 +264,7 @@ try {
       await stats(db);
       break;
     default:
-      console.log('usage: fiber <migrate | seed | poll [--once] | extract [--once] [--limit N] [--prompt vN] | tail [--all] [--items] | label [--prompt vN] | score | stats>');
+      console.log('usage: fiber <migrate | seed | poll [--once] | extract [--once] [--limit N] [--prompt vN] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats>');
       process.exitCode = cmd ? 1 : 0;
   }
 } finally {
