@@ -1,0 +1,16 @@
+{
+  "name": "fiber",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=26"
+  },
+  "scripts": {
+    "fiber": "node --env-file=.env src/cli.ts",
+    "test": "node --test 'test/**/*.test.ts'"
+  },
+  "dependencies": {
+    "fast-xml-parser": "^5.12.1",
+    "pg": "^8.23.1"
+  }
+}
