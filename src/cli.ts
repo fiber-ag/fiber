@@ -4,6 +4,7 @@ import { seed } from './registry.ts';
 import { pollForever, pollOnce } from './poll.ts';
 import { extractForever, extractOnce, type Summary } from './extract.ts';
 import { loadPrompt } from './prompt.ts';
+import { pct, score } from './score.ts';
 
 const C: Record<string, string> = {
   reset: '\x1b[0m', dim: '\x1b[2m', bold: '\x1b[1m', asset: '\x1b[33m', person: '\x1b[35m', org: '\x1b[36m',
@@ -129,6 +130,91 @@ async function stats(db: Db) {
   for (const t of top) console.log(`  ${String(t.n).padStart(4)}  ${C[t.type]}${t.name}${C.reset}`);
 }
 
+const LABEL_KEYS: Record<string, { show: boolean; major: boolean; duplicate: boolean }> = {
+  y: { show: true, major: false, duplicate: false },
+  n: { show: false, major: false, duplicate: false },
+  m: { show: true, major: true, duplicate: false },
+  d: { show: false, major: false, duplicate: true },
+};
+
+function keypress(): Promise<string> {
+  return new Promise((resolve) => process.stdin.once('data', (d) => resolve(String(d))));
+}
+
+async function label(db: Db, version: string) {
+  if (!process.stdin.isTTY) throw new Error('fiber label needs an interactive terminal');
+  const skipped: string[] = [];
+  let labelled = 0;
+  process.stdin.setRawMode(true);
+  process.stdin.resume();
+  try {
+    for (;;) {
+      const { rows } = await db.query(
+        `select s.id, s.statement, s.quote, i.title, i.url, i.source_id, count(*) over ()::int as remaining
+         from signals s
+         join items i on i.id = s.item_id
+         join llm_calls c on c.id = s.call_id
+         left join labels l on l.signal_id = s.id
+         where l.signal_id is null and s.status = 'ok' and c.prompt_version = $1 and not (s.id = any($2::bigint[]))
+         order by coalesce(i.published_at, i.ingested_at) desc, s.id desc
+         limit 1`,
+        [version, skipped],
+      );
+      const s = rows[0];
+      if (!s) {
+        console.log(`nothing left to label (${labelled} labelled this session)`);
+        return;
+      }
+      console.log(`\n${C.dim}${s.remaining} left, ${version}, signal ${s.id}${C.reset}`);
+      console.log(`${C.bold}${s.statement}${C.reset}`);
+      console.log(`  quote: "${s.quote}"`);
+      console.log(`  ${s.source_id}: ${s.title}`);
+      console.log(`  ${C.dim}${s.url}${C.reset}`);
+      process.stdout.write(`${C.dim}[y] show  [n] hide  [m] show + major  [d] duplicate  [s] skip  [q] quit${C.reset} `);
+      let key = await keypress();
+      while (!LABEL_KEYS[key] && !['s', 'q', '\u0003'].includes(key)) key = await keypress();
+      console.log(key === '\u0003' ? 'q' : key);
+      if (key === 'q' || key === '\u0003') return;
+      if (key === 's') {
+        skipped.push(s.id);
+        continue;
+      }
+      const l = LABEL_KEYS[key];
+      await db.query(`insert into labels (signal_id, show, major, duplicate) values ($1, $2, $3, $4)`, [s.id, l.show, l.major, l.duplicate]);
+      labelled++;
+    }
+  } finally {
+    process.stdin.setRawMode(false);
+    process.stdin.pause();
+  }
+}
+
+async function scoreReport(db: Db) {
+  const calls = (await db.query(
+    `select c.prompt_version as version, count(*)::int as calls, count(c.error)::int as errors,
+            round(avg(c.duration_ms) filter (where c.error is null))::int as mean_ms,
+            (select count(*) from signals s join llm_calls x on x.id = s.call_id where x.prompt_version = c.prompt_version and s.status = 'ok')::int as ok,
+            (select count(*) from signals s join llm_calls x on x.id = s.call_id where x.prompt_version = c.prompt_version and s.status = 'unverified')::int as unverified,
+            (select count(*) from signals s join llm_calls x on x.id = s.call_id where x.prompt_version = c.prompt_version and s.status = 'duplicate')::int as duplicate
+     from llm_calls c where c.step = 'extract' group by 1 order by 1`,
+  )).rows;
+  const labelled = (await db.query(
+    `select c.prompt_version as version, s.major, l.show, l.major as label_major, l.duplicate
+     from labels l join signals s on s.id = l.signal_id join llm_calls c on c.id = s.call_id`,
+  )).rows;
+  for (const v of calls) {
+    const all = v.ok + v.unverified + v.duplicate;
+    const sc = score(labelled.filter((l) => l.version === v.version));
+    console.log(`${C.bold}${v.version}${C.reset}: ${v.calls} calls, ${v.errors} errors, mean ${v.mean_ms ?? '-'} ms`);
+    console.log(`  signals         ${all}: ok ${pct({ n: v.ok, of: all })}, unverified ${pct({ n: v.unverified, of: all })}, duplicate ${pct({ n: v.duplicate, of: all })}`);
+    console.log(`  labelled        ${sc.precision.of} of ${v.ok} ok`);
+    console.log(`  precision       ${pct(sc.precision)}`);
+    console.log(`  major precision ${pct(sc.majorPrecision)}`);
+    console.log(`  major recall    ${pct(sc.majorRecall)}`);
+    console.log(`  duplicate rate  ${pct(sc.duplicateRate)}`);
+  }
+}
+
 function report(s: Summary) {
   const mean = s.calls - s.errors ? Math.round(s.duration_ms / (s.calls - s.errors)) : 0;
   console.log(`${C.bold}extract ${s.version}${C.reset}: ${s.calls} calls, ${s.errors} errors, mean ${mean} ms`);
@@ -168,11 +254,17 @@ try {
     case 'tail':
       await (args.includes('--items') ? tailItems : tailSignals)(db, args.includes('--all'));
       break;
+    case 'label':
+      await label(db, flag(args, '--prompt') ?? (await loadPrompt()).version);
+      break;
+    case 'score':
+      await scoreReport(db);
+      break;
     case 'stats':
       await stats(db);
       break;
     default:
-      console.log('usage: fiber <migrate | seed | poll [--once] | extract [--once] [--limit N] [--prompt vN] | tail [--all] [--items] | stats>');
+      console.log('usage: fiber <migrate | seed | poll [--once] | extract [--once] [--limit N] [--prompt vN] | tail [--all] [--items] | label [--prompt vN] | score | stats>');
       process.exitCode = cmd ? 1 : 0;
   }
 } finally {
