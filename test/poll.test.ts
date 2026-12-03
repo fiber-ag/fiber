@@ -10,7 +10,7 @@ test('ingesting the same items twice leaves the same rows', async () => {
   const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://theo@localhost:5432/fiber_test');
   try {
     await migrate(db);
-    await db.query('truncate item_mentions, items, entity_aliases, entities, sources');
+    await db.query('truncate item_mentions, items, entity_aliases, entities, sources cascade');
     await db.query(`insert into sources values ('test', 'rss', 'https://example.com/rss', 1)`);
     await db.query(`insert into entities (id, type, name) values ('cg:bitcoin', 'asset', 'Bitcoin')`);
     const match = buildMatcher([{ entity_id: 'cg:bitcoin', alias: 'Bitcoin', mode: 'word_ci' }]);
