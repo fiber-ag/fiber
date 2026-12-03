@@ -2,6 +2,7 @@ import { makePool, type Db } from './db/pool.ts';
 import { migrate } from './db/migrate.ts';
 import { seed } from './registry.ts';
 import { pollForever, pollOnce } from './poll.ts';
+import { extractForever, extractOnce, type Summary } from './extract.ts';
 
 const C: Record<string, string> = { reset: '\x1b[0m', dim: '\x1b[2m', bold: '\x1b[1m', asset: '\x1b[33m', person: '\x1b[35m', org: '\x1b[36m' };
 
@@ -75,6 +76,18 @@ async function stats(db: Db) {
   for (const t of top) console.log(`  ${String(t.n).padStart(4)}  ${C[t.type]}${t.name}${C.reset}`);
 }
 
+function report(s: Summary) {
+  const mean = s.calls - s.errors ? Math.round(s.duration_ms / (s.calls - s.errors)) : 0;
+  console.log(`${C.bold}extract ${s.version}${C.reset}: ${s.calls} calls, ${s.errors} errors, mean ${mean} ms`);
+  console.log(`  signals: ${s.statuses.ok} ok, ${s.statuses.unverified} unverified, ${s.statuses.duplicate} duplicate`);
+  console.log(`  usage: ${Object.entries(s.usage).map(([k, v]) => `${k} ${k === 'cost_usd' ? v.toFixed(4) : v}`).join(', ')}`);
+}
+
+function flag(args: string[], name: string): string | undefined {
+  const i = args.indexOf(name);
+  return i >= 0 ? args[i + 1] : undefined;
+}
+
 const [cmd, ...args] = process.argv.slice(2);
 const db = makePool();
 try {
@@ -92,6 +105,13 @@ try {
     case 'poll':
       await (args.includes('--once') ? pollOnce(db) : pollForever(db));
       break;
+    case 'extract': {
+      const limit = flag(args, '--limit') ? Number(flag(args, '--limit')) : null;
+      const version = flag(args, '--prompt');
+      if (args.includes('--once')) report(await extractOnce(db, { limit, version }));
+      else await extractForever(db, { limit, version });
+      break;
+    }
     case 'tail':
       await tail(db, args.includes('--all'));
       break;
@@ -99,7 +119,7 @@ try {
       await stats(db);
       break;
     default:
-      console.log('usage: fiber <migrate | seed | poll [--once] | tail [--all] | stats>');
+      console.log('usage: fiber <migrate | seed | poll [--once] | extract [--once] [--limit N] [--prompt vN] | tail [--all] | stats>');
       process.exitCode = cmd ? 1 : 0;
   }
 } finally {

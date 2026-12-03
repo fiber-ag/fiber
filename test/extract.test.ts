@@ -1,0 +1,121 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { makePool } from '../src/db/pool.ts';
+import { migrate } from '../src/db/migrate.ts';
+import { extractOnce, isGrounded } from '../src/extract.ts';
+import type { ClaudeRequest, ClaudeResult } from '../src/llm.ts';
+import type { Extracted } from '../src/prompt.ts';
+
+test('curly-quoted quote matches a straight-quoted body', () => {
+  assert.equal(isGrounded('Saylor called it “digital capital”', 'Title', 'Saylor called it "digital capital" again.'), true);
+});
+
+test('a quote with one changed word is not grounded', () => {
+  assert.equal(isGrounded('Saylor called it "digital gold"', 'Title', 'Saylor called it "digital capital" again.'), false);
+});
+
+test('an HTML entity in the body still matches', () => {
+  assert.equal(isGrounded('Bitcoin & Ether ETFs saw outflows', 'Title', 'Bitcoin &amp; Ether ETFs saw outflows.'), true);
+});
+
+test('an empty quote is not grounded', () => {
+  assert.equal(isGrounded('  ', 'Title', 'Body'), false);
+});
+
+const signal = (s: Partial<Extracted> & Pick<Extracted, 'quote' | 'statement' | 'entities'>): Extracted => ({
+  speaker: null, kind: 'fact', polarity: 'neutral', specific: true, novel: true, major: false, ...s,
+});
+
+test('extract stores ok, unverified and duplicate signals with their entities', async () => {
+  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://theo@localhost:5432/fiber_test');
+  try {
+    await migrate(db);
+    await db.query('truncate labels, signal_entities, signals, llm_calls, item_mentions, items, entity_aliases, entities, sources cascade');
+    await db.query(`insert into sources values ('ct', 'rss', 'https://example.com/ct', 1), ('cd', 'rss', 'https://example.com/cd', 1)`);
+    await db.query(`insert into entities (id, type, name) values ('cg:bitcoin', 'asset', 'Bitcoin'), ('p:michael-saylor', 'person', 'Michael Saylor')`);
+    await db.query(
+      `insert into items (id, source_id, url, title, body, triage, ingested_at) values
+       ('a', 'ct', 'https://example.com/a', 'Strategy buys 1,000 more Bitcoin', 'Michael Saylor’s Strategy said it bought 1,000 BTC for $90 million.', 'in', '2026-12-01T00:00:00Z'),
+       ('b', 'cd', 'https://example.com/b', 'Saylor’s Strategy adds 1,000 BTC', 'Strategy bought 1,000 BTC for $90 million, Michael Saylor said, calling Bitcoin "digital capital".', 'in', '2026-12-01T00:01:00Z'),
+       ('c', 'cd', 'https://example.com/c', 'Bitcoin slips', 'Bitcoin fell.', 'in', '2026-12-01T00:02:00Z'),
+       ('d', 'cd', 'https://example.com/d', 'Weather', 'Rain.', 'out', '2026-12-01T00:03:00Z')`,
+    );
+    await db.query(
+      `insert into item_mentions values ('a', 'cg:bitcoin', 'Bitcoin'), ('a', 'p:michael-saylor', 'Saylor'),
+       ('b', 'cg:bitcoin', 'Bitcoin'), ('b', 'p:michael-saylor', 'Saylor'), ('c', 'cg:bitcoin', 'Bitcoin')`,
+    );
+
+    const requests: ClaudeRequest[] = [];
+    const meta = { model: 'fake', duration_ms: 100, usage: { input_tokens: 10, output_tokens: 5 }, cost_usd: 0.01, error: null };
+    const run = async (req: ClaudeRequest): Promise<ClaudeResult> => {
+      requests.push(req);
+      if (req.user.includes('Title: Strategy buys')) {
+        return { output: { signals: [signal({
+          quote: 'Strategy said it bought 1,000 BTC for $90 million',
+          statement: 'Strategy bought 1,000 BTC for $90 million.',
+          entities: [{ id: 'cg:bitcoin', role: 'mentioned' }],
+        })] }, meta };
+      }
+      if (req.user.includes('Title: Saylor’s Strategy')) {
+        return { output: { signals: [
+          signal({
+            quote: 'calling Bitcoin “digital capital”',
+            statement: 'Michael Saylor called Bitcoin digital capital.',
+            entities: [{ id: 'cg:bitcoin', role: 'subject' }, { id: 'p:michael-saylor', role: 'mentioned' }, { id: 'cg:bitcoin', role: 'mentioned' }],
+            speaker: 'p:michael-saylor',
+            kind: 'opinion',
+          }),
+          signal({
+            quote: 'Saylor said Bitcoin will reach $1 million',
+            statement: 'Michael Saylor predicts Bitcoin will reach $1 million.',
+            entities: [{ id: 'cg:bitcoin', role: 'subject' }],
+          }),
+          signal({
+            quote: 'Strategy bought 1,000 BTC for $90 million',
+            statement: 'Strategy bought 1,000 BTC for $90 million.',
+            entities: [{ id: 'cg:bitcoin', role: 'subject' }],
+          }),
+        ] }, meta };
+      }
+      return { output: null, meta: { ...meta, duration_ms: null, usage: null, error: 'claude error: overloaded' } };
+    };
+
+    const sum = await extractOnce(db, { run, version: 'v1' });
+    assert.deepEqual(
+      { calls: sum.calls, errors: sum.errors, statuses: sum.statuses },
+      { calls: 3, errors: 1, statuses: { ok: 2, unverified: 1, duplicate: 1 } },
+    );
+    assert.match(requests[1].user, /Already known \(last 7 days\):\n- Strategy bought 1,000 BTC for \$90 million\.$/);
+    assert.deepEqual(requests[1].schema.properties.signals.items.properties.speaker.anyOf[0].enum, ['cg:bitcoin', 'p:michael-saylor']);
+
+    const signals = (await db.query(
+      `select item_id, status, quote_verified, speaker_entity_id from signals order by id`,
+    )).rows;
+    assert.deepEqual(signals, [
+      { item_id: 'a', status: 'ok', quote_verified: true, speaker_entity_id: null },
+      { item_id: 'b', status: 'ok', quote_verified: true, speaker_entity_id: 'p:michael-saylor' },
+      { item_id: 'b', status: 'unverified', quote_verified: false, speaker_entity_id: null },
+      { item_id: 'b', status: 'duplicate', quote_verified: true, speaker_entity_id: null },
+    ]);
+    const entities = (await db.query(
+      `select s.status, se.entity_id, se.role from signal_entities se join signals s on s.id = se.signal_id
+       where s.item_id = 'b' order by s.id, se.entity_id`,
+    )).rows;
+    assert.deepEqual(entities, [
+      { status: 'ok', entity_id: 'cg:bitcoin', role: 'subject' },
+      { status: 'ok', entity_id: 'p:michael-saylor', role: 'mentioned' },
+      { status: 'unverified', entity_id: 'cg:bitcoin', role: 'subject' },
+      { status: 'duplicate', entity_id: 'cg:bitcoin', role: 'subject' },
+    ]);
+    const calls = (await db.query(`select item_id, prompt_version, error from llm_calls order by id`)).rows;
+    assert.deepEqual(calls, [
+      { item_id: 'a', prompt_version: 'v1', error: null },
+      { item_id: 'b', prompt_version: 'v1', error: null },
+      { item_id: 'c', prompt_version: 'v1', error: 'claude error: overloaded' },
+    ]);
+
+    assert.equal((await extractOnce(db, { run, version: 'v1' })).calls, 0);
+  } finally {
+    await db.end();
+  }
+});

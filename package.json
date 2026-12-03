@@ -7,7 +7,7 @@
   },
   "scripts": {
     "fiber": "node --env-file=.env src/cli.ts",
-    "test": "node --test 'test/**/*.test.ts'"
+    "test": "node --test --test-concurrency=1 'test/**/*.test.ts'"
   },
   "dependencies": {
     "fast-xml-parser": "^5.12.1",
