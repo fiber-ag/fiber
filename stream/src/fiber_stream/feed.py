@@ -1,0 +1,94 @@
+import subprocess
+import sys
+import time
+from collections.abc import Callable, Iterable, Iterator
+from dataclasses import dataclass
+
+import yt_dlp
+
+RATE = 16_000
+BYTES_PER_S = RATE * 2
+
+
+@dataclass(frozen=True)
+class Chunk:
+    t0: float
+    pcm: bytes
+
+    @property
+    def seconds(self) -> float:
+        return len(self.pcm) / BYTES_PER_S
+
+
+class Feed:
+    """Cuts one or more audio connections into chunks on a single session clock.
+
+    t is seconds since the session's first decoded sample. A reconnect resumes the clock at the later of
+    where the audio stopped and the wall time since t=0, so audio missed during the gap leaves a hole
+    instead of pulling later speech earlier than it was said.
+    """
+
+    def __init__(
+        self,
+        connect: Callable[[], Iterable[bytes]],
+        chunk_s: float = 30.0,
+        now: Callable[[], float] = time.time,
+        sleep: Callable[[float], None] = time.sleep,
+        max_failures: int = 8,
+    ):
+        self.connect, self.now, self.sleep, self.max_failures = connect, now, sleep, max_failures
+        self.chunk_bytes = int(chunk_s * RATE) * 2
+        self.started_at: float | None = None
+        self.reconnects = 0
+
+    def __iter__(self) -> Iterator[Chunk]:
+        t = 0.0
+        failures = 0
+        while True:
+            buf = bytearray()
+            t0: float | None = None
+            try:
+                for piece in self.connect():
+                    if not piece:
+                        continue
+                    if t0 is None:
+                        arrived = self.now()
+                        self.started_at = self.started_at or arrived
+                        t0 = max(t, arrived - self.started_at)
+                    buf += piece
+                    while len(buf) >= self.chunk_bytes:
+                        yield Chunk(t0, bytes(buf[: self.chunk_bytes]))
+                        del buf[: self.chunk_bytes]
+                        t0 += self.chunk_bytes / BYTES_PER_S
+            except Exception as err:
+                print(f"audio connection failed: {err}", file=sys.stderr, flush=True)
+            if t0 is not None:
+                tail = bytes(buf[: len(buf) // 2 * 2])
+                if len(tail) >= BYTES_PER_S:
+                    yield Chunk(t0, tail)
+                t = t0 + len(tail) / BYTES_PER_S
+            failures = 0 if t0 is not None else failures + 1
+            if failures >= self.max_failures:
+                raise RuntimeError(f"no audio after {failures} attempts")
+            self.reconnects += 1
+            self.sleep(min(60, 2**failures))
+
+
+def resolve(url: str) -> dict:
+    opts = {"format": "bestaudio/best", "quiet": True, "no_warnings": True, "noplaylist": True, "js_runtimes": {"node": {}}}
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        return ydl.extract_info(url, download=False)
+
+
+def ffmpeg_audio(url: str) -> Iterator[bytes]:
+    """One connection: re-resolves the expiring HLS URL, then decodes from the live edge to 16 kHz mono s16le."""
+    hls = resolve(url)["url"]
+    args = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-live_start_index", "-1", "-i", hls,
+            "-vn", "-ac", "1", "-ar", str(RATE), "-f", "s16le", "-"]
+    proc = subprocess.Popen(args, stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)
+    try:
+        while piece := proc.stdout.read1(65_536):
+            yield piece
+    finally:
+        proc.kill()
+        proc.wait()

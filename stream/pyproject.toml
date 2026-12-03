@@ -1,0 +1,21 @@
+[project]
+name = "fiber-stream"
+version = "0.1.0"
+description = "Live YouTube audio to timestamped transcript segments in Postgres"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "yt-dlp",
+  "psycopg[binary]>=3.2",
+  "numpy",
+  "mlx-whisper",
+]
+
+[project.scripts]
+fiber-stream = "fiber_stream.cli:main"
+
+[dependency-groups]
+dev = ["pytest"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
