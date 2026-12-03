@@ -51,6 +51,11 @@ test('windowing a live session twice creates each window item once', async () =>
     );
     const match = buildMatcher([{ entity_id: 'cg:bitcoin', alias: 'Bitcoin', mode: 'word_ci' }]);
 
+    const replay = (await db.query(
+      `insert into stream_sessions (source_id, video_id, started_at, status) values ('bloomberg-live', 'vid', '2026-12-05T09:00:00Z', 'stopped') returning id`,
+    )).rows[0].id;
+    await db.query(`insert into stream_segments (session_id, t0, t1, text) values ($1, 0, 20, 'A later session of the same video.')`, [replay]);
+
     await windowStreams(db, match);
     await windowStreams(db, match);
 
@@ -63,6 +68,8 @@ test('windowing a live session twice creates each window item once', async () =>
         published_at: new Date('2026-12-04T14:00:00Z'), triage: 'in', mentions: ['cg:bitcoin'] },
       { title: 'Bloomberg Live 14:01-14:02 UTC', body: '[00:00] Rates are on hold.', url: 'https://www.youtube.com/watch?v=vid&t=95',
         published_at: new Date('2026-12-04T14:01:35.500Z'), triage: 'out', mentions: null },
+      { title: 'Bloomberg Live 09:00-09:00 UTC', body: '[00:00] A later session of the same video.', url: 'https://www.youtube.com/watch?v=vid&t=0',
+        published_at: new Date('2026-12-05T09:00:00Z'), triage: 'out', mentions: null },
     ]);
     const pending = (await db.query('select text from stream_segments where not windowed')).rows;
     assert.deepEqual(pending, [{ text: 'Next.' }]);

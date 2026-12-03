@@ -69,11 +69,12 @@ export function turnLines(w: Window): string {
   return lines.join('\n');
 }
 
-function windowItem(s: Pick<Session, 'source_id' | 'video_id' | 'started_at'>, w: Window): { id: string; item: FeedItem } {
+function windowItem(s: Omit<Session, 'final' | 'clock'>, w: Window): { id: string; item: FeedItem } {
   const wall = (t: number) => new Date(s.started_at.getTime() + t * 1000);
   const name = s.source_id.split('-').map((p) => p[0].toUpperCase() + p.slice(1)).join(' ');
   return {
-    id: createHash('sha256').update(`${s.video_id}:${Math.floor(w.t0)}`).digest('hex'),
+    // Keyed by session: stream time restarts at 0 for each session of the same 24/7 video.
+    id: createHash('sha256').update(`${s.id}:${Math.floor(w.t0)}`).digest('hex'),
     item: {
       url: `https://www.youtube.com/watch?v=${s.video_id}&t=${Math.floor(w.t0)}`,
       title: `${name} ${hhmm(wall(w.t0))}-${hhmm(wall(w.t1))} UTC`,
