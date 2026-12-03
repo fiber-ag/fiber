@@ -15,6 +15,7 @@ fiber-stream = "fiber_stream.cli:main"
 
 [dependency-groups]
 dev = ["pytest"]
+bench = ["faster-whisper"]
 
 [build-system]
 requires = ["hatchling"]
