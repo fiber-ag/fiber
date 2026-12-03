@@ -5,6 +5,7 @@ import { pollForever, pollOnce } from './poll.ts';
 import { extractForever, extractOnce, type Summary } from './extract.ts';
 import { loadPrompt } from './prompt.ts';
 import { pct, score } from './score.ts';
+import { startStream, stopStream, streamStatus } from './speech.ts';
 
 const C: Record<string, string> = {
   reset: '\x1b[0m', dim: '\x1b[2m', bold: '\x1b[1m', asset: '\x1b[33m', person: '\x1b[35m', org: '\x1b[36m',
@@ -263,8 +264,16 @@ try {
     case 'stats':
       await stats(db);
       break;
+    case 'stream': {
+      const [sub, arg] = args;
+      if (sub === 'start' && arg) await startStream(db, arg);
+      else if (sub === 'stop' && arg) await stopStream(db, arg);
+      else if (sub === 'status') await streamStatus(db);
+      else throw new Error('usage: fiber stream <start <youtube-url> | stop <session-id> | status>');
+      break;
+    }
     default:
-      console.log('usage: fiber <migrate | seed | poll [--once] | extract [--once] [--limit N] [--prompt vN] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats>');
+      console.log('usage: fiber <migrate | seed | poll [--once] | extract [--once] [--limit N] [--prompt vN] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | stream <start URL | stop ID | status>>');
       process.exitCode = cmd ? 1 : 0;
   }
 } finally {

@@ -3,6 +3,7 @@ import type pg from 'pg';
 import { transaction, type Db } from './db/pool.ts';
 import { loadAliases } from './registry.ts';
 import { fetchFeed, itemId, type FeedItem } from './rss.ts';
+import { pullStreams } from './speech.ts';
 import { buildMatcher, type Matcher } from './triage.ts';
 
 export async function insertItem(client: pg.PoolClient, sourceId: string, id: string, item: FeedItem, match: Matcher) {
@@ -113,6 +114,11 @@ export async function pollOnce(db: Db) {
       }
     }),
   );
+  try {
+    await pullStreams(db);
+  } catch (err) {
+    console.log(`streams: pull failed: ${(err as Error).message}`);
+  }
   try {
     await windowStreams(db, match);
   } catch (err) {

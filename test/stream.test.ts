@@ -4,6 +4,7 @@ import { makePool } from '../src/db/pool.ts';
 import { migrate } from '../src/db/migrate.ts';
 import { closedWindows, windowStreams } from '../src/poll.ts';
 import { buildMatcher } from '../src/triage.ts';
+import { pullStreams, type RemoteSegment, type RemoteSession, type Speech } from '../src/speech.ts';
 
 const seg = (id: string, t0: number, text = id) => ({ id, t0, t1: t0 + 20, text });
 
@@ -59,4 +60,63 @@ test('windowing a live session twice creates each window item once', async () =>
   } finally {
     await db.end();
   }
+});
+
+test('pulling a remote session pages by cursor, skips seqs it has, and syncs status', async () => {
+  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://theo@localhost:5432/fiber_test');
+  try {
+    await migrate(db);
+    await db.query('truncate stream_segments, stream_sessions, labels, signal_entities, signals, llm_calls, item_mentions, items, entity_aliases, entities, sources cascade');
+    await db.query(`insert into sources values ('bloomberg-live', 'stream', 'https://www.youtube.com/watch?v=vid', 2)`);
+    const local = (await db.query(
+      `insert into stream_sessions (source_id, video_id, status, remote_id) values ('bloomberg-live', 'vid', 'starting', 'r1') returning id`,
+    )).rows[0].id;
+
+    const remote: RemoteSession = { id: 'r1', url: 'u', video_id: 'vid', status: 'live', error: null,
+      started_at: '2026-12-04T14:00:00+00:00', last_seq: 0, model: 'faster-whisper small int8', diarization: true };
+    const segments: RemoteSegment[] = [1, 2, 3].map((seq) => ({ seq, t0: seq * 10, t1: seq * 10 + 5, text: `line ${seq}`, speaker: `S${seq % 2 + 1}` }));
+    const paths: string[] = [];
+    const fake: Speech = async <T,>(_method: string, path: string): Promise<T> => {
+      paths.push(path);
+      const m = path.match(/segments\?after=(\d+)/);
+      return (m ? segments.filter((g) => g.seq > Number(m[1])).slice(0, 2) : remote) as T;
+    };
+
+    await pullStreams(db, () => fake);
+    assert.deepEqual(paths, ['/sessions/r1', '/sessions/r1/segments?after=0&limit=500', '/sessions/r1/segments?after=2&limit=500',
+      '/sessions/r1/segments?after=3&limit=500']);
+
+    await db.query('update stream_sessions set last_seq = 1');
+    segments.push({ seq: 4, t0: 40, t1: 45, text: 'line 4', speaker: null });
+    remote.status = 'stopped';
+    await pullStreams(db, () => fake);
+    await pullStreams(db, () => { throw new Error('a stopped session is not pulled again'); });
+
+    const rows = (await db.query('select seq::int, t0, text, speaker from stream_segments order by seq')).rows;
+    assert.deepEqual(rows.map((r) => [r.seq, r.t0, r.text, r.speaker]), [
+      [1, 10, 'line 1', 'S2'], [2, 20, 'line 2', 'S1'], [3, 30, 'line 3', 'S2'], [4, 40, 'line 4', null],
+    ]);
+    const session = (await db.query('select status, started_at, last_seq::int, asr_model from stream_sessions where id = $1', [local])).rows[0];
+    assert.deepEqual(session, { status: 'stopped', started_at: new Date('2026-12-04T14:00:00Z'), last_seq: 4, asr_model: 'faster-whisper small int8' });
+  } finally {
+    await db.end();
+  }
+});
+
+test('an unreachable speech service fails one session and the cycle carries on', async () => {
+  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://theo@localhost:5432/fiber_test');
+  const logs: string[] = [];
+  const log = console.log;
+  try {
+    await migrate(db);
+    await db.query('truncate stream_segments, stream_sessions, sources cascade');
+    await db.query(`insert into sources values ('bloomberg-live', 'stream', 'https://www.youtube.com/watch?v=vid', 2)`);
+    await db.query(`insert into stream_sessions (source_id, video_id, status, remote_id) values ('bloomberg-live', 'vid', 'live', 'r1')`);
+    console.log = (line: string) => logs.push(line);
+    await pullStreams(db, () => async () => { throw new Error('speech service unreachable at http://127.0.0.1:8100: connect ECONNREFUSED'); });
+  } finally {
+    console.log = log;
+    await db.end();
+  }
+  assert.deepEqual(logs, ['bloomberg-live: speech pull failed: speech service unreachable at http://127.0.0.1:8100: connect ECONNREFUSED']);
 });
