@@ -1,40 +1,102 @@
-import type { Db } from './db/pool.ts';
+import { createHash } from 'node:crypto';
+import type pg from 'pg';
+import { transaction, type Db } from './db/pool.ts';
 import { loadAliases } from './registry.ts';
 import { fetchFeed, itemId, type FeedItem } from './rss.ts';
 import { buildMatcher, type Matcher } from './triage.ts';
+
+export async function insertItem(client: pg.PoolClient, sourceId: string, id: string, item: FeedItem, match: Matcher) {
+  const mentions = match(`${item.title}\n${item.body}`);
+  const res = await client.query(
+    `insert into items (id, source_id, url, title, body, published_at, triage)
+     values ($1, $2, $3, $4, $5, $6, $7) on conflict (id) do nothing`,
+    [id, sourceId, item.url, item.title, item.body, item.published_at, mentions.length ? 'in' : 'out'],
+  );
+  if (res.rowCount) {
+    await client.query(
+      `insert into item_mentions (item_id, entity_id, alias)
+       select $1, * from unnest($2::text[], $3::text[])`,
+      [id, mentions.map((m) => m.entity_id), mentions.map((m) => m.alias)],
+    );
+  }
+  return { inserted: res.rowCount === 1, triagedIn: res.rowCount === 1 && mentions.length > 0 };
+}
 
 export async function ingest(db: Db, sourceId: string, items: FeedItem[], match: Matcher) {
   let inserted = 0;
   let triagedIn = 0;
   for (const item of items) {
-    const mentions = match(`${item.title}\n${item.body}`);
-    const id = itemId(item.url);
-    const client = await db.connect();
-    try {
-      await client.query('begin');
-      const res = await client.query(
-        `insert into items (id, source_id, url, title, body, published_at, triage)
-         values ($1, $2, $3, $4, $5, $6, $7) on conflict (id) do nothing`,
-        [id, sourceId, item.url, item.title, item.body, item.published_at, mentions.length ? 'in' : 'out'],
-      );
-      if (res.rowCount) {
-        await client.query(
-          `insert into item_mentions (item_id, entity_id, alias)
-           select $1, * from unnest($2::text[], $3::text[])`,
-          [id, mentions.map((m) => m.entity_id), mentions.map((m) => m.alias)],
-        );
-        inserted++;
-        if (mentions.length) triagedIn++;
-      }
-      await client.query('commit');
-    } catch (err) {
-      await client.query('rollback');
-      throw err;
-    } finally {
-      client.release();
-    }
+    const r = await transaction(db, (client) => insertItem(client, sourceId, itemId(item.url), item, match));
+    if (r.inserted) inserted++;
+    if (r.triagedIn) triagedIn++;
   }
   return { fetched: items.length, inserted, triagedIn };
+}
+
+export type Segment = { id: string; t0: number; t1: number; text: string };
+export type Window = { t0: number; t1: number; segments: Segment[] };
+
+// A window closes only once the stream clock has passed its end, so a window is never cut while its
+// segments are still arriving. A finished session flushes whatever is left.
+export function closedWindows(pending: Segment[], clock: number, final: boolean, spanS = 90): Window[] {
+  const windows: Window[] = [];
+  for (let i = 0; i < pending.length; ) {
+    const end = pending[i].t0 + spanS;
+    if (!final && clock < end) break;
+    let j = i;
+    while (j < pending.length && pending[j].t0 < end) j++;
+    const segments = pending.slice(i, j);
+    windows.push({ t0: segments[0].t0, t1: segments.at(-1)!.t1, segments });
+    i = j;
+  }
+  return windows;
+}
+
+type Session = { id: string; source_id: string; video_id: string; started_at: Date; final: boolean; clock: number };
+
+const hhmm = (d: Date) => d.toISOString().slice(11, 16);
+
+function windowItem(s: Pick<Session, 'source_id' | 'video_id' | 'started_at'>, w: Window): { id: string; item: FeedItem } {
+  const wall = (t: number) => new Date(s.started_at.getTime() + t * 1000);
+  const name = s.source_id.split('-').map((p) => p[0].toUpperCase() + p.slice(1)).join(' ');
+  return {
+    id: createHash('sha256').update(`${s.video_id}:${Math.floor(w.t0)}`).digest('hex'),
+    item: {
+      url: `https://www.youtube.com/watch?v=${s.video_id}&t=${Math.floor(w.t0)}`,
+      title: `${name} ${hhmm(wall(w.t0))}-${hhmm(wall(w.t1))} UTC`,
+      body: w.segments.map((g) => g.text).join(' '),
+      published_at: wall(w.t0),
+    },
+  };
+}
+
+export async function windowStreams(db: Db, match: Matcher) {
+  const sessions: Session[] = (await db.query(
+    `select s.id, s.source_id, s.video_id, s.started_at, s.status in ('stopped', 'error') as final,
+            (select max(t1) from stream_segments g where g.session_id = s.id) as clock
+     from stream_sessions s
+     where s.started_at is not null
+       and exists (select 1 from stream_segments g where g.session_id = s.id and not g.windowed)`,
+  )).rows;
+  for (const s of sessions) {
+    const pending: Segment[] = (await db.query(
+      'select id, t0, t1, text from stream_segments where session_id = $1 and not windowed order by t0, id',
+      [s.id],
+    )).rows;
+    let inserted = 0;
+    let triagedIn = 0;
+    for (const w of closedWindows(pending, s.clock, s.final)) {
+      const { id, item } = windowItem(s, w);
+      const r = await transaction(db, async (client) => {
+        const r = await insertItem(client, s.source_id, id, item, match);
+        await client.query('update stream_segments set windowed = true where id = any($1)', [w.segments.map((g) => g.id)]);
+        return r;
+      });
+      if (r.inserted) inserted++;
+      if (r.triagedIn) triagedIn++;
+    }
+    console.log(`${s.source_id}: ${pending.length} pending segments, new ${inserted} (${triagedIn} in, ${inserted - triagedIn} out)`);
+  }
 }
 
 export async function pollOnce(db: Db) {
@@ -51,6 +113,11 @@ export async function pollOnce(db: Db) {
       }
     }),
   );
+  try {
+    await windowStreams(db, match);
+  } catch (err) {
+    console.log(`streams: failed: ${(err as Error).message}`);
+  }
 }
 
 export async function pollForever(db: Db, everyMs = 60_000) {
