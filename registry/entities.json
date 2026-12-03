@@ -236,7 +236,8 @@
     },
     "aliases": {
       "word_ci": [
-        "Richard Teng"
+        "Richard Teng",
+        "Teng"
       ]
     }
   },
@@ -469,6 +470,18 @@
     "aliases": {
       "word_ci": [
         "Hayden Adams"
+      ]
+    }
+  },
+  {
+    "id": "p:michelle-bowman",
+    "type": "person",
+    "name": "Michelle Bowman",
+    "meta": {},
+    "aliases": {
+      "word_ci": [
+        "Michelle Bowman",
+        "Bowman"
       ]
     }
   },
@@ -896,6 +909,18 @@
       ],
       "exact_cs": [
         "DJT"
+      ]
+    }
+  },
+  {
+    "id": "o:upbit",
+    "type": "org",
+    "name": "Upbit",
+    "meta": {},
+    "aliases": {
+      "word_ci": [
+        "Upbit",
+        "Dunamu"
       ]
     }
   }

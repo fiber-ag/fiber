@@ -34,11 +34,12 @@ const AMBIGUOUS: Record<string, Mode | 'skip'> = {
   jupiter: 'exact_cs', dash: 'exact_cs', injective: 'exact_cs', gram: 'exact_cs', pol: 'exact_cs',
   lighter: 'exact_cs', compound: 'exact_cs', optimism: 'exact_cs', shuffle: 'exact_cs',
   sonic: 'exact_cs', stacks: 'exact_cs', stellar: 'exact_cs', canton: 'exact_cs',
-  avalanche: 'exact_cs', dai: 'exact_cs', 'the sandbox': 'exact_cs', cronos: 'exact_cs',
+  avalanche: 'exact_cs', dai: 'exact_cs', 'the sandbox': 'exact_cs', cronos: 'exact_cs', ton: 'exact_cs',
 };
 
 const EXTRA_ALIASES: Record<string, string[]> = {
-  'the-open-network': ['Toncoin'],
+  'the-open-network': ['Toncoin', 'TON'],
+  'lido-dao': ['Lido'],
   'polygon-ecosystem-token': ['Polygon', 'MATIC'],
   eigenlayer: ['EigenLayer'],
 };
