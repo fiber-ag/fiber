@@ -78,7 +78,7 @@ export async function extractItem(db: Db, item: Item, prompt: Prompt, run: RunCl
       for (const s of error ? [] : signals!) {
         const entities = uniqueEntities(s.entities);
         const verified = isGrounded(s.quote, item.title, item.body);
-        const status: Status = !verified ? 'unverified' : isDuplicate({ ...s, entities }, known) ? 'duplicate' : 'ok';
+        const status: Status = !verified ? 'unverified' : !s.novel || isDuplicate({ ...s, entities }, known) ? 'duplicate' : 'ok';
         const signalId = (await client.query(
           `insert into signals (item_id, call_id, statement, kind, polarity, specific, novel, major, speaker_entity_id,
                                 quote, quote_verified, status)

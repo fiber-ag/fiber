@@ -71,9 +71,10 @@ test('extract stores ok, unverified and duplicate signals with their entities', 
             entities: [{ id: 'cg:bitcoin', role: 'subject' }],
           }),
           signal({
-            quote: 'Strategy bought 1,000 BTC for $90 million',
-            statement: 'Strategy bought 1,000 BTC for $90 million.',
+            quote: 'Strategy bought 1,000 BTC',
+            statement: 'Strategy has added 1,000 bitcoin to its treasury.',
             entities: [{ id: 'cg:bitcoin', role: 'subject' }],
+            novel: false,
           }),
         ] }, meta };
       }
