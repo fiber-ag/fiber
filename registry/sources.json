@@ -2,5 +2,6 @@
   { "id": "coindesk", "kind": "rss", "url": "https://www.coindesk.com/arc/outboundfeeds/rss/", "tier": 1 },
   { "id": "theblock", "kind": "rss", "url": "https://www.theblock.co/rss.xml", "tier": 1 },
   { "id": "decrypt", "kind": "rss", "url": "https://decrypt.co/feed", "tier": 2 },
-  { "id": "cointelegraph", "kind": "rss", "url": "https://cointelegraph.com/rss", "tier": 2 }
+  { "id": "cointelegraph", "kind": "rss", "url": "https://cointelegraph.com/rss", "tier": 2 },
+  { "id": "bloomberg-live", "kind": "stream", "url": "https://www.youtube.com/watch?v=QB5BNdBFujE", "tier": 2 }
 ]
