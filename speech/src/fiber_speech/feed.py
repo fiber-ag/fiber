@@ -83,7 +83,7 @@ class Feed:
 
 
 def resolve(url: str) -> dict:
-    opts = {"format": "bestaudio/best", "quiet": True, "no_warnings": True, "noplaylist": True, "js_runtimes": {"node": {}}}
+    opts = {"format": "bestaudio/best", "quiet": True, "no_warnings": True, "noplaylist": True, "js_runtimes": {"deno": {}, "node": {}}}
     with yt_dlp.YoutubeDL(opts) as ydl:
         return ydl.extract_info(url, download=False)
 

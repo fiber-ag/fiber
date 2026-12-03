@@ -1,0 +1,19 @@
+# User unit for the GPU host. Install:
+#   mkdir -p ~/.config/systemd/user && cp deploy/fiber-speech.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable --now fiber-speech
+#   loginctl enable-linger "$USER"   # keep it running after you log out
+# ~/.config/fiber-speech.env (chmod 600) holds SPEECH_TOKEN=... and HF_TOKEN=...
+[Unit]
+Description=fiber speech: live YouTube transcripts with speaker labels
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=%h/fiber-speech
+EnvironmentFile=%h/.config/fiber-speech.env
+ExecStart=%h/fiber-speech/deploy/run.sh
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target
