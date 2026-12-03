@@ -11,12 +11,12 @@ type Row = {
   title: string;
   triage: 'in' | 'out';
   at: Date;
-  ingested_at: Date;
+  ingested_at: string;
   mentions: { name: string; type: 'asset' | 'person' | 'org' }[];
 };
 
 const ROW_SQL = `
-  select i.id, i.source_id, i.title, i.triage, coalesce(i.published_at, i.ingested_at) as at, i.ingested_at,
+  select i.id, i.source_id, i.title, i.triage, coalesce(i.published_at, i.ingested_at) as at, i.ingested_at::text,
          coalesce(json_agg(json_build_object('name', e.name, 'type', e.type) order by e.type, e.name)
                   filter (where e.id is not null), '[]') as mentions
   from items i
@@ -35,13 +35,14 @@ async function tail(db: Db, all: boolean) {
   const filter = all ? '' : `where i.triage = 'in'`;
   const latest: Row[] = (await db.query(`${ROW_SQL} ${filter} group by i.id order by at desc limit 30`)).rows;
   for (const r of latest.reverse()) console.log(line(r));
-  let cursor: { at: Date; id: string } = (await db.query(
-    'select ingested_at as at, id from items order by ingested_at desc, id desc limit 1',
-  )).rows[0] ?? { at: new Date(0), id: '' };
+  // Cursor stays text: a JS Date would drop Postgres microseconds and re-print the last batch.
+  let cursor: { at: string; id: string } = (await db.query(
+    'select ingested_at::text as at, id from items order by ingested_at desc, id desc limit 1',
+  )).rows[0] ?? { at: 'epoch', id: '' };
   for (;;) {
     await new Promise((r) => setTimeout(r, 5_000));
     const fresh: Row[] = (await db.query(
-      `${ROW_SQL} where (i.ingested_at, i.id) > ($1, $2) ${all ? '' : `and i.triage = 'in'`}
+      `${ROW_SQL} where (i.ingested_at, i.id) > ($1::timestamptz, $2) ${all ? '' : `and i.triage = 'in'`}
        group by i.id order by i.ingested_at, i.id`,
       [cursor.at, cursor.id],
     )).rows;
