@@ -1,0 +1,118 @@
+import sqlite3
+import threading
+import time
+import uuid
+from dataclasses import dataclass
+from typing import NamedTuple
+
+SCHEMA = """
+create table if not exists sessions (
+  id          text primary key,
+  url         text not null,
+  video_id    text not null,
+  status      text not null check (status in ('starting', 'live', 'stopped', 'error')),
+  error       text,
+  started_at  real,
+  model       text not null,
+  diarization integer not null,
+  created_at  real not null
+);
+create table if not exists segments (
+  session_id text not null references sessions,
+  seq        integer not null,
+  t0         real not null,
+  t1         real not null,
+  text       text not null,
+  speaker    text,
+  primary key (session_id, seq)
+);
+"""
+
+ACTIVE = ("starting", "live")
+
+
+class Segment(NamedTuple):
+    t0: float
+    t1: float
+    text: str
+    speaker: str | None = None
+
+
+@dataclass(frozen=True)
+class Session:
+    id: str
+    url: str
+    video_id: str
+    status: str
+    error: str | None
+    started_at: float | None
+    model: str
+    diarization: bool
+    last_seq: int
+    last_t1: float
+
+
+class Store:
+    """Sessions and their segments. seq is per session, gapless and increasing, so a client resumes from a cursor."""
+
+    def __init__(self, path: str):
+        self.db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+        self.db.execute("pragma journal_mode = wal")
+        self.db.executescript(SCHEMA)
+        self.lock = threading.Lock()
+
+    def create(self, url: str, video_id: str, model: str, diarization: bool) -> str:
+        sid = str(uuid.uuid4())
+        with self.lock:
+            self.db.execute(
+                "insert into sessions (id, url, video_id, status, model, diarization, created_at) values (?, ?, ?, 'starting', ?, ?, ?)",
+                (sid, url, video_id, model, int(diarization), time.time()),
+            )
+        return sid
+
+    def get(self, sid: str) -> Session | None:
+        with self.lock:
+            row = self.db.execute(
+                """select s.id, s.url, s.video_id, s.status, s.error, s.started_at, s.model, s.diarization,
+                          coalesce(max(g.seq), 0), coalesce(max(g.t1), 0)
+                   from sessions s left join segments g on g.session_id = s.id
+                   where s.id = ? group by s.id""",
+                (sid,),
+            ).fetchone()
+        return None if row is None else Session(*row[:7], bool(row[7]), *row[8:])
+
+    def active(self, url: str | None = None) -> list[str]:
+        with self.lock:
+            rows = self.db.execute(
+                "select id from sessions where status in (?, ?) and (? is null or url = ?) order by created_at",
+                (*ACTIVE, url, url),
+            ).fetchall()
+        return [r[0] for r in rows]
+
+    def update(self, sid: str, **fields) -> None:
+        cols = ", ".join(f"{k} = ?" for k in fields)
+        with self.lock:
+            self.db.execute(f"update sessions set {cols} where id = ?", (*fields.values(), sid))
+
+    def append(self, sid: str, segments: list[Segment]) -> int:
+        with self.lock:
+            self.db.execute("begin immediate")
+            try:
+                last = self.db.execute("select coalesce(max(seq), 0) from segments where session_id = ?", (sid,)).fetchone()[0]
+                self.db.executemany(
+                    "insert into segments (session_id, seq, t0, t1, text, speaker) values (?, ?, ?, ?, ?, ?)",
+                    [(sid, last + i, *s) for i, s in enumerate(segments, 1)],
+                )
+                self.db.execute("commit")
+            except BaseException:
+                self.db.execute("rollback")
+                raise
+        return last + len(segments)
+
+    def segments(self, sid: str, after: int, limit: int) -> list[dict]:
+        with self.lock:
+            rows = self.db.execute(
+                "select seq, t0, t1, text, speaker from segments where session_id = ? and seq > ? order by seq limit ?",
+                (sid, after, limit),
+            ).fetchall()
+        return [dict(zip(("seq", "t0", "t1", "text", "speaker"), r)) for r in rows]

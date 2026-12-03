@@ -1,0 +1,28 @@
+[project]
+name = "fiber-speech"
+version = "0.1.0"
+description = "Live YouTube audio to speaker-labelled transcript segments, served over HTTP"
+requires-python = ">=3.11,<3.13"
+dependencies = [
+  "fastapi>=0.115",
+  "uvicorn>=0.32",
+  "yt-dlp",
+  "numpy",
+  "faster-whisper>=1.1",
+  "pyannote.audio>=3.3,<4",
+  # pyannote.audio 3.x passes use_auth_token, which huggingface_hub 1.0 removed.
+  "huggingface-hub<1",
+  # pyannote.audio 3.x reads torchaudio.AudioMetaData, which torchaudio 2.9 removed.
+  "torch<2.9",
+  "torchaudio<2.9",
+]
+
+[project.scripts]
+fiber-speech = "fiber_speech.app:main"
+
+[dependency-groups]
+dev = ["pytest", "httpx2"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

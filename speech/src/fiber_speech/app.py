@@ -1,0 +1,106 @@
+import argparse
+import hmac
+import os
+import sys
+from datetime import UTC, datetime
+from typing import Literal
+
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException, Query
+from pydantic import BaseModel
+
+from .sessions import Manager
+from .store import Session, Store
+
+
+class StartRequest(BaseModel):
+    url: str
+    start: Literal["live_edge"] = "live_edge"
+
+
+def session_json(s: Session) -> dict:
+    return {
+        "id": s.id,
+        "url": s.url,
+        "video_id": s.video_id,
+        "status": s.status,
+        "error": s.error,
+        "started_at": s.started_at and datetime.fromtimestamp(s.started_at, UTC).isoformat(),
+        "last_seq": s.last_seq,
+        "model": s.model,
+        "diarization": s.diarization,
+    }
+
+
+def create_app(manager: Manager, token: str) -> FastAPI:
+    expected = f"Bearer {token}".encode()
+
+    def authorized(authorization: str = Header("")) -> None:
+        if not hmac.compare_digest(authorization.encode(), expected):
+            raise HTTPException(401, "bad or missing bearer token")
+
+    def found(sid: str) -> Session:
+        s = manager.store.get(sid)
+        if s is None:
+            raise HTTPException(404, "no such session")
+        return s
+
+    app = FastAPI(title="fiber-speech")
+    api = APIRouter(dependencies=[Depends(authorized)])
+
+    @app.get("/health")
+    def health() -> dict:
+        return {**manager.engine.info(), "active_sessions": len(manager.workers)}
+
+    @api.post("/sessions")
+    def start(req: StartRequest) -> dict:
+        try:
+            return {"id": manager.start(req.url)}
+        except ValueError as err:
+            raise HTTPException(400, str(err)) from err
+
+    @api.get("/sessions/{sid}")
+    def get(sid: str) -> dict:
+        return session_json(found(sid))
+
+    @api.get("/sessions/{sid}/segments")
+    def segments(sid: str, after: int = Query(0, ge=0), limit: int = Query(500, ge=1, le=5000)) -> list[dict]:
+        found(sid)
+        return manager.store.segments(sid, after, limit)
+
+    @api.post("/sessions/{sid}/stop")
+    def stop(sid: str) -> dict:
+        found(sid)
+        manager.stop(sid)
+        return session_json(found(sid))
+
+    app.include_router(api)
+    return app
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(prog="fiber-speech", description="Serve live YouTube transcripts with speaker labels.")
+    ap.add_argument("--device", choices=["cuda", "cpu"], default="cuda")
+    ap.add_argument("--asr-model", default="large-v3")
+    ap.add_argument("--compute-type", default="float16", help="float16 on GPU, int8 on CPU")
+    ap.add_argument("--chunk-s", type=float, default=30.0)
+    ap.add_argument("--db", default="speech.sqlite")
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=8100)
+    args = ap.parse_args()
+    token = os.environ.get("SPEECH_TOKEN")
+    if not token:
+        sys.exit("SPEECH_TOKEN is not set: every client must send it as a bearer token")
+
+    import uvicorn
+
+    from .engine import Engine
+    from .feed import ffmpeg_audio, video_id
+
+    engine = Engine(args.device, args.asr_model, args.compute_type)
+    manager = Manager(Store(args.db), engine, ffmpeg_audio, video_id, args.chunk_s)
+    manager.resume()
+    print(f"fiber-speech on {args.host}:{args.port}: {engine.model}, resumed {len(manager.workers)} sessions", flush=True)
+    try:
+        uvicorn.run(create_app(manager, token), host=args.host, port=args.port)
+    finally:
+        manager.shutdown()

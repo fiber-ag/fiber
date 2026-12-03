@@ -1,0 +1,84 @@
+import threading
+import time
+import traceback
+from collections.abc import Callable, Iterable
+
+from .feed import Feed
+from .store import Store
+
+
+class Manager:
+    """Runs one ingest thread per active session.
+
+    A user stop marks the session stopped once its thread has written its last chunk. A service shutdown leaves
+    the status alone, so the next start resumes every session that was starting or live.
+    """
+
+    def __init__(self, store: Store, engine, connect: Callable[[str], Iterable[bytes]], probe: Callable[[str], str], chunk_s: float = 30.0):
+        self.store, self.engine, self.connect, self.probe, self.chunk_s = store, engine, connect, probe, chunk_s
+        self.workers: dict[str, tuple[threading.Thread, threading.Event]] = {}
+        self.user_stopped: set[str] = set()
+        self.lock = threading.Lock()
+
+    def start(self, url: str) -> str:
+        if existing := self.store.active(url):
+            return existing[0]
+        video_id = self.probe(url)
+        with self.lock:
+            if existing := self.store.active(url):
+                return existing[0]
+            sid = self.store.create(url, video_id, self.engine.model, self.engine.diarization)
+            self.spawn(sid)
+        return sid
+
+    def resume(self) -> None:
+        with self.lock:
+            for sid in self.store.active():
+                self.spawn(sid)
+
+    def stop(self, sid: str) -> None:
+        with self.lock:
+            worker = self.workers.get(sid)
+            self.user_stopped.add(sid)
+        if worker:
+            worker[1].set()
+        else:
+            self.store.update(sid, status="stopped")
+
+    def shutdown(self, timeout: float = 10.0) -> None:
+        workers = list(self.workers.values())
+        for _, stop in workers:
+            stop.set()
+        for thread, _ in workers:
+            thread.join(timeout)
+
+    def spawn(self, sid: str) -> None:
+        stop = threading.Event()
+        thread = threading.Thread(target=self.run, args=(sid, stop), name=f"session-{sid[:8]}", daemon=True)
+        self.workers[sid] = (thread, stop)
+        thread.start()
+
+    def run(self, sid: str, stop: threading.Event) -> None:
+        s = self.store.get(sid)
+        feed = Feed(lambda: self.connect(s.url), self.chunk_s, stop=stop, started_at=s.started_at, t=s.last_t1)
+        transcriber = self.engine.open()
+        try:
+            for chunk in feed:
+                if s.started_at is None:
+                    self.store.update(sid, started_at=feed.started_at, status="live")
+                    s = self.store.get(sid)
+                tic = time.perf_counter()
+                segments = transcriber.process(chunk)
+                took = time.perf_counter() - tic
+                last_seq = self.store.append(sid, segments)
+                lag = time.time() - feed.started_at - (chunk.t0 + chunk.seconds)
+                print(f"{sid[:8]} t={chunk.t0:7.1f}s {len(segments):2d} segments seq {last_seq}  "
+                      f"process {took:4.1f}s RTF {took / chunk.seconds:.3f}  lag {lag:5.1f}s  reconnects {feed.reconnects}", flush=True)
+            if sid in self.user_stopped:
+                self.store.update(sid, status="stopped")
+        except Exception as err:
+            traceback.print_exc()
+            self.store.update(sid, status="error", error=repr(err))
+        finally:
+            with self.lock:
+                self.workers.pop(sid, None)
