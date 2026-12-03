@@ -1,0 +1,142 @@
+import { readFile } from 'node:fs/promises';
+import type { Db } from './db/pool.ts';
+
+export type Mode = 'word_ci' | 'exact_cs';
+export type AliasRow = { entity_id: string; alias: string; mode: Mode };
+export type Entity = {
+  id: string;
+  type: 'asset' | 'person' | 'org';
+  name: string;
+  meta: Record<string, unknown>;
+  aliases: { alias: string; mode: Mode }[];
+};
+type Coin = { id: string; symbol: string; name: string; market_cap_rank: number | null };
+
+// Keyed by lowercase alias text; applies to coin names and symbols alike.
+// 'exact_cs' keeps an ordinary-word alias only in its capitalised form ("Sky", "SKY", not "sky").
+// 'skip' drops the bare alias; symbols still match through their $SYMBOL form.
+const AMBIGUOUS: Record<string, Mode | 'skip'> = {
+  // common English words, acronyms, or tickers that collide with other markets
+  one: 'skip', sun: 'skip', me: 'skip', it: 'skip', ai: 'skip', gas: 'skip', key: 'skip',
+  trump: 'skip', nft: 'skip', spx: 'skip', just: 'skip', soon: 'skip', stable: 'skip',
+  rain: 'skip', pump: 'skip', night: 'skip', hash: 'skip', sent: 'skip', pearl: 'skip',
+  cards: 'skip', cap: 'skip', cash: 'skip', auto: 'skip', met: 'skip', fluid: 'skip',
+  useless: 'skip', virtual: 'skip', vision: 'skip', coco: 'skip', lium: 'skip', mon: 'skip',
+  derive: 'skip', lit: 'skip',
+  // tokenized-stock names would claim every mention of the real company
+  nvidia: 'skip', spacex: 'skip', 'circle internet group': 'skip', 'semicon bull 3x etf': 'skip',
+  // project names that are also ordinary words
+  sky: 'exact_cs', aster: 'exact_cs', midnight: 'exact_cs', gate: 'exact_cs', render: 'exact_cs',
+  flare: 'exact_cs', ritual: 'exact_cs', aero: 'exact_cs', kite: 'exact_cs', grass: 'exact_cs',
+  plasma: 'exact_cs', sentient: 'exact_cs', beam: 'exact_cs', olympus: 'exact_cs',
+  backpack: 'exact_cs', 'the graph': 'exact_cs', iota: 'exact_cs', neo: 'exact_cs',
+  bedrock: 'exact_cs', golem: 'exact_cs', quant: 'exact_cs', mantle: 'exact_cs',
+  jupiter: 'exact_cs', dash: 'exact_cs', injective: 'exact_cs', gram: 'exact_cs', pol: 'exact_cs',
+  lighter: 'exact_cs', compound: 'exact_cs', optimism: 'exact_cs', shuffle: 'exact_cs',
+  sonic: 'exact_cs', stacks: 'exact_cs', stellar: 'exact_cs', canton: 'exact_cs',
+  avalanche: 'exact_cs', dai: 'exact_cs', 'the sandbox': 'exact_cs', cronos: 'exact_cs',
+};
+
+const EXTRA_ALIASES: Record<string, string[]> = {
+  'the-open-network': ['Toncoin'],
+  'polygon-ecosystem-token': ['Polygon', 'MATIC'],
+  eigenlayer: ['EigenLayer'],
+};
+
+function cleanName(name: string): string {
+  return name.replace(/[​-‍﻿]/g, '').replace(/\s*\(.*\)\s*/, '').trim();
+}
+
+export function assetEntity(coin: Coin): Entity {
+  const name = cleanName(coin.name);
+  const symbol = coin.symbol.toUpperCase();
+  const aliases = new Map<string, Mode>();
+  const add = (alias: string, mode: Mode) => {
+    if (aliases.get(alias) !== 'exact_cs') aliases.set(alias, mode);
+  };
+  for (const n of [name, ...(EXTRA_ALIASES[coin.id] ?? [])]) {
+    const rule = AMBIGUOUS[n.toLowerCase()];
+    if (n.length > 2 && rule !== 'skip') add(n, rule ?? 'word_ci');
+  }
+  if (symbol.length > 2 && AMBIGUOUS[symbol.toLowerCase()] !== 'skip') add(symbol, 'exact_cs');
+  if (symbol.length > 1) add(`$${symbol}`, 'exact_cs');
+  return {
+    id: `cg:${coin.id}`,
+    type: 'asset',
+    name,
+    meta: { symbol, coingecko_id: coin.id, market_cap_rank: coin.market_cap_rank },
+    aliases: [...aliases].map(([alias, mode]) => ({ alias, mode })),
+  };
+}
+
+async function fetchTopCoins(): Promise<Coin[]> {
+  const key = process.env.COINGECKO_API_KEY;
+  if (!key) throw new Error('COINGECKO_API_KEY is not set');
+  const res = await fetch(
+    'https://pro-api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1',
+    { headers: { 'x-cg-pro-api-key': key }, signal: AbortSignal.timeout(30_000) },
+  );
+  if (!res.ok) throw new Error(`coingecko ${res.status}`);
+  return res.json();
+}
+
+async function readJson<T>(path: string): Promise<T> {
+  return JSON.parse(await readFile(new URL(`../registry/${path}`, import.meta.url), 'utf8'));
+}
+
+type RegistryEntry = Omit<Entity, 'aliases'> & { aliases: Partial<Record<Mode, string[]>> };
+
+export async function loadHandWritten(): Promise<Entity[]> {
+  const entries = await readJson<RegistryEntry[]>('entities.json');
+  return entries.map((e) => ({
+    ...e,
+    meta: e.meta ?? {},
+    aliases: (Object.entries(e.aliases) as [Mode, string[]][]).flatMap(([mode, list]) =>
+      list.map((alias) => ({ alias, mode })),
+    ),
+  }));
+}
+
+export async function seed(db: Db): Promise<{ entities: number; aliases: number }> {
+  const entities = [...(await fetchTopCoins()).map(assetEntity), ...(await loadHandWritten())];
+  const sources = await readJson<{ id: string; kind: string; url: string; tier: number }[]>('sources.json');
+  const client = await db.connect();
+  try {
+    await client.query('begin');
+    for (const s of sources) {
+      await client.query(
+        `insert into sources (id, kind, url, tier) values ($1, $2, $3, $4)
+         on conflict (id) do update set kind = excluded.kind, url = excluded.url, tier = excluded.tier`,
+        [s.id, s.kind, s.url, s.tier],
+      );
+    }
+    for (const e of entities) {
+      await client.query(
+        `insert into entities (id, type, name, meta) values ($1, $2, $3, $4)
+         on conflict (id) do update set type = excluded.type, name = excluded.name, meta = excluded.meta`,
+        [e.id, e.type, e.name, e.meta],
+      );
+      // Replace rather than merge so alias-table edits converge on re-seed.
+      await client.query('delete from entity_aliases where entity_id = $1', [e.id]);
+      await client.query(
+        `insert into entity_aliases (entity_id, alias, mode)
+         select $1, * from unnest($2::text[], $3::text[])`,
+        [e.id, e.aliases.map((a) => a.alias), e.aliases.map((a) => a.mode)],
+      );
+    }
+    await client.query('commit');
+  } catch (err) {
+    await client.query('rollback');
+    throw err;
+  } finally {
+    client.release();
+  }
+  const [{ entities: n, aliases: a }] = (
+    await db.query('select (select count(*) from entities)::int as entities, (select count(*) from entity_aliases)::int as aliases')
+  ).rows;
+  return { entities: n, aliases: a };
+}
+
+export async function loadAliases(db: Db): Promise<AliasRow[]> {
+  return (await db.query('select entity_id, alias, mode from entity_aliases')).rows;
+}

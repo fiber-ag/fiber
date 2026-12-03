@@ -1,0 +1,902 @@
+[
+  {
+    "id": "p:donald-trump",
+    "type": "person",
+    "name": "Donald Trump",
+    "meta": {
+      "x_handle": "realDonaldTrump"
+    },
+    "aliases": {
+      "word_ci": [
+        "Donald Trump",
+        "Trump"
+      ]
+    }
+  },
+  {
+    "id": "p:eric-trump",
+    "type": "person",
+    "name": "Eric Trump",
+    "meta": {
+      "x_handle": "EricTrump"
+    },
+    "aliases": {
+      "word_ci": [
+        "Eric Trump"
+      ]
+    }
+  },
+  {
+    "id": "p:michael-saylor",
+    "type": "person",
+    "name": "Michael Saylor",
+    "meta": {
+      "x_handle": "saylor"
+    },
+    "aliases": {
+      "word_ci": [
+        "Michael Saylor",
+        "Saylor"
+      ]
+    }
+  },
+  {
+    "id": "p:jerome-powell",
+    "type": "person",
+    "name": "Jerome Powell",
+    "meta": {},
+    "aliases": {
+      "word_ci": [
+        "Jerome Powell",
+        "Powell"
+      ]
+    }
+  },
+  {
+    "id": "p:elon-musk",
+    "type": "person",
+    "name": "Elon Musk",
+    "meta": {
+      "x_handle": "elonmusk"
+    },
+    "aliases": {
+      "word_ci": [
+        "Elon Musk",
+        "Musk"
+      ]
+    }
+  },
+  {
+    "id": "p:vitalik-buterin",
+    "type": "person",
+    "name": "Vitalik Buterin",
+    "meta": {
+      "x_handle": "VitalikButerin"
+    },
+    "aliases": {
+      "word_ci": [
+        "Vitalik Buterin",
+        "Buterin",
+        "Vitalik"
+      ]
+    }
+  },
+  {
+    "id": "p:changpeng-zhao",
+    "type": "person",
+    "name": "Changpeng Zhao",
+    "meta": {
+      "x_handle": "cz_binance"
+    },
+    "aliases": {
+      "word_ci": [
+        "Changpeng Zhao"
+      ],
+      "exact_cs": [
+        "CZ"
+      ]
+    }
+  },
+  {
+    "id": "p:brian-armstrong",
+    "type": "person",
+    "name": "Brian Armstrong",
+    "meta": {
+      "x_handle": "brian_armstrong"
+    },
+    "aliases": {
+      "word_ci": [
+        "Brian Armstrong"
+      ]
+    }
+  },
+  {
+    "id": "p:larry-fink",
+    "type": "person",
+    "name": "Larry Fink",
+    "meta": {},
+    "aliases": {
+      "word_ci": [
+        "Larry Fink",
+        "Fink"
+      ]
+    }
+  },
+  {
+    "id": "p:anatoly-yakovenko",
+    "type": "person",
+    "name": "Anatoly Yakovenko",
+    "meta": {
+      "x_handle": "aeyakovenko"
+    },
+    "aliases": {
+      "word_ci": [
+        "Anatoly Yakovenko",
+        "Yakovenko"
+      ]
+    }
+  },
+  {
+    "id": "p:lily-liu",
+    "type": "person",
+    "name": "Lily Liu",
+    "meta": {
+      "x_handle": "calilyliu"
+    },
+    "aliases": {
+      "word_ci": [
+        "Lily Liu"
+      ]
+    }
+  },
+  {
+    "id": "p:paul-atkins",
+    "type": "person",
+    "name": "Paul Atkins",
+    "meta": {},
+    "aliases": {
+      "word_ci": [
+        "Paul Atkins",
+        "Atkins"
+      ]
+    }
+  },
+  {
+    "id": "p:cathie-wood",
+    "type": "person",
+    "name": "Cathie Wood",
+    "meta": {
+      "x_handle": "CathieDWood"
+    },
+    "aliases": {
+      "word_ci": [
+        "Cathie Wood"
+      ]
+    }
+  },
+  {
+    "id": "p:justin-sun",
+    "type": "person",
+    "name": "Justin Sun",
+    "meta": {
+      "x_handle": "justinsuntron"
+    },
+    "aliases": {
+      "word_ci": [
+        "Justin Sun"
+      ]
+    }
+  },
+  {
+    "id": "p:scott-bessent",
+    "type": "person",
+    "name": "Scott Bessent",
+    "meta": {},
+    "aliases": {
+      "word_ci": [
+        "Scott Bessent",
+        "Bessent"
+      ]
+    }
+  },
+  {
+    "id": "p:gary-gensler",
+    "type": "person",
+    "name": "Gary Gensler",
+    "meta": {
+      "x_handle": "GaryGensler"
+    },
+    "aliases": {
+      "word_ci": [
+        "Gary Gensler",
+        "Gensler"
+      ]
+    }
+  },
+  {
+    "id": "p:hester-peirce",
+    "type": "person",
+    "name": "Hester Peirce",
+    "meta": {
+      "x_handle": "HesterPeirce"
+    },
+    "aliases": {
+      "word_ci": [
+        "Hester Peirce",
+        "Peirce"
+      ]
+    }
+  },
+  {
+    "id": "p:richard-teng",
+    "type": "person",
+    "name": "Richard Teng",
+    "meta": {
+      "x_handle": "_RichardTeng"
+    },
+    "aliases": {
+      "word_ci": [
+        "Richard Teng"
+      ]
+    }
+  },
+  {
+    "id": "p:paolo-ardoino",
+    "type": "person",
+    "name": "Paolo Ardoino",
+    "meta": {
+      "x_handle": "paoloardoino"
+    },
+    "aliases": {
+      "word_ci": [
+        "Paolo Ardoino",
+        "Ardoino"
+      ]
+    }
+  },
+  {
+    "id": "p:jeremy-allaire",
+    "type": "person",
+    "name": "Jeremy Allaire",
+    "meta": {
+      "x_handle": "jallaire"
+    },
+    "aliases": {
+      "word_ci": [
+        "Jeremy Allaire",
+        "Allaire"
+      ]
+    }
+  },
+  {
+    "id": "p:charles-hoskinson",
+    "type": "person",
+    "name": "Charles Hoskinson",
+    "meta": {
+      "x_handle": "IOHK_Charles"
+    },
+    "aliases": {
+      "word_ci": [
+        "Charles Hoskinson",
+        "Hoskinson"
+      ]
+    }
+  },
+  {
+    "id": "p:brad-garlinghouse",
+    "type": "person",
+    "name": "Brad Garlinghouse",
+    "meta": {
+      "x_handle": "bgarlinghouse"
+    },
+    "aliases": {
+      "word_ci": [
+        "Brad Garlinghouse",
+        "Garlinghouse"
+      ]
+    }
+  },
+  {
+    "id": "p:jack-dorsey",
+    "type": "person",
+    "name": "Jack Dorsey",
+    "meta": {
+      "x_handle": "jack"
+    },
+    "aliases": {
+      "word_ci": [
+        "Jack Dorsey",
+        "Dorsey"
+      ]
+    }
+  },
+  {
+    "id": "p:sam-bankman-fried",
+    "type": "person",
+    "name": "Sam Bankman-Fried",
+    "meta": {
+      "x_handle": "SBF_FTX"
+    },
+    "aliases": {
+      "word_ci": [
+        "Sam Bankman-Fried",
+        "Bankman-Fried"
+      ],
+      "exact_cs": [
+        "SBF"
+      ]
+    }
+  },
+  {
+    "id": "p:do-kwon",
+    "type": "person",
+    "name": "Do Kwon",
+    "meta": {
+      "x_handle": "stablekwon"
+    },
+    "aliases": {
+      "word_ci": [
+        "Do Kwon"
+      ]
+    }
+  },
+  {
+    "id": "p:arthur-hayes",
+    "type": "person",
+    "name": "Arthur Hayes",
+    "meta": {
+      "x_handle": "CryptoHayes"
+    },
+    "aliases": {
+      "word_ci": [
+        "Arthur Hayes"
+      ]
+    }
+  },
+  {
+    "id": "p:tom-lee",
+    "type": "person",
+    "name": "Tom Lee",
+    "meta": {
+      "x_handle": "fundstrat"
+    },
+    "aliases": {
+      "word_ci": [
+        "Tom Lee"
+      ]
+    }
+  },
+  {
+    "id": "p:christine-lagarde",
+    "type": "person",
+    "name": "Christine Lagarde",
+    "meta": {
+      "x_handle": "Lagarde"
+    },
+    "aliases": {
+      "word_ci": [
+        "Christine Lagarde",
+        "Lagarde"
+      ]
+    }
+  },
+  {
+    "id": "p:cynthia-lummis",
+    "type": "person",
+    "name": "Cynthia Lummis",
+    "meta": {
+      "x_handle": "SenLummis"
+    },
+    "aliases": {
+      "word_ci": [
+        "Cynthia Lummis",
+        "Lummis"
+      ]
+    }
+  },
+  {
+    "id": "p:howard-lutnick",
+    "type": "person",
+    "name": "Howard Lutnick",
+    "meta": {
+      "x_handle": "howardlutnick"
+    },
+    "aliases": {
+      "word_ci": [
+        "Howard Lutnick",
+        "Lutnick"
+      ]
+    }
+  },
+  {
+    "id": "p:kevin-warsh",
+    "type": "person",
+    "name": "Kevin Warsh",
+    "meta": {},
+    "aliases": {
+      "word_ci": [
+        "Kevin Warsh",
+        "Warsh"
+      ]
+    }
+  },
+  {
+    "id": "p:kevin-hassett",
+    "type": "person",
+    "name": "Kevin Hassett",
+    "meta": {},
+    "aliases": {
+      "word_ci": [
+        "Kevin Hassett",
+        "Hassett"
+      ]
+    }
+  },
+  {
+    "id": "p:jd-vance",
+    "type": "person",
+    "name": "JD Vance",
+    "meta": {
+      "x_handle": "JDVance"
+    },
+    "aliases": {
+      "word_ci": [
+        "JD Vance",
+        "J.D. Vance"
+      ]
+    }
+  },
+  {
+    "id": "p:david-sacks",
+    "type": "person",
+    "name": "David Sacks",
+    "meta": {
+      "x_handle": "DavidSacks"
+    },
+    "aliases": {
+      "word_ci": [
+        "David Sacks"
+      ]
+    }
+  },
+  {
+    "id": "p:hayden-adams",
+    "type": "person",
+    "name": "Hayden Adams",
+    "meta": {
+      "x_handle": "haydenzadams"
+    },
+    "aliases": {
+      "word_ci": [
+        "Hayden Adams"
+      ]
+    }
+  },
+  {
+    "id": "o:sec",
+    "type": "org",
+    "name": "SEC",
+    "meta": {
+      "x_handle": "SECGov"
+    },
+    "aliases": {
+      "word_ci": [
+        "Securities and Exchange Commission"
+      ],
+      "exact_cs": [
+        "SEC"
+      ]
+    }
+  },
+  {
+    "id": "o:federal-reserve",
+    "type": "org",
+    "name": "Federal Reserve",
+    "meta": {
+      "x_handle": "federalreserve"
+    },
+    "aliases": {
+      "word_ci": [
+        "Federal Reserve",
+        "FOMC"
+      ],
+      "exact_cs": [
+        "Fed"
+      ]
+    }
+  },
+  {
+    "id": "o:blackrock",
+    "type": "org",
+    "name": "BlackRock",
+    "meta": {
+      "x_handle": "BlackRock"
+    },
+    "aliases": {
+      "word_ci": [
+        "BlackRock"
+      ]
+    }
+  },
+  {
+    "id": "o:strategy",
+    "type": "org",
+    "name": "Strategy",
+    "meta": {
+      "x_handle": "Strategy"
+    },
+    "aliases": {
+      "word_ci": [
+        "MicroStrategy"
+      ],
+      "exact_cs": [
+        "Strategy",
+        "MSTR"
+      ]
+    }
+  },
+  {
+    "id": "o:coinbase",
+    "type": "org",
+    "name": "Coinbase",
+    "meta": {
+      "x_handle": "coinbase"
+    },
+    "aliases": {
+      "word_ci": [
+        "Coinbase"
+      ],
+      "exact_cs": [
+        "COIN"
+      ]
+    }
+  },
+  {
+    "id": "o:binance",
+    "type": "org",
+    "name": "Binance",
+    "meta": {
+      "x_handle": "binance"
+    },
+    "aliases": {
+      "word_ci": [
+        "Binance"
+      ]
+    }
+  },
+  {
+    "id": "o:tether",
+    "type": "org",
+    "name": "Tether",
+    "meta": {
+      "x_handle": "Tether_to"
+    },
+    "aliases": {
+      "word_ci": [
+        "Tether"
+      ]
+    }
+  },
+  {
+    "id": "o:circle",
+    "type": "org",
+    "name": "Circle",
+    "meta": {
+      "x_handle": "circle"
+    },
+    "aliases": {
+      "exact_cs": [
+        "Circle",
+        "CRCL"
+      ]
+    }
+  },
+  {
+    "id": "o:solana-foundation",
+    "type": "org",
+    "name": "Solana Foundation",
+    "meta": {},
+    "aliases": {
+      "word_ci": [
+        "Solana Foundation"
+      ]
+    }
+  },
+  {
+    "id": "o:ethereum-foundation",
+    "type": "org",
+    "name": "Ethereum Foundation",
+    "meta": {},
+    "aliases": {
+      "word_ci": [
+        "Ethereum Foundation"
+      ]
+    }
+  },
+  {
+    "id": "o:cftc",
+    "type": "org",
+    "name": "CFTC",
+    "meta": {
+      "x_handle": "CFTC"
+    },
+    "aliases": {
+      "word_ci": [
+        "Commodity Futures Trading Commission"
+      ],
+      "exact_cs": [
+        "CFTC"
+      ]
+    }
+  },
+  {
+    "id": "o:us-treasury",
+    "type": "org",
+    "name": "US Treasury",
+    "meta": {
+      "x_handle": "USTreasury"
+    },
+    "aliases": {
+      "word_ci": [
+        "US Treasury",
+        "U.S. Treasury",
+        "Treasury Department"
+      ]
+    }
+  },
+  {
+    "id": "o:ripple",
+    "type": "org",
+    "name": "Ripple",
+    "meta": {
+      "x_handle": "Ripple"
+    },
+    "aliases": {
+      "word_ci": [
+        "Ripple"
+      ]
+    }
+  },
+  {
+    "id": "o:kraken",
+    "type": "org",
+    "name": "Kraken",
+    "meta": {
+      "x_handle": "krakenfx"
+    },
+    "aliases": {
+      "word_ci": [
+        "Kraken"
+      ]
+    }
+  },
+  {
+    "id": "o:robinhood",
+    "type": "org",
+    "name": "Robinhood",
+    "meta": {
+      "x_handle": "RobinhoodApp"
+    },
+    "aliases": {
+      "word_ci": [
+        "Robinhood"
+      ],
+      "exact_cs": [
+        "HOOD"
+      ]
+    }
+  },
+  {
+    "id": "o:okx",
+    "type": "org",
+    "name": "OKX",
+    "meta": {
+      "x_handle": "okx"
+    },
+    "aliases": {
+      "exact_cs": [
+        "OKX"
+      ]
+    }
+  },
+  {
+    "id": "o:bybit",
+    "type": "org",
+    "name": "Bybit",
+    "meta": {},
+    "aliases": {
+      "word_ci": [
+        "Bybit"
+      ]
+    }
+  },
+  {
+    "id": "o:grayscale",
+    "type": "org",
+    "name": "Grayscale",
+    "meta": {
+      "x_handle": "Grayscale"
+    },
+    "aliases": {
+      "word_ci": [
+        "Grayscale"
+      ]
+    }
+  },
+  {
+    "id": "o:fidelity",
+    "type": "org",
+    "name": "Fidelity",
+    "meta": {},
+    "aliases": {
+      "word_ci": [
+        "Fidelity Investments"
+      ],
+      "exact_cs": [
+        "Fidelity"
+      ]
+    }
+  },
+  {
+    "id": "o:ark-invest",
+    "type": "org",
+    "name": "Ark Invest",
+    "meta": {
+      "x_handle": "ARKInvest"
+    },
+    "aliases": {
+      "word_ci": [
+        "Ark Invest"
+      ]
+    }
+  },
+  {
+    "id": "o:polymarket",
+    "type": "org",
+    "name": "Polymarket",
+    "meta": {
+      "x_handle": "Polymarket"
+    },
+    "aliases": {
+      "word_ci": [
+        "Polymarket"
+      ]
+    }
+  },
+  {
+    "id": "o:kalshi",
+    "type": "org",
+    "name": "Kalshi",
+    "meta": {
+      "x_handle": "Kalshi"
+    },
+    "aliases": {
+      "word_ci": [
+        "Kalshi"
+      ]
+    }
+  },
+  {
+    "id": "o:ecb",
+    "type": "org",
+    "name": "European Central Bank",
+    "meta": {
+      "x_handle": "ecb"
+    },
+    "aliases": {
+      "word_ci": [
+        "European Central Bank"
+      ],
+      "exact_cs": [
+        "ECB"
+      ]
+    }
+  },
+  {
+    "id": "o:bank-of-japan",
+    "type": "org",
+    "name": "Bank of Japan",
+    "meta": {},
+    "aliases": {
+      "word_ci": [
+        "Bank of Japan"
+      ],
+      "exact_cs": [
+        "BOJ",
+        "BoJ"
+      ]
+    }
+  },
+  {
+    "id": "o:cme-group",
+    "type": "org",
+    "name": "CME Group",
+    "meta": {},
+    "aliases": {
+      "word_ci": [
+        "CME Group"
+      ],
+      "exact_cs": [
+        "CME"
+      ]
+    }
+  },
+  {
+    "id": "o:jpmorgan",
+    "type": "org",
+    "name": "JPMorgan",
+    "meta": {},
+    "aliases": {
+      "word_ci": [
+        "JPMorgan",
+        "JP Morgan",
+        "J.P. Morgan"
+      ]
+    }
+  },
+  {
+    "id": "o:doj",
+    "type": "org",
+    "name": "US Department of Justice",
+    "meta": {},
+    "aliases": {
+      "word_ci": [
+        "Department of Justice",
+        "Justice Department"
+      ],
+      "exact_cs": [
+        "DOJ"
+      ]
+    }
+  },
+  {
+    "id": "o:white-house",
+    "type": "org",
+    "name": "White House",
+    "meta": {},
+    "aliases": {
+      "word_ci": [
+        "White House"
+      ]
+    }
+  },
+  {
+    "id": "o:metaplanet",
+    "type": "org",
+    "name": "Metaplanet",
+    "meta": {},
+    "aliases": {
+      "word_ci": [
+        "Metaplanet"
+      ]
+    }
+  },
+  {
+    "id": "o:bitmine",
+    "type": "org",
+    "name": "BitMine",
+    "meta": {},
+    "aliases": {
+      "word_ci": [
+        "BitMine"
+      ],
+      "exact_cs": [
+        "BMNR"
+      ]
+    }
+  },
+  {
+    "id": "o:trump-media",
+    "type": "org",
+    "name": "Trump Media",
+    "meta": {},
+    "aliases": {
+      "word_ci": [
+        "Trump Media"
+      ],
+      "exact_cs": [
+        "DJT"
+      ]
+    }
+  }
+]
