@@ -2,11 +2,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makePool } from '../src/db/pool.ts';
 import { migrate } from '../src/db/migrate.ts';
-import { closedWindows, windowStreams } from '../src/poll.ts';
+import { closedWindows, turnLines, windowStreams } from '../src/poll.ts';
 import { buildMatcher } from '../src/triage.ts';
 import { pullStreams, type RemoteSegment, type RemoteSession, type Speech } from '../src/speech.ts';
 
-const seg = (id: string, t0: number, text = id) => ({ id, t0, t1: t0 + 20, text });
+const seg = (id: string, t0: number, text = id, speaker: string | null = null) => ({ id, t0, t1: t0 + 20, text, speaker });
 
 test('a window closes only once the stream clock passes its end', () => {
   const pending = [seg('a', 0), seg('b', 30), seg('c', 60), seg('d', 95), seg('e', 120)];
@@ -15,6 +15,14 @@ test('a window closes only once the stream clock passes its end', () => {
     [[0, 80, ['a', 'b', 'c']]],
   );
   assert.deepEqual(closedWindows(pending, 89, false), []);
+});
+
+test('a window body is one line per speaker turn, timed from the window start', () => {
+  const segments = [seg('a', 100, 'Rates are on hold.', 'S1'), seg('b', 104.9, 'For now.', 'S1'),
+    seg('c', 112, 'Is that priced?', 'S2'), seg('d', 175, 'Fully.', 'S1')];
+  assert.equal(turnLines({ t0: 100, t1: 195, segments }),
+    '[00:00 S1] Rates are on hold. For now.\n[00:12 S2] Is that priced?\n[01:15 S1] Fully.');
+  assert.equal(turnLines({ t0: 0, t1: 40, segments: [seg('a', 0, 'One.'), seg('b', 20, 'Two.')] }), '[00:00] One. Two.');
 });
 
 test('a finished session flushes its open window', () => {
@@ -36,8 +44,9 @@ test('windowing a live session twice creates each window item once', async () =>
       `insert into stream_sessions (source_id, video_id, started_at, status) values ('bloomberg-live', 'vid', '2026-12-04T14:00:00Z', 'live') returning id`,
     )).rows[0].id;
     await db.query(
-      `insert into stream_segments (session_id, t0, t1, text) values
-       ($1, 0, 20, 'Bitcoin is up'), ($1, 20, 50, 'three percent today.'), ($1, 95.5, 120, 'Rates are on hold.'), ($1, 186, 200, 'Next.')`,
+      `insert into stream_segments (session_id, t0, t1, text, speaker) values
+       ($1, 0, 20, 'Bitcoin is up', 'S1'), ($1, 20, 50, 'three percent today.', 'S1'), ($1, 61, 70, 'Says who?', 'S2'),
+       ($1, 95.5, 120, 'Rates are on hold.', null), ($1, 186, 200, 'Next.', null)`,
       [session],
     );
     const match = buildMatcher([{ entity_id: 'cg:bitcoin', alias: 'Bitcoin', mode: 'word_ci' }]);
@@ -50,9 +59,9 @@ test('windowing a live session twice creates each window item once', async () =>
        from items i left join item_mentions m on m.item_id = i.id group by i.id order by i.published_at`,
     )).rows;
     assert.deepEqual(items, [
-      { title: 'Bloomberg Live 14:00-14:00 UTC', body: 'Bitcoin is up three percent today.', url: 'https://www.youtube.com/watch?v=vid&t=0',
+      { title: 'Bloomberg Live 14:00-14:01 UTC', body: '[00:00 S1] Bitcoin is up three percent today.\n[01:01 S2] Says who?', url: 'https://www.youtube.com/watch?v=vid&t=0',
         published_at: new Date('2026-12-04T14:00:00Z'), triage: 'in', mentions: ['cg:bitcoin'] },
-      { title: 'Bloomberg Live 14:01-14:02 UTC', body: 'Rates are on hold.', url: 'https://www.youtube.com/watch?v=vid&t=95',
+      { title: 'Bloomberg Live 14:01-14:02 UTC', body: '[00:00] Rates are on hold.', url: 'https://www.youtube.com/watch?v=vid&t=95',
         published_at: new Date('2026-12-04T14:01:35.500Z'), triage: 'out', mentions: null },
     ]);
     const pending = (await db.query('select text from stream_segments where not windowed')).rows;

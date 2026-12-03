@@ -34,7 +34,7 @@ export async function ingest(db: Db, sourceId: string, items: FeedItem[], match:
   return { fetched: items.length, inserted, triagedIn };
 }
 
-export type Segment = { id: string; t0: number; t1: number; text: string };
+export type Segment = { id: string; t0: number; t1: number; text: string; speaker: string | null };
 export type Window = { t0: number; t1: number; segments: Segment[] };
 
 // A window closes only once the stream clock has passed its end, so a window is never cut while its
@@ -56,6 +56,18 @@ export function closedWindows(pending: Segment[], clock: number, final: boolean,
 type Session = { id: string; source_id: string; video_id: string; started_at: Date; final: boolean; clock: number };
 
 const hhmm = (d: Date) => d.toISOString().slice(11, 16);
+const mmss = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+// One line per speaker turn, timed from the window start: `[01:05 S2] text`. Without diarization every
+// segment has a null speaker, so the window is one `[00:00] text` line.
+export function turnLines(w: Window): string {
+  const lines: string[] = [];
+  w.segments.forEach((g, i) => {
+    if (i > 0 && g.speaker === w.segments[i - 1].speaker) lines[lines.length - 1] += ` ${g.text}`;
+    else lines.push(`[${mmss(g.t0 - w.t0)}${g.speaker ? ` ${g.speaker}` : ''}] ${g.text}`);
+  });
+  return lines.join('\n');
+}
 
 function windowItem(s: Pick<Session, 'source_id' | 'video_id' | 'started_at'>, w: Window): { id: string; item: FeedItem } {
   const wall = (t: number) => new Date(s.started_at.getTime() + t * 1000);
@@ -65,7 +77,7 @@ function windowItem(s: Pick<Session, 'source_id' | 'video_id' | 'started_at'>, w
     item: {
       url: `https://www.youtube.com/watch?v=${s.video_id}&t=${Math.floor(w.t0)}`,
       title: `${name} ${hhmm(wall(w.t0))}-${hhmm(wall(w.t1))} UTC`,
-      body: w.segments.map((g) => g.text).join(' '),
+      body: turnLines(w),
       published_at: wall(w.t0),
     },
   };
@@ -81,7 +93,7 @@ export async function windowStreams(db: Db, match: Matcher) {
   )).rows;
   for (const s of sessions) {
     const pending: Segment[] = (await db.query(
-      'select id, t0, t1, text from stream_segments where session_id = $1 and not windowed order by t0, id',
+      'select id, t0, t1, text, speaker from stream_segments where session_id = $1 and not windowed order by t0, seq, id',
       [s.id],
     )).rows;
     let inserted = 0;

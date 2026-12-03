@@ -18,6 +18,12 @@ test('an HTML entity in the body still matches', () => {
   assert.equal(isGrounded('Bitcoin & Ether ETFs saw outflows', 'Title', 'Bitcoin &amp; Ether ETFs saw outflows.'), true);
 });
 
+test('a quote inside one speaker turn is grounded, one across the turn prefix is not', () => {
+  const body = '[00:00 S1] Bitcoin is up three percent today.\n[00:12 S2] That is the ETF flows, really.';
+  assert.equal(isGrounded('That is the ETF flows, really.', 'Bloomberg Live 14:00-14:01 UTC', body), true);
+  assert.equal(isGrounded('three percent today. That is the ETF flows', 'Bloomberg Live 14:00-14:01 UTC', body), false);
+});
+
 test('an empty quote is not grounded', () => {
   assert.equal(isGrounded('  ', 'Title', 'Body'), false);
 });
@@ -116,6 +122,33 @@ test('extract stores ok, unverified and duplicate signals with their entities', 
     ]);
 
     assert.equal((await extractOnce(db, { run, version: 'v1' })).calls, 0);
+  } finally {
+    await db.end();
+  }
+});
+
+test('a stream signal keeps its turn quote and stores no speaker', async () => {
+  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://theo@localhost:5432/fiber_test');
+  try {
+    await migrate(db);
+    await db.query('truncate stream_segments, stream_sessions, labels, signal_entities, signals, llm_calls, item_mentions, items, entity_aliases, entities, sources cascade');
+    await db.query(`insert into sources values ('bloomberg-live', 'stream', 'https://www.youtube.com/watch?v=vid', 2)`);
+    await db.query(`insert into entities (id, type, name) values ('cg:bitcoin', 'asset', 'Bitcoin'), ('p:michael-saylor', 'person', 'Michael Saylor')`);
+    await db.query(
+      `insert into items (id, source_id, url, title, body, triage) values ('s', 'bloomberg-live', 'https://www.youtube.com/watch?v=vid&t=0',
+       'Bloomberg Live 14:00-14:01 UTC', '[00:00 S1] Michael Saylor joins us.\n[00:04 S2] We bought more bitcoin this week.', 'in')`,
+    );
+    await db.query(`insert into item_mentions values ('s', 'cg:bitcoin', 'bitcoin'), ('s', 'p:michael-saylor', 'Michael Saylor')`);
+    const meta = { model: 'fake', duration_ms: 100, usage: null, cost_usd: null, error: null };
+    const run = async (): Promise<ClaudeResult> => ({ output: { signals: [signal({
+      quote: 'We bought more bitcoin this week.',
+      statement: 'Strategy bought more bitcoin this week.',
+      entities: [{ id: 'cg:bitcoin', role: 'subject' }],
+      speaker: 'p:michael-saylor',
+    })] }, meta });
+
+    await extractOnce(db, { run, version: 'v1' });
+    assert.deepEqual((await db.query('select status, speaker_entity_id from signals')).rows, [{ status: 'ok', speaker_entity_id: null }]);
   } finally {
     await db.end();
   }

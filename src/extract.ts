@@ -83,7 +83,9 @@ export async function extractItem(db: Db, item: Item, prompt: Prompt, run: RunCl
           `insert into signals (item_id, call_id, statement, kind, polarity, specific, novel, major, speaker_entity_id,
                                 quote, quote_verified, status)
            values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) returning id`,
-          [item.id, callId, s.statement, s.kind, s.polarity, s.specific, s.novel, s.major, s.speaker, s.quote, verified, status],
+          [item.id, callId, s.statement, s.kind, s.polarity, s.specific, s.novel, s.major,
+           // A stream's voices are S1, S2...; naming them is not done yet, so the model's guess is not stored.
+           item.source_kind === 'stream' ? null : s.speaker, s.quote, verified, status],
         )).rows[0].id;
         await client.query(
           `insert into signal_entities (signal_id, entity_id, role) select $1, * from unnest($2::text[], $3::text[])`,
