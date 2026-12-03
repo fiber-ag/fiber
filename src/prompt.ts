@@ -1,0 +1,87 @@
+import { readdir, readFile } from 'node:fs/promises';
+
+export const KINDS = ['announcement', 'metric', 'roadmap', 'opinion', 'fact'] as const;
+export const POLARITIES = ['bullish', 'bearish', 'neutral', 'none'] as const;
+export const ROLES = ['subject', 'mentioned'] as const;
+
+export type Candidate = { id: string; name: string; type: 'asset' | 'person' | 'org' };
+export type ExtractInput = { source_id: string; title: string; body: string; candidates: Candidate[] };
+export type Extracted = {
+  quote: string;
+  statement: string;
+  entities: { id: string; role: (typeof ROLES)[number] }[];
+  speaker: string | null;
+  kind: (typeof KINDS)[number];
+  polarity: (typeof POLARITIES)[number];
+  specific: boolean;
+  novel: boolean;
+  major: boolean;
+};
+
+const DIR = new URL('../prompts/extract/', import.meta.url);
+
+export async function loadPrompt(version?: string): Promise<{ version: string; body: string }> {
+  const versions = (await readdir(DIR))
+    .map((f) => /^v(\d+)\.md$/.exec(f)?.[1])
+    .filter((n) => n !== undefined)
+    .map(Number)
+    .sort((a, b) => a - b)
+    .map((n) => `v${n}`);
+  const chosen = version ?? versions.at(-1);
+  if (!chosen || !versions.includes(chosen)) throw new Error(`no prompt ${chosen ?? ''} in prompts/extract (have ${versions.join(', ')})`);
+  return { version: chosen, body: await readFile(new URL(`${chosen}.md`, DIR), 'utf8') };
+}
+
+// Entity ids are enums of this item's candidates, so the model cannot name an entity triage did not find.
+export function buildSchema(candidateIds: string[]) {
+  const id = { type: 'string', enum: candidateIds };
+  return {
+    type: 'object',
+    additionalProperties: false,
+    required: ['signals'],
+    properties: {
+      signals: {
+        type: 'array',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['quote', 'statement', 'entities', 'speaker', 'kind', 'polarity', 'specific', 'novel', 'major'],
+          properties: {
+            quote: { type: 'string', minLength: 1 },
+            statement: { type: 'string', maxLength: 199 },
+            entities: {
+              type: 'array',
+              minItems: 1,
+              items: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['id', 'role'],
+                properties: { id, role: { type: 'string', enum: ROLES } },
+              },
+            },
+            speaker: { anyOf: [id, { type: 'null' }] },
+            kind: { type: 'string', enum: KINDS },
+            polarity: { type: 'string', enum: POLARITIES },
+            specific: { type: 'boolean' },
+            novel: { type: 'boolean' },
+            major: { type: 'boolean' },
+          },
+        },
+      },
+    },
+  };
+}
+
+export function userMessage(item: ExtractInput, known: string[]): string {
+  return [
+    `Source: ${item.source_id}`,
+    `Title: ${item.title}`,
+    `Body: ${item.body}`,
+    '',
+    'Candidate entities:',
+    ...item.candidates.map((c) => `- ${c.id} | ${c.name} | ${c.type}`),
+    '',
+    'Already known (last 7 days):',
+    ...(known.length ? known.map((s) => `- ${s}`) : ['- none']),
+  ].join('\n');
+}
