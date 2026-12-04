@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { parseFilter } from "./filters.ts";
+import { filterParams, parseFilter } from "./filters.ts";
 import { KIND_LABEL, entityHref, formatClock, idType, initials, mergeTurns, speakerFromQuote, streamSpeaker, streamStart, withStart } from "./format.ts";
 
 test("mergeTurns joins consecutive segments from the same speaker", () => {
@@ -43,23 +43,23 @@ test("mergeTurns names turns and joins two labels named as the same person", () 
 test("streamSpeaker shows the transcript name with its role, else the registry person, else the label", () => {
   const kramer = { name: "Moritz Kramer", role: "Chief Economist at LBBW", entityId: null };
   assert.deepEqual(streamSpeaker("Bloomberg Live", "S11", kramer, null), {
-    name: "Moritz Kramer", detail: "Chief Economist at LBBW", avatar: "MK", entityId: null,
+    name: "Moritz Kramer", detail: "Chief Economist at LBBW", avatar: "MK", entityId: null, said: true, role: "Chief Economist at LBBW",
   });
   assert.deepEqual(streamSpeaker("Bloomberg Live", "S4", { name: "Stephen", role: null, entityId: null }, null), {
-    name: "Stephen", detail: "Bloomberg Live · S4", avatar: "ST", entityId: null,
+    name: "Stephen", detail: "Bloomberg Live · S4", avatar: "ST", entityId: null, said: true, role: null,
   });
   assert.deepEqual(
     streamSpeaker("Bloomberg Live", "S2", { name: "Michael Saylor", role: null, entityId: "p:michael-saylor" }, { id: "p:michael-saylor", name: "Michael Saylor" }),
-    { name: "Michael Saylor", detail: "Bloomberg Live · S2", avatar: "MS", entityId: "p:michael-saylor" },
+    { name: "Michael Saylor", detail: "Bloomberg Live · S2", avatar: "MS", entityId: "p:michael-saylor", said: true, role: null },
   );
   assert.deepEqual(streamSpeaker("Bloomberg Live", "S2", null, { id: "p:michael-saylor", name: "Michael Saylor" }), {
-    name: "Michael Saylor", detail: "Bloomberg Live · S2", avatar: "MS", entityId: "p:michael-saylor",
+    name: "Michael Saylor", detail: "Bloomberg Live · S2", avatar: "MS", entityId: "p:michael-saylor", said: true, role: null,
   });
   assert.deepEqual(streamSpeaker("Bloomberg Live", "S2", null, null), {
-    name: "Bloomberg Live · S2", detail: "Live stream", avatar: "S2", entityId: null,
+    name: "Bloomberg Live · S2", detail: "Live stream", avatar: "S2", entityId: null, said: false, role: null,
   });
   assert.deepEqual(streamSpeaker("Bloomberg Live", null, null, null), {
-    name: "Bloomberg Live", detail: "Live stream", avatar: "BL", entityId: null,
+    name: "Bloomberg Live", detail: "Live stream", avatar: "BL", entityId: null, said: false, role: null,
   });
 });
 
@@ -122,8 +122,18 @@ test("entity links encode the colon in ids and route by type", () => {
 });
 
 test("parseFilter maps URL params to a filter and drops unknown values", () => {
-  assert.deepEqual(parseFilter(new URLSearchParams("kind=metric&major=1&source=live")), { kind: "metric", major: true, source: "stream" });
-  assert.deepEqual(parseFilter({ kind: "bogus", major: "yes", source: "news" }), { kind: null, major: false, source: "rss" });
+  assert.deepEqual(parseFilter(new URLSearchParams("kind=metric&major=1&source=macro&all=1&unlabelled=1&q=%20bitcoin%20")), {
+    kind: "metric", major: true, source: "macro", all: true, unlabelled: true, q: "bitcoin",
+  });
+  assert.deepEqual(parseFilter({ kind: "bogus", major: "yes", source: "news", all: "true", q: "  " }), {
+    kind: null, major: false, source: "crypto", all: false, unlabelled: false, q: null,
+  });
+});
+
+test("filterParams writes back what parseFilter reads", () => {
+  const f = parseFilter(new URLSearchParams("q=etf&kind=fact&source=treasury&all=1"));
+  assert.equal(filterParams(f).toString(), "q=etf&kind=fact&source=treasury&all=1");
+  assert.deepEqual(parseFilter(filterParams(f)), f);
 });
 
 test("registry id prefixes map to entity types", () => {

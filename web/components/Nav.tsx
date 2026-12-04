@@ -8,6 +8,7 @@ const LINKS = [
   { href: "/companies", label: "Companies" },
   { href: "/treasuries", label: "Treasuries" },
   { href: "/people", label: "People" },
+  { href: "/status", label: "Status" },
 ];
 
 export function Nav() {

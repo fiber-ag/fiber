@@ -205,3 +205,35 @@ test('a stream item is extracted with named turns and its signal takes the label
     await db.end();
   }
 });
+
+test('v6 asks for attribution and stores it; an item v5 already extracted is not redone', async () => {
+  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://theo@localhost:5432/fiber_test');
+  try {
+    await migrate(db);
+    await db.query('truncate labels, signal_entities, signals, llm_calls, item_mentions, items, entity_aliases, entities, sources cascade');
+    await db.query(`insert into sources values ('cd', 'rss', 'https://example.com/cd', 1)`);
+    await db.query(`insert into entities (id, type, name) values ('cg:bitcoin', 'asset', 'Bitcoin')`);
+    await db.query(
+      `insert into items (id, source_id, url, title, body, triage, ingested_at) values
+       ('a', 'cd', 'https://example.com/a', 'Bitcoin slips', 'Bitcoin fell 5% on Monday.', 'in', '2026-12-01T00:00:00Z'),
+       ('b', 'cd', 'https://example.com/b', 'Ether jumps', 'Bitcoin rose 4% on Tuesday.', 'in', '2026-12-01T00:01:00Z')`,
+    );
+    await db.query(`insert into item_mentions values ('a', 'cg:bitcoin', 'Bitcoin'), ('b', 'cg:bitcoin', 'Bitcoin')`);
+    const meta = { model: 'fake', duration_ms: 100, usage: null, cost_usd: null, error: null };
+    const run = async (req: ClaudeRequest): Promise<ClaudeResult> => {
+      const asks = 'attribution' in (req.schema as any).properties.signals.items.properties;
+      const quote = req.user.includes('fell') ? 'Bitcoin fell 5% on Monday.' : 'Bitcoin rose 4% on Tuesday.';
+      const s = signal({ quote, statement: quote, entities: [{ id: 'cg:bitcoin', role: 'subject' }] });
+      return { output: { signals: [asks ? { ...s, attribution: 'reported' } : s] }, meta };
+    };
+
+    await extractOnce(db, { run, version: 'v5', limit: 1 });
+    assert.equal((await extractOnce(db, { run, version: 'v6' })).calls, 1);
+    assert.deepEqual(
+      (await db.query(`select s.item_id, c.prompt_version, s.attribution from signals s join llm_calls c on c.id = s.call_id order by s.id`)).rows,
+      [{ item_id: 'a', prompt_version: 'v5', attribution: null }, { item_id: 'b', prompt_version: 'v6', attribution: 'reported' }],
+    );
+  } finally {
+    await db.end();
+  }
+});

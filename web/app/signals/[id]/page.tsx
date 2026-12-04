@@ -19,7 +19,7 @@ export default async function SignalPage({ params }: { params: Promise<{ id: str
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
       <div className="min-w-0 space-y-6">
-        <SignalCard signal={s} />
+        <SignalCard signal={s} detailed />
 
         <section className="rounded-xl border border-line bg-surface p-5">
           <h2 className="text-[13px] font-semibold uppercase tracking-wider text-ink-faint">

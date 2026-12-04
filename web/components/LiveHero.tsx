@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Evidence } from "./Evidence";
 import { formatClock } from "@/lib/format";
+import { minutesAgo } from "@/lib/live";
 import type { StreamSnapshot } from "@/lib/types";
 
 const POLL_MS = 5000;
@@ -14,18 +16,30 @@ function tail(text: string): string {
   return `…${cut.slice(cut.indexOf(" ") + 1)}`;
 }
 
-function StatusBadge({ status }: { status: StreamSnapshot["session"]["status"] }) {
-  if (status === "live") {
+/** Live only while the transcript keeps arriving (see lib/live.ts); a live session gone quiet is Reconnecting. */
+export function StatusBadge({ session }: { session: Pick<StreamSnapshot["session"], "state" | "lastSegmentAt"> }) {
+  if (session.state === "live") {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-sunk px-2.5 py-0.5 text-[13px] font-semibold text-live">
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-sunk px-2.5 py-0.5 text-[13px] font-semibold text-live" data-live-state="live">
         <LiveDot />
         Live
       </span>
     );
   }
+  if (session.state === "reconnecting") {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-sunk px-2.5 py-0.5 text-[13px] font-semibold text-warn" data-live-state="reconnecting">
+        <span className="size-2 rounded-full bg-warn" />
+        Reconnecting
+        <span className="font-normal text-ink-faint" suppressHydrationWarning>
+          {session.lastSegmentAt ? `· last update ${minutesAgo(session.lastSegmentAt, Date.now())}` : "· no transcript yet"}
+        </span>
+      </span>
+    );
+  }
   return (
-    <span className="rounded-full bg-sunk px-2.5 py-0.5 text-[13px] font-semibold text-ink-soft">
-      {status === "starting" ? "Starting" : "Ended"}
+    <span className="rounded-full bg-sunk px-2.5 py-0.5 text-[13px] font-semibold text-ink-soft" data-live-state={session.state}>
+      {session.state === "starting" ? "Starting" : "Ended"}
     </span>
   );
 }
@@ -59,7 +73,7 @@ export function LiveHero({ initial }: { initial: StreamSnapshot[] }) {
   }, []);
 
   // A broadcast that ends drops out of the list; fall back to the newest one still on air.
-  const { session, turns } = streams.find((s) => s.session.id === picked) ?? streams[0];
+  const { session, turns, voices } = streams.find((s) => s.session.id === picked) ?? streams[0];
   const watch = `https://www.youtube.com/watch?v=${session.videoId}`;
 
   return (
@@ -79,7 +93,8 @@ export function LiveHero({ initial }: { initial: StreamSnapshot[] }) {
                   on ? "border-accent bg-accent-chip text-accent" : "border-line bg-surface text-ink-soft hover:text-ink"
                 }`}
               >
-                {s.session.status === "live" && <LiveDot />}
+                {s.session.state === "live" && <LiveDot />}
+                {s.session.state === "reconnecting" && <span className="size-2 rounded-full bg-warn" aria-label="reconnecting" />}
                 {s.session.sourceName}
               </button>
             );
@@ -90,7 +105,7 @@ export function LiveHero({ initial }: { initial: StreamSnapshot[] }) {
       <div className="flex min-w-0 flex-col">
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-xl font-semibold tracking-tight">{session.sourceName}</h1>
-          <StatusBadge status={session.status} />
+          <StatusBadge session={session} />
         </div>
         {session.startedAt && (
           <p className="mt-1 text-[13px] text-ink-faint" suppressHydrationWarning>
@@ -102,7 +117,7 @@ export function LiveHero({ initial }: { initial: StreamSnapshot[] }) {
         <ol className="mt-4 flex-1 space-y-3">
           {turns.length === 0 && <li className="text-ink-soft">Waiting for the first words…</li>}
           {turns.map((t) => (
-            <li key={`${t.t0}-${t.speaker}`} className="flex gap-3">
+            <li key={`${t.t0}-${t.speaker}`} className="relative flex gap-3">
               <div className="flex w-12 shrink-0 flex-col items-start gap-1">
                 {!t.name && (
                   <span className="rounded-md bg-sunk px-1.5 py-px text-[12px] font-semibold text-ink-soft">{t.speaker ?? "—"}</span>
@@ -111,9 +126,10 @@ export function LiveHero({ initial }: { initial: StreamSnapshot[] }) {
               </div>
               <div className="min-w-0">
                 {t.name && (
-                  <p className="text-[13px] font-semibold text-ink">
+                  <p className="flex items-center gap-1.5 text-[13px] font-semibold text-ink">
                     {t.name}
-                    <span className="ml-1.5 text-[11px] font-normal text-ink-faint">{t.speaker}</span>
+                    <span className="text-[11px] font-normal text-ink-faint">{t.speaker}</span>
+                    {t.speaker && voices[t.speaker] && <Evidence evidence={voices[t.speaker].evidence} role={voices[t.speaker].role} />}
                   </p>
                 )}
                 <p className="text-[14px] leading-relaxed text-ink-soft">{tail(t.text)}</p>

@@ -73,12 +73,13 @@ type SignalRow = {
   source_id: string;
   at: Date;
   speaker: string | null;
+  attribution: 'primary' | 'reported' | null;
   entities: { name: string; type: 'asset' | 'person' | 'org' }[];
 };
 
 const SIGNAL_SQL = `
   select s.id, s.status, s.kind, s.polarity, s.major, s.statement, i.source_id,
-         coalesce(i.published_at, i.ingested_at) as at, coalesce(ss.name, sp.name, s.speaker_label) as speaker,
+         coalesce(i.published_at, i.ingested_at) as at, coalesce(ss.name, sp.name, s.speaker_label) as speaker, s.attribution,
          (select json_agg(json_build_object('name', e.name, 'type', e.type) order by se.role desc, e.name)
           from signal_entities se join entities e on e.id = se.entity_id where se.signal_id = s.id) as entities
   from signals s
@@ -93,7 +94,7 @@ const ARROW = { bullish: `${C.green}▲${C.reset}`, bearish: `${C.red}▼${C.res
 function signalLine(r: SignalRow): string {
   const head = `${r.at.toTimeString().slice(0, 5)} ${r.source_id.padEnd(14)} ${r.kind.padEnd(12)}`;
   const names = (r.entities ?? []).map((e) => e.name).join(', ');
-  const speaker = r.speaker ? `  said by ${r.speaker}` : '';
+  const speaker = r.speaker ? `  ${r.attribution === 'reported' ? 'reported' : 'said'} by ${r.speaker}` : '';
   if (r.status !== 'ok') return `${C.dim}${head} ${r.status.toUpperCase().padEnd(5)} ${r.statement}  [${names}]${speaker}${C.reset}`;
   const major = r.major ? `${C.major}MAJOR${C.reset}` : '     ';
   const colored = (r.entities ?? []).map((e) => `${C[e.type]}${e.name}${C.reset}`).join(', ');

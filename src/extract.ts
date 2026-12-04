@@ -5,7 +5,7 @@ import { classifyOnce } from './classify.ts';
 import { GATE_VERSION, gateItem } from './gate.ts';
 import { runClaude, type ClaudeMeta, type RunClaude } from './llm.ts';
 import { BATCH_SIZE, BATCH_VERSION, batchMessage, buildBatchSchema, routeBatch } from './batch.ts';
-import { buildSchema, EXTRACT_VERSION, loadPrompt, userMessage, type ExtractInput, type Extracted } from './prompt.ts';
+import { EXTRACT_VERSION, keepCandidates, loadPrompt, schemaFor, SUCCEEDS, userMessage, type ExtractInput, type Extracted } from './prompt.ts';
 import { decodeEntities } from './rss.ts';
 import { nameSpeakers, relabel, sessionSpeakers, speakerFromQuote, type Speaker } from './speakers.ts';
 
@@ -55,7 +55,7 @@ export function judge(s: Extracted, item: { title: string; body: string }, known
 // Novelty and duplicates are judged within one prompt version: a new version re-extracts every item
 // and must not count the previous version's signals as already known. The batch prompt is the same
 // extraction in another shape, so its signals count alongside the single-item prompt's.
-const family = (version: string) => [version, BATCH_VERSION];
+const family = (version: string) => [version, BATCH_VERSION, ...(SUCCEEDS[version] ?? [])];
 
 async function knownSignals(db: Db, version: string, entityIds: string[]): Promise<Known[]> {
   return (await db.query(
@@ -81,8 +81,9 @@ export async function extractItem(
   const known = await knownSignals(db, prompt.version, ids);
   const body = relabel(item.body, new Map(speakers.map((s) => [s.label, s])));
   const input = userMessage({ ...item, body }, known.map((k) => k.statement));
-  const { output, meta } = await run({ system: prompt.body, schema: buildSchema(ids), user: input, thinking });
-  const signals = (output as { signals?: Extracted[] } | null)?.signals;
+  const { output, meta } = await run({ system: prompt.body, schema: schemaFor(prompt.version, ids), user: input, thinking });
+  const raw = (output as { signals?: Extracted[] } | null)?.signals;
+  const signals = Array.isArray(raw) ? keepCandidates(raw, ids) : raw;
   let error = meta.error ?? (output !== null && !Array.isArray(signals) ? 'structured_output has no signals array' : null);
 
   const [statuses, stored] = await store(db, [{ item, signals: error ? [] : signals! }], { version: prompt.version, input, output, meta, error }, known, speakers);
@@ -122,9 +123,10 @@ async function store(
           const speaker = item.source_kind === 'stream' ? (speakers.find((v) => v.label === label)?.entity_id ?? null) : s.speaker;
           const signalId = (await client.query(
             `insert into signals (item_id, call_id, statement, kind, polarity, specific, novel, major, speaker_entity_id,
-                                  quote, quote_verified, status, speaker_label)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) returning id`,
-            [item.id, callIds[n], s.statement, s.kind, s.polarity, s.specific, s.novel, s.major, speaker, s.quote, verified, status, label],
+                                  quote, quote_verified, status, speaker_label, attribution)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) returning id`,
+            [item.id, callIds[n], s.statement, s.kind, s.polarity, s.specific, s.novel, s.major, speaker, s.quote, verified, status, label,
+             s.attribution ?? null],
           )).rows[0].id;
           await client.query(
             `insert into signal_entities (signal_id, entity_id, role) select $1, * from unnest($2::text[], $3::text[])`,
