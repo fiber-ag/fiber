@@ -13,8 +13,45 @@ The Mac pulls, so a dropped tunnel or a sleeping Mac loses nothing: the next pol
 
 ## Assumptions
 
-- The host runs Linux on x86_64 with an NVIDIA GPU and a driver for CUDA 12 (535 or newer).
-- This code has run on macOS with `--device cpu` only. The GPU path, the Docker image and the systemd unit have not run on a GPU host yet.
+- The host runs Linux on x86_64 with an NVIDIA GPU and a driver for CUDA 12 (535 or newer). A Windows PC runs it inside WSL2; see [Windows host](#windows-host-wsl2).
+- This code has run on macOS with `--device cpu` only. The GPU path, the Docker image, the systemd unit and the WSL2 setup have not run on a GPU host yet.
+
+## Windows host (WSL2)
+
+Run the service in WSL2 Ubuntu, not native Windows. Every step below this section then applies unchanged inside Ubuntu, and the GPU comes from the Windows driver. Native Windows would need a CUDA torch index and cuDNN DLLs on `PATH`, because PyPI's Windows torch wheels are CPU-only.
+
+In an admin PowerShell on the Windows PC:
+
+```powershell
+wsl --install -d Ubuntu-24.04      # reboot if asked, then create the Ubuntu user
+```
+
+Install or update the normal NVIDIA Windows driver. Do not install a Linux driver inside Ubuntu. Inside Ubuntu, `nvidia-smi` must list the GPU.
+
+Turn on systemd so the unit below works. Inside Ubuntu:
+
+```sh
+printf '[boot]\nsystemd=true\n' | sudo tee /etc/wsl.conf
+```
+
+Then run `wsl --shutdown` in PowerShell and open Ubuntu again.
+
+Put Ubuntu on Tailscale. That reaches it through campus NAT, and Tailscale SSH replaces sshd and keys:
+
+```sh
+curl -fsSL https://tailscale.com/install.sh | sh
+sudo tailscale up --ssh --hostname fiber-speech
+```
+
+The Mac (also on Tailscale) then uses `fiber-speech` as the host name in the `rsync` and `ssh` commands below.
+
+WSL stops its VM when no Windows process uses it, which also stops systemd services. To keep it up, create a Task Scheduler task on the PC:
+
+- Trigger: at startup.
+- Run whether the user is logged on or not.
+- Action: `wsl.exe`, arguments `-d Ubuntu-24.04 --exec sleep infinity`.
+
+Also set Windows power settings so the PC never sleeps.
 
 ## Hugging Face token
 
