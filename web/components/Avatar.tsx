@@ -24,6 +24,10 @@ export function Avatar({ name, image, fallback, person = true, className = "size
       width={80}
       height={80}
       onError={() => setFailed(true)}
+      // An image that failed before hydration never fires onError; check once it is in the DOM.
+      ref={(img) => {
+        if (img?.complete && img.naturalWidth === 0) setFailed(true);
+      }}
       className={`shrink-0 ${shape} ${person ? "bg-sunk object-cover" : "bg-white object-contain p-1"} ${className}`}
     />
   );

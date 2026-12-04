@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Avatar } from "./Avatar";
+import { Roles } from "./Roles";
 import { ENTITY_TYPE_LABEL, entityHref, formatAgo } from "@/lib/format";
 import type { EntitySummary } from "@/lib/types";
 
@@ -11,7 +12,7 @@ export function EntityCard({ entity: e }: { entity: EntitySummary }) {
         <Avatar name={e.name} image={e.image} person={person} />
         <div className="min-w-0 flex-1">
           <div className="truncate text-[15px] font-semibold group-hover:text-accent">{e.name}</div>
-          <div className="line-clamp-2 text-[13px] text-ink-soft">{e.headline ?? ENTITY_TYPE_LABEL[e.type]}</div>
+          <Roles roles={e.roles.slice(0, 2)} fallback={e.headline ?? ENTITY_TYPE_LABEL[e.type]} className="mt-1 line-clamp-2 text-[12px]" />
         </div>
         <time dateTime={e.lastAt} className="shrink-0 text-[13px] text-ink-faint" suppressHydrationWarning>
           {formatAgo(e.lastAt, Date.now())}

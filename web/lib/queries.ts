@@ -9,7 +9,7 @@ import { sourceGroup, type SourceGroup } from "./sources.ts";
 import { getSignalMarkets } from "./markets.ts";
 import { getSignalMoves } from "./signal-moves.ts";
 import type { MarketTally } from "@/components/MarketTags";
-import type { Attribution, EntityDetail, EntityRef, EntitySummary, EntityType, Profile, SignalDetail, SignalView, SourceKind, Status, StreamSnapshot, Voice } from "./types.ts";
+import type { Attribution, EntityDetail, EntityRef, EntitySummary, EntityType, Profile, Role, SignalDetail, SignalView, SourceKind, Status, StreamSnapshot, Voice } from "./types.ts";
 
 export const PAGE_SIZE = 50;
 
@@ -67,7 +67,7 @@ const SIGNAL_COLUMNS = `
   sp.id as speaker_id, sp.name as speaker_name, sp.type as speaker_type,
   v.speaker_label, ss.name as voice_name, ss.role as voice_role, ss.entity_id as voice_entity_id, ss.evidence as voice_evidence,
   coalesce((
-    select json_agg(json_build_object('id', e.id, 'name', e.name, 'type', e.type, 'role', se.role, 'image', p.image_url, 'headline', p.headline) order by se.role desc, e.name)
+    select json_agg(json_build_object('id', e.id, 'name', e.name, 'type', e.type, 'role', se.role, 'image', p.image_url, 'headline', p.headline, 'roles', coalesce(p.roles, '[]')) order by se.role desc, e.name)
     from signal_entities se join entities e on e.id = se.entity_id left join entity_profiles p on p.entity_id = e.id
     where se.signal_id = v.id
   ), '[]') as entities,
@@ -312,6 +312,7 @@ export async function listEntities(types: EntityType[]): Promise<EntitySummary[]
     latest_said: boolean;
     image_url: string | null;
     headline: string | null;
+    roles: Role[] | null;
   }>(
     `with ${VISIBLE},
      hits as (
@@ -326,7 +327,7 @@ export async function listEntities(types: EntityType[]): Promise<EntitySummary[]
        max(h.at) as last_at,
        (array_agg(h.statement order by h.said desc, h.at desc, h.id desc))[1] as latest,
        bool_or(h.said) as latest_said,
-       p.image_url, p.headline
+       p.image_url, p.headline, p.roles
      from hits h join entities e on e.id = h.entity_id
      left join entity_profiles p on p.entity_id = e.id and p.source <> 'none'
      where e.type = any($1::text[])
@@ -346,10 +347,11 @@ export async function listEntities(types: EntityType[]): Promise<EntitySummary[]
     latestSaid: r.latest_said,
     image: r.image_url,
     headline: r.headline,
+    roles: r.roles ?? [],
   }));
 }
 
-type ProfileRow = { source: Profile["source"]; headline: string | null; summary: string | null; image_url: string | null; url: string | null; website: string | null };
+type ProfileRow = { source: Profile["source"]; headline: string | null; summary: string | null; image_url: string | null; url: string | null; website: string | null; roles: Role[] };
 
 export async function getEntity(id: string): Promise<EntityDetail | null> {
   const { rows } = await pool.query<{ id: string; name: string; type: EntityType; meta: { x_handle?: string }; aliases: number; profile: ProfileRow | null }>(
@@ -368,7 +370,7 @@ export async function getEntity(id: string): Promise<EntityDetail | null> {
     type: r.type,
     aliases: r.aliases,
     xHandle: r.meta?.x_handle ?? null,
-    profile: p && { source: p.source, headline: p.headline, summary: p.summary, image: p.image_url, url: p.url, website: p.website },
+    profile: p && { source: p.source, headline: p.headline, summary: p.summary, image: p.image_url, url: p.url, website: p.website, roles: p.roles },
   };
 }
 

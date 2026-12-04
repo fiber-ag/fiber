@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Avatar } from "@/components/Avatar";
+import { Roles } from "@/components/Roles";
 import { SignalCard } from "@/components/SignalCard";
 import { ENTITY_TYPE_LABEL, entityHref } from "@/lib/format";
 import { getSignal } from "@/lib/queries";
@@ -71,7 +72,7 @@ export default async function SignalPage({ params }: { params: Promise<{ id: str
             <Avatar name={e.name} image={e.image} person={e.type === "person"} />
             <div className="min-w-0">
               <div className="truncate text-[15px] font-semibold">{e.name}</div>
-              <div className="line-clamp-2 text-[13px] text-ink-soft">{e.headline ?? ENTITY_TYPE_LABEL[e.type]}</div>
+              <Roles roles={e.roles.slice(0, 2)} fallback={e.headline ?? ENTITY_TYPE_LABEL[e.type]} className="mt-0.5 line-clamp-2 text-[12px]" />
               <div className="text-[12px] text-ink-faint">{e.role === "subject" ? "Subject" : "Mentioned"}</div>
             </div>
           </Link>
