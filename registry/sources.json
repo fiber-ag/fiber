@@ -4,5 +4,27 @@
   { "id": "decrypt", "kind": "rss", "url": "https://decrypt.co/feed", "tier": 2 },
   { "id": "cointelegraph", "kind": "rss", "url": "https://cointelegraph.com/rss", "tier": 2 },
   { "id": "goldman-sachs-yt", "kind": "rss", "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCyz6-taovlaOkPsPtK4KNEg", "tier": 2 },
-  { "id": "bloomberg-live", "kind": "stream", "url": "https://www.youtube.com/watch?v=QB5BNdBFujE", "tier": 2 }
+  { "id": "bloomberg-live", "kind": "stream", "url": "https://www.youtube.com/watch?v=QB5BNdBFujE", "tier": 2 },
+
+  { "id": "bloomberg-markets", "kind": "rss", "url": "https://feeds.bloomberg.com/markets/news.rss", "tier": 1 },
+  { "id": "bloomberg-economics", "kind": "rss", "url": "https://feeds.bloomberg.com/economics/news.rss", "tier": 1 },
+  { "id": "wsj-markets", "kind": "rss", "url": "https://feeds.content.dowjones.io/public/rss/RSSMarketsMain", "tier": 1 },
+  { "id": "marketwatch", "kind": "rss", "url": "https://feeds.content.dowjones.io/public/rss/mw_topstories", "tier": 2 },
+  { "id": "nikkei-asia", "kind": "rss", "url": "https://asia.nikkei.com/rss/feed/nar", "tier": 1 },
+
+  { "id": "businesswire", "kind": "rss", "url": "https://feed.businesswire.com/rss/home/?rss=G1QFDERJXkJeEFtRWA==", "tier": 2 },
+  { "id": "prnewswire", "kind": "rss", "url": "https://www.prnewswire.com/rss/news-releases-list.rss", "tier": 2 },
+
+  { "id": "sec-8k", "kind": "rss", "url": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=8-K&owner=include&count=100&output=atom", "tier": 1 },
+  { "id": "sec-form4", "kind": "rss", "url": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=4&owner=only&count=100&output=atom", "tier": 1 },
+  { "id": "sec-press", "kind": "rss", "url": "https://www.sec.gov/news/pressreleases.rss", "tier": 1 },
+  { "id": "esma", "kind": "rss", "url": "https://www.esma.europa.eu/rss.xml", "tier": 2 },
+
+  { "id": "fed-press", "kind": "rss", "url": "https://www.federalreserve.gov/feeds/press_all.xml", "tier": 1 },
+  { "id": "fed-speeches", "kind": "rss", "url": "https://www.federalreserve.gov/feeds/speeches.xml", "tier": 1 },
+  { "id": "ecb-press", "kind": "rss", "url": "https://www.ecb.europa.eu/rss/press.html", "tier": 1 },
+  { "id": "boj", "kind": "rss", "url": "https://www.boj.or.jp/en/rss/whatsnew.xml", "tier": 1 },
+  { "id": "boe", "kind": "rss", "url": "https://www.bankofengland.co.uk/rss/news", "tier": 1 },
+  { "id": "bls", "kind": "rss", "url": "https://www.bls.gov/feed/bls_latest.rss", "tier": 1 },
+  { "id": "bea", "kind": "rss", "url": "https://apps.bea.gov/rss/rss.xml", "tier": 1 }
 ]
