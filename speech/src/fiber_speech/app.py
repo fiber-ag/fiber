@@ -87,7 +87,7 @@ def main() -> None:
     ap.add_argument("--diarize-window-s", type=float, default=60.0)
     ap.add_argument("--chunk-s", type=float, default=30.0)
     ap.add_argument("--db", default="speech.sqlite")
-    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--host", default=os.environ.get("SPEECH_HOST", "127.0.0.1"))
     ap.add_argument("--port", type=int, default=8100)
     args = ap.parse_args()
     token = os.environ.get("SPEECH_TOKEN")

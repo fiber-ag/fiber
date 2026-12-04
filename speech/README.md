@@ -9,7 +9,7 @@ GPU host:  yt-dlp -> ffmpeg 16 kHz mono -> faster-whisper large-v3 (word timesta
 Mac:       fiber poll -> GET /sessions/{id}/segments?after=<last seq> -> Postgres stream_segments
 ```
 
-The Mac pulls, so a dropped tunnel or a sleeping Mac loses nothing: the next poll resumes from its cursor.
+The Mac pulls, so a dropped connection or a sleeping Mac loses nothing: the next poll resumes from its cursor.
 
 ## Assumptions
 
@@ -36,14 +36,19 @@ printf '[boot]\nsystemd=true\n' | sudo tee /etc/wsl.conf
 
 Then run `wsl --shutdown` in PowerShell and open Ubuntu again.
 
-Put Ubuntu on Tailscale. That reaches it through campus NAT, and Tailscale SSH replaces sshd and keys:
+For the Mac to reach the service on the campus network, WSL must share the PC's network address. Windows 11 22H2 or newer. Create `%UserProfile%\.wslconfig` on Windows:
 
-```sh
-curl -fsSL https://tailscale.com/install.sh | sh
-sudo tailscale up --ssh --hostname fiber-speech
+```ini
+[wsl2]
+networkingMode=mirrored
 ```
 
-The Mac (also on Tailscale) then uses `fiber-speech` as the host name in the `rsync` and `ssh` commands below.
+Then open port 8100 in both Windows firewalls, in an admin PowerShell, and run `wsl --shutdown`:
+
+```powershell
+New-NetFirewallRule -DisplayName fiber-speech -Direction Inbound -Protocol TCP -LocalPort 8100 -Action Allow
+New-NetFirewallHyperVRule -Name fiber-speech -DisplayName fiber-speech -Direction Inbound -VMCreatorId '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}' -Protocol TCP -LocalPorts 8100
+```
 
 WSL stops its VM when no Windows process uses it, which also stops systemd services. To keep it up, create a Task Scheduler task on the PC:
 
@@ -64,10 +69,10 @@ Without the token, run with `--no-diarize`. Segments then have `speaker: null`.
 
 ## Install with uv
 
-Copy this directory from the Mac:
+Clone the repo on the GPU host:
 
 ```sh
-rsync -a --exclude .venv --exclude 'speech.sqlite*' speech/ user@campus-pc:fiber-speech/
+git clone https://github.com/talax0n/fiber ~/fiber && ln -s ~/fiber/speech ~/fiber-speech
 ```
 
 On the GPU host:
@@ -107,7 +112,7 @@ deploy/run.sh
 | `--diarize-window-s` | `60` | audio each diarization run sees |
 | `--chunk-s` | `30` | audio per ASR call |
 | `--db` | `speech.sqlite` | sessions and segments |
-| `--host` | `127.0.0.1` | a Tailscale address to skip the SSH tunnel |
+| `--host` | `$SPEECH_HOST` or `127.0.0.1` | `0.0.0.0` to serve the campus network |
 | `--port` | `8100` | |
 
 The service refuses to start without `SPEECH_TOKEN`. Every endpoint except `GET /health` needs `Authorization: Bearer $SPEECH_TOKEN`.
@@ -137,13 +142,13 @@ The image needs the NVIDIA Container Toolkit. Models and the SQLite file live in
 
 ## Reach it from the Mac
 
-Open an SSH tunnel and leave it running:
+The Mac and the PC are on the same campus network. Add `SPEECH_HOST=0.0.0.0` to `~/.config/fiber-speech.env` so the service listens on the network, not only on localhost. Find the PC's address with `ipconfig` in PowerShell (IPv4 Address of the active adapter), and set it in fiber's `.env` on the Mac:
 
-```sh
-ssh -N -L 8100:127.0.0.1:8100 user@campus-pc
+```
+SPEECH_URL=http://<pc ip>:8100
 ```
 
-fiber then uses the default `SPEECH_URL=http://127.0.0.1:8100`. With Tailscale, start the service with `--host <tailscale ip>` and set `SPEECH_URL=http://<tailscale ip>:8100` instead.
+Campus DHCP can change that address; update `SPEECH_URL` when it does. The connection is plain HTTP, so the bearer token crosses the campus network unencrypted, and anyone on that network can reach `/health`. Every other endpoint needs the token.
 
 ## Verify
 

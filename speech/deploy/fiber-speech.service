@@ -2,7 +2,7 @@
 #   mkdir -p ~/.config/systemd/user && cp deploy/fiber-speech.service ~/.config/systemd/user/
 #   systemctl --user daemon-reload && systemctl --user enable --now fiber-speech
 #   loginctl enable-linger "$USER"   # keep it running after you log out
-# ~/.config/fiber-speech.env (chmod 600) holds SPEECH_TOKEN=... and HF_TOKEN=...
+# ~/.config/fiber-speech.env (chmod 600) holds SPEECH_TOKEN=..., HF_TOKEN=... and optionally SPEECH_HOST=0.0.0.0
 [Unit]
 Description=fiber speech: live YouTube transcripts with speaker labels
 After=network-online.target
