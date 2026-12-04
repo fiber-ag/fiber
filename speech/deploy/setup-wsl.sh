@@ -21,13 +21,17 @@ if [ "$(ps -p 1 -o comm=)" != systemd ]; then
 fi
 
 step "Installing system packages"
-sudo apt-get update
-sudo apt-get -o DPkg::Lock::Timeout=900 install -y ffmpeg unzip git curl software-properties-common
-if ! command -v python3.12 >/dev/null; then
-  sudo add-apt-repository -y ppa:deadsnakes/ppa
+if command -v ffmpeg unzip git curl >/dev/null && dpkg -s python3.12-venv >/dev/null 2>&1; then
+  echo "already installed"
+else
   sudo apt-get update
+  sudo apt-get -o DPkg::Lock::Timeout=900 install -y ffmpeg unzip git curl software-properties-common
+  if ! command -v python3.12 >/dev/null; then
+    sudo add-apt-repository -y ppa:deadsnakes/ppa
+    sudo apt-get update
+  fi
+  sudo apt-get -o DPkg::Lock::Timeout=900 install -y python3.12 python3.12-venv
 fi
-sudo apt-get -o DPkg::Lock::Timeout=900 install -y python3.12 python3.12-venv
 [ -x "$HOME/.deno/bin/deno" ] || curl -fsSL https://deno.land/install.sh | sh -s -- -y
 
 step "Linking ~/fiber-speech -> $SPEECH_DIR"
