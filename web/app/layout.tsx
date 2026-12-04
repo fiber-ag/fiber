@@ -1,8 +1,11 @@
 import type { Metadata } from "next";
 import { Schibsted_Grotesk } from "next/font/google";
 import Link from "next/link";
+import { connection } from "next/server";
+import { LabelCount } from "@/components/LabelCount";
 import { Nav } from "@/components/Nav";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { labelCount } from "@/lib/queries";
 import "./globals.css";
 
 const font = Schibsted_Grotesk({ subsets: ["latin"], variable: "--font-schibsted" });
@@ -15,7 +18,10 @@ export const metadata: Metadata = {
 // Runs before paint so a stored theme never flashes the other one.
 const themeScript = `try{var t=localStorage.getItem("theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}`;
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  // The label counter is read per request, never baked into a prerendered page.
+  await connection();
+  const labelled = await labelCount();
   return (
     <html lang="en" className={font.variable} suppressHydrationWarning>
       <head>
@@ -28,7 +34,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               Fiber
             </Link>
             <Nav />
-            <div className="ml-auto">
+            <div className="ml-auto flex items-center gap-3">
+              <LabelCount initial={labelled} />
               <ThemeToggle />
             </div>
           </div>

@@ -1,8 +1,13 @@
+import type { Label } from "./labels.ts";
+import type { LiveState } from "./live.ts";
+
 export const KINDS = ["announcement", "metric", "roadmap", "opinion", "fact"] as const;
 export type Kind = (typeof KINDS)[number];
 export type Polarity = "bullish" | "bearish" | "neutral" | "none";
 export type EntityType = "asset" | "person" | "org";
 export type SourceKind = "rss" | "stream" | "coingecko" | "treasury";
+export type Status = "ok" | "unverified" | "duplicate";
+export type Attribution = "primary" | "reported";
 
 export type EntityRef = { id: string; name: string; type: EntityType; role: "subject" | "mentioned"; image: string | null; headline: string | null };
 
@@ -28,17 +33,46 @@ export type SignalView = {
   url: string;
   title: string;
   source: { id: string; kind: SourceKind; name: string };
-  speaker: { name: string; detail: string; avatar: string; image: string | null; entityId: string | null };
+  /** `said` is false when the name line falls back to the subject or the source because nobody is named.
+   *  `evidence` is the transcript line a stream voice was named from. */
+  speaker: {
+    name: string;
+    detail: string;
+    avatar: string;
+    image: string | null;
+    entityId: string | null;
+    said: boolean;
+    role: string | null;
+    evidence: string | null;
+  };
   entities: EntityRef[];
   watch: { href: string; clock: string } | null;
+  status: Status;
+  attribution: Attribution | null;
+  label: Label | null;
+  /** Other outlets whose item on this story was folded into this one (items.story_of). */
+  alsoReportedBy: { name: string; url: string }[];
 };
+
+export type Voice = { name: string; role: string | null; evidence: string };
 
 export type Segment = { speaker: string | null; t0: number; text: string };
 export type Turn = { speaker: string | null; name: string | null; t0: number; text: string };
 
 export type StreamSnapshot = {
-  session: { id: string; sourceId: string; sourceName: string; videoId: string; status: "starting" | "live" | "stopped" | "error"; startedAt: string | null };
+  session: {
+    id: string;
+    sourceId: string;
+    sourceName: string;
+    videoId: string;
+    status: "starting" | "live" | "stopped" | "error";
+    startedAt: string | null;
+    lastSegmentAt: string | null;
+    state: LiveState;
+  };
   turns: Turn[];
+  /** Named voices of the session by diarization label. */
+  voices: Record<string, Voice>;
 };
 
 export type EntitySummary = {

@@ -105,7 +105,7 @@ export function mergeTurns(segments: Segment[], names: Record<string, string> = 
   return turns;
 }
 
-type Speaker = Omit<SignalView["speaker"], "image">;
+type Speaker = Omit<SignalView["speaker"], "image" | "evidence">;
 
 /** The card name line of a stream signal: the voice's name from the transcript, else the registry speaker, else its label. */
 export function streamSpeaker(
@@ -115,9 +115,11 @@ export function streamSpeaker(
   entity: { id: string; name: string } | null,
 ): Speaker {
   const where = label ? `${source} · ${label}` : source;
-  if (named) return { name: named.name, detail: named.role ?? where, avatar: initials(named.name), entityId: named.entityId ?? entity?.id ?? null };
-  if (entity) return { name: entity.name, detail: where, avatar: initials(entity.name), entityId: entity.id };
-  return { name: where, detail: "Live stream", avatar: label ?? initials(source), entityId: null };
+  if (named) {
+    return { name: named.name, detail: named.role ?? where, avatar: initials(named.name), entityId: named.entityId ?? entity?.id ?? null, said: true, role: named.role };
+  }
+  if (entity) return { name: entity.name, detail: where, avatar: initials(entity.name), entityId: entity.id, said: true, role: null };
+  return { name: where, detail: "Live stream", avatar: label ?? initials(source), entityId: null, said: false, role: null };
 }
 
 const normalize = (s: string) =>
