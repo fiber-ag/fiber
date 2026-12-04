@@ -116,7 +116,7 @@ export async function extractItem(db: Db, item: Item, prompt: Prompt, run: RunCl
   return { statuses, meta: { ...meta, error } };
 }
 
-async function pendingItems(db: Db, version: string, limit: number | null): Promise<Item[]> {
+async function pendingItems(db: Db, version: string, limit: number | null, source: string | null): Promise<Item[]> {
   return (await db.query(
     `select i.id, i.source_id, src.kind as source_kind, i.title, i.body, i.stream_session_id,
             json_agg(json_build_object('id', e.id, 'name', e.name, 'type', e.type) order by e.id) as candidates
@@ -126,10 +126,11 @@ async function pendingItems(db: Db, version: string, limit: number | null): Prom
      join entities e on e.id = m.entity_id
      where i.triage = 'in'
        and not exists (select 1 from llm_calls c where c.item_id = i.id and c.step = 'extract' and c.prompt_version = $1)
+       and ($3::text is null or i.source_id = $3)
      group by i.id, src.kind
      order by i.ingested_at, i.id
      limit $2`,
-    [version, limit],
+    [version, limit, source],
   )).rows;
 }
 
@@ -162,10 +163,10 @@ export type Summary = {
 
 export async function extractOnce(
   db: Db,
-  { limit = null, run = runClaude, version }: { limit?: number | null; run?: RunClaude; version?: string } = {},
+  { limit = null, run = runClaude, version, source = null }: { limit?: number | null; run?: RunClaude; version?: string; source?: string | null } = {},
 ): Promise<Summary> {
   const prompt = await loadPrompt(version);
-  const items = await pendingItems(db, prompt.version, limit);
+  const items = await pendingItems(db, prompt.version, limit, source);
   const sum: Summary = { version: prompt.version, calls: 0, errors: 0, statuses: { ok: 0, unverified: 0, duplicate: 0 }, duration_ms: 0, usage: {} };
   for (const [n, item] of items.entries()) {
     const speakers = item.stream_session_id ? await streamSpeakers(db, item, run) : [];

@@ -278,7 +278,8 @@ try {
     case 'extract': {
       const limit = flag(args, '--limit') ? Number(flag(args, '--limit')) : null;
       const version = flag(args, '--prompt');
-      if (args.includes('--once')) report(await extractOnce(db, { limit, version }));
+      const source = flag(args, '--source') ?? null;
+      if (args.includes('--once')) report(await extractOnce(db, { limit, version, source }));
       else await extractForever(db, { limit, version });
       break;
     }
@@ -307,7 +308,7 @@ try {
       break;
     }
     default:
-      console.log('usage: fiber <migrate | seed | poll [--once] | extract [--once] [--limit N] [--prompt vN] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | speakers [SESSION] [--name] | speakers backfill | stream <start URL | stop ID | status>>');
+      console.log('usage: fiber <migrate | seed | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | speakers [SESSION] [--name] | speakers backfill | stream <start URL | stop ID | status>>');
       process.exitCode = cmd ? 1 : 0;
   }
 } finally {
