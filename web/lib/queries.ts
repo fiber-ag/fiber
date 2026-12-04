@@ -2,7 +2,7 @@ import "server-only";
 import { pool } from "./db.ts";
 import type { Filter } from "./filters.ts";
 import { formatClock, initials, mergeTurns, sourceName, speakerFromQuote, streamSpeaker, streamStart, withStart, ENTITY_TYPE_LABEL } from "./format.ts";
-import type { EntityDetail, EntityRef, EntitySummary, EntityType, SignalView, StreamSnapshot } from "./types.ts";
+import type { EntityDetail, EntityRef, EntitySummary, EntityType, Profile, SignalDetail, SignalView, StreamSnapshot } from "./types.ts";
 
 export const PAGE_SIZE = 50;
 
@@ -29,10 +29,14 @@ const SIGNAL_COLUMNS = `
   sp.id as speaker_id, sp.name as speaker_name, sp.type as speaker_type,
   v.speaker_label, ss.name as voice_name, ss.role as voice_role, ss.entity_id as voice_entity_id,
   coalesce((
-    select json_agg(json_build_object('id', e.id, 'name', e.name, 'type', e.type, 'role', se.role) order by se.role desc, e.name)
-    from signal_entities se join entities e on e.id = se.entity_id
+    select json_agg(json_build_object('id', e.id, 'name', e.name, 'type', e.type, 'role', se.role, 'image', p.image_url, 'headline', p.headline) order by se.role desc, e.name)
+    from signal_entities se join entities e on e.id = se.entity_id left join entity_profiles p on p.entity_id = e.id
     where se.signal_id = v.id
-  ), '[]') as entities
+  ), '[]') as entities,
+  coalesce((
+    select json_object_agg(p.entity_id, p.image_url) from entity_profiles p
+    where p.image_url is not null and p.entity_id in (sp.id, ss.entity_id)
+  ), '{}') as speaker_images
 from visible v
 join items i on i.id = v.item_id
 join sources src on src.id = i.source_id
@@ -70,12 +74,13 @@ type SignalRow = {
   voice_role: string | null;
   voice_entity_id: string | null;
   entities: EntityRef[];
+  speaker_images: Record<string, string>;
 };
 
 function toView(r: SignalRow): SignalView {
   const id = Number(r.id);
   const source = { id: r.source_id, kind: r.source_kind, name: sourceName(r.source_id) };
-  let speaker: SignalView["speaker"];
+  let speaker: Omit<SignalView["speaker"], "image">;
   let watch: SignalView["watch"] = null;
 
   if (r.source_kind === "stream") {
@@ -102,6 +107,10 @@ function toView(r: SignalRow): SignalView {
       : { name: source.name, detail: "News", avatar: initials(source.name), entityId: null };
   }
 
+  const image = speaker.entityId
+    ? (r.speaker_images[speaker.entityId] ?? r.entities.find((e) => e.id === speaker.entityId)?.image ?? null)
+    : null;
+
   return {
     id,
     cursor: `${r.at_key}|${id}`,
@@ -114,7 +123,7 @@ function toView(r: SignalRow): SignalView {
     url: r.url,
     title: r.title,
     source,
-    speaker,
+    speaker: { ...speaker, image },
     entities: r.entities,
     watch,
   };
@@ -212,6 +221,8 @@ export async function listEntities(types: EntityType[]): Promise<EntitySummary[]
     last_at: Date;
     latest: string;
     latest_said: boolean;
+    image_url: string | null;
+    headline: string | null;
   }>(
     `with ${VISIBLE},
      hits as (
@@ -225,10 +236,12 @@ export async function listEntities(types: EntityType[]): Promise<EntitySummary[]
        count(distinct h.id) filter (where not h.said)::int as about,
        max(h.at) as last_at,
        (array_agg(h.statement order by h.said desc, h.at desc, h.id desc))[1] as latest,
-       bool_or(h.said) as latest_said
+       bool_or(h.said) as latest_said,
+       p.image_url, p.headline
      from hits h join entities e on e.id = h.entity_id
+     left join entity_profiles p on p.entity_id = e.id and p.source <> 'none'
      where e.type = any($1::text[])
-     group by e.id
+     group by e.id, p.entity_id
      order by last_at desc, e.name`,
     [types],
   );
@@ -242,16 +255,65 @@ export async function listEntities(types: EntityType[]): Promise<EntitySummary[]
     lastAt: r.last_at.toISOString(),
     latest: r.latest,
     latestSaid: r.latest_said,
+    image: r.image_url,
+    headline: r.headline,
   }));
 }
 
+type ProfileRow = { source: Profile["source"]; headline: string | null; summary: string | null; image_url: string | null; url: string | null; website: string | null };
+
 export async function getEntity(id: string): Promise<EntityDetail | null> {
-  const { rows } = await pool.query<{ id: string; name: string; type: EntityType; meta: { x_handle?: string }; aliases: number }>(
-    `select id, name, type, meta, (select count(*) from entity_aliases a where a.entity_id = e.id)::int as aliases
+  const { rows } = await pool.query<{ id: string; name: string; type: EntityType; meta: { x_handle?: string }; aliases: number; profile: ProfileRow | null }>(
+    `select e.id, e.name, e.type, e.meta,
+       (select count(*) from entity_aliases a where a.entity_id = e.id)::int as aliases,
+       (select row_to_json(p) from entity_profiles p where p.entity_id = e.id and p.source <> 'none') as profile
      from entities e where id = $1`,
     [id],
   );
   const r = rows[0];
   if (!r) return null;
-  return { id: r.id, name: r.name, type: r.type, aliases: r.aliases, xHandle: r.meta?.x_handle ?? null };
+  const p = r.profile;
+  return {
+    id: r.id,
+    name: r.name,
+    type: r.type,
+    aliases: r.aliases,
+    xHandle: r.meta?.x_handle ?? null,
+    profile: p && { source: p.source, headline: p.headline, summary: p.summary, image: p.image_url, url: p.url, website: p.website },
+  };
+}
+
+/** A claim, its article, and the other visible claims from the same article. */
+export async function getSignal(id: number): Promise<SignalDetail | null> {
+  const { rows } = await pool.query<SignalRow & { item_id: string }>(
+    `with ${VISIBLE} select v.item_id, ${SIGNAL_COLUMNS} where v.id = $1`,
+    [id],
+  );
+  const r = rows[0];
+  if (!r) return null;
+  const [item, siblings] = await Promise.all([
+    pool.query<{ published_at: Date | null; ingested_at: Date; body: string }>(
+      `select published_at, ingested_at, body from items where id = $1`,
+      [r.item_id],
+    ),
+    pool.query<SignalRow>(
+      `with ${VISIBLE} select ${SIGNAL_COLUMNS} where v.item_id = $1 and v.id <> $2 order by v.major desc, v.id`,
+      [r.item_id, id],
+    ),
+  ]);
+  const signal = toView(r);
+  const it = item.rows[0];
+  return {
+    signal,
+    article: {
+      title: r.title,
+      url: r.url,
+      source: signal.source,
+      publishedAt: it.published_at?.toISOString() ?? null,
+      ingestedAt: it.ingested_at.toISOString(),
+      // Stream bodies are whole transcripts and treasury bodies repeat the quote; only article text reads as an excerpt.
+      excerpt: signal.source.kind === "rss" && it.body ? it.body : null,
+    },
+    siblings: siblings.rows.map(toView),
+  };
 }

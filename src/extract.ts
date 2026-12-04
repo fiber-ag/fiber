@@ -1,5 +1,6 @@
 import type { Db } from './db/pool.ts';
 import { earlierStories, sameStory } from './dedup.ts';
+import { enrich } from './enrich.ts';
 import { GATE_VERSION, gateItem } from './gate.ts';
 import { runClaude, type ClaudeMeta, type RunClaude } from './llm.ts';
 import { BATCH_SIZE, BATCH_VERSION, batchMessage, buildBatchSchema, routeBatch } from './batch.ts';
@@ -307,6 +308,8 @@ export async function extractOnce(
 export async function extractForever(db: Db, opts: { limit?: number | null; version?: string }) {
   for (;;) {
     await extractOnce(db, opts);
+    // Profiles for entities that just got their first claim; a lookup failure must not stop extraction.
+    await enrich(db).catch((err) => console.error(`enrich: ${(err as Error).message}`));
     await new Promise((r) => setTimeout(r, 30_000));
   }
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseFilter } from "./filters.ts";
-import { KIND_LABEL, entityHref, formatClock, initials, mergeTurns, speakerFromQuote, streamSpeaker, streamStart, withStart } from "./format.ts";
+import { KIND_LABEL, entityHref, formatClock, idType, initials, mergeTurns, speakerFromQuote, streamSpeaker, streamStart, withStart } from "./format.ts";
 
 test("mergeTurns joins consecutive segments from the same speaker", () => {
   const turns = mergeTurns([
@@ -124,4 +124,8 @@ test("entity links encode the colon in ids and route by type", () => {
 test("parseFilter maps URL params to a filter and drops unknown values", () => {
   assert.deepEqual(parseFilter(new URLSearchParams("kind=metric&major=1&source=live")), { kind: "metric", major: true, source: "stream" });
   assert.deepEqual(parseFilter({ kind: "bogus", major: "yes", source: "news" }), { kind: null, major: false, source: "rss" });
+});
+
+test("registry id prefixes map to entity types", () => {
+  assert.deepEqual(["p:elon-musk", "o:strategy", "cg:bitcoin"].map(idType), ["person", "org", "asset"]);
 });

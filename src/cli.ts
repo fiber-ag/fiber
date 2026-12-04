@@ -7,6 +7,7 @@ import { loadPrompt } from './prompt.ts';
 import { pct, score } from './score.ts';
 import { startStream, stopStream, streamStatus } from './speech.ts';
 import { evalCommand } from './eval.ts';
+import { enrich } from './enrich.ts';
 import { backfillSpeakerLabels, nameSpeakers, sessionSpeakers } from './speakers.ts';
 
 const C: Record<string, string> = {
@@ -258,7 +259,9 @@ async function cost(db: Db, hours: number) {
   const rows = (await db.query(
     `select step, model, count(*)::int as calls, count(error)::int as errors,
             coalesce(sum((usage->>'cost_usd')::float8), 0) as cost,
-            coalesce(sum((usage->>'input_tokens')::int + (usage->>'cache_read_input_tokens')::int + (usage->>'cache_creation_input_tokens')::int), 0)::int as input,
+            coalesce(sum((usage->>'input_tokens')::int), 0)::int as fresh,
+            coalesce(sum((usage->>'cache_creation_input_tokens')::int), 0)::int as cache_write,
+            coalesce(sum((usage->>'cache_read_input_tokens')::int), 0)::int as cache_read,
             coalesce(sum((usage->>'output_tokens')::int), 0)::int as output
      from llm_calls where created_at > now() - make_interval(hours => $1) group by 1, 2 order by 1, 2`,
     [hours],
@@ -275,9 +278,12 @@ async function cost(db: Db, hours: number) {
   )).rows;
   const total = rows.reduce((a, r) => a + r.cost, 0);
   console.log(`${C.bold}llm cost, last ${hours} h${C.reset}`);
-  console.log('  step      model                 calls  errors       cost   input tok  output tok');
+  // Cache reads bill at a tenth of fresh input and cache writes at 1.25x, so they are shown apart.
+  const cols = ['fresh', 'cache_write', 'cache_read', 'output'] as const;
+  console.log(`  step      model                 calls  errors       cost  ${['fresh in', 'cache write', 'cache read', 'output'].map((h) => h.padStart(11)).join(' ')}  per call in/out`);
   for (const r of rows) {
-    console.log(`  ${r.step.padEnd(9)} ${r.model.padEnd(21)} ${String(r.calls).padStart(5)}  ${String(r.errors).padStart(6)}  $${r.cost.toFixed(3).padStart(8)}  ${String(r.input).padStart(10)}  ${String(r.output).padStart(10)}`);
+    const perCall = `${Math.round((r.fresh + r.cache_write + r.cache_read) / r.calls)}/${Math.round(r.output / r.calls)}`;
+    console.log(`  ${r.step.padEnd(9)} ${r.model.padEnd(21)} ${String(r.calls).padStart(5)}  ${String(r.errors).padStart(6)}  $${r.cost.toFixed(3).padStart(8)}  ${cols.map((c) => String(r[c]).padStart(11)).join(' ')}  ${perCall}`);
   }
   console.log(`  total     ${''.padEnd(21)} ${String(rows.reduce((a, r) => a + r.calls, 0)).padStart(5)}          $${total.toFixed(3).padStart(8)}`);
   console.log(`  ${x.triaged_in} items triaged in, ${x.repeats} repeat stories skipped, gate ${x.gate_yes} yes / ${x.gate_no} no`);
@@ -301,6 +307,14 @@ try {
     case 'seed': {
       const n = await seed(db);
       console.log(`registry: ${n.entities} entities, ${n.aliases} aliases`);
+      break;
+    }
+    case 'enrich': {
+      const ids = args.filter((a) => !a.startsWith('--'));
+      const r = await enrich(db, { all: args.includes('--all'), force: args.includes('--force'), ids });
+      console.log(`profiles: ${r.found.length} found, ${r.missed.length} not found, ${r.failed.length} failed of ${r.targets}`);
+      if (r.missed.length) console.log(`${C.dim}not found: ${r.missed.join(', ')}${C.reset}`);
+      for (const f of r.failed) console.log(`${C.red}failed ${f}${C.reset}`);
       break;
     }
     case 'poll':
@@ -345,7 +359,7 @@ try {
       break;
     }
     default:
-      console.log('usage: fiber <migrate | seed | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | stream <start URL | stop ID | status> | eval <set | v2 | report> [--n N]>');
+      console.log('usage: fiber <migrate | seed | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | stream <start URL | stop ID | status> | eval <set | v2 | report> [--n N]>');
       process.exitCode = cmd ? 1 : 0;
   }
 } finally {
