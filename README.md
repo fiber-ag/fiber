@@ -18,7 +18,7 @@ pnpm fiber migrate
 pnpm fiber seed               # entities: top coins, top 250 Solana ecosystem coins with pinned pools, treasury holders
 ```
 
-Fill the database with a small sample, then start the app. This is the path we test; the AI steps cost about $0.15:
+Fill the database with a small sample, then start the app. This is the bounded path we test:
 
 ```sh
 pnpm fiber poll --once                     # fetch feeds, CoinGecko news and treasury transactions
