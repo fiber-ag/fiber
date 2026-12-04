@@ -6,6 +6,7 @@ import { extractForever, extractOnce, type Summary } from './extract.ts';
 import { loadPrompt } from './prompt.ts';
 import { pct, score } from './score.ts';
 import { startStream, stopStream, streamStatus } from './speech.ts';
+import { backfillSpeakerLabels, nameSpeakers, sessionSpeakers } from './speakers.ts';
 
 const C: Record<string, string> = {
   reset: '\x1b[0m', dim: '\x1b[2m', bold: '\x1b[1m', asset: '\x1b[33m', person: '\x1b[35m', org: '\x1b[36m',
@@ -73,13 +74,14 @@ type SignalRow = {
 
 const SIGNAL_SQL = `
   select s.id, s.status, s.kind, s.polarity, s.major, s.statement, i.source_id,
-         coalesce(i.published_at, i.ingested_at) as at, sp.name as speaker,
+         coalesce(i.published_at, i.ingested_at) as at, coalesce(ss.name, sp.name, s.speaker_label) as speaker,
          (select json_agg(json_build_object('name', e.name, 'type', e.type) order by se.role desc, e.name)
           from signal_entities se join entities e on e.id = se.entity_id where se.signal_id = s.id) as entities
   from signals s
   join items i on i.id = s.item_id
   join llm_calls c on c.id = s.call_id
   left join entities sp on sp.id = s.speaker_entity_id
+  left join stream_speakers ss on ss.session_id = i.stream_session_id and ss.label = s.speaker_label
   where c.prompt_version = $1 and ($2 or s.status = 'ok')`;
 
 const ARROW = { bullish: `${C.green}▲${C.reset}`, bearish: `${C.red}▼${C.reset}`, neutral: '•', none: ' ' };
@@ -215,6 +217,35 @@ async function scoreReport(db: Db) {
   }
 }
 
+async function speakers(db: Db, args: string[]) {
+  if (args[0] === 'backfill') {
+    const r = await backfillSpeakerLabels(db);
+    console.log(`speaker labels: ${r.labelled} of ${r.scanned} stream signals labelled`);
+    return;
+  }
+  const id: string | undefined = args.find((a) => !a.startsWith('--'))
+    ?? (await db.query('select id from stream_sessions order by created_at desc limit 1')).rows[0]?.id;
+  if (!id) throw new Error('no stream sessions');
+  if (args.includes('--name')) {
+    const r = await nameSpeakers(db, id);
+    if (!r.called) console.log('namer: nothing new since the last run');
+    else if (r.error) console.log(`namer: ERROR ${r.error}`);
+    for (const d of r.dropped) console.log(`${C.dim}dropped ${d.label} = ${d.name}: "${d.evidence}"${C.reset}`);
+  }
+  const labels: string[] = (await db.query(
+    `select speaker from stream_segments where session_id = $1 and speaker is not null
+     group by speaker order by length(speaker), speaker`,
+    [id],
+  )).rows.map((r) => r.speaker);
+  const named = await sessionSpeakers(db, id);
+  console.log(`${C.bold}session ${id}${C.reset}: ${named.length} of ${labels.length} labels named`);
+  for (const label of labels) {
+    const s = named.find((n) => n.label === label);
+    if (!s) console.log(`  ${label.padEnd(4)} ${C.dim}unnamed${C.reset}`);
+    else console.log(`  ${label.padEnd(4)} ${C.bold}${s.name}${C.reset}${s.role ? `, ${s.role}` : ''}${s.entity_id ? `  ${C.person}${s.entity_id}${C.reset}` : ''}\n       ${C.dim}"${s.evidence}"${C.reset}`);
+  }
+}
+
 function report(s: Summary) {
   const mean = s.calls - s.errors ? Math.round(s.duration_ms / (s.calls - s.errors)) : 0;
   console.log(`${C.bold}extract ${s.version}${C.reset}: ${s.calls} calls, ${s.errors} errors, mean ${mean} ms`);
@@ -264,6 +295,9 @@ try {
     case 'stats':
       await stats(db);
       break;
+    case 'speakers':
+      await speakers(db, args);
+      break;
     case 'stream': {
       const [sub, arg] = args;
       if (sub === 'start' && arg) await startStream(db, arg);
@@ -273,7 +307,7 @@ try {
       break;
     }
     default:
-      console.log('usage: fiber <migrate | seed | poll [--once] | extract [--once] [--limit N] [--prompt vN] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | stream <start URL | stop ID | status>>');
+      console.log('usage: fiber <migrate | seed | poll [--once] | extract [--once] [--limit N] [--prompt vN] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | speakers [SESSION] [--name] | speakers backfill | stream <start URL | stop ID | status>>');
       process.exitCode = cmd ? 1 : 0;
   }
 } finally {
