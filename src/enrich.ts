@@ -50,13 +50,16 @@ export function wikidataProfile(e: any, type: EntityType, extract: string | null
   // A person's portrait lives in P18 (image), an organisation's mark in P154 (logo).
   const file = type === 'person' ? claim(e, 'P18') ?? claim(e, 'P154') : claim(e, 'P154') ?? claim(e, 'P18');
   const title: string | undefined = e.sitelinks?.enwiki?.title;
+  const website = claim(e, 'P856') ?? null;
+  // ponytail: Google's favicon service as the last resort for an organisation without a Commons logo; low-res on some sites.
+  const favicon = type !== 'person' && website && URL.canParse(website) ? `https://www.google.com/s2/favicons?domain=${new URL(website).host}&sz=128` : null;
   return {
     source: 'wikipedia',
     headline: cap(e.descriptions?.en?.value),
     summary: extract ? firstSentences(extract) : null,
-    image_url: file ? `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(file)}?width=256` : null,
+    image_url: file ? `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(file)}?width=256` : favicon,
     url: title ? `https://en.wikipedia.org/wiki/${encodeURIComponent(title.replaceAll(' ', '_'))}` : `https://www.wikidata.org/wiki/${e.id}`,
-    website: claim(e, 'P856') ?? null,
+    website,
   };
 }
 

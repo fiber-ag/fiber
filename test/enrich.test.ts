@@ -41,6 +41,12 @@ test('an entity without an English article links to Wikidata and has no summary'
   assert.equal(p.image_url, null);
 });
 
+test('an organisation without a logo falls back to its website favicon; a person does not', () => {
+  const e = { id: 'Q1', claims: { P856: [{ mainsnak: { datavalue: { value: 'https://metaplanet.jp/' } } }] } };
+  assert.equal(wikidataProfile(e, 'org', null).image_url, 'https://www.google.com/s2/favicons?domain=metaplanet.jp&sz=128');
+  assert.equal(wikidataProfile(e, 'person', null).image_url, null);
+});
+
 test('a coin profile leads with its ticker and first specific category, and strips description HTML', () => {
   const p = coinProfile({
     id: 'bitcoin',
