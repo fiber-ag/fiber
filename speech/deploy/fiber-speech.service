@@ -13,6 +13,8 @@ WorkingDirectory=%h/fiber-speech
 EnvironmentFile=%h/.config/fiber-speech.env
 # systemd PATH lacks the per-user install of deno (yt-dlp JS runtime).
 Environment=PATH=%h/.deno/bin:/usr/local/bin:/usr/bin:/bin
+# Without this, Python buffers print() under systemd and journalctl shows nothing until exit.
+Environment=PYTHONUNBUFFERED=1
 ExecStart=%h/fiber-speech/deploy/run.sh
 Restart=always
 RestartSec=10
