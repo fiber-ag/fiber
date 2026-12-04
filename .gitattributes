@@ -1,0 +1,2 @@
+# A Windows clone keeps LF so WSL can run the script.
+*.sh text eol=lf

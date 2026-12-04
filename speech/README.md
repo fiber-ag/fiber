@@ -111,7 +111,7 @@ deploy/run.sh
 | `--speaker-threshold` | `0.7` | cosine similarity that keeps a speaker id across windows |
 | `--diarize-window-s` | `60` | audio each diarization run sees |
 | `--chunk-s` | `30` | audio per ASR call |
-| `--db` | `speech.sqlite` | sessions and segments |
+| `--db` | `$SPEECH_DB` or `speech.sqlite` | sessions and segments; keep it on the Linux filesystem, SQLite WAL fails on `/mnt/` drives |
 | `--host` | `$SPEECH_HOST` or `127.0.0.1` | `0.0.0.0` to serve the campus network |
 | `--port` | `8100` | |
 
