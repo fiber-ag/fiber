@@ -80,7 +80,7 @@ On the GPU host:
 ```sh
 sudo apt install ffmpeg python3-venv unzip
 curl -fsSL https://deno.land/install.sh | sh     # yt-dlp needs a JavaScript runtime; node 20+ also works
-python3 -m venv ~/.venvs/fiber-speech            # Python 3.11 or 3.12; Ubuntu 24.04 ships 3.12
+python3.12 -m venv ~/.venvs/fiber-speech         # 3.11 or 3.12 only: torch 2.8 and pyannote 3 have no 3.13+ wheels
 ~/.venvs/fiber-speech/bin/pip install -r ~/fiber-speech/requirements.txt
 ~/.venvs/fiber-speech/bin/pip install --no-deps ~/fiber-speech
 ```
