@@ -3,40 +3,51 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { useLiveSignals } from "./LiveFeed";
-import { PriceChart, type ClaimMark } from "./PriceChart";
+import { PriceChart, TokenLogo } from "./PriceChart";
 import { KIND_LABEL, formatAgo } from "@/lib/format";
 import { INTERVALS, claimTokens, fitInterval, tokenMenu, type Interval } from "@/lib/terminal";
 import type { SignalView } from "@/lib/types";
 
-type Props = { initial: SignalView[]; query: string; afterId: number };
+type Props = { initial: SignalView[]; query: string; afterId: number; logos: Record<string, string> };
 
 const POLARITY_TEXT: Record<string, string> = { bullish: "text-bull", bearish: "text-bear" };
 
-export function Terminal({ initial, query, afterId }: Props) {
+export function Terminal({ initial, query, afterId, logos }: Props) {
   const { items, fresh } = useLiveSignals(initial, query, afterId);
   const start = initial.find((s) => claimTokens(s).length) ?? null;
   const [selected, setSelected] = useState<number | null>(start?.id ?? null);
   const [symbol, setSymbol] = useState(start ? claimTokens(start)[0] : "BTC");
   const [interval, setInterval] = useState<Interval>(start ? fitInterval(start.at, Date.now()) : "1h");
+  const [showClaims, setShowClaims] = useState(true);
 
   const claim = items.find((s) => s.id === selected) ?? null;
   const menu = useMemo(() => tokenMenu(items), [items]);
-  const marks = useMemo<ClaimMark[]>(
-    () => items.filter((s) => claimTokens(s).includes(symbol)).map((s) => ({ id: s.id, at: s.at, polarity: s.polarity, selected: s.id === selected })),
-    [items, symbol, selected],
-  );
+  const onChart = useMemo(() => items.filter((s) => claimTokens(s).includes(symbol)), [items, symbol]);
+  // Only a pick from the list moves the chart; a pin click selects in place.
+  const [focus, setFocus] = useState<string | null>(start?.at ?? null);
 
   function pick(s: SignalView, token = claimTokens(s)[0]) {
     setSelected(s.id);
     if (token) setSymbol(token);
     setInterval(fitInterval(s.at, Date.now()));
+    setFocus(s.at);
+  }
+
+  function selectPin(id: number) {
+    setSelected(id);
+    document.querySelector(`[data-claim="${id}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }
 
   return (
-    <div className="grid overflow-hidden rounded-xl border border-line bg-surface lg:h-[calc(100dvh-60px-3rem)] lg:min-h-[560px] lg:grid-cols-[minmax(0,1fr)_400px]">
-      <section className="flex h-[60dvh] min-h-[380px] min-w-0 flex-col lg:h-auto">
+    // Fixed under the 60px nav so the chart owns the whole viewport, past the page container and footer.
+    <div
+      className={`fixed inset-x-0 top-[60px] bottom-0 z-10 grid bg-bg ${
+        showClaims ? "grid-rows-[3fr_2fr] lg:grid-cols-[minmax(0,1fr)_400px] lg:grid-rows-1" : "grid-rows-1"
+      }`}
+    >
+      <section className="flex min-h-0 min-w-0 flex-col">
         <div className="flex items-center gap-1 border-b border-line px-2 py-1.5">
-          <div className="flex min-w-0 flex-1 gap-1 overflow-x-auto" role="tablist" aria-label="Token">
+          <div className="flex min-w-0 flex-1 gap-1 overflow-x-auto [scrollbar-width:none]" role="tablist" aria-label="Token">
             {menu.map((t) => (
               <button
                 key={t}
@@ -44,8 +55,9 @@ export function Terminal({ initial, query, afterId }: Props) {
                 role="tab"
                 aria-selected={t === symbol}
                 onClick={() => setSymbol(t)}
-                className={`shrink-0 rounded-md px-2 py-1 font-mono text-[12px] ${t === symbol ? "bg-sunk font-semibold text-ink" : "text-ink-faint hover:text-ink"}`}
+                className={`inline-flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 font-mono text-[12px] ${t === symbol ? "bg-sunk font-semibold text-ink" : "text-ink-faint hover:text-ink"}`}
               >
+                <TokenLogo symbol={t} src={logos[t]} />
                 {t}
               </button>
             ))}
@@ -64,8 +76,16 @@ export function Terminal({ initial, query, afterId }: Props) {
               </button>
             ))}
           </div>
+          <button
+            type="button"
+            onClick={() => setShowClaims((v) => !v)}
+            aria-pressed={showClaims}
+            className={`shrink-0 rounded-md border-l border-line px-2 py-1 text-[12px] ${showClaims ? "text-ink" : "text-ink-faint hover:text-ink"}`}
+          >
+            Claims
+          </button>
         </div>
-        <PriceChart symbol={symbol} interval={interval} marks={marks} focus={claim && claimTokens(claim).includes(symbol) ? claim.at : null} />
+        <PriceChart symbol={symbol} logo={logos[symbol]} interval={interval} claims={onChart} selected={selected} onSelect={selectPin} focus={focus} />
         {claim && (
           <div className="border-t border-line px-3 py-2 text-[13px]">
             <span className="text-ink-faint">{claim.speaker.name}: </span>
@@ -77,7 +97,7 @@ export function Terminal({ initial, query, afterId }: Props) {
         )}
       </section>
 
-      <aside className="flex min-h-0 flex-col border-t border-line lg:border-t-0 lg:border-l" aria-label="Claims">
+      <aside className={`min-h-0 flex-col border-t border-line lg:border-t-0 lg:border-l ${showClaims ? "flex" : "hidden"}`} aria-label="Claims">
         <div className="flex items-center justify-between border-b border-line px-3 py-2.5">
           <h2 className="text-[13px] font-semibold">Claims</h2>
           <span className="text-[11px] text-ink-faint tabular-nums">{items.length} loaded · live</span>
@@ -105,8 +125,9 @@ export function Terminal({ initial, query, afterId }: Props) {
                       key={t}
                       type="button"
                       onClick={() => pick(s, t)}
-                      className={`rounded border border-line px-1.5 py-px font-mono text-[11px] hover:border-accent ${on && t === symbol ? "border-accent text-accent" : (POLARITY_TEXT[s.polarity] ?? "text-ink-soft")}`}
+                      className={`inline-flex items-center gap-1 rounded border border-line py-px pr-1.5 pl-1 font-mono text-[11px] hover:border-accent ${on && t === symbol ? "border-accent text-accent" : (POLARITY_TEXT[s.polarity] ?? "text-ink-soft")}`}
                     >
+                      <TokenLogo symbol={t} src={logos[t]} size={14} />
                       {t}
                     </button>
                   ))}

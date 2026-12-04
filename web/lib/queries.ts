@@ -45,7 +45,7 @@ const SIGNAL_COLUMNS = `
   sp.id as speaker_id, sp.name as speaker_name, sp.type as speaker_type,
   v.speaker_label, ss.name as voice_name, ss.role as voice_role, ss.entity_id as voice_entity_id, ss.evidence as voice_evidence,
   coalesce((
-    select json_agg(json_build_object('id', e.id, 'name', e.name, 'type', e.type, 'symbol', e.meta->>'symbol', 'role', se.role, 'image', p.image_url, 'headline', p.headline, 'roles', coalesce(p.roles, '[]')) order by se.role desc, e.name)
+    select json_agg(json_build_object('id', e.id, 'name', e.name, 'type', e.type, 'symbol', e.meta->>'symbol', 'role', se.role, 'image', coalesce(p.image_url, e.meta->>'image'), 'headline', p.headline, 'roles', coalesce(p.roles, '[]')) order by se.role desc, e.name)
     from signal_entities se join entities e on e.id = se.entity_id left join entity_profiles p on p.entity_id = e.id
     where se.signal_id = v.id
   ), '[]') as entities,
@@ -218,6 +218,17 @@ export async function signalsAfter(afterId: number, f: Filter, scope: Scope = {}
     params,
   );
   return withMarkets(rows.map(toView));
+}
+
+/** Logo per ticker symbol; where two assets share a symbol, the higher market cap wins. */
+export async function tokenLogos(): Promise<Record<string, string>> {
+  const { rows } = await pool.query<{ symbol: string; image: string }>(
+    `select distinct on (upper(e.meta->>'symbol')) upper(e.meta->>'symbol') as symbol, coalesce(p.image_url, e.meta->>'image') as image
+     from entities e left join entity_profiles p on p.entity_id = e.id
+     where e.type = 'asset' and e.meta->>'symbol' is not null and coalesce(p.image_url, e.meta->>'image') is not null
+     order by upper(e.meta->>'symbol'), (e.meta->>'market_cap_rank')::int nulls last`,
+  );
+  return Object.fromEntries(rows.map((r) => [r.symbol, r.image]));
 }
 
 export async function maxSignalId(): Promise<number> {
