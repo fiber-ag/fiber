@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { coinProfile, firstSentences, pickHit, verifiedRoles, wikidataProfile } from '../src/enrich.ts';
+import { activityTags, coinProfile, firstSentences, pickHit, verifiedRoles, wikidataProfile } from '../src/enrich.ts';
 
 test('search takes only a hit named exactly like the company and described as one', () => {
   const hits = [
@@ -30,6 +30,7 @@ test('a person profile uses the portrait, an organisation profile the logo', () 
     image_url: 'https://commons.wikimedia.org/wiki/Special:FilePath/Michael%20Saylor%202022.png?width=256',
     url: 'https://en.wikipedia.org/wiki/Michael_Saylor',
     website: 'https://saylor.example',
+    intro: 'Michael Saylor is an entrepreneur. He founded Strategy. He likes bitcoin. He is tall.',
   });
   assert.equal(wikidataProfile(e, 'org', null).image_url, 'https://commons.wikimedia.org/wiki/Special:FilePath/Logo.svg?width=256');
 });
@@ -63,6 +64,7 @@ test('a coin profile leads with its ticker and first specific category, and stri
     image_url: 'https://img.example/btc.png',
     url: 'https://www.coingecko.com/en/coins/bitcoin',
     website: 'http://www.bitcoin.org',
+    intro: 'Bitcoin is the first cryptocurrency . It was created in 2009. More.',
   });
 });
 
@@ -91,4 +93,33 @@ test('roles keep only organisations the summary names, trimmed, at most three', 
 test('a failed or malformed roles call yields no roles', () => {
   assert.deepEqual(verifiedRoles(null, 'x'), []);
   assert.deepEqual(verifiedRoles({ roles: [{ title: '', org: null }, { org: 'Tesla' }] }, 'Tesla'), []);
+});
+
+test('activity tags drop blanks, duplicates and the bare name, at most three', () => {
+  assert.deepEqual(activityTags({ tags: [' Crypto exchange ', 'crypto exchange', 'Coinbase', '', 'Custody', 'Base L2', 'Wallet'] }, 'Coinbase'), [
+    { title: 'Crypto exchange', org: null },
+    { title: 'Custody', org: null },
+    { title: 'Base L2', org: null },
+  ]);
+  assert.deepEqual(activityTags(null, 'Coinbase'), []);
+});
+
+test('generic company tags are dropped', () => {
+  assert.deepEqual(activityTags({ tags: ['Bitcoin treasury', 'Japanese company', 'Publicly traded', 'Crypto firm', 'Social media platform'] }, 'Metaplanet'), [
+    { title: 'Bitcoin treasury', org: null },
+    { title: 'Social media platform', org: null },
+  ]);
+});
+
+test('a person keeps one role per organisation, the first listed', () => {
+  const summary = 'He is executive chairman and co-founder of Strategy Inc. and a trustee of the Saylor Academy.';
+  const output = { roles: [
+    { title: 'Executive Chairman', org: 'Strategy Inc.' },
+    { title: 'Co-founder', org: 'strategy inc.' },
+    { title: 'Trustee', org: 'Saylor Academy' },
+  ] };
+  assert.deepEqual(verifiedRoles(output, summary), [
+    { title: 'Executive Chairman', org: 'Strategy Inc.' },
+    { title: 'Trustee', org: 'Saylor Academy' },
+  ]);
 });

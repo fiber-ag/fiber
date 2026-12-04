@@ -11,12 +11,16 @@ export type Profile = {
   image_url: string | null;
   url: string | null;
   website: string | null;
+  /** The whole article intro, for the role and activity labeller; not stored. */
+  intro: string | null;
 };
 type Target = { id: string; type: EntityType; name: string; meta: Record<string, any> };
 
 export type Role = { title: string; org: string | null };
 
-const NONE: Profile = { source: 'none', headline: null, summary: null, image_url: null, url: null, website: null };
+const NONE: Profile = { source: 'none', headline: null, summary: null, image_url: null, url: null, website: null, intro: null };
+const INTRO_CHARS = 2000;
+const clip = (text: string) => (cleanText(text).slice(0, INTRO_CHARS) || null);
 const UA = 'fiber-research/0.1 (entity profiles)';
 
 // Wikimedia throttles bursts with 429 and a Retry-After of tens of seconds.
@@ -61,6 +65,7 @@ export function wikidataProfile(e: any, type: EntityType, extract: string | null
     source: 'wikipedia',
     headline: cap(e.descriptions?.en?.value),
     summary: extract ? firstSentences(extract) : null,
+    intro: extract ? clip(extract) : null,
     image_url: file ? `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(file)}?width=256` : favicon,
     url: title ? `https://en.wikipedia.org/wiki/${encodeURIComponent(title.replaceAll(' ', '_'))}` : `https://www.wikidata.org/wiki/${e.id}`,
     website,
@@ -74,6 +79,7 @@ export function coinProfile(c: any): Profile {
     source: 'coingecko',
     headline: [c.symbol?.toUpperCase(), (c.categories ?? []).find((x: string | null) => x && !GENERIC_CATEGORY.test(x))].filter(Boolean).join(' · ') || null,
     summary: firstSentences(c.description?.en ?? ''),
+    intro: clip(c.description?.en ?? ''),
     image_url: c.image?.large ?? null,
     url: `https://www.coingecko.com/en/coins/${c.id}`,
     website: c.links?.homepage?.find(Boolean) ?? null,
@@ -135,18 +141,63 @@ export function verifiedRoles(output: unknown, summary: string): Role[] {
   return roles
     .filter((r): r is Role => typeof r?.title === 'string' && r.title.trim() !== '' && (r.org === null || typeof r.org === 'string'))
     .filter((r) => r.org === null || text.includes(r.org.toLowerCase()))
-    .slice(0, 3)
-    .map((r) => ({ title: r.title.trim(), org: r.org?.trim() || null }));
+    .map((r) => ({ title: r.title.trim(), org: r.org?.trim() || null }))
+    // One role per organisation, the first (most senior) one; the prompt asks for this but the model slips.
+    .filter((r, i, all) => r.org === null || all.findIndex((x) => x.org?.toLowerCase() === r.org!.toLowerCase()) === i)
+    .slice(0, 3);
 }
 
-async function askRoles(db: Db, t: Target, summary: string, run: RunClaude): Promise<Role[]> {
-  const input = `Name: ${t.name}\nArticle: ${summary}`;
-  const { output, meta } = await run({ system: await readFile(ROLES_PROMPT, 'utf8'), schema: ROLES_SCHEMA, user: input, model: 'haiku', thinking: false });
+export const ACTIVITIES_VERSION = 'activities-v2';
+const ACTIVITIES_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['tags'],
+  properties: { tags: { type: 'array', maxItems: 3, items: { type: 'string', maxLength: 30 } } },
+};
+
+// Tags that say nothing about what it does ("Publicly traded", "Japanese company", "Crypto firm").
+const GENERIC_TAG = /^(publicly traded|(\S+ )?(company|firm|agency|platform|organi[sz]ation))$/i;
+
+/** What an organisation or coin does, as role chips without an organisation ("Crypto exchange"). */
+export function activityTags(output: unknown, name: string): Role[] {
+  const tags = (output as { tags?: unknown } | null)?.tags;
+  if (!Array.isArray(tags)) return [];
+  const seen = new Set<string>();
+  return tags
+    .filter((t): t is string => typeof t === 'string')
+    .map((t) => t.trim())
+    .filter((t) => t !== '' && !GENERIC_TAG.test(t) && t.toLowerCase() !== name.toLowerCase() && !seen.has(t.toLowerCase()) && seen.add(t.toLowerCase()))
+    .slice(0, 3)
+    .map((title) => ({ title, org: null }));
+}
+
+// People get their current jobs, organisations and coins what they do; both render as role chips.
+const LABELS = {
+  person: { step: 'roles', version: ROLES_VERSION, prompt: ROLES_PROMPT, schema: ROLES_SCHEMA, parse: (o: unknown, _t: Target, text: string) => verifiedRoles(o, text) },
+  company: {
+    step: 'activities',
+    version: ACTIVITIES_VERSION,
+    prompt: new URL('../prompts/activities/v2.md', import.meta.url),
+    schema: ACTIVITIES_SCHEMA,
+    parse: (o: unknown, t: Target) => activityTags(o, t.name),
+  },
+};
+
+async function askLabels(db: Db, t: Target, p: Profile, run: RunClaude): Promise<Role[]> {
+  const person = t.type === 'person';
+  // The whole intro, not the stored three-sentence summary: Strategy's bitcoin holdings come after its software history.
+  const intro = p.intro ?? p.summary;
+  // A person's roles are checked against the intro; a company may have only its one-line headline.
+  const text = person ? intro : [p.headline, intro].filter(Boolean).join('. ');
+  if (!text) return [];
+  const kind = LABELS[person ? 'person' : 'company'];
+  const input = `Name: ${t.name}\nArticle: ${text}`;
+  const { output, meta } = await run({ system: await readFile(kind.prompt, 'utf8'), schema: kind.schema, user: input, model: 'haiku', thinking: false });
   await db.query(
-    `insert into llm_calls (step, prompt_version, model, input, output, error, duration_ms, usage) values ('roles', $1, $2, $3, $4, $5, $6, $7)`,
-    [ROLES_VERSION, meta.model, input, output === null ? null : JSON.stringify(output), meta.error, meta.duration_ms, meta.usage && { ...meta.usage, cost_usd: meta.cost_usd }],
+    `insert into llm_calls (step, prompt_version, model, input, output, error, duration_ms, usage) values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [kind.step, kind.version, meta.model, input, output === null ? null : JSON.stringify(output), meta.error, meta.duration_ms, meta.usage && { ...meta.usage, cost_usd: meta.cost_usd }],
   );
-  return verifiedRoles(output, summary);
+  return kind.parse(output, t, text);
 }
 
 const SOURCE: Record<EntityType, (t: Target) => Promise<Profile>> = { asset: fromCoinGecko, person: fromWikidata, org: fromWikidata };
@@ -171,8 +222,7 @@ export async function enrich(db: Db, opts: { all?: boolean; force?: boolean; ids
     for (let t = queue.shift(); t; t = queue.shift()) {
       try {
         const p = await SOURCE[t.type](t);
-        // Only people: an organisation's or coin's headline already says what it is.
-        const roles = t.type === 'person' && p.summary ? await askRoles(db, t, p.summary, opts.run ?? runClaude) : [];
+        const roles = p.source === 'none' ? [] : await askLabels(db, t, p, opts.run ?? runClaude);
         await db.query(
           `insert into entity_profiles (entity_id, source, headline, summary, image_url, url, website, roles)
            values ($1, $2, $3, $4, $5, $6, $7, $8)
