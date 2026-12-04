@@ -4,7 +4,17 @@ export type Polarity = "bullish" | "bearish" | "neutral" | "none";
 export type EntityType = "asset" | "person" | "org";
 export type SourceKind = "rss" | "stream" | "coingecko" | "treasury";
 
-export type EntityRef = { id: string; name: string; type: EntityType; role: "subject" | "mentioned" };
+export type EntityRef = { id: string; name: string; type: EntityType; role: "subject" | "mentioned"; image: string | null; headline: string | null };
+
+/** Who or what an entity is, from Wikipedia/Wikidata (people, organisations) or CoinGecko (assets). */
+export type Profile = {
+  source: "wikipedia" | "coingecko";
+  headline: string | null;
+  summary: string | null;
+  image: string | null;
+  url: string | null;
+  website: string | null;
+};
 
 export type SignalView = {
   id: number;
@@ -18,7 +28,7 @@ export type SignalView = {
   url: string;
   title: string;
   source: { id: string; kind: SourceKind; name: string };
-  speaker: { name: string; detail: string; avatar: string; entityId: string | null };
+  speaker: { name: string; detail: string; avatar: string; image: string | null; entityId: string | null };
   entities: EntityRef[];
   watch: { href: string; clock: string } | null;
 };
@@ -41,6 +51,8 @@ export type EntitySummary = {
   lastAt: string;
   latest: string;
   latestSaid: boolean;
+  image: string | null;
+  headline: string | null;
 };
 
 export type EntityDetail = {
@@ -49,4 +61,19 @@ export type EntityDetail = {
   type: EntityType;
   aliases: number;
   xHandle: string | null;
+  profile: Profile | null;
+};
+
+/** One claim with the article it came from and the other claims extracted from that article. */
+export type SignalDetail = {
+  signal: SignalView;
+  article: {
+    title: string;
+    url: string;
+    source: SignalView["source"];
+    publishedAt: string | null;
+    ingestedAt: string;
+    excerpt: string | null;
+  };
+  siblings: SignalView[];
 };

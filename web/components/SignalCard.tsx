@@ -1,16 +1,26 @@
 import Link from "next/link";
-import { KIND_LABEL, entityHref, formatAgo } from "@/lib/format";
+import { Avatar } from "./Avatar";
+import { KIND_LABEL, entityHref, formatAgo, idType } from "@/lib/format";
 import type { SignalView } from "@/lib/types";
 
 export function SignalCard({ signal: s, fresh = false }: { signal: SignalView; fresh?: boolean }) {
   return (
     <article className={`rounded-xl border border-line bg-surface p-5 ${fresh ? "flash" : ""}`} data-signal={s.id}>
       <header className="flex items-start gap-3">
-        <div className="grid size-10 shrink-0 place-items-center rounded-full bg-sunk text-[13px] font-semibold text-ink-soft">
-          {s.speaker.avatar}
-        </div>
+        <Avatar
+          name={s.speaker.name}
+          image={s.speaker.image}
+          fallback={s.speaker.avatar}
+          person={!s.speaker.entityId || idType(s.speaker.entityId) === "person"}
+        />
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[15px] font-semibold">{s.speaker.name}</div>
+          {s.speaker.entityId ? (
+            <Link href={entityHref({ id: s.speaker.entityId, type: idType(s.speaker.entityId) })} className="block truncate text-[15px] font-semibold hover:text-accent">
+              {s.speaker.name}
+            </Link>
+          ) : (
+            <div className="truncate text-[15px] font-semibold">{s.speaker.name}</div>
+          )}
           <div className="truncate text-[13px] text-ink-soft">{s.speaker.detail}</div>
         </div>
         <time dateTime={s.at} title={new Date(s.at).toUTCString()} className="shrink-0 text-[13px] text-ink-faint" suppressHydrationWarning>
@@ -18,7 +28,9 @@ export function SignalCard({ signal: s, fresh = false }: { signal: SignalView; f
         </time>
       </header>
 
-      <p className="mt-3 text-[17px] font-medium leading-snug">{s.statement}</p>
+      <Link href={`/signals/${s.id}`} className="mt-3 block text-[17px] font-medium leading-snug hover:text-accent">
+        {s.statement}
+      </Link>
 
       <blockquote className="mt-3 border-l-2 border-line pl-3 text-ink-soft">
         {"“"}

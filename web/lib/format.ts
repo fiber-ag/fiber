@@ -1,4 +1,4 @@
-import type { EntityType, Kind, Segment, Turn } from "./types.ts";
+import type { EntityType, Kind, Segment, SignalView, Turn } from "./types.ts";
 
 export const KIND_LABEL: Record<Kind, string> = {
   announcement: "Announcement",
@@ -58,6 +58,11 @@ export function sourceName(id: string): string {
 
 export const ENTITY_TYPE_LABEL: Record<EntityType, string> = { asset: "Asset", org: "Organization", person: "Person" };
 
+/** Registry ids carry their type: `p:` person, `o:` organisation, `cg:` asset. */
+export function idType(id: string): EntityType {
+  return id.startsWith("p:") ? "person" : id.startsWith("cg:") ? "asset" : "org";
+}
+
 export function entityHref(e: { id: string; type: EntityType }): string {
   return `/${e.type === "person" ? "people" : "companies"}/${encodeURIComponent(e.id)}`;
 }
@@ -100,7 +105,7 @@ export function mergeTurns(segments: Segment[], names: Record<string, string> = 
   return turns;
 }
 
-type Speaker = { name: string; detail: string; avatar: string; entityId: string | null };
+type Speaker = Omit<SignalView["speaker"], "image">;
 
 /** The card name line of a stream signal: the voice's name from the transcript, else the registry speaker, else its label. */
 export function streamSpeaker(
