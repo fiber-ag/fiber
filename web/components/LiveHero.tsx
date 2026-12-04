@@ -5,6 +5,14 @@ import { formatClock } from "@/lib/format";
 import type { StreamSnapshot } from "@/lib/types";
 
 const POLL_MS = 5000;
+const TURN_CHARS = 240;
+
+// Long monologues would push the player off screen; the newest words are the ones worth reading.
+function tail(text: string): string {
+  if (text.length <= TURN_CHARS) return text;
+  const cut = text.slice(-TURN_CHARS);
+  return `…${cut.slice(cut.indexOf(" ") + 1)}`;
+}
 
 function StatusBadge({ status }: { status: StreamSnapshot["session"]["status"] }) {
   if (status === "live") {
@@ -68,7 +76,7 @@ export function LiveHero({ initial }: { initial: StreamSnapshot }) {
                 <span className="rounded-md bg-sunk px-1.5 py-px text-[12px] font-semibold text-ink-soft">{t.speaker ?? "—"}</span>
                 <span className="text-[12px] tabular-nums text-ink-faint">{formatClock(t.t0)}</span>
               </div>
-              <p className="min-w-0 text-[14px] leading-relaxed text-ink-soft">{t.text}</p>
+              <p className="min-w-0 text-[14px] leading-relaxed text-ink-soft">{tail(t.text)}</p>
             </li>
           ))}
         </ol>
@@ -83,7 +91,7 @@ export function LiveHero({ initial }: { initial: StreamSnapshot }) {
         </a>
       </div>
 
-      <div className="min-w-0">
+      <div className="order-first min-w-0 lg:order-none">
         <div className="aspect-video overflow-hidden rounded-xl border border-line bg-sunk">
           <iframe
             className="size-full"

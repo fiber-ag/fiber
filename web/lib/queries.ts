@@ -1,7 +1,7 @@
 import "server-only";
 import { pool } from "./db.ts";
 import type { Filter } from "./filters.ts";
-import { formatClock, mergeTurns, sourceName, speakerFromQuote, streamStart, withStart, ENTITY_TYPE_LABEL } from "./format.ts";
+import { formatClock, initials, mergeTurns, sourceName, speakerFromQuote, streamStart, withStart, ENTITY_TYPE_LABEL } from "./format.ts";
 import type { EntityDetail, EntityRef, EntitySummary, EntityType, SignalView, StreamSnapshot } from "./types.ts";
 
 export const PAGE_SIZE = 50;
@@ -76,17 +76,22 @@ function toView(r: SignalRow): SignalView {
     const found = r.body ? speakerFromQuote(r.body, r.quote) : null;
     const label = found?.speaker ? `${source.name} · ${found.speaker}` : source.name;
     speaker = r.speaker_name
-      ? { name: r.speaker_name, detail: label, entityId: r.speaker_id }
-      : { name: label, detail: "Live stream", entityId: null };
+      ? { name: r.speaker_name, detail: label, avatar: initials(r.speaker_name), entityId: r.speaker_id }
+      : { name: label, detail: "Live stream", avatar: found?.speaker ?? initials(source.name), entityId: null };
     const at = streamStart(r.url) + (found?.offset ?? 0);
     watch = { href: withStart(r.url, at), clock: formatClock(at) };
   } else if (r.speaker_name && r.speaker_type) {
-    speaker = { name: r.speaker_name, detail: `${ENTITY_TYPE_LABEL[r.speaker_type]} · ${source.name}`, entityId: r.speaker_id };
+    speaker = {
+      name: r.speaker_name,
+      detail: `${ENTITY_TYPE_LABEL[r.speaker_type]} · ${source.name}`,
+      avatar: initials(r.speaker_name),
+      entityId: r.speaker_id,
+    };
   } else {
     const subject = r.entities.find((e) => e.role === "subject");
     speaker = subject
-      ? { name: subject.name, detail: `${ENTITY_TYPE_LABEL[subject.type]} · ${source.name}`, entityId: subject.id }
-      : { name: source.name, detail: "News", entityId: null };
+      ? { name: subject.name, detail: `${ENTITY_TYPE_LABEL[subject.type]} · ${source.name}`, avatar: initials(subject.name), entityId: subject.id }
+      : { name: source.name, detail: "News", avatar: initials(source.name), entityId: null };
   }
 
   return {

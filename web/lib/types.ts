@@ -18,7 +18,7 @@ export type SignalView = {
   url: string;
   title: string;
   source: { id: string; kind: SourceKind; name: string };
-  speaker: { name: string; detail: string; entityId: string | null };
+  speaker: { name: string; detail: string; avatar: string; entityId: string | null };
   entities: EntityRef[];
   watch: { href: string; clock: string } | null;
 };

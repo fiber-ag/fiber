@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { KIND_LABEL, entityHref, formatAgo, initials } from "@/lib/format";
+import { KIND_LABEL, entityHref, formatAgo } from "@/lib/format";
 import type { SignalView } from "@/lib/types";
 
 export function SignalCard({ signal: s, fresh = false }: { signal: SignalView; fresh?: boolean }) {
@@ -7,7 +7,7 @@ export function SignalCard({ signal: s, fresh = false }: { signal: SignalView; f
     <article className={`rounded-xl border border-line bg-surface p-5 ${fresh ? "flash" : ""}`} data-signal={s.id}>
       <header className="flex items-start gap-3">
         <div className="grid size-10 shrink-0 place-items-center rounded-full bg-sunk text-[13px] font-semibold text-ink-soft">
-          {initials(s.speaker.name)}
+          {s.speaker.avatar}
         </div>
         <div className="min-w-0 flex-1">
           <div className="truncate text-[15px] font-semibold">{s.speaker.name}</div>
