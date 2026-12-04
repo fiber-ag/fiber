@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildSchema, userMessage } from '../src/prompt.ts';
+import { buildSchema, keepCandidates, schemaFor, userMessage } from '../src/prompt.ts';
 
 test('schema limits entity ids and speaker to the item candidates', () => {
   const signal = buildSchema(['cg:bitcoin', 'p:michael-saylor']).properties.signals.items.properties;
@@ -19,4 +19,24 @@ test('a stream item tells the model its body is a speech-to-text transcript', ()
     'Title: Bloomberg Live 14:00-14:01 UTC',
   ]);
   assert.equal(userMessage({ ...item, source_kind: 'rss' }, []).split('\n')[1], 'Title: Bloomberg Live 14:00-14:01 UTC');
+});
+
+test('v5 and later use one schema for every item; v4 keeps per-item enums', () => {
+  const v4 = schemaFor('v4', ['cg:bitcoin']).properties.signals.items.properties;
+  assert.deepEqual(v4.entities.items.properties.id, { type: 'string', enum: ['cg:bitcoin'] });
+  assert.deepEqual(JSON.stringify(schemaFor('v5', ['cg:bitcoin'])), JSON.stringify(schemaFor('v5', ['o:sec', 'p:x'])));
+  assert.deepEqual(schemaFor('v5', ['cg:bitcoin']).properties.signals.items.properties.entities.items.properties.id, { type: 'string' });
+});
+
+test('keepCandidates drops ids outside the candidate list and signals left with no entity', () => {
+  const base = { quote: 'q', statement: 's', kind: 'fact', polarity: 'none', specific: true, novel: true, major: false } as const;
+  const out = keepCandidates([
+    { ...base, entities: [{ id: 'cg:bitcoin', role: 'subject' }, { id: 'o:invented', role: 'mentioned' }], speaker: 'p:invented' },
+    { ...base, entities: [{ id: 'o:invented', role: 'subject' }], speaker: null },
+    { ...base, entities: [{ id: 'cg:bitcoin', role: 'subject' }], speaker: 'p:michael-saylor' },
+  ], ['cg:bitcoin', 'p:michael-saylor']);
+  assert.deepEqual(out.map((s) => [s.entities.map((e) => e.id), s.speaker]), [
+    [['cg:bitcoin'], null],
+    [['cg:bitcoin'], 'p:michael-saylor'],
+  ]);
 });

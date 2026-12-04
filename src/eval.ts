@@ -7,7 +7,7 @@ import { runClaude, type ClaudeMeta, type RunClaude } from './llm.ts';
 import { BATCH_SIZE, BATCH_VERSION, batchMessage, buildBatchSchema, routeBatch } from './batch.ts';
 import { askGate } from './gate.ts';
 import { closedWindows, windowItem, type Segment } from './poll.ts';
-import { buildSchema, loadPrompt, userMessage, type Candidate, type Extracted } from './prompt.ts';
+import { buildSchema, keepCandidates, loadPrompt, schemaFor, userMessage, type Candidate, type Extracted } from './prompt.ts';
 import { loadAliases } from './registry.ts';
 import { relabel, sessionSpeakers } from './speakers.ts';
 import { buildMatcher } from './triage.ts';
@@ -200,12 +200,13 @@ export async function runCached<T>(
 
 // The stored input replayed through v2, with the CLI's default thinking ('v2') or without it ('v2-nothink').
 // 'v2-cli' is the same replay run by whatever `claude` binary is first on PATH (to compare CLI versions).
-export async function runV2(items: Loaded[], variant: 'v2' | 'v2-nothink' | 'v2-cli' | 'v4-cli', run: RunClaude = runClaude): Promise<Run> {
-  const prompt = await loadPrompt(variant === 'v4-cli' ? 'v4' : 'v2');
+export async function runV2(items: Loaded[], variant: 'v2' | 'v2-nothink' | 'v2-cli' | 'v4-cli' | 'v5-cli', run: RunClaude = runClaude): Promise<Run> {
+  const prompt = await loadPrompt(variant === 'v4-cli' ? 'v4' : variant === 'v5-cli' ? 'v5' : 'v2');
   const thinking = variant !== 'v2-nothink';
   return runCached(variant, items.map((it) => ({ key: it.item_id, job: it })), async (it) => {
-    const { output, meta } = await run({ system: prompt.body, schema: buildSchema(it.candidates.map((c) => c.id)), user: it.input, thinking });
-    const signals = (output as { signals?: Extracted[] } | null)?.signals ?? [];
+    const ids = it.candidates.map((c) => c.id);
+    const { output, meta } = await run({ system: prompt.body, schema: schemaFor(prompt.version, ids), user: it.input, thinking });
+    const signals = keepCandidates((output as { signals?: Extracted[] } | null)?.signals ?? [], ids);
     return { [it.item_id]: { calls: [callRec(meta)], signals: judgeAll(signals, it) } };
   });
 }
@@ -546,12 +547,13 @@ export async function reportRows(items: Loaded[], ctx: Ctx): Promise<Row[]> {
     const models = [...new Set(other.flatMap((it) => cli[it.item_id].calls.map((c) => c.model)))].join(', ');
     rows.push({ name: 'v2 other CLI', scope: `Sonnet v2 replay by another claude CLI (${models}) on ${other.length} items`, score: s, ships: passes(s) });
   }
-  const v4 = await readRun('v4-cli');
-  const v4items = items.filter((it) => v4[it.item_id]);
-  if (v4items.length) {
-    const s = score(v4items.map((it) => replay(it, v4)));
-    const models = [...new Set(v4items.flatMap((it) => v4[it.item_id].calls.map((c) => c.model)))].join(', ');
-    rows.push({ name: 'v4 other CLI', scope: `prompt v4 by another claude CLI (${models}) on ${v4items.length} items`, score: s, ships: passes(s) });
+  for (const v of ['v4', 'v5']) {
+    const run = await readRun(`${v}-cli`);
+    const done = items.filter((it) => run[it.item_id]);
+    if (!done.length) continue;
+    const s = score(done.map((it) => replay(it, run)));
+    const models = [...new Set(done.flatMap((it) => run[it.item_id].calls.map((c) => c.model)))].join(', ');
+    rows.push({ name: `${v} other CLI`, scope: `prompt ${v} by another claude CLI (${models}) on ${done.length} items`, score: s, ships: passes(s) });
   }
   const nothink = await readRun('v2-nothink');
   const cold = items.filter((it) => nothink[it.item_id]);
@@ -700,7 +702,7 @@ export async function evalCommand(db: Db, args: string[]) {
   const set = await readSet();
   const items = await loadItems(db, set.items);
   const take = <T>(xs: T[]) => xs.slice(0, n ?? xs.length);
-  if (variant === 'v2' || variant === 'v2-nothink' || variant === 'v2-cli' || variant === 'v4-cli') await runV2(take(items), variant);
+  if (variant === 'v2' || variant === 'v2-nothink' || variant === 'v2-cli' || variant === 'v4-cli' || variant === 'v5-cli') await runV2(take(items), variant);
   else if (variant === 'gate') await runGate(take(items));
   else if (variant === 'gate-unreferenced') return gateUnreferenced(db, set, await readPolicy());
   else if (variant === 'batch') {

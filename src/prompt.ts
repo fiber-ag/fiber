@@ -20,7 +20,9 @@ export type Extracted = {
 
 const DIR = new URL('../prompts/extract/', import.meta.url);
 // The single-item prompt. v3 is the batch prompt (src/batch.ts) and is never the default.
-export const EXTRACT_VERSION = 'v4';
+export const EXTRACT_VERSION = 'v5';
+// A version listed here produces output its successor accepts as-is: items it already extracted are not redone.
+export const SUCCEEDS: Record<string, string[]> = { v5: ['v4'] };
 
 export async function loadPrompt(version?: string): Promise<{ version: string; body: string }> {
   const versions = (await readdir(DIR))
@@ -34,9 +36,24 @@ export async function loadPrompt(version?: string): Promise<{ version: string; b
   return { version: chosen, body: await readFile(new URL(`${chosen}.md`, DIR), 'utf8') };
 }
 
-// Entity ids are enums of this item's candidates, so the model cannot name an entity triage did not find.
-export function buildSchema(candidateIds: string[]) {
-  const id = { type: 'string', enum: candidateIds };
+// Up to v4, entity ids are enums of this item's candidates, so the model cannot name an entity triage did not
+// find. From v5 the schema is the same for every item, so the CLI's prompt cache is reused across calls instead of
+// rewritten each call (about 60% of a v4 call's cost); `keepCandidates` enforces the candidate list in code.
+export const FIXED_SCHEMA_FROM = 5;
+
+export function schemaFor(version: string, candidateIds: string[]) {
+  return Number(version.replace(/\D/g, '')) >= FIXED_SCHEMA_FROM ? buildSchema() : buildSchema(candidateIds);
+}
+
+export function keepCandidates(signals: Extracted[], candidateIds: string[]): Extracted[] {
+  const ok = new Set(candidateIds);
+  return signals
+    .map((s) => ({ ...s, entities: s.entities.filter((e) => ok.has(e.id)), speaker: s.speaker !== null && ok.has(s.speaker) ? s.speaker : null }))
+    .filter((s) => s.entities.length > 0);
+}
+
+export function buildSchema(candidateIds?: string[]) {
+  const id = candidateIds ? { type: 'string', enum: candidateIds } : { type: 'string' };
   return {
     type: 'object',
     additionalProperties: false,

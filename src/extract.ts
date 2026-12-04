@@ -4,7 +4,7 @@ import { enrich } from './enrich.ts';
 import { GATE_VERSION, gateItem } from './gate.ts';
 import { runClaude, type ClaudeMeta, type RunClaude } from './llm.ts';
 import { BATCH_SIZE, BATCH_VERSION, batchMessage, buildBatchSchema, routeBatch } from './batch.ts';
-import { buildSchema, EXTRACT_VERSION, loadPrompt, userMessage, type ExtractInput, type Extracted } from './prompt.ts';
+import { EXTRACT_VERSION, keepCandidates, loadPrompt, schemaFor, SUCCEEDS, userMessage, type ExtractInput, type Extracted } from './prompt.ts';
 import { decodeEntities } from './rss.ts';
 import { nameSpeakers, relabel, sessionSpeakers, speakerFromQuote, type Speaker } from './speakers.ts';
 
@@ -54,7 +54,7 @@ export function judge(s: Extracted, item: { title: string; body: string }, known
 // Novelty and duplicates are judged within one prompt version: a new version re-extracts every item
 // and must not count the previous version's signals as already known. The batch prompt is the same
 // extraction in another shape, so its signals count alongside the single-item prompt's.
-const family = (version: string) => [version, BATCH_VERSION];
+const family = (version: string) => [version, BATCH_VERSION, ...(SUCCEEDS[version] ?? [])];
 
 async function knownSignals(db: Db, version: string, entityIds: string[]): Promise<Known[]> {
   return (await db.query(
@@ -80,8 +80,9 @@ export async function extractItem(
   const known = await knownSignals(db, prompt.version, ids);
   const body = relabel(item.body, new Map(speakers.map((s) => [s.label, s])));
   const input = userMessage({ ...item, body }, known.map((k) => k.statement));
-  const { output, meta } = await run({ system: prompt.body, schema: buildSchema(ids), user: input, thinking });
-  const signals = (output as { signals?: Extracted[] } | null)?.signals;
+  const { output, meta } = await run({ system: prompt.body, schema: schemaFor(prompt.version, ids), user: input, thinking });
+  const raw = (output as { signals?: Extracted[] } | null)?.signals;
+  const signals = Array.isArray(raw) ? keepCandidates(raw, ids) : raw;
   let error = meta.error ?? (output !== null && !Array.isArray(signals) ? 'structured_output has no signals array' : null);
 
   const [statuses, stored] = await store(db, [{ item, signals: error ? [] : signals! }], { version: prompt.version, input, output, meta, error }, known, speakers);

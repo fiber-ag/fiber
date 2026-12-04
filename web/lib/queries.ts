@@ -6,18 +6,18 @@ import type { EntityDetail, EntityRef, EntitySummary, EntityType, Profile, Signa
 
 export const PAGE_SIZE = 50;
 
-/** ok signals from the newest prompt version only; older versions are kept for evals, not display. */
+/** ok signals from each item's latest successful extraction, so a new prompt version takes over item by item
+ *  without hiding items it has not reached; older calls are kept for evals, not display. */
 const VISIBLE = `
 visible as (
   select s.*, coalesce(i.published_at, s.created_at) as at
   from signals s
-  left join llm_calls l on l.id = s.call_id
   join items i on i.id = s.item_id
   where s.status = 'ok'
-    and (s.call_id is null or l.prompt_version = (
-      select l2.prompt_version
-      from signals s2 join llm_calls l2 on l2.id = s2.call_id
-      order by coalesce(nullif(regexp_replace(l2.prompt_version, '\\D', '', 'g'), '')::int, 0) desc, l2.created_at desc
+    and (s.call_id is null or s.call_id = (
+      select l.id from llm_calls l
+      where l.item_id = s.item_id and l.step = 'extract' and l.error is null
+      order by l.created_at desc, l.id desc
       limit 1
     ))
 )`;
