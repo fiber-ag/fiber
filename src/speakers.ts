@@ -187,3 +187,25 @@ export async function nameSpeakers(db: Db, sessionId: string, run: RunClaude = r
   }
   return { called: true, named, dropped, error: null };
 }
+
+// One-off: stream signals extracted before speaker_label existed get it from their item's turn lines.
+export async function backfillSpeakerLabels(db: Db): Promise<{ scanned: number; labelled: number }> {
+  const rows: { id: string; body: string; quote: string }[] = (await db.query(
+    `select s.id, i.body, s.quote from signals s join items i on i.id = s.item_id
+     where i.stream_session_id is not null and s.speaker_label is null`,
+  )).rows;
+  let labelled = 0;
+  for (const r of rows) {
+    const label = speakerFromQuote(r.body, r.quote)?.speaker;
+    if (!label) continue;
+    await db.query('update signals set speaker_label = $2 where id = $1', [r.id, label]);
+    labelled++;
+  }
+  await db.query(
+    `update signals s set speaker_entity_id = sp.entity_id
+     from items i, stream_speakers sp
+     where i.id = s.item_id and sp.session_id = i.stream_session_id and sp.label = s.speaker_label
+       and sp.entity_id is not null and s.speaker_entity_id is null`,
+  );
+  return { scanned: rows.length, labelled };
+}
