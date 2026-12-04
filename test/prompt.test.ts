@@ -15,7 +15,7 @@ test('a stream item tells the model its body is a speech-to-text transcript', ()
   assert.deepEqual(userMessage({ ...item, source_kind: 'stream' }, []).split('\n').slice(0, 4), [
     'Source: bloomberg-live',
     'Source: live TV speech-to-text transcript. Capitalisation and names may be misspelt; quote the transcript exactly as written.',
-    'Each body line is one speaker turn, "[mm:ss Sn] text": Sn is an anonymous voice, not a name. Quote from within one turn, without the bracket.',
+    'Each body line is one speaker turn, "[mm:ss Sn] text": Sn is an anonymous voice, not a name. "[mm:ss Sn = Name, role] text" is a voice the transcript itself has named. Quote from within one turn, without the bracket.',
     'Title: Bloomberg Live 14:00-14:01 UTC',
   ]);
   assert.equal(userMessage({ ...item, source_kind: 'rss' }, []).split('\n')[1], 'Title: Bloomberg Live 14:00-14:01 UTC');

@@ -6,12 +6,14 @@ import { fetchFeed, itemId, type FeedItem } from './rss.ts';
 import { pullStreams } from './speech.ts';
 import { buildMatcher, withPublisher, type Matcher } from './triage.ts';
 
-export async function insertItem(client: pg.PoolClient, sourceId: string, id: string, item: FeedItem, match: Matcher) {
+export async function insertItem(
+  client: pg.PoolClient, sourceId: string, id: string, item: FeedItem, match: Matcher, sessionId: string | null = null,
+) {
   const mentions = match(`${item.title}\n${item.body}`);
   const res = await client.query(
-    `insert into items (id, source_id, url, title, body, published_at, triage)
-     values ($1, $2, $3, $4, $5, $6, $7) on conflict (id) do nothing`,
-    [id, sourceId, item.url, item.title, item.body, item.published_at, mentions.length ? 'in' : 'out'],
+    `insert into items (id, source_id, url, title, body, published_at, triage, stream_session_id)
+     values ($1, $2, $3, $4, $5, $6, $7, $8) on conflict (id) do nothing`,
+    [id, sourceId, item.url, item.title, item.body, item.published_at, mentions.length ? 'in' : 'out', sessionId],
   );
   if (res.rowCount) {
     await client.query(
@@ -102,7 +104,7 @@ export async function windowStreams(db: Db, match: Matcher) {
     for (const w of closedWindows(pending, s.clock, s.final)) {
       const { id, item } = windowItem(s, w);
       const r = await transaction(db, async (client) => {
-        const r = await insertItem(client, s.source_id, id, item, match);
+        const r = await insertItem(client, s.source_id, id, item, match, s.id);
         await client.query('update stream_segments set windowed = true where id = any($1)', [w.segments.map((g) => g.id)]);
         return r;
       });
