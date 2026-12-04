@@ -2,7 +2,7 @@ export const KINDS = ["announcement", "metric", "roadmap", "opinion", "fact"] as
 export type Kind = (typeof KINDS)[number];
 export type Polarity = "bullish" | "bearish" | "neutral" | "none";
 export type EntityType = "asset" | "person" | "org";
-export type SourceKind = "rss" | "stream";
+export type SourceKind = "rss" | "stream" | "coingecko" | "treasury";
 
 export type EntityRef = { id: string; name: string; type: EntityType; role: "subject" | "mentioned" };
 

@@ -49,7 +49,7 @@ export function SignalCard({ signal: s, fresh = false }: { signal: SignalView; f
               Watch at {s.watch.clock}
             </a>
           )}
-          {s.source.kind === "rss" && (
+          {s.source.kind !== "stream" && (
             <a href={s.url} target="_blank" rel="noreferrer" className="max-w-[22rem] truncate text-ink-faint hover:text-ink" title={s.title}>
               {s.source.name}: {s.title}
             </a>

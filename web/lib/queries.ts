@@ -11,15 +11,15 @@ const VISIBLE = `
 visible as (
   select s.*, coalesce(i.published_at, s.created_at) as at
   from signals s
-  join llm_calls l on l.id = s.call_id
+  left join llm_calls l on l.id = s.call_id
   join items i on i.id = s.item_id
   where s.status = 'ok'
-    and l.prompt_version = (
+    and (s.call_id is null or l.prompt_version = (
       select l2.prompt_version
       from signals s2 join llm_calls l2 on l2.id = s2.call_id
       order by coalesce(nullif(regexp_replace(l2.prompt_version, '\\D', '', 'g'), '')::int, 0) desc, l2.created_at desc
       limit 1
-    )
+    ))
 )`;
 
 const SIGNAL_COLUMNS = `
@@ -42,7 +42,7 @@ left join stream_speakers ss on ss.session_id = i.stream_session_id and ss.label
 const SIGNAL_WHERE = `
 where ($1::text is null or v.kind = $1)
   and (not $2::boolean or v.major)
-  and ($3::text is null or src.kind = $3)
+  and ($3::text is null or (src.kind = 'stream') = ($3 = 'stream'))
   and ($4::text is null or exists (select 1 from signal_entities se where se.signal_id = v.id and se.entity_id = $4))
   and ($5::text is null or v.speaker_entity_id = $5)`;
 
