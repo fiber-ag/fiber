@@ -71,7 +71,10 @@ class Engine:
             raise SystemExit(f"HF_TOKEN is not set: diarization needs it for the gated {DIARIZATION_MODEL} (or pass --no-diarize)")
         self.device, self.compute_type, self.threshold, self.window_s = device, compute_type, threshold, window_s
         self.model = f"faster-whisper {asr_model} {compute_type}"
+        print(f"loading {self.model} on {device} (first run downloads ~3 GB)", flush=True)
         self.whisper = WhisperModel(asr_model, device=device, compute_type=compute_type)
+        if diarize:
+            print(f"loading {DIARIZATION_MODEL}", flush=True)
         self.diarizer = Diarizer(device, token) if diarize else None
         self.diarization = diarize
         self.lock = threading.Lock()
