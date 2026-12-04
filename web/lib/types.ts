@@ -11,7 +11,7 @@ export type SourceKind = "rss" | "stream" | "coingecko" | "treasury";
 export type Status = "ok" | "unverified" | "duplicate";
 export type Attribution = "primary" | "reported";
 
-export type EntityRef = { id: string; name: string; type: EntityType; role: "subject" | "mentioned"; image: string | null; headline: string | null; roles: Role[] };
+export type EntityRef = { id: string; name: string; type: EntityType; symbol: string | null; role: "subject" | "mentioned"; image: string | null; headline: string | null; roles: Role[] };
 
 /** A current job, such as CEO of Tesla; `org` is null when the title names it ("Treasury Secretary"). */
 export type Role = { title: string; org: string | null };

@@ -1,0 +1,38 @@
+import type { SignalView } from "./types.ts";
+
+/** Binance kline intervals the terminal offers; `ms` is one bar. */
+export const INTERVALS = [
+  { id: "1m", ms: 60_000 },
+  { id: "15m", ms: 15 * 60_000 },
+  { id: "1h", ms: 3_600_000 },
+  { id: "4h", ms: 4 * 3_600_000 },
+  { id: "1d", ms: 86_400_000 },
+] as const;
+export type Interval = (typeof INTERVALS)[number]["id"];
+
+/** Bars fetched per chart load; Binance caps one klines request at 1000. */
+export const BARS = 1000;
+
+/** Ticker symbols of the assets a claim is tagged with, subject first, without repeats. */
+export function claimTokens(s: Pick<SignalView, "entities">): string[] {
+  const out: string[] = [];
+  for (const e of s.entities) {
+    const sym = e.type === "asset" ? e.symbol?.toUpperCase() : null;
+    if (sym && !out.includes(sym)) out.push(sym);
+  }
+  return out;
+}
+
+/** The finest interval whose loaded history still reaches back past the claim, with room on both sides. */
+export function fitInterval(claimAt: string, now: number): Interval {
+  const age = Math.max(0, now - Date.parse(claimAt));
+  return (INTERVALS.find((i) => i.ms * BARS * 0.8 > age) ?? INTERVALS.at(-1)!).id;
+}
+
+/** Symbols across the loaded claims, most mentioned first, after the majors the chart always offers. */
+export function tokenMenu(claims: Pick<SignalView, "entities">[]): string[] {
+  const counts = new Map<string, number>();
+  for (const c of claims) for (const t of claimTokens(c)) counts.set(t, (counts.get(t) ?? 0) + 1);
+  const ranked = [...counts].sort((a, b) => b[1] - a[1]).map(([t]) => t);
+  return [...new Set(["BTC", "ETH", "SOL", ...ranked])];
+}

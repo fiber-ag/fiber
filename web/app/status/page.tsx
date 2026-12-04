@@ -1,4 +1,4 @@
-import { StatusBadge } from "@/components/LiveHero";
+import { StatusBadge } from "@/components/StatusBadge";
 import { formatAgo } from "@/lib/format";
 import { SOURCE_GROUP_LABEL } from "@/lib/sources";
 import { llmCost, sourceStatus, speechHealth, streamSessions } from "@/lib/status";

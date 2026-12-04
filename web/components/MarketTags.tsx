@@ -5,14 +5,6 @@ export type SignalMarketTag = {
   direction: MarketDirection;
 };
 
-export type MarketTally = {
-  target: string;
-  up: number;
-  down: number;
-  neutral: number;
-  total: number;
-};
-
 const TARGET_LABELS: Record<string, string> = {
   rates: "Rates",
   inflation: "Inflation",
@@ -73,35 +65,5 @@ export function MarketTags({ markets }: { markets: SignalMarketTag[] }) {
         );
       })}
     </div>
-  );
-}
-
-export function MarketTallyBar({ tallies }: { tallies: MarketTally[] }) {
-  if (!tallies.length) return null;
-  return (
-    <section
-      className="rounded-xl border border-line bg-surface p-4"
-      aria-label="Fiber market classification tally"
-    >
-      <div className="mb-2 flex items-center justify-between text-[12px] text-ink-faint">
-        <span className="font-semibold uppercase tracking-wider">Markets</span>
-        <span>Fiber classification</span>
-      </div>
-      <div className="flex flex-wrap gap-2 text-[13px]">
-        {tallies.map((t) => (
-          <div
-            key={t.target}
-            className="inline-flex items-center gap-2 rounded-full border border-line bg-sunk px-3 py-1"
-          >
-            <span className="font-medium text-ink">{formatMarketTarget(t.target)}</span>
-            <span className="inline-flex items-center gap-1.5 text-[12px] tabular-nums">
-              <span className="text-bull">▲{t.up}</span>
-              <span className="text-bear">▼{t.down}</span>
-              <span className="text-ink-faint">●{t.neutral}</span>
-            </span>
-          </div>
-        ))}
-      </div>
-    </section>
   );
 }
