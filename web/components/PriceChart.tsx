@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
-  CandlestickSeries,
+  AreaSeries,
   ColorType,
   HistogramSeries,
   LineStyle,
@@ -43,7 +43,7 @@ type Props = {
 
 export function PriceChart({ symbol, logo, interval, claims, selected, onSelect, focus, onPrice }: Props) {
   const box = useRef<HTMLDivElement>(null);
-  const [api, setApi] = useState<{ chart: IChartApi; candles: ISeriesApi<"Candlestick">; volume: ISeriesApi<"Histogram"> } | null>(null);
+  const [api, setApi] = useState<{ chart: IChartApi; price: ISeriesApi<"Area">; volume: ISeriesApi<"Histogram"> } | null>(null);
   const apiRef = useRef(api);
   apiRef.current = api;
   const onPriceRef = useRef(onPrice);
@@ -68,15 +68,22 @@ export function PriceChart({ symbol, logo, interval, claims, selected, onSelect,
       rightPriceScale: { borderColor: css("--line") },
       timeScale: { borderColor: css("--line"), timeVisible: true },
     });
-    const up = css("--bull");
-    const down = css("--bear");
-    const candles = chart.addSeries(CandlestickSeries, { upColor: up, downColor: down, wickUpColor: up, wickDownColor: down, borderVisible: false });
+    // A line-and-area of closes, like a news site's market chart; each bar still keeps its OHLC for the header and pins.
+    const accent = css("--accent");
+    const price = chart.addSeries(AreaSeries, {
+      lineColor: accent,
+      lineWidth: 2,
+      topColor: `${accent}40`,
+      bottomColor: `${accent}00`,
+      priceLineColor: accent,
+      crosshairMarkerBackgroundColor: accent,
+    });
     const volume = chart.addSeries(HistogramSeries, { priceScaleId: "vol", priceFormat: { type: "volume" }, lastValueVisible: false, priceLineVisible: false });
     chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.82, bottom: 0 } });
     const bump = () => setView((v) => v + 1);
     chart.timeScale().subscribeVisibleLogicalRangeChange(bump);
     chart.timeScale().subscribeSizeChange(bump);
-    setApi({ chart, candles, volume });
+    setApi({ chart, price, volume });
     return () => {
       chart.remove();
       setApi(null);
@@ -85,14 +92,14 @@ export function PriceChart({ symbol, logo, interval, claims, selected, onSelect,
 
   useEffect(() => {
     const ctrl = new AbortController();
-    const volColor = (b: Bar) => (b.close >= b.open ? css("--bull") : css("--bear")) + "55";
+    const volColor = () => `${css("--ink-faint")}33`;
     let current: Bar | undefined;
     const paint = (b: Bar) => {
       // A late event for an older bar would make the series throw; the stream only ever moves forward.
       if (current && b.time < current.time) return;
       current = b;
-      apiRef.current?.candles.update(b);
-      apiRef.current?.volume.update({ time: b.time, value: b.volume, color: volColor(b) });
+      apiRef.current?.price.update({ time: b.time, value: b.close });
+      apiRef.current?.volume.update({ time: b.time, value: b.volume, color: volColor() });
       setLast(b);
       onPriceRef.current?.(b.close);
     };
@@ -108,8 +115,8 @@ export function PriceChart({ symbol, logo, interval, claims, selected, onSelect,
         const data = res.candles.map(toBar);
         const a = apiRef.current;
         if (!a || ctrl.signal.aborted) return;
-        a.candles.setData(data);
-        a.volume.setData(data.map((b) => ({ time: b.time, value: b.volume, color: volColor(b) })));
+        a.price.setData(data.map((b) => ({ time: b.time, value: b.close })));
+        a.volume.setData(data.map((b) => ({ time: b.time, value: b.volume, color: volColor() })));
         a.chart.timeScale().fitContent();
         current = data.at(-1);
         setMarket(res.market);
