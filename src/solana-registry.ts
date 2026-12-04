@@ -37,9 +37,9 @@ async function ecosystemCoins(db: Db): Promise<Coin[]> {
     const path = `/coins/markets?vs_currency=usd&category=solana-ecosystem&order=market_cap_desc&per_page=${PAGE_SIZE}&page=${page}`;
     const rows = jsonArray(await cachedMarketData(db, path, HOUR));
     for (const row of rows) {
-      const { id, symbol, name, market_cap_rank } = jsonObject(row);
+      const { id, symbol, name, market_cap_rank, image } = jsonObject(row);
       if (typeof id === 'string' && typeof symbol === 'string' && typeof name === 'string') {
-        coins.set(id, { id, symbol, name, market_cap_rank: typeof market_cap_rank === 'number' ? market_cap_rank : null });
+        coins.set(id, { id, symbol, name, market_cap_rank: typeof market_cap_rank === 'number' ? market_cap_rank : null, image: typeof image === 'string' ? image : null });
       }
     }
     if (rows.length < PAGE_SIZE) break;
