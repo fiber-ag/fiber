@@ -1,17 +1,12 @@
 import { createHash } from 'node:crypto';
 import { transaction, type Db } from './db/pool.ts';
 import { feedItem, type FeedItem } from './rss.ts';
+import { cgHeaders, cgUrl } from './coingecko-api.ts';
 
 type NewsRow = { title: string; url: string; posted_at: string; source_name: string };
 
-function apiKey(): string {
-  const key = process.env.COINGECKO_API_KEY;
-  if (!key) throw new Error('COINGECKO_API_KEY is not set');
-  return key;
-}
-
 export async function getJson(url: string): Promise<any> {
-  const res = await fetch(url, { headers: { 'x-cg-pro-api-key': apiKey() }, signal: AbortSignal.timeout(20_000) });
+  const res = await fetch(cgUrl(url), { headers: cgHeaders(), signal: AbortSignal.timeout(20_000) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }

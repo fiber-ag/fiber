@@ -1,7 +1,7 @@
 import { transaction, type Db } from './db/pool.ts';
 import { getJson, type TreasuryTx } from './coingecko.ts';
+import { SOL_MINT } from './solana-registry.ts';
 
-const API = 'https://pro-api.coingecko.com/api/v3';
 // Orca SOL/USDC whirlpool, the deepest SOL/USDC pool on Solana in CoinGecko onchain data (checked 2026-12-04).
 // ponytail: pinned by hand; Phase 1 pool pinning can replace it.
 export const SOL_USDC_POOL = 'Czfq3xZZDmsdGdUyrNLtRhGc47cXcZtLG4crryfu44zE';
@@ -53,7 +53,10 @@ export function parseBalances(txs: TreasuryTx[], coinId: string): Balance[] {
       byDay.set(day, { balance_date: day, balance: t.holding_balance, net_change: t.holding_net_change, source_url: t.source_url });
     }
   }
-  return [...byDay.values()].sort((a, b) => a.balance_date.localeCompare(b.balance_date));
+  // A date's final balance and the API's per-row change can disagree when the date has several rows,
+  // so the change is the step between consecutive kept balances.
+  const sorted = [...byDay.values()].sort((a, b) => a.balance_date.localeCompare(b.balance_date));
+  return sorted.map((b, i) => (i ? { ...b, net_change: b.balance - sorted[i - 1].balance } : b));
 }
 
 export function splits(balances: Balance[], candles: Candle[]) {
@@ -84,7 +87,7 @@ async function fetchCandles(pool: string): Promise<Candle[]> {
   const rows: number[][] = [];
   let before = '';
   for (let page = 0; page < 10; page++) {
-    const o = await getJson(`${API}/onchain/networks/solana/pools/${pool}/ohlcv/day?limit=1000&currency=usd&token=base${before}`);
+    const o = await getJson(`/onchain/networks/solana/pools/${pool}/ohlcv/day?limit=1000&currency=usd&token=${SOL_MINT}${before}`);
     const list: number[][] = o.data?.attributes?.ohlcv_list ?? [];
     const fresh = list.filter((r) => !rows.some((x) => x[0] === r[0]));
     if (!fresh.length) break;
@@ -108,7 +111,7 @@ export async function backfillTreasury(db: Db, ids: string[] = DEMO_ISSUERS, coi
   });
   const issuers: { id: string; balances: number; splits: number; priced: number }[] = [];
   for (const id of ids) {
-    const h = await getJson(`${API}/public_treasury/${id}/transaction_history?coin_ids=${coinId}`);
+    const h = await getJson(`/public_treasury/${id}/transaction_history?coin_ids=${coinId}`);
     const balances = parseBalances(h.transactions ?? [], coinId);
     const rows = splits(balances, candles);
     await transaction(db, async (client) => {

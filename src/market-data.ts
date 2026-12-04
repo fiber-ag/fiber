@@ -1,5 +1,6 @@
 import { setTimeout } from 'node:timers/promises';
 import type { Db } from './db/pool.ts';
+import { cgHeaders, cgUrl } from './coingecko-api.ts';
 
 export class CoinGeckoError extends Error {
   readonly status: number;
@@ -17,11 +18,9 @@ export async function cachedMarketData(db: Db, path: string, ttl: number, cacheK
   );
   if (cached.rows.length) return cached.rows[0].payload;
 
-  const key = process.env.COINGECKO_API_KEY;
-  if (!key) throw new Error('COINGECKO_API_KEY is not set');
   for (let attempt = 0; ; attempt++) {
-    const res = await fetch(`https://pro-api.coingecko.com/api/v3${path}`, {
-      headers: { 'x-cg-pro-api-key': key },
+    const res = await fetch(cgUrl(path), {
+      headers: cgHeaders(),
       signal: AbortSignal.timeout(30_000),
     });
     if (res.ok) {

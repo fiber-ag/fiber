@@ -1,6 +1,6 @@
 import "server-only";
 import { pool } from "./db.ts";
-import type { MarketDirection, MarketTally, SignalMarketTag } from "@/components/MarketTags";
+import type { MarketDirection, SignalMarketTag } from "@/components/MarketTags";
 
 export async function getSignalMarkets(signalIds: number[]): Promise<Record<number, SignalMarketTag[]>> {
   if (signalIds.length === 0) return {};
@@ -17,30 +17,4 @@ export async function getSignalMarkets(signalIds: number[]): Promise<Record<numb
     (bySignal[id] ??= []).push({ target: r.target, direction: r.direction });
   }
   return bySignal;
-}
-
-export async function getMarketTallies(hours = 24, limit = 16): Promise<MarketTally[]> {
-  const { rows } = await pool.query<{
-    target: string;
-    up: number;
-    down: number;
-    neutral: number;
-    total: number;
-  }>(
-    `select sm.target,
-            count(*) filter (where sm.direction = 'up')::int as up,
-            count(*) filter (where sm.direction = 'down')::int as down,
-            count(*) filter (where sm.direction = 'neutral')::int as neutral,
-            count(*)::int as total
-     from signal_markets sm
-     join signals s on s.id = sm.signal_id
-     join items i on i.id = s.item_id
-     where s.status = 'ok'
-       and coalesce(i.published_at, s.created_at) > now() - make_interval(hours => $1)
-     group by sm.target
-     order by total desc, sm.target
-     limit $2`,
-    [hours, limit],
-  );
-  return rows;
 }

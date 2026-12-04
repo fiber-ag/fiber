@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import type { Db } from './db/pool.ts';
 import { fetchSolanaAssets } from './solana-registry.ts';
+import { cgHeaders, cgUrl } from './coingecko-api.ts';
 
 export type Mode = 'word_ci' | 'exact_cs';
 export type AliasRow = { entity_id: string; alias: string; mode: Mode };
@@ -113,10 +114,8 @@ export function holderEntity(h: TreasuryHolder): Entity {
 }
 
 async function coingecko<T>(path: string): Promise<T> {
-  const key = process.env.COINGECKO_API_KEY;
-  if (!key) throw new Error('COINGECKO_API_KEY is not set');
-  const res = await fetch(`https://pro-api.coingecko.com/api/v3${path}`, {
-    headers: { 'x-cg-pro-api-key': key },
+  const res = await fetch(cgUrl(path), {
+    headers: cgHeaders(),
     signal: AbortSignal.timeout(30_000),
   });
   if (!res.ok) throw new Error(`coingecko ${res.status}`);

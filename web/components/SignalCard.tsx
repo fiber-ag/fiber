@@ -43,7 +43,11 @@ export function SignalCard({ signal: s, fresh = false }: { signal: SignalView; f
       )}
 
       <MarketTags markets={s.markets} />
-      <MoveStrip moves={s.moves} />
+      <MoveStrip
+        moves={s.moves}
+        direct={new Set([...s.markets.map((m) => m.target), ...s.entities.filter((e) => e.id.startsWith("cg:")).map((e) => `coin:${e.id.slice(3)}`)])}
+        via={s.markets.filter((m) => !m.target.includes(":")).map((m) => m.target).join(", ")}
+      />
 
       <footer className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 text-[13px]">
         <span className="inline-flex items-center gap-1.5 font-semibold" style={{ color: `var(--kind-${s.kind})` }}>

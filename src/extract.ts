@@ -2,7 +2,6 @@ import type { Db } from './db/pool.ts';
 import { earlierStories, sameStory } from './dedup.ts';
 import { enrich } from './enrich.ts';
 import { classifyOnce } from './classify.ts';
-import { computeMoves } from './moves.ts';
 import { GATE_VERSION, gateItem } from './gate.ts';
 import { runClaude, type ClaudeMeta, type RunClaude } from './llm.ts';
 import { BATCH_SIZE, BATCH_VERSION, batchMessage, buildBatchSchema, routeBatch } from './batch.ts';
@@ -312,9 +311,8 @@ export async function extractForever(db: Db, opts: { limit?: number | null; vers
     await extractOnce(db, opts);
     // Profiles for entities that just got their first claim; a lookup failure must not stop extraction.
     await enrich(db).catch((err) => console.error(`enrich: ${(err as Error).message}`));
-    // Tag new claims with the markets they are about, then price the windows that have elapsed.
+    // Tag new claims with the markets they are about; `fiber moves --watch` prices them.
     await classifyOnce(db).catch((err) => console.error(`classify: ${(err as Error).message}`));
-    await computeMoves(db).catch((err) => console.error(`moves: ${(err as Error).message}`));
     await new Promise((r) => setTimeout(r, 30_000));
   }
 }

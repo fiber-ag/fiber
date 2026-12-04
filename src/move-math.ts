@@ -75,7 +75,10 @@ function priceAt(points: Point[], time: number, lag: number): Point | undefined 
   return last;
 }
 
+// A price may sit at most a twelfth of the window before each edge, so a "+1h" move cannot be an hourly
+// sample from before the claim. Data coarser than that gives no move rather than a loose one.
 export function priceMove(points: Point[], start: number, end: number, lag: number) {
+  lag = Math.min(lag, (end - start) / 12);
   const first = priceAt(points, start, lag);
   const last = priceAt(points, end, lag);
   if (!first || !last || first.at >= last.at) return null;

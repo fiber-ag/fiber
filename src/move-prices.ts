@@ -1,6 +1,7 @@
 import type { Db } from './db/pool.ts';
 import { cachedMarketData, jsonArray, jsonObject } from './market-data.ts';
 import { HOUR, MINUTE, priceMove, type Point } from './move-math.ts';
+import { CATEGORY_IDS } from './classify.ts';
 
 const DAY = 24 * HOUR;
 const SNAPSHOT = 15 * MINUTE;
@@ -45,7 +46,7 @@ export async function coinMove(db: Db, coin: string, start: number, end: number,
     const from = day - HOUR;
     const to = Math.min(day + DAY, floor(now, HOUR));
     const ttl = to < now - 2 * DAY ? CACHE_HISTORY : 5 * MINUTE;
-    return cachedMarketData(db, `${path}&from=${seconds(from)}&to=${seconds(to)}&interval=hourly`, ttl).then(parseCoinPrices);
+    return cachedMarketData(db, `${path}&from=${seconds(from)}&to=${seconds(to)}`, ttl).then(parseCoinPrices);
   };
   return priceMove([...await points(start), ...await points(end)], start, end, HOUR);
 }
@@ -61,14 +62,22 @@ export async function poolMove(db: Db, pool: string, mint: string, start: number
     return cachedMarketData(db, `${path}/${unit}?currency=usd&token=${token}&before_timestamp=${seconds(to) - 1}&limit=30`, ttl)
       .then((payload) => parseCandles(payload, period));
   };
-  const fine = priceMove([...await points(start, 'minute'), ...await points(end, 'minute')], start, end, 5 * MINUTE);
-  if (fine || end - start < HOUR) return fine;
+  if (end - start <= HOUR) {
+    return priceMove([...await points(start, 'minute'), ...await points(end, 'minute')], start, end, 5 * MINUTE);
+  }
   return priceMove([...await points(start, 'hour'), ...await points(end, 'hour')], start, end, HOUR);
 }
 
+// The full /coins/categories payload is large; keep it under one key and snapshot only the tracked categories.
 export async function captureCategories(db: Db, now: number) {
   const key = `${CATEGORY_PATH}:${floor(now, SNAPSHOT)}`;
-  await cachedMarketData(db, CATEGORY_PATH, CACHE_HISTORY, key);
+  if ((await db.query('select 1 from coingecko_cache where cache_key = $1', [key])).rowCount) return;
+  const rows = jsonArray(await cachedMarketData(db, CATEGORY_PATH, SNAPSHOT));
+  const tracked = rows.filter((row) => CATEGORY_IDS.includes(String(jsonObject(row).id) as (typeof CATEGORY_IDS)[number]));
+  await db.query(
+    'insert into coingecko_cache (cache_key, payload) values ($1, $2) on conflict (cache_key) do nothing',
+    [key, JSON.stringify(tracked)],
+  );
 }
 
 export async function categoryMove(db: Db, category: string, start: number, end: number) {

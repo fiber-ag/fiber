@@ -90,3 +90,12 @@ test('benchmarks use BTC for SOL and SOL for Solana tokens and categories', () =
   assert.equal(benchmarkFor('coin:ethereum', false), 'bitcoin');
   assert.equal(benchmarkFor('coin:bitcoin', false), 'ethereum');
 });
+
+test('a +1h move refuses an hourly sample from before the claim', () => {
+  const hour = 3_600_000;
+  const t = Date.parse('2025-01-02T12:30:00Z');
+  const hourly = [{ at: t - 30 * 60_000, price: 100 }, { at: t + 30 * 60_000, price: 120 }];
+  assert.equal(priceMove(hourly, t, t + hour, hour), null);
+  const fine = [{ at: t - 60_000, price: 100 }, { at: t + hour - 60_000, price: 110 }];
+  assert.deepEqual(priceMove(fine, t, t + hour, hour), { startPrice: 100, endPrice: 110, pct: 10 });
+});

@@ -131,15 +131,6 @@ export function validateMarkets(output: unknown, allowed: ReadonlySet<string>): 
   return result;
 }
 
-export async function loadAssetCoinIds(db: Db): Promise<string[]> {
-  const { rows } = await db.query(
-    `select distinct coalesce(meta->>'coingecko_id', substring(id from '^cg:(.+)$')) as coin_id
-     from entities
-     where type = 'asset'`,
-  );
-  return rows.map((r) => r.coin_id).filter((id): id is string => typeof id === 'string' && id.length > 0);
-}
-
 export type ClassifyContext = {
   prompt: { version: string; body: string };
   targets: string[];
@@ -177,6 +168,8 @@ export async function classifySignal(
     );
     if (!error) {
       await client.query('delete from signal_markets where signal_id = $1', [signal.id]);
+      // Moves priced for the old tags would outlive them; the next moves pass reprices the current ones.
+      await client.query('delete from signal_moves where signal_id = $1', [signal.id]);
       if (markets.length > 0) {
         await client.query(
           `insert into signal_markets (signal_id, target, direction, prompt_version)
@@ -259,14 +252,10 @@ export async function classifyOnce(
   } = {},
 ): Promise<ClassifySummary> {
   const prompt = await loadClassifyPrompt(opts.version);
-  const targets = buildTargets(await loadAssetCoinIds(db));
-  const ctx: ClassifyContext = {
-    prompt,
-    targets,
-    allowed: new Set(targets),
-    schema: buildClassifySchema(targets),
-    run: opts.run,
-    model: opts.model,
+  // Coins on offer are the claim's own assets plus BTC and SOL, so the enum stays small as the registry grows.
+  const contextFor = (sig: SignalToClassify): ClassifyContext => {
+    const targets = buildTargets(['bitcoin', 'solana', ...sig.entities.flatMap((e) => (e.coingecko_id ? [e.coingecko_id] : []))]);
+    return { prompt, targets, allowed: new Set(targets), schema: buildClassifySchema(targets), run: opts.run, model: opts.model };
   };
   const pending = await pendingSignals(db, prompt.version, {
     backfill: opts.backfill ?? false,
@@ -286,7 +275,7 @@ export async function classifyOnce(
   };
 
   for (const [n, sig] of pending.entries()) {
-    const { markets, meta } = await classifySignal(db, sig, ctx);
+    const { markets, meta } = await classifySignal(db, sig, contextFor(sig));
     sum.duration_ms += meta.duration_ms ?? 0;
     sum.cost_usd += meta.cost_usd ?? 0;
     if (meta.error) {

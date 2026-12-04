@@ -381,12 +381,16 @@ try {
     }
     case 'moves': {
       const { computeMoves } = await import('./moves.ts');
-      const result = await computeMoves(db);
-      console.log(`moves: ${result.saved} saved across ${result.signals} signals with targets`);
+      for (;;) {
+        const result = await computeMoves(db, Date.now(), args.includes('--backfill'));
+        console.log(`moves: ${result.saved} saved across ${result.signals} signals with targets`);
+        if (!args.includes('--watch')) break;
+        await new Promise((r) => setTimeout(r, 5 * 60_000));
+      }
       break;
     }
     default:
-      console.log('usage: fiber <migrate | seed | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | stream <start URL | stop ID | status> | treasury backfill [ID...] | eval <set | v2 | report> [--n N]>');
+      console.log('usage: fiber <migrate | seed | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | stream <start URL | stop ID | status> | treasury backfill [ID...] | eval <set | v2 | report> [--n N]>');
       process.exitCode = cmd ? 1 : 0;
   }
 } finally {

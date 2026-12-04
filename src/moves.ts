@@ -12,7 +12,8 @@ type Signal = Parameters<typeof claimTime>[0] & {
 type Asset = { coin: string; mint: string | null; pool: string | null };
 type PriceMove = NonNullable<Awaited<ReturnType<typeof coinMove>>>;
 
-async function loadSignals(db: Db) {
+// Only signals young enough to have a window still open, unless backfilling.
+async function loadSignals(db: Db, now: number, backfill: boolean) {
   const { rows } = await db.query<Signal>(
     `select s.id::text, s.quote, i.body, i.published_at, src.kind,
             array(
@@ -38,19 +39,25 @@ async function loadSignals(db: Db) {
      from signals s join items i on i.id = s.item_id join sources src on src.id = i.source_id
      left join stream_sessions ss on ss.id = i.stream_session_id
      where s.status = 'ok' and i.published_at is not null and src.kind <> 'treasury'
+       and ($1 or i.published_at > $2::timestamptz - interval '8 days')
      order by i.published_at desc, s.id desc`,
+    [backfill, new Date(now)],
   );
   return rows;
 }
 
-export async function computeMoves(db: Db, now = Date.now()) {
+export async function computeMoves(db: Db, now = Date.now(), backfill = false) {
+  // ponytail: windows close within 7 days, so older responses are only refetch savings; drop them to bound the table.
+  await db.query(`delete from coingecko_cache where fetched_at < $1::timestamptz - interval '8 days'`, [new Date(now)]);
   const { rows } = await db.query<Asset>(
     `select meta->>'coingecko_id' as coin, meta#>>'{platforms,solana}' as mint, meta->>'solana_pool' as pool
      from entities where type = 'asset' and meta->>'coingecko_id' is not null`,
   );
   const assets = new Map(rows.map((asset) => [asset.coin, asset]));
-  const signals = (await loadSignals(db)).map((signal) => ({ ...signal, targets: moveTargets(signal.targets) }));
-  if (signals.some(({ targets }) => targets.some((target) => target.startsWith('cat:')))) await captureCategories(db, now);
+  const signals = (await loadSignals(db, now, backfill)).map((signal) => ({ ...signal, targets: moveTargets(signal.targets) }));
+  if (signals.some(({ targets }) => targets.some((target) => target.startsWith('cat:')))) {
+    await captureCategories(db, now).catch((error) => console.error(`moves: categories: ${(error as Error).message}`));
+  }
 
   let saved = 0;
   const unavailable = new Set<string>();
@@ -59,7 +66,8 @@ export async function computeMoves(db: Db, now = Date.now()) {
     try {
       return await load();
     } catch (error) {
-      if (!(error instanceof CoinGeckoError) || error.status !== 404) throw error;
+      // One bad series must not stop the pass; it is retried on the next one.
+      if (!(error instanceof CoinGeckoError) || error.status !== 404) console.error(`moves: ${key}: ${(error as Error).message}`);
       unavailable.add(key);
       return null;
     }
@@ -75,7 +83,7 @@ export async function computeMoves(db: Db, now = Date.now()) {
         const category = target.startsWith('cat:');
         const id = target.slice(target.indexOf(':') + 1);
         const asset = assets.get(id);
-        const mint = category || id === 'solana' ? null : asset?.mint;
+        const mint = category ? null : id === 'solana' ? (asset?.pool ? SOL_MINT : null) : asset?.mint;
         const pool = mint ? asset?.pool : null;
         if (mint && !pool) continue;
 

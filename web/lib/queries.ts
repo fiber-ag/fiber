@@ -3,6 +3,7 @@ import { pool } from "./db.ts";
 import type { Filter } from "./filters.ts";
 import { formatClock, initials, mergeTurns, sourceName, speakerFromQuote, streamSpeaker, streamStart, withStart, ENTITY_TYPE_LABEL } from "./format.ts";
 import { getSignalMarkets } from "./markets.ts";
+import type { MarketTally } from "@/components/MarketTags";
 import { getSignalMoves } from "./signal-moves.ts";
 import type { EntityDetail, EntityRef, EntitySummary, EntityType, Profile, SignalDetail, SignalView, StreamSnapshot } from "./types.ts";
 
@@ -30,6 +31,25 @@ visible as (
       limit 1
     ))
 )`;
+
+/** ▲/▼/● counts per market over visible claims from the last day. */
+export async function getMarketTallies(hours = 24, limit = 16): Promise<MarketTally[]> {
+  const { rows } = await pool.query<MarketTally>(
+    `with ${VISIBLE}
+     select sm.target,
+            count(*) filter (where sm.direction = 'up')::int as up,
+            count(*) filter (where sm.direction = 'down')::int as down,
+            count(*) filter (where sm.direction = 'neutral')::int as neutral,
+            count(*)::int as total
+     from signal_markets sm join visible v on v.id = sm.signal_id
+     where v.at > now() - make_interval(hours => $1)
+     group by sm.target
+     order by total desc, sm.target
+     limit $2`,
+    [hours, limit],
+  );
+  return rows;
+}
 
 const SIGNAL_COLUMNS = `
   v.id, v.statement, v.kind, v.polarity, v.major, v.quote, v.at, v.at::text as at_key,

@@ -32,7 +32,8 @@ export function selectSolanaPool(mint: string, pools: unknown[]): string | undef
 
 async function ecosystemCoins(db: Db): Promise<Coin[]> {
   const coins = new Map<string, Coin>();
-  for (let page = 1; ; page++) {
+  // ponytail: top 250 by market cap only; the long tail adds noisy aliases and hundreds of pool lookups.
+  for (let page = 1; page <= 1; page++) {
     const path = `/coins/markets?vs_currency=usd&category=solana-ecosystem&order=market_cap_desc&per_page=${PAGE_SIZE}&page=${page}`;
     const rows = jsonArray(await cachedMarketData(db, path, HOUR));
     for (const row of rows) {
@@ -41,8 +42,9 @@ async function ecosystemCoins(db: Db): Promise<Coin[]> {
         coins.set(id, { id, symbol, name, market_cap_rank: typeof market_cap_rank === 'number' ? market_cap_rank : null });
       }
     }
-    if (rows.length < PAGE_SIZE) return [...coins.values()];
+    if (rows.length < PAGE_SIZE) break;
   }
+  return [...coins.values()];
 }
 
 async function findPool(db: Db, mint: string): Promise<string | undefined> {
@@ -83,7 +85,7 @@ export async function fetchSolanaAssets(db: Db, nativeSol: Coin | undefined): Pr
   }));
   const pending = [...new Set(coins.map(({ id }) => id === 'solana' ? SOL_MINT : mints.get(id)))];
   const toPin = pending.filter((mint): mint is string => !!mint && !pools.has(mint)).values();
-  await Promise.all(Array.from({ length: 8 }, async () => {
+  await Promise.all(Array.from({ length: 2 }, async () => {
     for (const mint of toPin) {
       const pool = await findPool(db, mint);
       if (pool) pools.set(mint, pool);
