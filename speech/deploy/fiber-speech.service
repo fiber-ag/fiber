@@ -17,7 +17,8 @@ Environment=PATH=%h/.deno/bin:/usr/local/bin:/usr/bin:/bin
 Environment=PYTHONUNBUFFERED=1
 # hf-xet downloads stall on some networks; plain HTTPS resumes a partial file instead of restarting.
 Environment=HF_HUB_DISABLE_XET=1
-ExecStart=%h/fiber-speech/deploy/run.sh
+# SPEECH_ARGS (env file) passes extra flags, e.g. --no-diarize; empty means none.
+ExecStart=%h/fiber-speech/deploy/run.sh $SPEECH_ARGS
 Restart=always
 RestartSec=10
 

@@ -18,6 +18,8 @@ The Mac pulls, so a dropped connection or a sleeping Mac loses nothing: the next
 
 ## Windows host (WSL2)
 
+Shortcut: after cloning the repo inside Ubuntu, `bash speech/deploy/setup-wsl.sh` runs every Ubuntu step below (packages, Python 3.12 venv, env file, model download, Hugging Face access check, systemd) and prints the Windows steps left. `NO_DIARIZE=1` skips speaker labels and the Hugging Face token. It is safe to re-run.
+
 Run the service in WSL2 Ubuntu, not native Windows. Every step below this section then applies unchanged inside Ubuntu, and the GPU comes from the Windows driver. Native Windows would need a CUDA torch index and cuDNN DLLs on `PATH`, because PyPI's Windows torch wheels are CPU-only.
 
 In an admin PowerShell on the Windows PC:
