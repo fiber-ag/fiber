@@ -730,5 +730,737 @@
     "status": "duplicate"
    }
   ]
+ },
+ "407fb77ef373c1966c9eaf6f3a51292ecac33ef16b16b2ffba7176e578c02712": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 15718,
+    "cost": 0.0226532,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 855,
+     "cache_creation_input_tokens": 1928,
+     "cache_read_input_tokens": 4254
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [
+   {
+    "statement": "The Bank of England has announced a delay to the November 2026 RTGS standards release.",
+    "quote": "Delay to the November 2026 RTGS standards release",
+    "entities": [
+     "o:bank-of-england"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "a19bbdcc46d3f80a3ef1428375617bfeb719c90b7b40406c651ef271bd1914fe": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 5735,
+    "cost": 0.007417,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 204,
+     "cache_creation_input_tokens": 704,
+     "cache_read_input_tokens": 3580
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": []
+ },
+ "c2f836051e32ffb57e15b3d3490314c7deda4068c3ec6df2621832c16c5ebe39": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 22828,
+    "cost": 0.0283312,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 1423,
+     "cache_creation_input_tokens": 1284,
+     "cache_read_input_tokens": 4474
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [
+   {
+    "statement": "BEA reports worldwide employment by U.S. multinational enterprises increased 0.9% to 44.2 million workers in 2024.",
+    "quote": "Worldwide employment by U.S. multinational enterprises increased 0.9 percent to 44.2 million workers in 2024 (preliminary) from 43.8 million workers in 2023 (revised), according to statistics released today by the U.S. Bureau of Economic Analysis",
+    "entities": [
+     "o:bea"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "dd0e9226d96e5f316ed78d93a888139b9de3dfebb52e4a10f9a4f25c50e22ce7": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 38628,
+    "cost": 0.04263185,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 1987,
+     "cache_creation_input_tokens": 2839,
+     "cache_read_input_tokens": 3942
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": []
+ },
+ "04f598ecb86d903b811b661fa8762b1ae7775662ac0192162d3a71267d434438": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 16379,
+    "cost": 0.024541699999999993,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 850,
+     "cache_creation_input_tokens": 2818,
+     "cache_read_input_tokens": 2034
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": []
+ },
+ "df759dbbe443a45d8cb65d980444dd6bf2ac86887e699e5d04a7a6931c9236e1": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 23011,
+    "cost": 0.030864950000000002,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 1177,
+     "cache_creation_input_tokens": 2685,
+     "cache_read_input_tokens": 4674
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": []
+ },
+ "8b8076f20ed9f649536913c19952bc535a791b0841035c610f3f982f8053389d": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 6125,
+    "cost": 0.009312299999999999,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 273,
+     "cache_creation_input_tokens": 890,
+     "cache_read_input_tokens": 3696
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": []
+ },
+ "31ae9d87a164f0f9439177e6ed64279e8e51274ebd3faf883d54d2175aaf0678": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 12707,
+    "cost": 0.01985125,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 817,
+     "cache_creation_input_tokens": 1481,
+     "cache_read_input_tokens": 3825
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [
+   {
+    "statement": "Bitcoin fell 15% overnight to new multi-year lows amid warnings about AI-powered threats to cryptography.",
+    "quote": "Bitcoin has fallen 15% overnight to new multi-year lows",
+    "entities": [
+     "cg:bitcoin"
+    ],
+    "major": false,
+    "status": "duplicate"
+   }
+  ]
+ },
+ "9c2e70ef035e5c9105ceefde718e0cbf739c42f3095788716af63f6a93ada4a8": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 9032,
+    "cost": 0.0102278,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 397,
+     "cache_creation_input_tokens": 360,
+     "cache_read_input_tokens": 5436
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": []
+ },
+ "2993c3bddd49024d05647913b2ad8bc21e65d6f48a70b505640acf65befbd64e": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 12033,
+    "cost": 0.0174001,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 693,
+     "cache_creation_input_tokens": 1316,
+     "cache_read_input_tokens": 3857
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [
+   {
+    "statement": "The Federal Reserve Board announced the termination of an enforcement action with Allegiant United Holdings, LLC, Nano Financial Holdings, Inc., and Nano Banc.",
+    "quote": "Federal Reserve Board announces termination of enforcement action with Allegiant United Holdings, LLC, Nano Financial Holdings, Inc., and Nano Banc",
+    "entities": [
+     "o:federal-reserve"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "a54130eed5696f1b6ec9b6630cdb1bfae8ae2c25260cc79e66a8d311060a6adb": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 14747,
+    "cost": 0.01927475,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 789,
+     "cache_creation_input_tokens": 1433,
+     "cache_read_input_tokens": 3840
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [
+   {
+    "statement": "The SEC announced its enforcement results for fiscal year 2026, which ended September 30.",
+    "quote": "The Securities and Exchange Commission today provided its enforcement results for the past fiscal year which ended September 30.",
+    "entities": [
+     "o:sec"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "969878798e9d5a8833a736bfb10eb2774e007768dffe44dcd630234b524f7aef": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 23956,
+    "cost": 0.036549649999999996,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 1510,
+     "cache_creation_input_tokens": 3365,
+     "cache_read_input_tokens": 2083
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [
+   {
+    "statement": "SEC Chair Paul Atkins signals the SEC is preparing to advance broader rulemaking for tokenized securities in the coming months.",
+    "quote": "SEC Chair Paul Atkins has signalled that his agency is preparing to advance broader rulemaking for tokenized securities",
+    "entities": [
+     "o:sec",
+     "p:paul-atkins"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "c412f0b51dd2d4f79cb3fd99b134740f9d293f339893f1e8e842c74e0fb1429e": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 27231,
+    "cost": 0.0366771,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 1761,
+     "cache_creation_input_tokens": 1594,
+     "cache_read_input_tokens": 7072
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [
+   {
+    "statement": "BEA reports the U.S. current-account deficit narrowed by $22.8 billion (9.2%) to $226.4 billion in Q3 2025.",
+    "quote": "The U.S. current-account deficit narrowed by $22.8 billion, or 9.2 percent, to $226.4 billion in the third quarter of 2025, according to statistics released today by BEA.",
+    "entities": [
+     "o:bea"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "88fa24ef6e6c0e1df403f6d51042e5d55243100bea73934916b176b3b876514b": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 8145,
+    "cost": 0.012678749999999999,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 398,
+     "cache_creation_input_tokens": 1215,
+     "cache_read_input_tokens": 3915
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": []
+ },
+ "87dbfb4a13a171fe151cc3e35224b18bdd6750dd33c35bc1fdb871e669f1bae3": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 25461,
+    "cost": 0.03503125,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 1309,
+     "cache_creation_input_tokens": 3629,
+     "cache_read_input_tokens": 2465
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": []
+ },
+ "d942d019780c98007ab03bf0ce12c9e36bd91d24ee0f4f3c5edc10b9c787de5a": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 6420,
+    "cost": 0.0081972,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 263,
+     "cache_creation_input_tokens": 696,
+     "cache_read_input_tokens": 3534
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": []
+ },
+ "251c08321e210f3e5087addc6acc01cdf25428992fb7bceb9aab69c3e5b937cf": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 19353,
+    "cost": 0.03328955,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 1314,
+     "cache_creation_input_tokens": 3265,
+     "cache_read_input_tokens": 2136
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [
+   {
+    "statement": "Polygon has extended its cross-border payments platform to Coinbase's Base, enabling businesses to send USDC on Base or deliver local currency to bank accounts via a single integration.",
+    "quote": "Businesses paying sellers abroad can now send USDC on Base or deliver local currency to bank accounts through a single integration, as Polygon extends its payments platform to the Coinbase-incubated network.",
+    "entities": [
+     "cg:polygon-ecosystem-token",
+     "o:coinbase",
+     "cg:usd-coin"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "72c00e5091c7656e50f663f358d75e55e732c1264ba2f099bb60c00eae7903f1": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 22231,
+    "cost": 0.030580949999999996,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 1354,
+     "cache_creation_input_tokens": 2117,
+     "cache_read_input_tokens": 4044
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [
+   {
+    "statement": "US spot Bitcoin ETF outflows reached $4.18 billion over 10 trading days.",
+    "quote": "US spot Bitcoin ETF outflows hit $4.18 billion over 10 trading days",
+    "entities": [
+     "cg:bitcoin"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "a3b37a8fa10f5c1da7a0bbff30604fc61bd72838c110479f9db5115a968debea": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 28089,
+    "cost": 0.03673435,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 1618,
+     "cache_creation_input_tokens": 2623,
+     "cache_read_input_tokens": 4287
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [
+   {
+    "statement": "More than $1.4 billion in leveraged Bitcoin bets were wiped out following AI/quantum cryptography fears and Satoshi-era wallet movements.",
+    "quote": "More than $1.4 billion in leveraged bets were wiped out after an NSA warning about AI-found cryptography flaws and moves from Satoshi-era wallets rattled traders.",
+    "entities": [
+     "cg:bitcoin"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "58bc7856b7cca52e51e9544d4d9f5e731d2c0209e1e69ba7bad03e987ac8d356": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 5702,
+    "cost": 0.008687549999999999,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 243,
+     "cache_creation_input_tokens": 843,
+     "cache_read_input_tokens": 3701
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": []
+ },
+ "d216e470ffe7676566c170e3e862adb3b4dd43eb5e6a2b45e87a3c0e630e34b3": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 8686,
+    "cost": 0.009420050000000001,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 368,
+     "cache_creation_input_tokens": 295,
+     "cache_read_input_tokens": 5236
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": []
+ },
+ "c0c4ef66e0d9307c0568eff5e9abce7818405bc16fc001685f0c5acfed4f12e6": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 15752,
+    "cost": 0.0215155,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 841,
+     "cache_creation_input_tokens": 1748,
+     "cache_read_input_tokens": 4065
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [
+   {
+    "statement": "The Federal Reserve released the minutes of the Federal Open Market Committee meeting held on October 27–28, 2026.",
+    "quote": "Minutes of the Federal Open Market Committee, October 27-28, 2026",
+    "entities": [
+     "o:federal-reserve"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "ef9bf2ff25dbd046fa4e0e093f6531b47338375331a6200bd93f68589450d21d": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 17453,
+    "cost": 0.0252475,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 1138,
+     "cache_creation_input_tokens": 1670,
+     "cache_read_input_tokens": 3720
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [
+   {
+    "statement": "The SEC issued a proposal to rescind Rule 613 of Regulation NMS and address inefficiencies in the governance and funding model of the Consolidated Audit Trail.",
+    "quote": "issued a proposal to address the inefficiencies in the current governance and funding model of the Consolidated Audit Trail (CAT). The Commission is proposing to rescind Rule 613 of Regulation NMS",
+    "entities": [
+     "o:sec"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "a3844d9d62c67ec72701f8346a32edd2b72c335fc5bb2e26eb63ef15a1620435": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 23478,
+    "cost": 0.03526665,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 1472,
+     "cache_creation_input_tokens": 2725,
+     "cache_read_input_tokens": 4533
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [
+   {
+    "statement": "Mark Cuban says Bitcoin and most of crypto have lost their way and calls smart contracts a bust.",
+    "quote": "BTC and most of crypto have lost their way,' calls smart contracts a bust",
+    "entities": [
+     "cg:bitcoin"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "b4ee7fb016a78e042ef09e6f8d01065acb394ae7a5d3619118da53d92ec269c2": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 25656,
+    "cost": 0.0383501,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 1876,
+     "cache_creation_input_tokens": 1638,
+     "cache_read_input_tokens": 6832
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [
+   {
+    "statement": "BEA reports real GDP increased in all 50 states and DC in Q3 2025, with state changes ranging from 6.5% (Kansas) to 0.4% (North Dakota).",
+    "quote": "Real gross domestic product (GDP) increased in all 50 states and the District of Columbia in the third quarter of 2025. State-level changes ranged from a 6.5 percent increase in Kansas to a 0.4 percent increase in North Dakota.",
+    "entities": [
+     "o:bea"
+    ],
+    "major": false,
+    "status": "ok"
+   },
+   {
+    "statement": "BEA reports personal income increased in all 50 states and DC in Q3 2025, with state changes ranging from 6.3% (Kansas) to 0.1% (Louisiana).",
+    "quote": "Personal income increased in all 50 states and the District of Columbia in the third quarter of 2025. State-level changes ranged from a 6.3 percent increase in Kansas to a 0.1 percent increase in Louisiana.",
+    "entities": [
+     "o:bea"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "87f28301afb614e31970356ef007451323a3210125d26ea5f2db13a191d3b79e": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 32427,
+    "cost": 0.04032675,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 1908,
+     "cache_creation_input_tokens": 2549,
+     "cache_read_input_tokens": 3910
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [
+   {
+    "statement": "ECB official Yanis Dornaris told Bloomberg there is too much uncertainty to say anything about the ECB's outlook for 2027.",
+    "quote": "Yanis Dornaris speaking to Bloomberg yesterday that there's too much uncertainty to say anything about their outlook for 2027",
+    "entities": [
+     "o:ecb"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "19f5f8781a4c5b48e789004504b307538d0228cd75e1b35c9806a5753ddde309": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 12087,
+    "cost": 0.013785650000000002,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 556,
+     "cache_creation_input_tokens": 999,
+     "cache_read_input_tokens": 3578
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": []
+ },
+ "c015fed1fc92be23ce5112ff35b9cc89fa5f180df609ac1e3bb06abf9a176a28": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 22814,
+    "cost": 0.02791505,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 1301,
+     "cache_creation_input_tokens": 1725,
+     "cache_read_input_tokens": 3741
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [
+   {
+    "statement": "The Bank of England's Monetary Policy Committee raised Bank Rate to 4% in its November 2026 decision.",
+    "quote": "Bank rate increased to 4%",
+    "entities": [
+     "o:bank-of-england"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "e514586dca3fc0e249312eba797467525f4115058bd520ff571634efc570db03": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 24220,
+    "cost": 0.038715349999999996,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 1579,
+     "cache_creation_input_tokens": 3625,
+     "cache_read_input_tokens": 2192
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [
+   {
+    "statement": "Coinbase is accelerating quantum security upgrades amid quantum computing fears.",
+    "quote": "Coinbase is accelerating quantum security upgrades",
+    "entities": [
+     "o:coinbase"
+    ],
+    "major": false,
+    "status": "duplicate"
+   }
+  ]
+ },
+ "b0e8ca9938bcb98e843e87fdc5cda1ea2acfa2f6f7edd00b8d9900ea03dfc450": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 52632,
+    "cost": 0.0711596,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 3118,
+     "cache_creation_input_tokens": 5860,
+     "cache_read_input_tokens": 2962
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [
+   {
+    "statement": "Bitcoin fell under $57,000.",
+    "quote": "Bitcoin falls under $57,000 on quantum fears, renewed 50bps Fed hike talk",
+    "entities": [
+     "cg:bitcoin"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
  }
 }

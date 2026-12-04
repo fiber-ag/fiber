@@ -1,5 +1,5 @@
 {
- "spent": 1.2043843,
+ "spent": 3.1603113499999997,
  "rows": [
   {
    "name": "v2 reference",
@@ -38,32 +38,32 @@
   },
   {
    "name": "v2 ref (floor subset)",
-   "scope": "stored outputs on the 30 rerun items",
+   "scope": "stored outputs on the 60 rerun items",
    "score": {
-    "items": 30,
-    "calls": 30,
+    "items": 60,
+    "calls": 60,
     "errors": 0,
-    "cost": 0.74797855,
-    "ms": 16489.8,
+    "cost": 1.4624534500000004,
+    "ms": 16261.633333333333,
     "tokens": {
-     "input_tokens": 116,
-     "output_tokens": 27994,
-     "cache_read_input_tokens": 97732,
-     "cache_creation_input_tokens": 72674
+     "input_tokens": 224,
+     "output_tokens": 55117,
+     "cache_read_input_tokens": 192811,
+     "cache_creation_input_tokens": 141815
     },
-    "ok": 16,
-    "costPerOk": 0.046748659375,
+    "ok": 34,
+    "costPerOk": 0.043013336764705895,
     "recall": {
-     "n": 13,
-     "of": 13
+     "n": 30,
+     "of": 30
     },
     "major": {
      "n": 0,
      "of": 0
     },
     "precision": {
-     "n": 16,
-     "of": 16
+     "n": 34,
+     "of": 34
     },
     "missed": [],
     "droppedMajor": [],
@@ -73,34 +73,42 @@
   },
   {
    "name": "v2 rerun (noise floor)",
-   "scope": "Sonnet v2 replay of the stored input on 30 items, against the stored output",
+   "scope": "Sonnet v2 replay of the stored input on 60 items, against the stored output",
    "score": {
-    "items": 30,
-    "calls": 30,
+    "items": 60,
+    "calls": 60,
     "errors": 0,
-    "cost": 0.78402835,
-    "ms": 25049.366666666665,
+    "cost": 1.5766630000000004,
+    "ms": 22170.283333333333,
     "tokens": {
-     "input_tokens": 120,
-     "output_tokens": 34169,
-     "cache_creation_input_tokens": 54109,
-     "cache_read_input_tokens": 124792
+     "input_tokens": 240,
+     "output_tokens": 67561,
+     "cache_creation_input_tokens": 114028,
+     "cache_read_input_tokens": 242410
     },
-    "ok": 16,
-    "costPerOk": 0.049001771875,
+    "ok": 33,
+    "costPerOk": 0.04777766666666668,
     "recall": {
-     "n": 13,
-     "of": 13
+     "n": 29,
+     "of": 30
     },
     "major": {
      "n": 0,
      "of": 0
     },
     "precision": {
-     "n": 15,
-     "of": 16
+     "n": 31,
+     "of": 33
     },
-    "missed": [],
+    "missed": [
+     {
+      "key": "dd0e9226d96e5f316ed78d93a888139b9de3dfebb52e4a10f9a4f25c50e22ce7",
+      "source_id": "bloomberg-live",
+      "ref": [
+       "Trump and his envoys have renewed efforts to end the Ukraine conflict, contrasting with Rubio's private assessment to NATO that Russia is not serious."
+      ]
+     }
+    ],
     "droppedMajor": [],
     "unmatched": [
      {
@@ -108,6 +116,12 @@
       "source_id": "coindesk",
       "statement": "Jameson Lopp says Bitcoin's quantum fears are getting ahead of the evidence and cautions against buying into unproven claims about AI accelerating cryptographic breakthroughs.",
       "quote": "Bitcoin's quantum fears are getting ahead of the evidence"
+     },
+     {
+      "key": "b0e8ca9938bcb98e843e87fdc5cda1ea2acfa2f6f7edd00b8d9900ea03dfc450",
+      "source_id": "coindesk",
+      "statement": "Bitcoin fell under $57,000.",
+      "quote": "Bitcoin falls under $57,000 on quantum fears, renewed 50bps Fed hike talk"
      }
     ]
    },
@@ -115,32 +129,32 @@
   },
   {
    "name": "v2 no thinking",
-   "scope": "Sonnet v2 replay with MAX_THINKING_TOKENS=0 on 30 items",
+   "scope": "Sonnet v2 replay with MAX_THINKING_TOKENS=0 on 60 items",
    "score": {
-    "items": 30,
-    "calls": 30,
-    "errors": 2,
-    "cost": 0.4203559499999999,
-    "ms": 8749.42857142857,
+    "items": 60,
+    "calls": 60,
+    "errors": 0,
+    "cost": 0.8635873500000001,
+    "ms": 8446.35,
     "tokens": {
-     "input_tokens": 112,
-     "output_tokens": 10012,
-     "cache_creation_input_tokens": 57453,
-     "cache_read_input_tokens": 86514
+     "input_tokens": 240,
+     "output_tokens": 22052,
+     "cache_creation_input_tokens": 108765,
+     "cache_read_input_tokens": 204282
     },
-    "ok": 14,
-    "costPerOk": 0.030025424999999994,
+    "ok": 30,
+    "costPerOk": 0.028786245000000002,
     "recall": {
-     "n": 11,
-     "of": 13
+     "n": 25,
+     "of": 30
     },
     "major": {
      "n": 0,
      "of": 0
     },
     "precision": {
-     "n": 13,
-     "of": 14
+     "n": 29,
+     "of": 30
     },
     "missed": [
      {
@@ -151,10 +165,31 @@
       ]
      },
      {
-      "key": "4a25c6e484514c0d942f7d4a14199cd0327652b64461c2b2f3841295e7865a5e",
+      "key": "dd0e9226d96e5f316ed78d93a888139b9de3dfebb52e4a10f9a4f25c50e22ce7",
+      "source_id": "bloomberg-live",
+      "ref": [
+       "Trump and his envoys have renewed efforts to end the Ukraine conflict, contrasting with Rubio's private assessment to NATO that Russia is not serious."
+      ]
+     },
+     {
+      "key": "a54130eed5696f1b6ec9b6630cdb1bfae8ae2c25260cc79e66a8d311060a6adb",
       "source_id": "sec-press",
       "ref": [
-       "The SEC, in coordination with U.S. and global financial regulators, issued a joint investor bulletin as part of World Investor Week."
+       "The SEC announced its enforcement results for fiscal year 2026, covering the period ended September 30."
+      ]
+     },
+     {
+      "key": "72c00e5091c7656e50f663f358d75e55e732c1264ba2f099bb60c00eae7903f1",
+      "source_id": "cointelegraph",
+      "ref": [
+       "US spot Bitcoin ETF outflows reached $4.18 billion over 10 trading days."
+      ]
+     },
+     {
+      "key": "87f28301afb614e31970356ef007451323a3210125d26ea5f2db13a191d3b79e",
+      "source_id": "bloomberg-live",
+      "ref": [
+       "Yanis Dornaris told Bloomberg there is too much uncertainty to say anything about the ECB's outlook for 2027."
       ]
      }
     ],
@@ -204,15 +239,251 @@
     "unmatched": []
    },
    "ships": true
+  },
+  {
+   "name": "policy",
+   "scope": "Haiku gate on sources with extract \"gate\" only",
+   "score": {
+    "items": 102,
+    "calls": 116,
+    "errors": 0,
+    "cost": 2.35339885,
+    "ms": 13527.870689655172,
+    "tokens": {
+     "input_tokens": 154268,
+     "output_tokens": 95907,
+     "cache_read_input_tokens": 231205,
+     "cache_creation_input_tokens": 207561
+    },
+    "ok": 65,
+    "costPerOk": 0.03620613615384616,
+    "recall": {
+     "n": 56,
+     "of": 58
+    },
+    "major": {
+     "n": 2,
+     "of": 2
+    },
+    "precision": {
+     "n": 65,
+     "of": 65
+    },
+    "missed": [
+     {
+      "key": "95c037787af236636fcb46e37c7007fd9e227490a2518588a653b41c7ab6e89b",
+      "source_id": "boe",
+      "ref": [
+       "The Bank of England issued Statistical Notice 2026/08 announcing changes to the criteria for monthly form BT reporting."
+      ]
+     },
+     {
+      "key": "9dfb56fc15f84da57a24adb8c58be8479b90aa13f3af8f1764c136d07f9d72e6",
+      "source_id": "boj",
+      "ref": [
+       "The Bank of Japan updated its quarterly schedule of outright purchases of Japanese Government Bonds (competitive auction method) for October–December 2026."
+      ]
+     }
+    ],
+    "droppedMajor": [],
+    "unmatched": []
+   },
+   "ships": true
+  },
+  {
+   "name": "gate",
+   "scope": "Haiku gate on every source",
+   "score": {
+    "items": 102,
+    "calls": 165,
+    "errors": 0,
+    "cost": 2.38447935,
+    "ms": 9944.351515151515,
+    "tokens": {
+     "input_tokens": 449152,
+     "output_tokens": 105860,
+     "cache_creation_input_tokens": 166310,
+     "cache_read_input_tokens": 178108
+    },
+    "ok": 51,
+    "costPerOk": 0.04675449705882353,
+    "recall": {
+     "n": 44,
+     "of": 58
+    },
+    "major": {
+     "n": 2,
+     "of": 2
+    },
+    "precision": {
+     "n": 51,
+     "of": 51
+    },
+    "missed": [
+     {
+      "key": "ee53adbaa022cb629b983f02768ca260b18e1e25dfd4510c912e5c5dbec569e7",
+      "source_id": "fed-press",
+      "ref": [
+       "The Federal Reserve published minutes of its Board discount rate meetings held on October 19 and October 28, 2026."
+      ]
+     },
+     {
+      "key": "719c2264eda60edb80412518304e0a9fa6c9ce1dd66a993d408709c7c81d243a",
+      "source_id": "bea",
+      "ref": [
+       "BEA reports US real GDP increased in 2,273 counties, decreased in 809 counties, and was unchanged in 24 counties in 2024.",
+       "BEA reports personal income increased in 2,768 counties, decreased in 331, and was unchanged in 7 counties in 2024."
+      ]
+     },
+     {
+      "key": "4a25c6e484514c0d942f7d4a14199cd0327652b64461c2b2f3841295e7865a5e",
+      "source_id": "sec-press",
+      "ref": [
+       "The SEC, in coordination with U.S. and global financial regulators, issued a joint investor bulletin as part of World Investor Week."
+      ]
+     },
+     {
+      "key": "dd0e9226d96e5f316ed78d93a888139b9de3dfebb52e4a10f9a4f25c50e22ce7",
+      "source_id": "bloomberg-live",
+      "ref": [
+       "Trump and his envoys have renewed efforts to end the Ukraine conflict, contrasting with Rubio's private assessment to NATO that Russia is not serious."
+      ]
+     },
+     {
+      "key": "b4ee7fb016a78e042ef09e6f8d01065acb394ae7a5d3619118da53d92ec269c2",
+      "source_id": "bea",
+      "ref": [
+       "BEA reports real GDP increased in all 50 states and DC in Q3 2025, ranging from 6.5% in Kansas to 0.4% in North Dakota.",
+       "BEA reports personal income increased in all 50 states and DC in Q3 2025, ranging from 6.3% in Kansas to 0.1% in Louisiana."
+      ]
+     },
+     {
+      "key": "ca688a27006cdc18bac09fd5edb687c617913c993eb5627f3893a13939502053",
+      "source_id": "fed-press",
+      "ref": [
+       "The Federal Reserve published minutes of its Board discount rate meetings held on August 17, September 9, and September 16, 2026."
+      ]
+     },
+     {
+      "key": "de5bd62f33318be08c6ad41fc7678379f4241665db9e2c7d4e000dbdc4930bd4",
+      "source_id": "bea",
+      "ref": [
+       "BEA reports real PCE by state increased in 48 states and DC in 2023, ranging from 7.3% (Maine) to -0.6% (Alabama)."
+      ]
+     },
+     {
+      "key": "95c037787af236636fcb46e37c7007fd9e227490a2518588a653b41c7ab6e89b",
+      "source_id": "boe",
+      "ref": [
+       "The Bank of England issued Statistical Notice 2026/08 announcing changes to the criteria for monthly form BT reporting."
+      ]
+     },
+     {
+      "key": "537d1229e28dcb2912c5d36b882d3c934c143c8dec9f9c139d0dfc4f3a54ddc3",
+      "source_id": "fed-press",
+      "ref": [
+       "Agencies, including the Federal Reserve, extended the comment period for proposed third-party risk management guidance."
+      ]
+     },
+     {
+      "key": "10e87a343d272c4e81eebfda7126b6dfc97bec20af588e274878cac0290875a1",
+      "source_id": "sec-press",
+      "ref": [
+       "The SEC will host a virtual national compliance outreach seminar for investment companies and investment advisers on November 19, 2026."
+      ]
+     },
+     {
+      "key": "6ffb3b6c56d4e0fb074188a0dbdbb407a5ca2984617c844e8072f0f5a4fe9d95",
+      "source_id": "fed-press",
+      "ref": [
+       "The Federal Reserve announced the winners of the College Fed Challenge."
+      ]
+     },
+     {
+      "key": "f937227b791f87d32c4576d6381260fcbf08c423fec9263c2ddd643bc70c9927",
+      "source_id": "bloomberg-live",
+      "ref": [
+       "Moritz Kramer of LBBW does not expect the ECB to activate the TPI for France anytime soon, since it was designed for countries under speculative attack."
+      ]
+     },
+     {
+      "key": "9dfb56fc15f84da57a24adb8c58be8479b90aa13f3af8f1764c136d07f9d72e6",
+      "source_id": "boj",
+      "ref": [
+       "The Bank of Japan updated its quarterly schedule of outright purchases of Japanese Government Bonds (competitive auction method) for October–December 2026."
+      ]
+     },
+     {
+      "key": "0db61e322f89e17cb0981178169ddad5d0337c88f6214578b0d4647e1d9e1af3",
+      "source_id": "sec-press",
+      "ref": [
+       "The SEC's Division of Examinations published a new exam handbook replacing and expanding upon the previous examination brochure."
+      ]
+     }
+    ],
+    "droppedMajor": [],
+    "unmatched": []
+   },
+   "ships": false
+  },
+  {
+   "name": "gate+dedup+policy",
+   "scope": "dedup, then the gate on \"gate\" sources",
+   "score": {
+    "items": 102,
+    "calls": 116,
+    "errors": 0,
+    "cost": 2.35339885,
+    "ms": 13527.870689655172,
+    "tokens": {
+     "input_tokens": 154268,
+     "output_tokens": 95907,
+     "cache_read_input_tokens": 231205,
+     "cache_creation_input_tokens": 207561
+    },
+    "ok": 65,
+    "costPerOk": 0.03620613615384616,
+    "recall": {
+     "n": 56,
+     "of": 58
+    },
+    "major": {
+     "n": 2,
+     "of": 2
+    },
+    "precision": {
+     "n": 65,
+     "of": 65
+    },
+    "missed": [
+     {
+      "key": "95c037787af236636fcb46e37c7007fd9e227490a2518588a653b41c7ab6e89b",
+      "source_id": "boe",
+      "ref": [
+       "The Bank of England issued Statistical Notice 2026/08 announcing changes to the criteria for monthly form BT reporting."
+      ]
+     },
+     {
+      "key": "9dfb56fc15f84da57a24adb8c58be8479b90aa13f3af8f1764c136d07f9d72e6",
+      "source_id": "boj",
+      "ref": [
+       "The Bank of Japan updated its quarterly schedule of outright purchases of Japanese Government Bonds (competitive auction method) for October–December 2026."
+      ]
+     }
+    ],
+    "droppedMajor": [],
+    "unmatched": []
+   },
+   "ships": true
   }
  ],
  "stream": [],
  "projection": {
-  "before": 13.077662817963818,
-  "after": 13.077662817963818,
-  "after2": 13.077662817963818,
-  "gateCost": 0,
-  "pooledYes": 1,
+  "before": 13.145191735389288,
+  "after": 12.507213357789164,
+  "after2": 12.507213357789164,
+  "gateCost": 0.007059421568627451,
+  "pooledYes": 0.3684210526315789,
   "batchPerItem": null
  }
 }

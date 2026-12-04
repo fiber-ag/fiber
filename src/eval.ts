@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import type { Db } from './db/pool.ts';
 import { closestStory, STORY_THRESHOLD, STORY_WINDOW_HOURS, type StoryCandidate } from './dedup.ts';
-import { judge, normalize, type Known, type Status } from './extract.ts';
+import { judge, leversFromEnv, normalize, type Known, type Status } from './extract.ts';
 import { runClaude, type ClaudeMeta, type RunClaude } from './llm.ts';
 import { BATCH_SIZE, BATCH_VERSION, batchMessage, buildBatchSchema, routeBatch } from './batch.ts';
 import { askGate } from './gate.ts';
@@ -213,6 +213,28 @@ export async function runGate(items: Loaded[], run: RunClaude = runClaude): Prom
   });
 }
 
+// Gate decisions on "gate" sources that have no reference yet (still backlogged when the set was cut): no recall
+// number, only a list a human can check, so macro releases such as CPI or payrolls are seen to pass.
+async function gateUnreferenced(db: Db, set: EvalSet, policy: Policy, run: RunClaude = runClaude) {
+  const inSet = new Set(set.items.map((i) => i.source_id));
+  const sources = [...policy].filter(([id, p]) => p === 'gate' && !inSet.has(id)).map(([id]) => id);
+  const items = (await db.query(
+    `select * from (
+       select i.id as item_id, i.source_id, i.title, i.body,
+              row_number() over (partition by i.source_id order by md5('fiber-eval-1:' || i.id)) as k,
+              (select json_agg(json_build_object('id', e.id, 'name', e.name, 'type', e.type) order by e.id)
+               from item_mentions m join entities e on e.id = m.entity_id where m.item_id = i.id) as candidates
+       from items i where i.triage = 'in' and i.source_id = any($1)) x
+     where k <= 6 order by source_id, k`,
+    [sources],
+  )).rows;
+  const out = await runCached('gate-unreferenced', items.map((it) => ({ key: it.item_id, job: it })), async (it) => {
+    const g = await askGate(it, run);
+    return { [it.item_id]: { calls: [callRec(g.meta)], signals: [], extract: g.extract, reason: g.reason } };
+  });
+  for (const it of items) console.log(`  ${out[it.item_id].extract ? 'yes' : 'NO '} ${it.source_id.padEnd(19)} ${it.title.slice(0, 70)}  (${out[it.item_id].reason})`);
+}
+
 // Batches of up to five gate-passed RSS items of one source, in ingestion order.
 export function batches(items: Loaded[]): Loaded[][] {
   const bySource = Object.groupBy([...items].sort((a, b) => a.at - b.at), (it) => it.source_id);
@@ -222,11 +244,15 @@ export function batches(items: Loaded[]): Loaded[][] {
   });
 }
 
+// Batch and stream runs follow FIBER_EXTRACT_THINKING like the live path; runs without thinking are stored apart.
+const THINKING = leversFromEnv().thinking;
+const named = (variant: string) => (THINKING ? variant : `${variant}-nothink`);
+
 export async function runBatch(items: Loaded[], run: RunClaude = runClaude): Promise<Run> {
   const prompt = await loadPrompt(BATCH_VERSION);
-  return runCached('batch', batches(items).map((b) => ({ key: b.map((it) => it.item_id), job: b })), async (b) => {
+  return runCached(named('batch'), batches(items).map((b) => ({ key: b.map((it) => it.item_id), job: b })), async (b) => {
     const known = [...new Set(b.flatMap((it) => it.known))];
-    const { output, meta } = await run({ system: prompt.body, schema: buildBatchSchema(b), user: batchMessage(b, known) });
+    const { output, meta } = await run({ system: prompt.body, schema: buildBatchSchema(b), user: batchMessage(b, known), thinking: THINKING });
     const routed = routeBatch(output, b);
     const error = meta.error ?? (output !== null && !Array.isArray((output as { items?: unknown }).items) ? 'no items array' : null);
     return Object.fromEntries(b.map((it, n) => [it.item_id, { calls: [callRec({ ...meta, error }, 1 / b.length)], signals: judgeAll(routed[n], it) }]));
@@ -270,8 +296,8 @@ export async function streamWindows(db: Db, streams: EvalSet['streams'], spanS: 
 
 export async function runStream(variant: string, windows: StreamWindow[], run: RunClaude = runClaude): Promise<Run> {
   const prompt = await loadPrompt('v2');
-  return runCached(variant, windows.map((w) => ({ key: w.key, job: w })), async (w) => {
-    const { output, meta } = await run({ system: prompt.body, schema: buildSchema(w.candidates.map((c) => c.id)), user: w.input });
+  return runCached(named(variant), windows.map((w) => ({ key: w.key, job: w })), async (w) => {
+    const { output, meta } = await run({ system: prompt.body, schema: buildSchema(w.candidates.map((c) => c.id)), user: w.input, thinking: THINKING });
     const signals = (output as { signals?: Extracted[] } | null)?.signals ?? [];
     return { [w.key]: { calls: [callRec(meta)], signals: judgeAll(signals, w) } };
   }, 2);
@@ -495,7 +521,7 @@ function planned(items: Loaded[], spec: Spec, ctx: Ctx): Outcome[] | null {
 }
 
 async function loadCtx(db: Db): Promise<Ctx> {
-  return { repeats: (await simulateStories(db)).repeats, policy: await readPolicy(), gate: await readRun('gate'), batch: await readRun('batch') };
+  return { repeats: (await simulateStories(db)).repeats, policy: await readPolicy(), gate: await readRun('gate'), batch: await readRun(named('batch')) };
 }
 
 export async function reportRows(items: Loaded[], ctx: Ctx): Promise<Row[]> {
@@ -541,7 +567,7 @@ async function streamRows(db: Db, set: EvalSet): Promise<StreamRow[]> {
   const ref = await streamRef(db, set.streams);
   const rows: StreamRow[] = [];
   for (const span of [90, 180]) {
-    const run = await readRun(`stream${span}`);
+    const run = await readRun(named(`stream${span}`));
     const w = await streamWindows(db, set.streams, span);
     if (!w.in.every((x) => run[x.key])) continue;
     // Each session is one outcome: its reference signals against every ok signal of the re-cut windows.
@@ -656,6 +682,7 @@ export async function evalCommand(db: Db, args: string[]) {
   const take = <T>(xs: T[]) => xs.slice(0, n ?? xs.length);
   if (variant === 'v2' || variant === 'v2-nothink') await runV2(take(items), variant === 'v2');
   else if (variant === 'gate') await runGate(take(items));
+  else if (variant === 'gate-unreferenced') return gateUnreferenced(db, set, await readPolicy());
   else if (variant === 'batch') {
     const gate = await readRun('gate');
     await runBatch(items.filter((it) => it.source_kind === 'rss' && gate[it.item_id]?.extract));
