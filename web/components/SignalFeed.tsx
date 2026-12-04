@@ -5,7 +5,7 @@ import { PAGE_SIZE, listSignals, maxSignalId, type Scope } from "@/lib/queries";
 
 type Props = { filter: Filter; scope?: Scope; basePath: string; keep?: Record<string, string>; children?: React.ReactNode };
 
-/** `children` sit between the filter bar and the feed (the home page's topic and speaker panels). */
+/** `children` sit between the filter bar and the feed. */
 export async function SignalFeed({ filter, scope = {}, basePath, keep, children }: Props) {
   // Read the high-water mark first so a signal landing between the two queries is streamed, not lost.
   const afterId = await maxSignalId();

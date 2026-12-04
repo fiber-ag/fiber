@@ -12,11 +12,10 @@ type Props = {
   afterId: number;
 };
 
-export function LiveFeed({ initial, query, pageSize, afterId }: Props) {
+/** Claims matching `query`, newest first: the server page plus everything the signals stream delivers after it. */
+export function useLiveSignals(initial: SignalView[], query: string, afterId: number) {
   const [items, setItems] = useState(initial);
   const [fresh, setFresh] = useState<Set<number>>(new Set());
-  const [hasMore, setHasMore] = useState(initial.length === pageSize);
-  const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     const p = new URLSearchParams(query);
@@ -29,6 +28,14 @@ export function LiveFeed({ initial, query, pageSize, afterId }: Props) {
     };
     return () => es.close();
   }, [query, afterId]);
+
+  return { items, setItems, fresh };
+}
+
+export function LiveFeed({ initial, query, pageSize, afterId }: Props) {
+  const { items, setItems, fresh } = useLiveSignals(initial, query, afterId);
+  const [hasMore, setHasMore] = useState(initial.length === pageSize);
+  const [loading, setLoading] = useState(false);
 
   async function loadMore() {
     const last = items.at(-1);

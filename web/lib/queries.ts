@@ -1,15 +1,12 @@
 import "server-only";
 import { pool } from "./db.ts";
 import type { Filter } from "./filters.ts";
-import { formatClock, initials, mergeTurns, sourceName, speakerFromQuote, streamSpeaker, streamStart, withStart, ENTITY_TYPE_LABEL } from "./format.ts";
+import { formatClock, initials, sourceName, speakerFromQuote, streamSpeaker, streamStart, withStart, ENTITY_TYPE_LABEL } from "./format.ts";
 import type { Label } from "./labels.ts";
-import { liveState } from "./live.ts";
-import { buildPanels, type PanelSignal, type Panels } from "./panels.ts";
 import { sourceGroup, type SourceGroup } from "./sources.ts";
 import { getSignalMarkets } from "./markets.ts";
 import { getSignalMoves } from "./signal-moves.ts";
-import type { MarketTally } from "@/components/MarketTags";
-import type { Attribution, EntityDetail, EntityRef, EntitySummary, EntityType, Profile, Role, SignalDetail, SignalView, SourceKind, Status, StreamSnapshot, Voice } from "./types.ts";
+import type { Attribution, EntityDetail, EntityRef, EntitySummary, EntityType, Profile, Role, SignalDetail, SignalView, SourceKind, Status } from "./types.ts";
 
 export const PAGE_SIZE = 50;
 
@@ -36,25 +33,6 @@ extracted as (
 ),
 visible as (select * from extracted where status = 'ok')`;
 
-/** ▲/▼/● counts per market over visible claims from the last day. */
-export async function getMarketTallies(hours = 24, limit = 16): Promise<MarketTally[]> {
-  const { rows } = await pool.query<MarketTally>(
-    `with ${VISIBLE}
-     select sm.target,
-            count(*) filter (where sm.direction = 'up')::int as up,
-            count(*) filter (where sm.direction = 'down')::int as down,
-            count(*) filter (where sm.direction = 'neutral')::int as neutral,
-            count(*)::int as total
-     from signal_markets sm join visible v on v.id = sm.signal_id
-     where v.at > now() - make_interval(hours => $1)
-     group by sm.target
-     order by total desc, sm.target
-     limit $2`,
-    [hours, limit],
-  );
-  return rows;
-}
-
 const SIGNAL_COLUMNS = `
   v.id, v.statement, v.kind, v.polarity, v.major, v.quote, v.at, v.at::text as at_key, v.status, v.attribution,
   case when l.signal_id is not null then json_build_object('show', l.show, 'major', l.major, 'duplicate', l.duplicate) end as label,
@@ -67,7 +45,7 @@ const SIGNAL_COLUMNS = `
   sp.id as speaker_id, sp.name as speaker_name, sp.type as speaker_type,
   v.speaker_label, ss.name as voice_name, ss.role as voice_role, ss.entity_id as voice_entity_id, ss.evidence as voice_evidence,
   coalesce((
-    select json_agg(json_build_object('id', e.id, 'name', e.name, 'type', e.type, 'role', se.role, 'image', p.image_url, 'headline', p.headline, 'roles', coalesce(p.roles, '[]')) order by se.role desc, e.name)
+    select json_agg(json_build_object('id', e.id, 'name', e.name, 'type', e.type, 'symbol', e.meta->>'symbol', 'role', se.role, 'image', p.image_url, 'headline', p.headline, 'roles', coalesce(p.roles, '[]')) order by se.role desc, e.name)
     from signal_entities se join entities e on e.id = se.entity_id left join entity_profiles p on p.entity_id = e.id
     where se.signal_id = v.id
   ), '[]') as entities,
@@ -247,57 +225,6 @@ export async function maxSignalId(): Promise<number> {
   return Number(rows[0]?.max ?? 0);
 }
 
-type SessionRow = {
-  id: string;
-  source_id: string;
-  video_id: string;
-  status: StreamSnapshot["session"]["status"];
-  started_at: Date | null;
-  last_segment_at: Date | null;
-};
-
-/** Every broadcast on air, live ones before ones still starting, newest first. With none on air, the last session, so the hero keeps its place. */
-export async function liveStreams(): Promise<StreamSnapshot[]> {
-  // Two sources can resolve to one broadcast (a channel's /live page and its watch URL); show it once.
-  const { rows } = await pool.query<SessionRow>(
-    `select * from (
-       select distinct on (video_id) id, source_id, video_id, status, started_at, created_at,
-         (select max(g.created_at) from stream_segments g where g.session_id = s.id) as last_segment_at
-       from stream_sessions s order by video_id, created_at desc
-     ) latest order by status = 'live' desc, created_at desc`,
-  );
-  const live = rows.filter((r) => r.status === "live" || r.status === "starting");
-  return Promise.all((live.length ? live : rows.slice(0, 1)).map(snapshot));
-}
-
-async function snapshot(session: SessionRow): Promise<StreamSnapshot> {
-  const names = await pool.query<{ label: string } & Voice>(
-    `select label, name, role, evidence from stream_speakers where session_id = $1`,
-    [session.id],
-  );
-  const seg = await pool.query<{ speaker: string | null; t0: number; text: string }>(
-    `select speaker, t0, text from (
-       select speaker, t0, text, id from stream_segments where session_id = $1 order by id desc limit 120
-     ) recent order by id asc`,
-    [session.id],
-  );
-  const lastSegmentAt = session.last_segment_at?.toISOString() ?? null;
-  return {
-    session: {
-      id: session.id,
-      sourceId: session.source_id,
-      sourceName: sourceName(session.source_id),
-      videoId: session.video_id,
-      status: session.status,
-      startedAt: session.started_at?.toISOString() ?? null,
-      lastSegmentAt,
-      state: liveState(session.status, lastSegmentAt, Date.now()),
-    },
-    turns: mergeTurns(seg.rows, Object.fromEntries(names.rows.map((n) => [n.label, n.name]))).slice(-8),
-    voices: Object.fromEntries(names.rows.map(({ label, ...v }) => [label, v])),
-  };
-}
-
 /** Entities with at least one visible signal, as speaker ("said") or tagged in signal_entities ("about"). */
 export async function listEntities(types: EntityType[]): Promise<EntitySummary[]> {
   const { rows } = await pool.query<{
@@ -407,41 +334,6 @@ export async function getSignal(id: number): Promise<SignalDetail | null> {
     },
     siblings: others,
   };
-}
-
-export const PANEL_WINDOWS = [1, 7, 30] as const;
-export type PanelWindow = (typeof PANEL_WINDOWS)[number];
-
-/** TOPICS and SPEAKERS over the signals the feed would show in the last `days` days. */
-export async function panels(f: Filter, scope: Scope, days: PanelWindow): Promise<Panels> {
-  const params: unknown[] = [];
-  const where = await signalWhere(f, scope, params);
-  const { rows } = await pool.query<{
-    polarity: PanelSignal["polarity"];
-    speaker_id: string | null;
-    speaker_name: string | null;
-    voice_name: string | null;
-    entities: PanelSignal["entities"];
-  }>(
-    `with ${VISIBLE}
-     select v.polarity, sp.id as speaker_id, sp.name as speaker_name, ss.name as voice_name,
-       coalesce((select json_agg(json_build_object('id', e.id, 'name', e.name, 'type', e.type))
-                 from signal_entities se join entities e on e.id = se.entity_id where se.signal_id = v.id), '[]') as entities
-     from extracted v
-     join items i on i.id = v.item_id
-     left join entities sp on sp.id = v.speaker_entity_id
-     left join stream_speakers ss on ss.session_id = i.stream_session_id and ss.label = v.speaker_label
-     left join labels l on l.signal_id = v.id
-     ${where} and v.at > now() - make_interval(days => $${params.push(days)})`,
-    params,
-  );
-  return buildPanels(rows.map((r): PanelSignal => ({
-    polarity: r.polarity,
-    speaker: r.speaker_id && r.speaker_name
-      ? { param: "speaker", value: r.speaker_id, name: r.speaker_name }
-      : r.voice_name ? { param: "voice", value: r.voice_name, name: r.voice_name } : null,
-    entities: r.entities,
-  })));
 }
 
 export async function labelCount(): Promise<number> {
