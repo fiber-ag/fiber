@@ -33,7 +33,7 @@ const signal = (s: Partial<Extracted> & Pick<Extracted, 'quote' | 'statement' | 
 });
 
 test('extract stores ok, unverified and duplicate signals with their entities', async () => {
-  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://theo@localhost:5432/fiber_test');
+  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://localhost:5432/fiber_test');
   try {
     await migrate(db);
     await db.query('truncate labels, signal_entities, signals, llm_calls, item_mentions, items, entity_aliases, entities, sources cascade');
@@ -131,7 +131,7 @@ test('extract stores ok, unverified and duplicate signals with their entities', 
 });
 
 test('a stream signal keeps its turn quote and stores no speaker', async () => {
-  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://theo@localhost:5432/fiber_test');
+  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://localhost:5432/fiber_test');
   try {
     await migrate(db);
     await db.query('truncate stream_segments, stream_sessions, labels, signal_entities, signals, llm_calls, item_mentions, items, entity_aliases, entities, sources cascade');
@@ -158,7 +158,7 @@ test('a stream signal keeps its turn quote and stores no speaker', async () => {
 });
 
 test('a stream item is extracted with named turns and its signal takes the label and the named person', async () => {
-  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://theo@localhost:5432/fiber_test');
+  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://localhost:5432/fiber_test');
   try {
     await migrate(db);
     await db.query('truncate stream_speakers, stream_segments, stream_sessions, labels, signal_entities, signals, llm_calls, item_mentions, items, entity_aliases, entities, sources cascade');

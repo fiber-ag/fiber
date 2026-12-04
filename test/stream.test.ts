@@ -34,7 +34,7 @@ test('a finished session flushes its open window', () => {
 });
 
 test('windowing a live session twice creates each window item once', async () => {
-  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://theo@localhost:5432/fiber_test');
+  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://localhost:5432/fiber_test');
   try {
     await migrate(db);
     await db.query('truncate stream_segments, stream_sessions, labels, signal_entities, signals, llm_calls, item_mentions, items, entity_aliases, entities, sources cascade');
@@ -81,7 +81,7 @@ test('windowing a live session twice creates each window item once', async () =>
 });
 
 test('pulling a remote session pages by cursor, skips seqs it has, and syncs status', async () => {
-  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://theo@localhost:5432/fiber_test');
+  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://localhost:5432/fiber_test');
   try {
     await migrate(db);
     await db.query('truncate stream_segments, stream_sessions, labels, signal_entities, signals, llm_calls, item_mentions, items, entity_aliases, entities, sources cascade');
@@ -122,7 +122,7 @@ test('pulling a remote session pages by cursor, skips seqs it has, and syncs sta
 });
 
 test('an unreachable speech service fails one session and the cycle carries on', async () => {
-  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://theo@localhost:5432/fiber_test');
+  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://localhost:5432/fiber_test');
   const logs: string[] = [];
   const log = console.log;
   try {
@@ -140,7 +140,7 @@ test('an unreachable speech service fails one session and the cycle carries on',
 });
 
 test('watching stream sources starts one session per live broadcast in tier order and skips channels that are not live', async () => {
-  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://theo@localhost:5432/fiber_test');
+  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://localhost:5432/fiber_test');
   const logs: string[] = [];
   const log = console.log;
   try {
@@ -187,7 +187,7 @@ test('watching stream sources starts one session per live broadcast in tier orde
 });
 
 test('stream status reports what the speech GPU can carry, or why it cannot be asked', async () => {
-  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://theo@localhost:5432/fiber_test');
+  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://localhost:5432/fiber_test');
   const logs: string[] = [];
   const log = console.log;
   try {

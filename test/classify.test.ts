@@ -90,7 +90,7 @@ test('loadClassifyPrompt loads v1 and rejects unknown versions', async () => {
 });
 
 test('classifyOnce persists tags, is idempotent including empty outputs, and honors backfill and source filters', async () => {
-  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://theo@localhost:5432/fiber_test');
+  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://localhost:5432/fiber_test');
   try {
     await migrate(db);
     await db.query(

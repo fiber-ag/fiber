@@ -36,7 +36,7 @@ const signal = (s: Pick<Extracted, 'quote' | 'statement' | 'entities'> & Partial
 });
 
 test('gate sources are screened by Haiku, always sources and gate passes are extracted, a no is stored and skipped', async () => {
-  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://theo@localhost:5432/fiber_test');
+  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://localhost:5432/fiber_test');
   try {
     await migrate(db);
     await db.query('truncate labels, signal_entities, signals, llm_calls, item_mentions, items, entity_aliases, entities, sources cascade');
@@ -94,7 +94,7 @@ test('gate sources are screened by Haiku, always sources and gate passes are ext
 });
 
 test('gate-passed items of one source are extracted in one batch call, each signal filed and grounded under its own item', async () => {
-  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://theo@localhost:5432/fiber_test');
+  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://localhost:5432/fiber_test');
   try {
     await migrate(db);
     await db.query('truncate labels, signal_entities, signals, llm_calls, item_mentions, items, entity_aliases, entities, sources cascade');
@@ -146,7 +146,7 @@ test('gate-passed items of one source are extracted in one batch call, each sign
 });
 
 test('a failed gate call lets the item through', async () => {
-  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://theo@localhost:5432/fiber_test');
+  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://localhost:5432/fiber_test');
   try {
     await migrate(db);
     await db.query('truncate labels, signal_entities, signals, llm_calls, item_mentions, items, entity_aliases, entities, sources cascade');

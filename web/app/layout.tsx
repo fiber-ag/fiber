@@ -34,6 +34,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           </div>
         </header>
         <main className="mx-auto max-w-[1352px] px-4 py-6 sm:px-6">{children}</main>
+        <footer className="mx-auto max-w-[1352px] px-4 pb-8 text-xs text-ink-faint sm:px-6">
+          Market data from{" "}
+          <a href="https://www.coingecko.com/" className="hover:underline">
+            CoinGecko
+          </a>
+          . Moves are what the market did after a claim, not what the claim caused.
+        </footer>
       </body>
     </html>
   );

@@ -7,7 +7,7 @@ import { buildMatcher } from '../src/triage.ts';
 import type { FeedItem } from '../src/rss.ts';
 
 test('ingesting the same items twice leaves the same rows', async () => {
-  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://theo@localhost:5432/fiber_test');
+  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://localhost:5432/fiber_test');
   try {
     await migrate(db);
     await db.query('truncate item_mentions, items, entity_aliases, entities, sources cascade');

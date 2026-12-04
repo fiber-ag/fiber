@@ -72,7 +72,7 @@ export async function poolMove(db: Db, pool: string, mint: string, start: number
 export async function captureCategories(db: Db, now: number) {
   const key = `${CATEGORY_PATH}:${floor(now, SNAPSHOT)}`;
   if ((await db.query('select 1 from coingecko_cache where cache_key = $1', [key])).rowCount) return;
-  const rows = jsonArray(await cachedMarketData(db, CATEGORY_PATH, SNAPSHOT));
+  const rows = jsonArray(await cachedMarketData(db, CATEGORY_PATH, SNAPSHOT / 3));
   const tracked = rows.filter((row) => CATEGORY_IDS.includes(String(jsonObject(row).id) as (typeof CATEGORY_IDS)[number]));
   await db.query(
     'insert into coingecko_cache (cache_key, payload) values ($1, $2) on conflict (cache_key) do nothing',

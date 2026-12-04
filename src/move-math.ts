@@ -17,7 +17,9 @@ type Claim = { kind: string; published_at: Date | null; body: string; quote: str
 export function claimTime(item: Claim): number | null {
   const published = item.published_at?.getTime();
   if (published === undefined || !Number.isFinite(published)) return null;
-  if (item.kind === 'rss' || item.kind === 'coingecko') return published;
+  // A feed time of exactly 00:00:00 UTC is almost always a date without a time; measuring from midnight would
+  // put hours of unrelated movement inside the window, so such claims get no move.
+  if (item.kind === 'rss' || item.kind === 'coingecko') return published % 86_400_000 === 0 ? null : published;
   if (item.kind !== 'stream') return null;
 
   const quote = normalize(item.quote);
@@ -47,7 +49,11 @@ export function claimTime(item: Claim): number | null {
 export function elapsedWindows(kind: string, start: number | null, now: number) {
   if (start === null) return [];
   const names = kind === 'stream' ? streamWindows : kind === 'rss' || kind === 'coingecko' ? feedWindows : [];
-  return names.map((name) => ({ name, end: start + durations[name] })).filter(({ end }) => end <= now);
+  // A window is final only once the nearest sample after its end could have arrived (a sixth of the window,
+  // plus five minutes of data latency); measuring earlier would save a number a later pass would not.
+  return names
+    .map((name) => ({ name, end: start + durations[name] }))
+    .filter(({ name, end }) => end + durations[name] / 6 + 5 * MINUTE <= now);
 }
 
 const macroProxies = new Map<string, readonly string[]>([
@@ -70,7 +76,7 @@ export function moveTargets(targets: string[]): string[] {
 function priceAt(points: Point[], time: number, tolerance: number): Point | undefined {
   let best: Point | undefined;
   for (const p of points) {
-    if (!(p.price > 0) || !Number.isFinite(p.price) || Math.abs(p.at - time) > tolerance) continue;
+    if (!(p.price > 0) || !Number.isFinite(p.price) || !(Math.abs(p.at - time) <= tolerance)) continue;
     if (!best || Math.abs(p.at - time) < Math.abs(best.at - time)) best = p;
   }
   return best;

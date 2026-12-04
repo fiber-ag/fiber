@@ -100,9 +100,9 @@ export async function computeMoves(db: Db, now = Date.now(), backfill = false) {
         const category = target.startsWith('cat:');
         const id = target.slice(target.indexOf(':') + 1);
         const asset = assets.get(id);
-        const mint = category ? null : id === 'solana' ? (asset?.pool ? SOL_MINT : null) : asset?.mint;
-        const pool = mint ? asset?.pool : null;
-        if (mint && !pool) continue;
+        // Without a pinned pool, a Solana token falls back to CoinGecko's aggregated price (benchmark BTC).
+        const pool = category ? null : asset?.pool ?? null;
+        const mint = pool ? (id === 'solana' ? SOL_MINT : asset?.mint ?? null) : null;
 
         const move = await observed(target, () => {
           if (category) return categoryMove(db, id, start, end);

@@ -5,7 +5,7 @@ import { migrate } from '../src/db/migrate.ts';
 import { computeMoves } from '../src/moves.ts';
 
 test('moves save linked assets and classifier proxies with benchmarks, once per window', async () => {
-  const url = new URL(process.env.TEST_DATABASE_URL ?? 'postgres://theo@localhost:5432/fiber_test');
+  const url = new URL(process.env.TEST_DATABASE_URL ?? 'postgres://localhost:5432/fiber_test');
   const admin = makePool(url.href);
   const schema = 'moves_test_' + process.pid;
   await admin.query(`create schema ${schema}`);
@@ -27,7 +27,7 @@ test('moves save linked assets and classifier proxies with benchmarks, once per 
 
     const start = Date.parse('2025-01-02T10:00:00Z');
     const end = Date.parse('2025-01-02T11:00:00Z');
-    const now = Date.parse('2025-01-02T11:05:00Z');
+    const now = Date.parse('2025-01-02T11:15:00Z');
     const cached = async (key: string, payload: unknown, at = new Date()) => {
       await db.query('insert into coingecko_cache (cache_key, payload, fetched_at) values ($1, $2, $3)',
         [key, JSON.stringify(payload), at]);

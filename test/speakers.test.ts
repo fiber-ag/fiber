@@ -91,7 +91,7 @@ test('speakerFromQuote matches the web helper on its cases', () => {
 const meta = { model: 'fake', duration_ms: 100, usage: null, cost_usd: null, error: null };
 
 async function freshDb() {
-  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://theo@localhost:5432/fiber_test');
+  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://localhost:5432/fiber_test');
   await migrate(db);
   await db.query('truncate stream_speakers, stream_segments, stream_sessions, labels, signal_entities, signals, llm_calls, item_mentions, items, entity_aliases, entities, sources cascade');
   await db.query(`insert into sources values ('bloomberg-live', 'stream', 'https://www.youtube.com/watch?v=vid', 2)`);
