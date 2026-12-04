@@ -74,12 +74,69 @@ async function runOnce({ system, schema, user, model = MODEL, thinking }: Claude
   return { output: res.structured_output, meta };
 }
 
+// HTTP path: with ANTHROPIC_API_KEY set (e.g. a judge without the claude CLI), call the Messages API directly.
+const MODEL_IDS: Record<Model, string> = { sonnet: 'claude-sonnet-5-5', haiku: 'claude-haiku-5-5' };
+// USD per million tokens: input, output, cache write (5 min), cache read.
+const PRICES: Record<string, [number, number, number, number]> = {
+  'claude-sonnet-5-5': [2, 10, 2.5, 0.1],
+  'claude-haiku-5-5': [0.1, 0.5, 0.125, 0.01],
+};
+
+export function buildRequest({ system, schema, user, model = MODEL, thinking }: ClaudeRequest) {
+  return {
+    model: MODEL_IDS[model],
+    max_tokens: 16000,
+    system,
+    messages: [{ role: 'user', content: user }],
+    output_config: { format: { type: 'json_schema', schema } },
+    // Sonnet 5.5 rejects thinking "disabled"; "between_tools" is its thinking-off mode.
+    ...(thinking === false ? { thinking: { type: model === 'sonnet' ? 'between_tools' : 'disabled' } } : {}),
+  };
+}
+
+export function parseResponse(res: any, duration_ms: number): ClaudeResult {
+  const u = res.usage ?? {};
+  const usage = {
+    input_tokens: u.input_tokens ?? 0,
+    output_tokens: u.output_tokens ?? 0,
+    cache_creation_input_tokens: u.cache_creation_input_tokens ?? 0,
+    cache_read_input_tokens: u.cache_read_input_tokens ?? 0,
+  };
+  const p = PRICES[res.model];
+  const cost_usd = p
+    ? (usage.input_tokens * p[0] + usage.output_tokens * p[1] + usage.cache_creation_input_tokens * p[2] + usage.cache_read_input_tokens * p[3]) / 1e6
+    : null;
+  const meta: ClaudeMeta = { model: res.model, duration_ms, usage, cost_usd, error: null };
+  const text = (res.content ?? []).find((b: { type: string }) => b.type === 'text')?.text;
+  if (res.stop_reason !== 'end_turn' || text === undefined) {
+    throw Object.assign(new Error(`claude error: stop_reason ${res.stop_reason}`), { meta });
+  }
+  return { output: JSON.parse(text), meta };
+}
+
+async function runHttp(req: ClaudeRequest, key: string): Promise<ClaudeResult> {
+  const started = Date.now();
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+    body: JSON.stringify(buildRequest(req)),
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+  });
+  if (!res.ok) throw new Error(`anthropic HTTP ${res.status}: ${(await res.text()).slice(0, 500)}`);
+  return parseResponse(await res.json(), Date.now() - started);
+}
+
+const runAny = (req: ClaudeRequest) => {
+  const key = process.env.ANTHROPIC_API_KEY;
+  return key ? runHttp(req, key) : runOnce(req);
+};
+
 export const runClaude: RunClaude = async (req) => {
   try {
-    return await runOnce(req);
+    return await runAny(req);
   } catch {
     try {
-      return await runOnce(req);
+      return await runAny(req);
     } catch (err) {
       const meta = (err as { meta?: ClaudeMeta }).meta;
       return {

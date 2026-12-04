@@ -8,6 +8,7 @@ import { pct, score } from './score.ts';
 import { startStream, stopStream, streamStatus } from './speech.ts';
 import { evalCommand } from './eval.ts';
 import { enrich } from './enrich.ts';
+import { backfillTreasury } from './treasury.ts';
 import { backfillSpeakerLabels, nameSpeakers, sessionSpeakers } from './speakers.ts';
 
 const C: Record<string, string> = {
@@ -350,6 +351,15 @@ try {
     case 'speakers':
       await speakers(db, args);
       break;
+    case 'treasury': {
+      // fiber treasury backfill [TREASURY_ID...]: SOL balances, SOL/USDC daily closes and value splits.
+      if (args[0] !== 'backfill') throw new Error('usage: fiber treasury backfill [TREASURY_ID...]');
+      const ids = args.slice(1).filter((a) => !a.startsWith('--'));
+      const r = await backfillTreasury(db, ids.length ? ids : undefined);
+      console.log(`candles: ${r.candles} days, ${r.first} to ${r.last}`);
+      for (const i of r.issuers) console.log(`  ${i.id.padEnd(30)} ${String(i.balances).padStart(3)} balances, ${i.splits} splits, ${i.priced} priced`);
+      break;
+    }
     case 'stream': {
       const [sub, arg] = args;
       if (sub === 'start' && arg) await startStream(db, arg);
@@ -359,7 +369,7 @@ try {
       break;
     }
     default:
-      console.log('usage: fiber <migrate | seed | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | stream <start URL | stop ID | status> | eval <set | v2 | report> [--n N]>');
+      console.log('usage: fiber <migrate | seed | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | stream <start URL | stop ID | status> | treasury backfill [ID...] | eval <set | v2 | report> [--n N]>');
       process.exitCode = cmd ? 1 : 0;
   }
 } finally {

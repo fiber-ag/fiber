@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseNews, treasurySignal } from '../src/coingecko.ts';
 
-test('a treasury buy becomes a bullish announcement quoting the filing numbers', () => {
+test('a reported rise in holdings is worded neutrally, dated as a balance, and carries no quote', () => {
   const s = treasurySignal(
     { entity_id: 'o:strategy', name: 'Strategy', treasury_id: 'strategy' },
     { entity_id: 'cg:bitcoin', symbol: 'BTC' },
@@ -17,10 +17,10 @@ test('a treasury buy becomes a bullish announcement quoting the filing numbers',
       average_entry_value_usd: 59842,
     },
   );
-  assert.equal(s.statement, 'Strategy bought 1,195 BTC for $71.5M, bringing its holdings to 852,500 BTC.');
-  assert.equal(s.quote, '+1,195 BTC at $59,842; balance 852,500 BTC');
-  assert.equal(s.item.body, s.quote);
-  assert.equal(s.item.title, 'Strategy buys 1,195 BTC');
+  assert.equal(s.statement, 'Strategy reported holdings rose by 1,195 BTC to 852,500 BTC as of 2026-11-30 (reported value $71.5M).');
+  assert.equal(s.quote, '', 'a generated line is not speech');
+  assert.equal(s.item.body, 'Reported balance 852,500 BTC as of 2026-11-30; change +1,195 BTC; reported value $71.5M; reported average price $59,842.');
+  assert.equal(s.item.title, 'Strategy reported BTC holdings rose by 1,195');
   assert.equal(s.polarity, 'bullish');
   assert.equal(s.major, false);
   assert.deepEqual(s.entities, [
@@ -29,7 +29,27 @@ test('a treasury buy becomes a bullish announcement quoting the filing numbers',
   ]);
 });
 
-test('a large sale of an untracked coin is a major bearish signal with only the company tagged', () => {
+test('Forward Industries: a rise with no reported value never says bought', () => {
+  const s = treasurySignal(
+    { entity_id: 'o:forward-industries', name: 'Forward Industries', treasury_id: 'forward-industries' },
+    { entity_id: 'cg:solana', symbol: 'SOL' },
+    {
+      date: 1794268800000,
+      source_url: 'https://example.com/forward',
+      coin_id: 'solana',
+      type: 'buy',
+      holding_net_change: 226396,
+      transaction_value_usd: 0,
+      holding_balance: 8727694,
+      average_entry_value_usd: 0,
+    },
+  );
+  assert.equal(s.statement, 'Forward Industries reported holdings rose by 226,396 SOL to 8,727,694 SOL as of 2026-11-10.');
+  assert.equal(s.item.body, 'Reported balance 8,727,694 SOL as of 2026-11-10; change +226,396 SOL.');
+  assert.doesNotMatch(`${s.statement} ${s.item.title} ${s.item.body}`, /\b(bought|buys|purchase)/i);
+});
+
+test('a large reported fall of an untracked coin is a major bearish signal with only the company tagged', () => {
   const s = treasurySignal(
     { entity_id: 'o:metaplanet', name: 'Metaplanet', treasury_id: 'metaplanet' },
     null,
@@ -44,7 +64,8 @@ test('a large sale of an untracked coin is a major bearish signal with only the 
       average_entry_value_usd: null,
     },
   );
-  assert.equal(s.statement, 'Metaplanet sold 6,600 SOME-COIN for $340.0M, bringing its holdings to 37,400 SOME-COIN.');
+  assert.equal(s.statement, 'Metaplanet reported holdings fell by 6,600 SOME-COIN to 37,400 SOME-COIN as of 2026-11-30 (reported value $340.0M).');
+  assert.equal(s.item.title, 'Metaplanet reported SOME-COIN holdings fell by 6,600');
   assert.equal(s.polarity, 'bearish');
   assert.equal(s.major, true);
   assert.deepEqual(s.entities, [{ entity_id: 'o:metaplanet', role: 'subject' }]);

@@ -10,7 +10,7 @@ function apiKey(): string {
   return key;
 }
 
-async function getJson(url: string): Promise<any> {
+export async function getJson(url: string): Promise<any> {
   const res = await fetch(url, { headers: { 'x-cg-pro-api-key': apiKey() }, signal: AbortSignal.timeout(20_000) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
@@ -42,24 +42,32 @@ const MAJOR_USD = 100_000_000;
 const num = (n: number) => Math.abs(n).toLocaleString('en-US', { maximumFractionDigits: 2 });
 const usd = (n: number) => (n >= 1e9 ? `$${(n / 1e9).toFixed(1)}B` : `$${(n / 1e6).toFixed(1)}M`);
 
+// The API reports a balance and its change, not trades: a rise can be purchases, staking rewards or a
+// reclassification, so the text says "reported holdings rose", never "bought". Each row has one date, the
+// balance date (no disclosure date is provided), so the text says "as of" it.
+// The generated line is data, not speech: it goes in the item body and the quote stays empty.
 export function treasurySignal(company: TreasuryCompany, coin: Coin | null, tx: TreasuryTx) {
   const symbol = coin?.symbol ?? tx.coin_id.toUpperCase();
-  const buy = tx.type === 'buy';
-  const amount = `${num(tx.holding_net_change)} ${symbol}`;
-  const value = tx.transaction_value_usd ? ` for ${usd(tx.transaction_value_usd)}` : '';
-  const price = tx.average_entry_value_usd ? ` at $${num(tx.average_entry_value_usd)}` : '';
-  const quote = `${buy ? '+' : '-'}${amount}${price}; balance ${num(tx.holding_balance)} ${symbol}`;
+  const up = tx.holding_net_change >= 0;
+  const verb = up ? 'rose' : 'fell';
+  const change = `${num(tx.holding_net_change)} ${symbol}`;
+  const asOf = new Date(tx.date).toISOString().slice(0, 10);
+  const value = tx.transaction_value_usd ? `reported value ${usd(tx.transaction_value_usd)}` : '';
+  const price = tx.average_entry_value_usd && tx.average_entry_value_usd > 0
+    ? `reported average price $${num(tx.average_entry_value_usd)}` : '';
+  const body = [`Reported balance ${num(tx.holding_balance)} ${symbol} as of ${asOf}`, `change ${up ? '+' : '-'}${change}`, value, price]
+    .filter(Boolean).join('; ');
   return {
     id: createHash('sha256').update(`treasury:${company.treasury_id}:${tx.coin_id}:${tx.date}:${tx.holding_net_change}`).digest('hex'),
     item: {
       url: tx.source_url,
-      title: `${company.name} ${buy ? 'buys' : 'sells'} ${amount}`,
-      body: quote,
+      title: `${company.name} reported ${symbol} holdings ${verb} by ${num(tx.holding_net_change)}`,
+      body: `${body}.`,
       published_at: new Date(tx.date),
     },
-    statement: `${company.name} ${buy ? 'bought' : 'sold'} ${amount}${value}, bringing its holdings to ${num(tx.holding_balance)} ${symbol}.`,
-    quote,
-    polarity: buy ? 'bullish' : 'bearish',
+    statement: `${company.name} reported holdings ${verb} by ${change} to ${num(tx.holding_balance)} ${symbol} as of ${asOf}${value ? ` (${value})` : ''}.`,
+    quote: '',
+    polarity: up ? 'bullish' : 'bearish',
     // ponytail: flat USD cut; size relative to the company's balance would rank small holders fairly.
     major: (tx.transaction_value_usd ?? 0) >= MAJOR_USD,
     entities: [
@@ -108,10 +116,16 @@ export async function ingestTreasury(db: Db, sourceId: string, base: string, sin
       const added = await transaction(db, async (client) => {
         const res = await client.query(
           `insert into items (id, source_id, url, title, body, published_at, triage)
-           values ($1, $2, $3, $4, $5, $6, 'in') on conflict (id) do nothing`,
+           values ($1, $2, $3, $4, $5, $6, 'in')
+           on conflict (id) do update set title = excluded.title, body = excluded.body
+           returning (xmax = 0) as inserted`,
           [s.id, sourceId, s.item.url, s.item.title, s.item.body, s.item.published_at],
         );
-        if (!res.rowCount) return false;
+        if (!res.rows[0].inserted) {
+          // Seen before: refresh the generated wording so older rows follow the current template.
+          await client.query(`update signals set statement = $2, quote = $3 where item_id = $1`, [s.id, s.statement, s.quote]);
+          return false;
+        }
         await client.query(
           `insert into item_mentions (item_id, entity_id, alias) select $1, unnest($2::text[]), 'coingecko'`,
           [s.id, ids],
