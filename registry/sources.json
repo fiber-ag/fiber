@@ -17,14 +17,18 @@
 
   { "id": "sec-8k", "kind": "rss", "url": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=8-K&owner=include&count=100&output=atom", "tier": 1 },
   { "id": "sec-form4", "kind": "rss", "url": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=4&owner=only&count=100&output=atom", "tier": 1 },
-  { "id": "sec-press", "kind": "rss", "url": "https://www.sec.gov/news/pressreleases.rss", "tier": 1 },
+  { "id": "sec-press", "kind": "rss", "url": "https://www.sec.gov/news/pressreleases.rss", "tier": 1, "about": "o:sec" },
   { "id": "esma", "kind": "rss", "url": "https://www.esma.europa.eu/rss.xml", "tier": 2 },
 
-  { "id": "fed-press", "kind": "rss", "url": "https://www.federalreserve.gov/feeds/press_all.xml", "tier": 1 },
-  { "id": "fed-speeches", "kind": "rss", "url": "https://www.federalreserve.gov/feeds/speeches.xml", "tier": 1 },
-  { "id": "ecb-press", "kind": "rss", "url": "https://www.ecb.europa.eu/rss/press.html", "tier": 1 },
-  { "id": "boj", "kind": "rss", "url": "https://www.boj.or.jp/en/rss/whatsnew.xml", "tier": 1 },
-  { "id": "boe", "kind": "rss", "url": "https://www.bankofengland.co.uk/rss/news", "tier": 1 },
-  { "id": "bls", "kind": "rss", "url": "https://www.bls.gov/feed/bls_latest.rss", "tier": 1 },
-  { "id": "bea", "kind": "rss", "url": "https://apps.bea.gov/rss/rss.xml", "tier": 1 }
+  { "id": "fed-press", "kind": "rss", "url": "https://www.federalreserve.gov/feeds/press_all.xml", "tier": 1, "about": "o:federal-reserve" },
+  { "id": "fed-speeches", "kind": "rss", "url": "https://www.federalreserve.gov/feeds/speeches.xml", "tier": 1, "about": "o:federal-reserve" },
+  { "id": "ecb-press", "kind": "rss", "url": "https://www.ecb.europa.eu/rss/press.html", "tier": 1, "about": "o:ecb" },
+  { "id": "boj", "kind": "rss", "url": "https://www.boj.or.jp/en/rss/whatsnew.xml", "tier": 1, "about": "o:bank-of-japan" },
+  { "id": "boe", "kind": "rss", "url": "https://www.bankofengland.co.uk/rss/news", "tier": 1, "about": "o:bank-of-england" },
+  { "id": "bls-empsit", "kind": "rss", "url": "https://www.bls.gov/feed/empsit.rss", "tier": 1, "about": "o:bls" },
+  { "id": "bls-cpi", "kind": "rss", "url": "https://www.bls.gov/feed/cpi.rss", "tier": 1, "about": "o:bls" },
+  { "id": "bls-ppi", "kind": "rss", "url": "https://www.bls.gov/feed/ppi.rss", "tier": 1, "about": "o:bls" },
+  { "id": "bls-jolts", "kind": "rss", "url": "https://www.bls.gov/feed/jolts.rss", "tier": 1, "about": "o:bls" },
+  { "id": "bls-eci", "kind": "rss", "url": "https://www.bls.gov/feed/eci.rss", "tier": 1, "about": "o:bls" },
+  { "id": "bea", "kind": "rss", "url": "https://apps.bea.gov/rss/rss.xml", "tier": 1, "about": "o:bea" }
 ]
