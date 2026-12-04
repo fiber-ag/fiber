@@ -68,11 +68,18 @@ export function Splitter({ axis, pane, label }: Props) {
       }}
       className={`group relative z-30 shrink-0 touch-none focus-visible:outline-none ${x ? "w-px cursor-col-resize" : "h-px cursor-row-resize"} bg-line`}
     >
-      {/* A wider invisible grab area, lit on hover, drag and keyboard focus. */}
+      {/* A 12px grab area around the 1px line, lit on hover, drag and keyboard focus. */}
       <span
-        className={`absolute ${x ? "inset-y-0 -left-1 w-2" : "inset-x-0 -top-1 h-2"} transition-colors ${
-          dragging ? "bg-accent/60" : "group-hover:bg-accent/40 group-focus-visible:bg-accent/40"
+        className={`absolute ${x ? "inset-y-0 -left-1.5 w-3" : "inset-x-0 -top-1.5 h-3"} transition-colors ${
+          dragging ? "bg-accent/50" : "group-hover:bg-accent/30 group-focus-visible:bg-accent/30"
         }`}
+      />
+      {/* A grip in the middle so the handle is findable without hunting for the line. */}
+      <span
+        aria-hidden="true"
+        className={`pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full border border-line bg-surface transition-colors ${
+          x ? "h-9 w-1.5" : "h-1.5 w-9"
+        } ${dragging ? "border-accent bg-accent" : "group-hover:border-accent group-hover:bg-accent"}`}
       />
     </div>
   );
