@@ -7,6 +7,7 @@ const LINKS = [
   { href: "/", label: "Monitor" },
   { href: "/companies", label: "Companies" },
   { href: "/people", label: "People" },
+  { href: "/status", label: "Status" },
 ];
 
 export function Nav() {
