@@ -107,14 +107,26 @@ deploy/run.sh
 
 `deploy/run.sh` uses the venv at `$FIBER_SPEECH_VENV` (default `~/.venvs/fiber-speech`), puts the cuBLAS and cuDNN libraries from the venv on `LD_LIBRARY_PATH` for faster-whisper, then starts `fiber-speech`. The first start downloads the models (about 3 GB).
 
+Pick a profile for the hardware, then set it in `SPEECH_ARGS`, for example `SPEECH_ARGS=--profile balanced`:
+
+| Profile | ASR model | Compute type | Diarization | For |
+|---|---|---|---|---|
+| `max` (default) | `large-v3` | `float16` | 60 s window | GPU with 24 GB or more |
+| `balanced` | `large-v3-turbo` | `int8_float16` | 60 s window | GPU with 8 to 12 GB |
+| `light` | `large-v3-turbo` | `int8_float16` | 30 s window | GPU that falls behind on `balanced` |
+| `cpu` | `small` | `int8` | off | no GPU |
+
+A flag given with `--profile` overrides that one setting. For example, `--profile light --no-diarize` keeps the `light` model and turns diarization off.
+
 | Flag | Default | |
 |---|---|---|
-| `--device` | `cuda` | `cpu` for a machine without a GPU |
-| `--asr-model` | `large-v3` | any faster-whisper model name |
-| `--compute-type` | `float16` | `int8` on CPU |
-| `--no-diarize` | off | skip pyannote; no `HF_TOKEN` needed |
+| `--profile` | `max` | sets the five flags below |
+| `--device` | from profile | `cuda` or `cpu` |
+| `--asr-model` | from profile | any faster-whisper model name |
+| `--compute-type` | from profile | `float16`, `int8_float16`, or `int8` |
+| `--diarize`, `--no-diarize` | from profile | `--no-diarize` skips pyannote; no `HF_TOKEN` needed |
+| `--diarize-window-s` | from profile | audio each diarization run sees |
 | `--speaker-threshold` | `0.7` | cosine similarity that keeps a speaker id across windows |
-| `--diarize-window-s` | `60` | audio each diarization run sees |
 | `--chunk-s` | `30` | audio per ASR call |
 | `--db` | `$SPEECH_DB` or `speech.sqlite` | sessions and segments; keep it on the Linux filesystem, SQLite WAL fails on `/mnt/` drives |
 | `--host` | `$SPEECH_HOST` or `127.0.0.1` | `0.0.0.0` to serve the campus network |
@@ -167,15 +179,21 @@ curl http://127.0.0.1:8100/health
 
 `"cuda": false` on the GPU host means faster-whisper cannot see the GPU. Check `nvidia-smi` and the driver version.
 
+## Capacity
+
+All sessions share one GPU. Each chunk logs `RTF`: the GPU seconds the chunk took per second of audio. Time spent waiting for other sessions is not counted. `/health` reports the mean over the last 20 chunks as `rtf`, and `capacity` as `0.8 / rtf` rounded down.
+
+A new session is admitted only while the running sessions plus the new one, times `rtf`, stay at or under 0.8. Otherwise `POST /sessions` returns `503`. Until a chunk has been measured, only one session runs. `pnpm fiber stream status` prints these numbers. If `lag` in the log keeps growing with one session, the profile is too heavy for the GPU. Move one step down the profile table.
+
 ## API
 
 | Request | Response |
 |---|---|
-| `POST /sessions {"url": "...", "start": "live_edge"}` | `{"id"}`. A second POST for a URL with a live session returns that session. |
+| `POST /sessions {"url": "...", "start": "live_edge"}` | `{"id"}`. `url` is a watch URL or a channel's `/live` page. A second POST for a broadcast with a live session returns that session. `400` if nothing is live there. `503` if the GPU is full. |
 | `GET /sessions/{id}` | `{id, url, video_id, status, error, started_at, last_seq, model, diarization}`. `status` is `starting`, `live`, `stopped` or `error`. |
 | `GET /sessions/{id}/segments?after=<seq>&limit=500` | `[{seq, t0, t1, text, speaker}]`, oldest first. `t0` and `t1` are seconds since `started_at`. |
 | `POST /sessions/{id}/stop` | the session. It reads `stopped` once the last chunk is written. |
-| `GET /health` | device, CUDA, loaded models, active sessions. No token needed. |
+| `GET /health` | `{device, cuda, models, profile, active_sessions, rtf, capacity}`. No token needed. |
 
 ## Test
 

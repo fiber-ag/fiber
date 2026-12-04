@@ -4,7 +4,7 @@ import { makePool } from '../src/db/pool.ts';
 import { migrate } from '../src/db/migrate.ts';
 import { closedWindows, turnLines, windowStreams } from '../src/poll.ts';
 import { buildMatcher } from '../src/triage.ts';
-import { pullStreams, SpeechError, watchStreams, type RemoteSegment, type RemoteSession, type Speech } from '../src/speech.ts';
+import { pullStreams, SpeechError, streamStatus, watchStreams, type RemoteSegment, type RemoteSession, type Speech } from '../src/speech.ts';
 
 const seg = (id: string, t0: number, text = id, speaker: string | null = null) => ({ id, t0, t1: t0 + 20, text, speaker });
 
@@ -137,7 +137,7 @@ test('an unreachable speech service fails one session and the cycle carries on',
   assert.deepEqual(logs, ['bloomberg-live: speech pull failed: speech service unreachable at http://127.0.0.1:8100: connect ECONNREFUSED']);
 });
 
-test('watching stream sources starts one session per live broadcast and skips channels that are not live', async () => {
+test('watching stream sources starts one session per live broadcast in tier order and skips channels that are not live', async () => {
   const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://theo@localhost:5432/fiber_test');
   const logs: string[] = [];
   const log = console.log;
@@ -146,7 +146,8 @@ test('watching stream sources starts one session per live broadcast and skips ch
     await db.query('truncate stream_segments, stream_sessions, sources cascade');
     await db.query(`insert into sources values
       ('quiet', 'stream', 'https://www.youtube.com/@quiet/live', 2),
-      ('yahoo-finance', 'stream', 'https://www.youtube.com/@YahooFinance/live', 2),
+      ('yahoo-finance', 'stream', 'https://www.youtube.com/@YahooFinance/live', 1),
+      ('another-live', 'stream', 'https://www.youtube.com/@another/live', 3),
       ('broken', 'stream', 'https://www.youtube.com/@broken/live', 2),
       ('blocked', 'stream', 'https://www.youtube.com/@blocked/live', 2)`);
     const remote: RemoteSession = { id: 'r1', url: 'https://www.youtube.com/watch?v=vid', video_id: 'vid', status: 'starting', error: null,
@@ -156,6 +157,7 @@ test('watching stream sources starts one session per live broadcast and skips ch
       const { url } = body as { url: string };
       if (url.includes('@quiet')) throw new SpeechError(400, `speech POST /sessions: 400 ${url} is not live: not_live`);
       if (url.includes('@blocked')) throw new SpeechError(400, `speech POST /sessions: 400 ${url} is blocked in this region`);
+      if (url.includes('@another')) throw new SpeechError(503, 'speech POST /sessions: 503 1 sessions use the GPU; measured capacity is 1');
       if (url.includes('@broken')) throw new SpeechError(500, 'speech POST /sessions: 500 Internal Server Error');
       return { id: 'r1' } as T;
     };
@@ -170,14 +172,38 @@ test('watching stream sources starts one session per live broadcast and skips ch
     assert.deepEqual(rows, [{ source_id: 'yahoo-finance', video_id: 'vid', status: 'starting', remote_id: 'r1' }]);
     const id = (await db.query('select id from stream_sessions')).rows[0].id;
     const blocked = 'blocked: speech start failed: speech POST /sessions: 400 https://www.youtube.com/@blocked/live is blocked in this region';
+    const full = 'another-live: live, but the speech GPU is full: speech POST /sessions: 503 1 sessions use the GPU; measured capacity is 1';
+    const broken = 'broken: speech start failed: speech POST /sessions: 500 Internal Server Error';
     assert.deepEqual(logs, [
-      blocked,
-      'broken: speech start failed: speech POST /sessions: 500 Internal Server Error',
       `session ${id}: yahoo-finance vid starting, faster-whisper large-v3 float16, diarization on (remote r1)`,
-      blocked,
-      'broken: speech start failed: speech POST /sessions: 500 Internal Server Error',
+      blocked, broken, full,
+      blocked, broken, full,
     ]);
   } finally {
     await db.end();
   }
+});
+
+test('stream status reports what the speech GPU can carry, or why it cannot be asked', async () => {
+  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://theo@localhost:5432/fiber_test');
+  const logs: string[] = [];
+  const log = console.log;
+  try {
+    await migrate(db);
+    await db.query('truncate stream_segments, stream_sessions cascade');
+    console.log = (line: string) => logs.push(line);
+    const health = { profile: 'balanced', device: 'cuda', cuda: true, models: { asr: 'faster-whisper large-v3-turbo int8_float16',
+      diarization: 'pyannote/speaker-diarization-3.1' }, active_sessions: 2, rtf: 0.31, capacity: 2 };
+    await streamStatus(db, () => async <T,>() => health as T);
+    await streamStatus(db, () => async <T,>() => ({ ...health, active_sessions: 0, rtf: null, capacity: null }) as T);
+    await streamStatus(db, () => { throw new Error('SPEECH_TOKEN is not set'); });
+  } finally {
+    console.log = log;
+    await db.end();
+  }
+  assert.deepEqual(logs, [
+    'speech: profile balanced, faster-whisper large-v3-turbo int8_float16 on cuda, diarization on; 2 live of 2 it can carry (rtf 0.31)',
+    'speech: profile balanced, faster-whisper large-v3-turbo int8_float16 on cuda, diarization on; 0 live of ? it can carry (rtf not measured yet)',
+    'speech: SPEECH_TOKEN is not set',
+  ]);
 });
