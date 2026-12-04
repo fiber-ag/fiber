@@ -5,7 +5,7 @@ export const POLARITIES = ['bullish', 'bearish', 'neutral', 'none'] as const;
 export const ROLES = ['subject', 'mentioned'] as const;
 
 export type Candidate = { id: string; name: string; type: 'asset' | 'person' | 'org' };
-export type ExtractInput = { source_id: string; source_kind: 'rss' | 'stream'; title: string; body: string; candidates: Candidate[] };
+export type ExtractInput = { source_id: string; source_kind: 'rss' | 'stream' | 'coingecko'; title: string; body: string; candidates: Candidate[] };
 export type Extracted = {
   quote: string;
   statement: string;

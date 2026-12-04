@@ -18,10 +18,7 @@ function StatusBadge({ status }: { status: StreamSnapshot["session"]["status"] }
   if (status === "live") {
     return (
       <span className="inline-flex items-center gap-1.5 rounded-full bg-sunk px-2.5 py-0.5 text-[13px] font-semibold text-live">
-        <span className="relative flex size-2">
-          <span className="absolute inline-flex size-full animate-ping rounded-full bg-live opacity-70" />
-          <span className="relative inline-flex size-2 rounded-full bg-live" />
-        </span>
+        <LiveDot />
         Live
       </span>
     );
@@ -33,16 +30,26 @@ function StatusBadge({ status }: { status: StreamSnapshot["session"]["status"] }
   );
 }
 
-export function LiveHero({ initial }: { initial: StreamSnapshot }) {
-  const [snap, setSnap] = useState(initial);
+function LiveDot() {
+  return (
+    <span className="relative flex size-2">
+      <span className="absolute inline-flex size-full animate-ping rounded-full bg-live opacity-70" />
+      <span className="relative inline-flex size-2 rounded-full bg-live" />
+    </span>
+  );
+}
+
+export function LiveHero({ initial }: { initial: StreamSnapshot[] }) {
+  const [streams, setStreams] = useState(initial);
+  const [picked, setPicked] = useState(initial[0].session.id);
 
   useEffect(() => {
     const ctrl = new AbortController();
     const id = setInterval(async () => {
       try {
-        const res = await fetch("/api/stream/latest", { signal: ctrl.signal, cache: "no-store" });
-        const next: StreamSnapshot | null = await res.json();
-        if (next) setSnap(next);
+        const res = await fetch("/api/streams", { signal: ctrl.signal, cache: "no-store" });
+        const next: StreamSnapshot[] = await res.json();
+        if (next.length) setStreams(next);
       } catch {}
     }, POLL_MS);
     return () => {
@@ -51,14 +58,38 @@ export function LiveHero({ initial }: { initial: StreamSnapshot }) {
     };
   }, []);
 
-  const { session, turns } = snap;
+  // A broadcast that ends drops out of the list; fall back to the newest one still on air.
+  const { session, turns } = streams.find((s) => s.session.id === picked) ?? streams[0];
   const watch = `https://www.youtube.com/watch?v=${session.videoId}`;
 
   return (
     <section className="grid gap-6 rounded-2xl border border-line bg-surface p-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+      {streams.length > 1 && (
+        <div role="tablist" aria-label="Live streams" className="order-first -mx-1 flex gap-2 overflow-x-auto px-1 pb-1 lg:order-none lg:col-span-2">
+          {streams.map((s) => {
+            const on = s.session.id === session.id;
+            return (
+              <button
+                key={s.session.id}
+                type="button"
+                role="tab"
+                aria-selected={on}
+                onClick={() => setPicked(s.session.id)}
+                className={`inline-flex shrink-0 items-center gap-2 rounded-full border px-3 py-1 text-sm font-medium ${
+                  on ? "border-accent bg-accent-chip text-accent" : "border-line bg-surface text-ink-soft hover:text-ink"
+                }`}
+              >
+                {s.session.status === "live" && <LiveDot />}
+                {s.session.sourceName}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       <div className="flex min-w-0 flex-col">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-xl font-semibold tracking-tight">Bloomberg Live</h1>
+          <h1 className="text-xl font-semibold tracking-tight">{session.sourceName}</h1>
           <StatusBadge status={session.status} />
         </div>
         {session.startedAt && (
@@ -106,7 +137,7 @@ export function LiveHero({ initial }: { initial: StreamSnapshot }) {
           <iframe
             className="size-full"
             src={`https://www.youtube.com/embed/${session.videoId}?autoplay=0`}
-            title="Bloomberg Live stream"
+            title={`${session.sourceName} stream`}
             allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
             allowFullScreen
           />

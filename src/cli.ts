@@ -80,10 +80,10 @@ const SIGNAL_SQL = `
           from signal_entities se join entities e on e.id = se.entity_id where se.signal_id = s.id) as entities
   from signals s
   join items i on i.id = s.item_id
-  join llm_calls c on c.id = s.call_id
+  left join llm_calls c on c.id = s.call_id
   left join entities sp on sp.id = s.speaker_entity_id
   left join stream_speakers ss on ss.session_id = i.stream_session_id and ss.label = s.speaker_label
-  where c.prompt_version = $1 and ($2 or s.status = 'ok')`;
+  where (s.call_id is null or c.prompt_version = $1) and ($2 or s.status = 'ok')`;
 
 const ARROW = { bullish: `${C.green}▲${C.reset}`, bearish: `${C.red}▼${C.reset}`, neutral: '•', none: ' ' };
 

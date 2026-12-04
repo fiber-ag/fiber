@@ -2,7 +2,7 @@ export const KINDS = ["announcement", "metric", "roadmap", "opinion", "fact"] as
 export type Kind = (typeof KINDS)[number];
 export type Polarity = "bullish" | "bearish" | "neutral" | "none";
 export type EntityType = "asset" | "person" | "org";
-export type SourceKind = "rss" | "stream";
+export type SourceKind = "rss" | "stream" | "coingecko" | "treasury";
 
 export type EntityRef = { id: string; name: string; type: EntityType; role: "subject" | "mentioned" };
 
@@ -27,7 +27,7 @@ export type Segment = { speaker: string | null; t0: number; text: string };
 export type Turn = { speaker: string | null; name: string | null; t0: number; text: string };
 
 export type StreamSnapshot = {
-  session: { id: string; videoId: string; status: "starting" | "live" | "stopped" | "error"; startedAt: string | null };
+  session: { id: string; sourceId: string; sourceName: string; videoId: string; status: "starting" | "live" | "stopped" | "error"; startedAt: string | null };
   turns: Turn[];
 };
 

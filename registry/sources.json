@@ -2,6 +2,8 @@
   { "id": "coindesk", "kind": "rss", "url": "https://www.coindesk.com/arc/outboundfeeds/rss/", "tier": 1 },
   { "id": "theblock", "kind": "rss", "url": "https://www.theblock.co/rss.xml", "tier": 1 },
   { "id": "decrypt", "kind": "rss", "url": "https://decrypt.co/feed", "tier": 2 },
+  { "id": "coingecko-treasury", "kind": "treasury", "url": "https://pro-api.coingecko.com/api/v3/public_treasury", "tier": 1 },
+  { "id": "coingecko-news", "kind": "coingecko", "url": "https://pro-api.coingecko.com/api/v3/news?per_page=20", "tier": 3 },
   { "id": "cointelegraph", "kind": "rss", "url": "https://cointelegraph.com/rss", "tier": 2 },
   { "id": "goldman-sachs-yt", "kind": "rss", "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCyz6-taovlaOkPsPtK4KNEg", "tier": 2, "extract": "gate" },
   { "id": "coindesk-yt", "kind": "rss", "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UC7TghOL755nBk7HelHoi9LQ", "tier": 2 },

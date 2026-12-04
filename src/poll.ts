@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type pg from 'pg';
 import { transaction, type Db } from './db/pool.ts';
+import { fetchNews, ingestTreasury } from './coingecko.ts';
 import { loadAliases } from './registry.ts';
 import { fetchFeed, itemId, type FeedItem } from './rss.ts';
 import { pullStreams, watchStreams } from './speech.ts';
@@ -124,22 +125,43 @@ export async function windowStreams(db: Db, match: Matcher, spanS = windowSpan()
   }
 }
 
+const FETCHERS: Record<string, (url: string) => Promise<FeedItem[]>> = { rss: fetchFeed, coingecko: fetchNews };
+
+const TREASURY_EVERY_MS = 3_600_000;
+let treasuryAt = 0;
+
+async function pollTreasury(db: Db) {
+  if (Date.now() - treasuryAt < TREASURY_EVERY_MS) return;
+  treasuryAt = Date.now();
+  const sources: { id: string; url: string }[] = (await db.query(`select id, url from sources where kind = 'treasury'`)).rows;
+  for (const s of sources) {
+    try {
+      const r = await ingestTreasury(db, s.id, s.url);
+      console.log(`${s.id}: ${r.companies} companies, ${r.fetched} recent transactions, new ${r.inserted}`);
+      if (r.failed.length) console.log(`${s.id}: failed ${r.failed.length}: ${r.failed.join(', ')}`);
+    } catch (err) {
+      console.log(`${s.id}: failed: ${(err as Error).message}`);
+    }
+  }
+}
+
 export async function pollOnce(db: Db) {
   const match = buildMatcher(await loadAliases(db));
-  const sources: { id: string; url: string; about: string | null }[] = (
-    await db.query(`select id, url, about from sources where kind = 'rss' order by id`)
+  const sources: { id: string; kind: string; url: string; about: string | null }[] = (
+    await db.query('select id, kind, url, about from sources where kind = any($1) order by id', [Object.keys(FETCHERS)])
   ).rows;
   if (sources.length === 0) console.log('no sources: run `fiber seed` first');
   await Promise.all(
     sources.map(async (s) => {
       try {
-        const r = await ingest(db, s.id, await fetchFeed(s.url), s.about ? withPublisher(match, s.about, s.id) : match);
+        const r = await ingest(db, s.id, await FETCHERS[s.kind](s.url), s.about ? withPublisher(match, s.about, s.id) : match);
         console.log(`${s.id}: fetched ${r.fetched}, new ${r.inserted} (${r.triagedIn} in, ${r.inserted - r.triagedIn} out)`);
       } catch (err) {
         console.log(`${s.id}: failed: ${(err as Error).message}`);
       }
     }),
   );
+  await pollTreasury(db);
   try {
     await watchStreams(db);
     await pullStreams(db);

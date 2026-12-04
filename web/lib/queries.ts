@@ -11,15 +11,15 @@ const VISIBLE = `
 visible as (
   select s.*, coalesce(i.published_at, s.created_at) as at
   from signals s
-  join llm_calls l on l.id = s.call_id
+  left join llm_calls l on l.id = s.call_id
   join items i on i.id = s.item_id
   where s.status = 'ok'
-    and l.prompt_version = (
+    and (s.call_id is null or l.prompt_version = (
       select l2.prompt_version
       from signals s2 join llm_calls l2 on l2.id = s2.call_id
       order by coalesce(nullif(regexp_replace(l2.prompt_version, '\\D', '', 'g'), '')::int, 0) desc, l2.created_at desc
       limit 1
-    )
+    ))
 )`;
 
 const SIGNAL_COLUMNS = `
@@ -42,7 +42,7 @@ left join stream_speakers ss on ss.session_id = i.stream_session_id and ss.label
 const SIGNAL_WHERE = `
 where ($1::text is null or v.kind = $1)
   and (not $2::boolean or v.major)
-  and ($3::text is null or src.kind = $3)
+  and ($3::text is null or (src.kind = 'stream') = ($3 = 'stream'))
   and ($4::text is null or exists (select 1 from signal_entities se where se.signal_id = v.id and se.entity_id = $4))
   and ($5::text is null or v.speaker_entity_id = $5)`;
 
@@ -161,12 +161,22 @@ export async function maxSignalId(): Promise<number> {
   return Number(rows[0]?.max ?? 0);
 }
 
-export async function latestStream(): Promise<StreamSnapshot | null> {
-  const s = await pool.query<{ id: string; video_id: string; status: StreamSnapshot["session"]["status"]; started_at: Date | null }>(
-    `select id, video_id, status, started_at from stream_sessions order by created_at desc limit 1`,
+type SessionRow = { id: string; source_id: string; video_id: string; status: StreamSnapshot["session"]["status"]; started_at: Date | null };
+
+/** Every broadcast on air, live ones before ones still starting, newest first. With none on air, the last session, so the hero keeps its place. */
+export async function liveStreams(): Promise<StreamSnapshot[]> {
+  // Two sources can resolve to one broadcast (a channel's /live page and its watch URL); show it once.
+  const { rows } = await pool.query<SessionRow>(
+    `select * from (
+       select distinct on (video_id) id, source_id, video_id, status, started_at, created_at
+       from stream_sessions order by video_id, created_at desc
+     ) latest order by status = 'live' desc, created_at desc`,
   );
-  const session = s.rows[0];
-  if (!session) return null;
+  const live = rows.filter((r) => r.status === "live" || r.status === "starting");
+  return Promise.all((live.length ? live : rows.slice(0, 1)).map(snapshot));
+}
+
+async function snapshot(session: SessionRow): Promise<StreamSnapshot> {
   const names = await pool.query<{ label: string; name: string }>(
     `select label, name from stream_speakers where session_id = $1`,
     [session.id],
@@ -180,6 +190,8 @@ export async function latestStream(): Promise<StreamSnapshot | null> {
   return {
     session: {
       id: session.id,
+      sourceId: session.source_id,
+      sourceName: sourceName(session.source_id),
       videoId: session.video_id,
       status: session.status,
       startedAt: session.started_at?.toISOString() ?? null,

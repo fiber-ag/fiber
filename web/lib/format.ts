@@ -1,4 +1,4 @@
-import type { EntityType, Kind, Segment, SourceKind, Turn } from "./types.ts";
+import type { EntityType, Kind, Segment, Turn } from "./types.ts";
 
 export const KIND_LABEL: Record<Kind, string> = {
   announcement: "Announcement",
@@ -13,7 +13,43 @@ const SOURCE_NAMES: Record<string, string> = {
   theblock: "The Block",
   decrypt: "Decrypt",
   cointelegraph: "Cointelegraph",
+  "coingecko-news": "CoinGecko News",
+  "coingecko-treasury": "CoinGecko Treasuries",
+  "goldman-sachs-yt": "Goldman Sachs",
+  "coindesk-yt": "CoinDesk",
+  "blockworks-yt": "Blockworks",
+  "bankless-yt": "Bankless",
   "bloomberg-live": "Bloomberg Live",
+  "bloomberg-live-channel": "Bloomberg Live",
+  "bloomberg-podcasts": "Bloomberg Podcasts",
+  "yahoo-finance": "Yahoo Finance",
+  "cnbc-international": "CNBC International",
+  "fed-live": "Federal Reserve",
+  "coindesk-live": "CoinDesk Live",
+  "blockworks-live": "Blockworks Live",
+  "bankless-live": "Bankless Live",
+  "bloomberg-markets": "Bloomberg Markets",
+  "bloomberg-economics": "Bloomberg Economics",
+  "wsj-markets": "WSJ Markets",
+  marketwatch: "MarketWatch",
+  "nikkei-asia": "Nikkei Asia",
+  businesswire: "Business Wire",
+  prnewswire: "PR Newswire",
+  "sec-8k": "SEC 8-K",
+  "sec-form4": "SEC Form 4",
+  "sec-press": "SEC",
+  esma: "ESMA",
+  "fed-press": "Federal Reserve",
+  "fed-speeches": "Fed Speeches",
+  "ecb-press": "ECB",
+  boj: "Bank of Japan",
+  boe: "Bank of England",
+  "bls-empsit": "BLS Employment",
+  "bls-cpi": "BLS CPI",
+  "bls-ppi": "BLS PPI",
+  "bls-jolts": "BLS JOLTS",
+  "bls-eci": "BLS ECI",
+  bea: "BEA",
 };
 
 export function sourceName(id: string): string {
@@ -111,8 +147,4 @@ export function streamStart(url: string): number {
 export function withStart(url: string, seconds: number): string {
   const t = Math.floor(seconds);
   return /[?&]t=\d+/.test(url) ? url.replace(/([?&]t=)\d+/, `$1${t}`) : `${url}${url.includes("?") ? "&" : "?"}t=${t}`;
-}
-
-export function sourceKindLabel(kind: SourceKind): string {
-  return kind === "stream" ? "Live stream" : "News";
 }

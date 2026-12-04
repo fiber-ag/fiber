@@ -536,7 +536,8 @@
     "type": "org",
     "name": "Strategy",
     "meta": {
-      "x_handle": "Strategy"
+      "x_handle": "Strategy",
+      "coingecko_treasury_id": "strategy"
     },
     "aliases": {
       "word_ci": [
@@ -553,7 +554,8 @@
     "type": "org",
     "name": "Coinbase",
     "meta": {
-      "x_handle": "coinbase"
+      "x_handle": "coinbase",
+      "coingecko_treasury_id": "coinbase-global"
     },
     "aliases": {
       "word_ci": [
@@ -595,7 +597,8 @@
     "type": "org",
     "name": "Circle",
     "meta": {
-      "x_handle": "circle"
+      "x_handle": "circle",
+      "coingecko_treasury_id": "circle-internet-group"
     },
     "aliases": {
       "exact_cs": [
@@ -929,7 +932,9 @@
     "id": "o:metaplanet",
     "type": "org",
     "name": "Metaplanet",
-    "meta": {},
+    "meta": {
+      "coingecko_treasury_id": "metaplanet"
+    },
     "aliases": {
       "word_ci": [
         "Metaplanet"
@@ -940,7 +945,9 @@
     "id": "o:bitmine",
     "type": "org",
     "name": "BitMine",
-    "meta": {},
+    "meta": {
+      "coingecko_treasury_id": "bitmine"
+    },
     "aliases": {
       "word_ci": [
         "BitMine"
@@ -954,7 +961,9 @@
     "id": "o:trump-media",
     "type": "org",
     "name": "Trump Media",
-    "meta": {},
+    "meta": {
+      "coingecko_treasury_id": "trump-media-technology-group-corp"
+    },
     "aliases": {
       "word_ci": [
         "Trump Media"
