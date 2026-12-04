@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { Schibsted_Grotesk } from "next/font/google";
+import { Geist, Geist_Mono, Unbounded } from "next/font/google";
+import Image from "next/image";
 import Link from "next/link";
 import { connection } from "next/server";
 import { LabelCount } from "@/components/LabelCount";
@@ -8,7 +9,10 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { labelCount } from "@/lib/queries";
 import "./globals.css";
 
-const font = Schibsted_Grotesk({ subsets: ["latin"], variable: "--font-schibsted" });
+// fiber.ag type: Unbounded for the brand, Geist Mono for figures; Geist keeps long claim text readable.
+const sans = Geist({ subsets: ["latin"], variable: "--font-geist" });
+const mono = Geist_Mono({ subsets: ["latin"], variable: "--font-geist-mono" });
+const display = Unbounded({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-unbounded" });
 
 export const metadata: Metadata = {
   title: "Fiber",
@@ -23,14 +27,15 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   await connection();
   const labelled = await labelCount();
   return (
-    <html lang="en" className={font.variable} suppressHydrationWarning>
+    <html lang="en" className={`${sans.variable} ${mono.variable} ${display.variable}`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
       <body className="min-h-dvh font-sans">
         <header className="sticky top-0 z-20 border-b border-line bg-bg/90 backdrop-blur">
           <div className="mx-auto flex h-[60px] max-w-[1352px] items-center gap-4 px-4 sm:px-6">
-            <Link href="/" className="text-[17px] font-semibold tracking-tight">
+            <Link href="/" className="flex items-center gap-2 font-display text-[16px] font-medium tracking-tight">
+              <Image src="/fiber-logo.png" alt="" width={22} height={22} priority />
               Fiber
             </Link>
             <Nav />
