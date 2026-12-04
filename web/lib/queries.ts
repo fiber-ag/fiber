@@ -1,0 +1,233 @@
+import "server-only";
+import { pool } from "./db.ts";
+import type { Filter } from "./filters.ts";
+import { formatClock, initials, mergeTurns, sourceName, speakerFromQuote, streamStart, withStart, ENTITY_TYPE_LABEL } from "./format.ts";
+import type { EntityDetail, EntityRef, EntitySummary, EntityType, SignalView, StreamSnapshot } from "./types.ts";
+
+export const PAGE_SIZE = 50;
+
+/** ok signals from the newest prompt version only; older versions are kept for evals, not display. */
+const VISIBLE = `
+visible as (
+  select s.*, coalesce(i.published_at, s.created_at) as at
+  from signals s
+  join llm_calls l on l.id = s.call_id
+  join items i on i.id = s.item_id
+  where s.status = 'ok'
+    and l.prompt_version = (
+      select l2.prompt_version
+      from signals s2 join llm_calls l2 on l2.id = s2.call_id
+      order by coalesce(nullif(regexp_replace(l2.prompt_version, '\\D', '', 'g'), '')::int, 0) desc, l2.created_at desc
+      limit 1
+    )
+)`;
+
+const SIGNAL_COLUMNS = `
+  v.id, v.statement, v.kind, v.polarity, v.major, v.quote, v.at, v.at::text as at_key,
+  i.url, i.title, i.source_id, src.kind as source_kind,
+  case when src.kind = 'stream' then i.body end as body,
+  sp.id as speaker_id, sp.name as speaker_name, sp.type as speaker_type,
+  coalesce((
+    select json_agg(json_build_object('id', e.id, 'name', e.name, 'type', e.type, 'role', se.role) order by se.role desc, e.name)
+    from signal_entities se join entities e on e.id = se.entity_id
+    where se.signal_id = v.id
+  ), '[]') as entities
+from visible v
+join items i on i.id = v.item_id
+join sources src on src.id = i.source_id
+left join entities sp on sp.id = v.speaker_entity_id`;
+
+const SIGNAL_WHERE = `
+where ($1::text is null or v.kind = $1)
+  and (not $2::boolean or v.major)
+  and ($3::text is null or src.kind = $3)
+  and ($4::text is null or exists (select 1 from signal_entities se where se.signal_id = v.id and se.entity_id = $4))
+  and ($5::text is null or v.speaker_entity_id = $5)`;
+
+export type Scope = { entity?: string | null; speaker?: string | null };
+
+type SignalRow = {
+  id: string;
+  statement: string;
+  kind: SignalView["kind"];
+  polarity: SignalView["polarity"];
+  major: boolean;
+  quote: string;
+  at: Date;
+  at_key: string;
+  url: string;
+  title: string;
+  source_id: string;
+  source_kind: SignalView["source"]["kind"];
+  body: string | null;
+  speaker_id: string | null;
+  speaker_name: string | null;
+  speaker_type: EntityType | null;
+  entities: EntityRef[];
+};
+
+function toView(r: SignalRow): SignalView {
+  const id = Number(r.id);
+  const source = { id: r.source_id, kind: r.source_kind, name: sourceName(r.source_id) };
+  let speaker: SignalView["speaker"];
+  let watch: SignalView["watch"] = null;
+
+  if (r.source_kind === "stream") {
+    const found = r.body ? speakerFromQuote(r.body, r.quote) : null;
+    const label = found?.speaker ? `${source.name} · ${found.speaker}` : source.name;
+    speaker = r.speaker_name
+      ? { name: r.speaker_name, detail: label, avatar: initials(r.speaker_name), entityId: r.speaker_id }
+      : { name: label, detail: "Live stream", avatar: found?.speaker ?? initials(source.name), entityId: null };
+    const at = streamStart(r.url) + (found?.offset ?? 0);
+    watch = { href: withStart(r.url, at), clock: formatClock(at) };
+  } else if (r.speaker_name && r.speaker_type) {
+    speaker = {
+      name: r.speaker_name,
+      detail: `${ENTITY_TYPE_LABEL[r.speaker_type]} · ${source.name}`,
+      avatar: initials(r.speaker_name),
+      entityId: r.speaker_id,
+    };
+  } else {
+    const subject = r.entities.find((e) => e.role === "subject");
+    speaker = subject
+      ? { name: subject.name, detail: `${ENTITY_TYPE_LABEL[subject.type]} · ${source.name}`, avatar: initials(subject.name), entityId: subject.id }
+      : { name: source.name, detail: "News", avatar: initials(source.name), entityId: null };
+  }
+
+  return {
+    id,
+    cursor: `${r.at_key}|${id}`,
+    statement: r.statement,
+    kind: r.kind,
+    polarity: r.polarity,
+    major: r.major,
+    quote: r.quote,
+    at: r.at.toISOString(),
+    url: r.url,
+    title: r.title,
+    source,
+    speaker,
+    entities: r.entities,
+    watch,
+  };
+}
+
+function baseParams(f: Filter, scope: Scope) {
+  return [f.kind, f.major, f.source, scope.entity ?? null, scope.speaker ?? null];
+}
+
+export function parseCursor(raw: string | null): { at: string; id: number } | null {
+  if (!raw) return null;
+  const cut = raw.lastIndexOf("|");
+  const id = Number(raw.slice(cut + 1));
+  if (cut <= 0 || !Number.isSafeInteger(id)) return null;
+  return { at: raw.slice(0, cut), id };
+}
+
+/** Newest first by display time; `cursor` continues after the last card of the previous page. */
+export async function listSignals(f: Filter, scope: Scope = {}, cursor: string | null = null): Promise<SignalView[]> {
+  const c = parseCursor(cursor);
+  const { rows } = await pool.query<SignalRow>(
+    `with ${VISIBLE} select ${SIGNAL_COLUMNS} ${SIGNAL_WHERE}
+       and ($6::timestamptz is null or (v.at, v.id) < ($6::timestamptz, $7::bigint))
+     order by v.at desc, v.id desc
+     limit ${PAGE_SIZE}`,
+    [...baseParams(f, scope), c?.at ?? null, c?.id ?? null],
+  );
+  return rows.map(toView);
+}
+
+export async function signalsAfter(afterId: number, f: Filter, scope: Scope = {}): Promise<SignalView[]> {
+  const { rows } = await pool.query<SignalRow>(
+    `with ${VISIBLE} select ${SIGNAL_COLUMNS} ${SIGNAL_WHERE}
+       and v.id > $6
+     order by v.id asc
+     limit ${PAGE_SIZE}`,
+    [...baseParams(f, scope), afterId],
+  );
+  return rows.map(toView);
+}
+
+export async function maxSignalId(): Promise<number> {
+  const { rows } = await pool.query<{ max: string | null }>(`with ${VISIBLE} select max(id) from visible`);
+  return Number(rows[0]?.max ?? 0);
+}
+
+export async function latestStream(): Promise<StreamSnapshot | null> {
+  const s = await pool.query<{ id: string; video_id: string; status: StreamSnapshot["session"]["status"]; started_at: Date | null }>(
+    `select id, video_id, status, started_at from stream_sessions order by created_at desc limit 1`,
+  );
+  const session = s.rows[0];
+  if (!session) return null;
+  const seg = await pool.query<{ speaker: string | null; t0: number; text: string }>(
+    `select speaker, t0, text from (
+       select speaker, t0, text, id from stream_segments where session_id = $1 order by id desc limit 120
+     ) recent order by id asc`,
+    [session.id],
+  );
+  return {
+    session: {
+      id: session.id,
+      videoId: session.video_id,
+      status: session.status,
+      startedAt: session.started_at?.toISOString() ?? null,
+    },
+    turns: mergeTurns(seg.rows).slice(-8),
+  };
+}
+
+/** Entities with at least one visible signal, as speaker ("said") or tagged in signal_entities ("about"). */
+export async function listEntities(types: EntityType[]): Promise<EntitySummary[]> {
+  const { rows } = await pool.query<{
+    id: string;
+    name: string;
+    type: EntityType;
+    total: number;
+    said: number;
+    about: number;
+    last_at: Date;
+    latest: string;
+    latest_said: boolean;
+  }>(
+    `with ${VISIBLE},
+     hits as (
+       select speaker_entity_id as entity_id, id, statement, at, true as said from visible where speaker_entity_id is not null
+       union all
+       select se.entity_id, v.id, v.statement, v.at, false from visible v join signal_entities se on se.signal_id = v.id
+     )
+     select e.id, e.name, e.type,
+       count(distinct h.id)::int as total,
+       count(distinct h.id) filter (where h.said)::int as said,
+       count(distinct h.id) filter (where not h.said)::int as about,
+       max(h.at) as last_at,
+       (array_agg(h.statement order by h.said desc, h.at desc, h.id desc))[1] as latest,
+       bool_or(h.said) as latest_said
+     from hits h join entities e on e.id = h.entity_id
+     where e.type = any($1::text[])
+     group by e.id
+     order by last_at desc, e.name`,
+    [types],
+  );
+  return rows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    type: r.type,
+    total: r.total,
+    said: r.said,
+    about: r.about,
+    lastAt: r.last_at.toISOString(),
+    latest: r.latest,
+    latestSaid: r.latest_said,
+  }));
+}
+
+export async function getEntity(id: string): Promise<EntityDetail | null> {
+  const { rows } = await pool.query<{ id: string; name: string; type: EntityType; meta: { x_handle?: string }; aliases: number }>(
+    `select id, name, type, meta, (select count(*) from entity_aliases a where a.entity_id = e.id)::int as aliases
+     from entities e where id = $1`,
+    [id],
+  );
+  const r = rows[0];
+  if (!r) return null;
+  return { id: r.id, name: r.name, type: r.type, aliases: r.aliases, xHandle: r.meta?.x_handle ?? null };
+}

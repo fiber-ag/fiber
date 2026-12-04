@@ -1,0 +1,129 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: dark;
+  --bg: #09090b;
+  --surface: #121214;
+  --sunk: #1c1c20;
+  --line: #27272b;
+  --ink: #f4f4f5;
+  --ink-soft: #a1a1aa;
+  --ink-faint: #8a8a94;
+  --accent: #7aaefc;
+  --accent-chip: #16202f;
+  --bull: #4ade80;
+  --bear: #f87171;
+  --live: #ef4444;
+  --kind-announcement: #7aaefc;
+  --kind-metric: #5cc4b4;
+  --kind-roadmap: #b39cf0;
+  --kind-opinion: #dcaa62;
+  --kind-fact: #9aa6b6;
+  --flash: #1a2a42;
+}
+
+
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #ffffff;
+  --surface: #fafafa;
+  --sunk: #f0f0f2;
+  --line: #e4e4e7;
+  --ink: #18181b;
+  --ink-soft: #52525b;
+  --ink-faint: #71717a;
+  --accent: #2563eb;
+  --accent-chip: #eaf1fe;
+  --bull: #15803d;
+  --bear: #b91c1c;
+  --live: #dc2626;
+  --kind-announcement: #2563eb;
+  --kind-metric: #0f766e;
+  --kind-roadmap: #6d28d9;
+  --kind-opinion: #a16207;
+  --kind-fact: #475569;
+  --flash: #dbe7fd;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    color-scheme: light;
+    --bg: #ffffff;
+    --surface: #fafafa;
+    --sunk: #f0f0f2;
+    --line: #e4e4e7;
+    --ink: #18181b;
+    --ink-soft: #52525b;
+    --ink-faint: #71717a;
+    --accent: #2563eb;
+    --accent-chip: #eaf1fe;
+    --bull: #15803d;
+    --bear: #b91c1c;
+    --live: #dc2626;
+    --kind-announcement: #2563eb;
+    --kind-metric: #0f766e;
+    --kind-roadmap: #6d28d9;
+    --kind-opinion: #a16207;
+    --kind-fact: #475569;
+    --flash: #dbe7fd;
+  }
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-sunk: var(--sunk);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-ink-faint: var(--ink-faint);
+  --color-accent: var(--accent);
+  --color-accent-chip: var(--accent-chip);
+  --color-bull: var(--bull);
+  --color-bear: var(--bear);
+  --color-live: var(--live);
+  --font-sans: var(--font-schibsted), ui-sans-serif, system-ui, sans-serif;
+}
+
+html {
+  background: var(--bg);
+}
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-size: 15px;
+  -webkit-font-smoothing: antialiased;
+}
+
+@keyframes flash {
+  from {
+    background-color: var(--flash);
+  }
+  to {
+    background-color: var(--surface);
+  }
+}
+
+.flash {
+  animation: flash 2.4s ease-out;
+}
+
+/* The toggle shows the theme you would switch to; CSS picks the icon so server and client render the same markup. */
+.theme-moon {
+  display: none;
+}
+:root[data-theme="light"] .theme-sun {
+  display: none;
+}
+:root[data-theme="light"] .theme-moon {
+  display: block;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .theme-sun {
+    display: none;
+  }
+  :root:not([data-theme="dark"]) .theme-moon {
+    display: block;
+  }
+}

@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { parseFilter } from "./filters.ts";
+import { KIND_LABEL, entityHref, formatClock, initials, mergeTurns, speakerFromQuote, streamStart, withStart } from "./format.ts";
+
+test("mergeTurns joins consecutive segments from the same speaker", () => {
+  const turns = mergeTurns([
+    { speaker: "S1", t0: 10.4, text: "Rates are" },
+    { speaker: "S1", t0: 12, text: " on hold. " },
+    { speaker: "S2", t0: 15.9, text: "Bitcoin is up." },
+    { speaker: "S2", t0: 17, text: "   " },
+    { speaker: "S1", t0: 20, text: "Thanks." },
+    { speaker: null, t0: 22, text: "Music" },
+    { speaker: null, t0: 23, text: "plays" },
+  ]);
+  assert.deepEqual(turns, [
+    { speaker: "S1", t0: 10.4, text: "Rates are on hold." },
+    { speaker: "S2", t0: 15.9, text: "Bitcoin is up." },
+    { speaker: "S1", t0: 20, text: "Thanks." },
+    { speaker: null, t0: 22, text: "Music plays" },
+  ]);
+});
+
+const body = [
+  "[00:00 S1] did, and Putin wants to take advantage there.",
+  "[00:02 S2] Compared to the start of the war, Russia has   significantly increased missile attacks.",
+  "[01:05 S3] We’re raising the target to $150,000 by year end.",
+  "[02:10] Untagged line about ETF flows reaching $1 billion.",
+].join("\n");
+
+test("speakerFromQuote finds the line containing the quote, ignoring case, spacing and curly quotes", () => {
+  assert.deepEqual(speakerFromQuote(body, "russia has significantly INCREASED missile attacks"), { speaker: "S2", offset: 2 });
+  assert.deepEqual(speakerFromQuote(body, "we're raising the target to $150,000"), { speaker: "S3", offset: 65 });
+});
+
+test("speakerFromQuote falls back to the opening words when a quote spans lines", () => {
+  assert.deepEqual(
+    speakerFromQuote(body, "Compared to the start of the war, Russia has significantly increased missile attacks. We're raising"),
+    { speaker: "S2", offset: 2 },
+  );
+});
+
+test("speakerFromQuote returns a null speaker for untagged lines and null when nothing matches", () => {
+  assert.deepEqual(speakerFromQuote(body, "ETF flows reaching $1 billion"), { speaker: null, offset: 130 });
+  assert.equal(speakerFromQuote(body, "nothing like this was said"), null);
+  assert.equal(speakerFromQuote("plain body without tags", "plain body"), null);
+});
+
+test("KIND_LABEL maps every kind to its tag label", () => {
+  assert.deepEqual(KIND_LABEL, {
+    announcement: "Announcement",
+    metric: "Metric",
+    roadmap: "Roadmap",
+    opinion: "Opinion",
+    fact: "Fact",
+  });
+});
+
+test("formatClock renders mm:ss, and h:mm:ss past an hour", () => {
+  assert.equal(formatClock(0), "00:00");
+  assert.equal(formatClock(236.38), "03:56");
+  assert.equal(formatClock(599.99), "09:59");
+  assert.equal(formatClock(3723), "1:02:03");
+  assert.equal(formatClock(-5), "00:00");
+});
+
+test("stream start offsets are read from and written to the t param", () => {
+  assert.equal(streamStart("https://www.youtube.com/watch?v=QB5BNdBFujE&t=90"), 90);
+  assert.equal(streamStart("https://www.youtube.com/watch?v=QB5BNdBFujE"), 0);
+  assert.equal(withStart("https://www.youtube.com/watch?v=QB5BNdBFujE&t=90", 92.7), "https://www.youtube.com/watch?v=QB5BNdBFujE&t=92");
+  assert.equal(withStart("https://www.youtube.com/watch?v=abc", 5), "https://www.youtube.com/watch?v=abc&t=5");
+});
+
+test("entity links encode the colon in ids and route by type", () => {
+  assert.equal(entityHref({ id: "p:michael-saylor", type: "person" }), "/people/p%3Amichael-saylor");
+  assert.equal(entityHref({ id: "cg:bitcoin", type: "asset" }), "/companies/cg%3Abitcoin");
+  assert.equal(initials("Michael Saylor"), "MS");
+  assert.equal(initials("The Block"), "TB");
+  assert.equal(initials("Bitcoin"), "BI");
+});
+
+test("parseFilter maps URL params to a filter and drops unknown values", () => {
+  assert.deepEqual(parseFilter(new URLSearchParams("kind=metric&major=1&source=live")), { kind: "metric", major: true, source: "stream" });
+  assert.deepEqual(parseFilter({ kind: "bogus", major: "yes", source: "news" }), { kind: null, major: false, source: "rss" });
+});
