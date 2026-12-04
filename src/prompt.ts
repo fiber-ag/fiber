@@ -19,6 +19,8 @@ export type Extracted = {
 };
 
 const DIR = new URL('../prompts/extract/', import.meta.url);
+// The single-item prompt. v3 is the batch prompt (src/batch.ts) and is never the default.
+export const EXTRACT_VERSION = 'v2';
 
 export async function loadPrompt(version?: string): Promise<{ version: string; body: string }> {
   const versions = (await readdir(DIR))
@@ -27,7 +29,7 @@ export async function loadPrompt(version?: string): Promise<{ version: string; b
     .map(Number)
     .sort((a, b) => a - b)
     .map((n) => `v${n}`);
-  const chosen = version ?? versions.at(-1);
+  const chosen = version ?? EXTRACT_VERSION;
   if (!chosen || !versions.includes(chosen)) throw new Error(`no prompt ${chosen ?? ''} in prompts/extract (have ${versions.join(', ')})`);
   return { version: chosen, body: await readFile(new URL(`${chosen}.md`, DIR), 'utf8') };
 }
