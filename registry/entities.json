@@ -4,7 +4,8 @@
     "type": "person",
     "name": "Donald Trump",
     "meta": {
-      "x_handle": "realDonaldTrump"
+      "x_handle": "realDonaldTrump",
+      "wikidata": "Q22686"
     },
     "aliases": {
       "word_ci": [
@@ -18,7 +19,8 @@
     "type": "person",
     "name": "Eric Trump",
     "meta": {
-      "x_handle": "EricTrump"
+      "x_handle": "EricTrump",
+      "wikidata": "Q3731533"
     },
     "aliases": {
       "word_ci": [
@@ -31,7 +33,8 @@
     "type": "person",
     "name": "Michael Saylor",
     "meta": {
-      "x_handle": "saylor"
+      "x_handle": "saylor",
+      "wikidata": "Q6831501"
     },
     "aliases": {
       "word_ci": [
@@ -44,7 +47,9 @@
     "id": "p:jerome-powell",
     "type": "person",
     "name": "Jerome Powell",
-    "meta": {},
+    "meta": {
+      "wikidata": "Q6182718"
+    },
     "aliases": {
       "word_ci": [
         "Jerome Powell",
@@ -57,7 +62,8 @@
     "type": "person",
     "name": "Elon Musk",
     "meta": {
-      "x_handle": "elonmusk"
+      "x_handle": "elonmusk",
+      "wikidata": "Q317521"
     },
     "aliases": {
       "word_ci": [
@@ -71,7 +77,8 @@
     "type": "person",
     "name": "Vitalik Buterin",
     "meta": {
-      "x_handle": "VitalikButerin"
+      "x_handle": "VitalikButerin",
+      "wikidata": "Q16197959"
     },
     "aliases": {
       "word_ci": [
@@ -86,7 +93,8 @@
     "type": "person",
     "name": "Changpeng Zhao",
     "meta": {
-      "x_handle": "cz_binance"
+      "x_handle": "cz_binance",
+      "wikidata": "Q52714313"
     },
     "aliases": {
       "word_ci": [
@@ -102,7 +110,8 @@
     "type": "person",
     "name": "Brian Armstrong",
     "meta": {
-      "x_handle": "brian_armstrong"
+      "x_handle": "brian_armstrong",
+      "wikidata": "Q64705310"
     },
     "aliases": {
       "word_ci": [
@@ -114,7 +123,9 @@
     "id": "p:larry-fink",
     "type": "person",
     "name": "Larry Fink",
-    "meta": {},
+    "meta": {
+      "wikidata": "Q3218882"
+    },
     "aliases": {
       "word_ci": [
         "Larry Fink",
@@ -127,7 +138,8 @@
     "type": "person",
     "name": "Anatoly Yakovenko",
     "meta": {
-      "x_handle": "aeyakovenko"
+      "x_handle": "aeyakovenko",
+      "wikidata": "Q115947586"
     },
     "aliases": {
       "word_ci": [
@@ -153,7 +165,9 @@
     "id": "p:paul-atkins",
     "type": "person",
     "name": "Paul Atkins",
-    "meta": {},
+    "meta": {
+      "wikidata": "Q7153381"
+    },
     "aliases": {
       "word_ci": [
         "Paul Atkins",
@@ -166,7 +180,8 @@
     "type": "person",
     "name": "Cathie Wood",
     "meta": {
-      "x_handle": "CathieDWood"
+      "x_handle": "CathieDWood",
+      "wikidata": "Q104587868"
     },
     "aliases": {
       "word_ci": [
@@ -179,7 +194,8 @@
     "type": "person",
     "name": "Justin Sun",
     "meta": {
-      "x_handle": "justinsuntron"
+      "x_handle": "justinsuntron",
+      "wikidata": "Q30948807"
     },
     "aliases": {
       "word_ci": [
@@ -191,7 +207,9 @@
     "id": "p:scott-bessent",
     "type": "person",
     "name": "Scott Bessent",
-    "meta": {},
+    "meta": {
+      "wikidata": "Q7435987"
+    },
     "aliases": {
       "word_ci": [
         "Scott Bessent",
@@ -204,7 +222,8 @@
     "type": "person",
     "name": "Gary Gensler",
     "meta": {
-      "x_handle": "GaryGensler"
+      "x_handle": "GaryGensler",
+      "wikidata": "Q1494852"
     },
     "aliases": {
       "word_ci": [
@@ -218,7 +237,8 @@
     "type": "person",
     "name": "Hester Peirce",
     "meta": {
-      "x_handle": "HesterPeirce"
+      "x_handle": "HesterPeirce",
+      "wikidata": "Q45921855"
     },
     "aliases": {
       "word_ci": [
@@ -232,7 +252,8 @@
     "type": "person",
     "name": "Richard Teng",
     "meta": {
-      "x_handle": "_RichardTeng"
+      "x_handle": "_RichardTeng",
+      "wikidata": "Q116858313"
     },
     "aliases": {
       "word_ci": [
@@ -246,7 +267,8 @@
     "type": "person",
     "name": "Paolo Ardoino",
     "meta": {
-      "x_handle": "paoloardoino"
+      "x_handle": "paoloardoino",
+      "wikidata": "Q126537585"
     },
     "aliases": {
       "word_ci": [
@@ -260,7 +282,8 @@
     "type": "person",
     "name": "Jeremy Allaire",
     "meta": {
-      "x_handle": "jallaire"
+      "x_handle": "jallaire",
+      "wikidata": "Q6181059"
     },
     "aliases": {
       "word_ci": [
@@ -274,7 +297,8 @@
     "type": "person",
     "name": "Charles Hoskinson",
     "meta": {
-      "x_handle": "IOHK_Charles"
+      "x_handle": "IOHK_Charles",
+      "wikidata": "Q90574565"
     },
     "aliases": {
       "word_ci": [
@@ -288,7 +312,8 @@
     "type": "person",
     "name": "Brad Garlinghouse",
     "meta": {
-      "x_handle": "bgarlinghouse"
+      "x_handle": "bgarlinghouse",
+      "wikidata": "Q4953945"
     },
     "aliases": {
       "word_ci": [
@@ -302,7 +327,8 @@
     "type": "person",
     "name": "Jack Dorsey",
     "meta": {
-      "x_handle": "jack"
+      "x_handle": "jack",
+      "wikidata": "Q335552"
     },
     "aliases": {
       "word_ci": [
@@ -316,7 +342,8 @@
     "type": "person",
     "name": "Sam Bankman-Fried",
     "meta": {
-      "x_handle": "SBF_FTX"
+      "x_handle": "SBF_FTX",
+      "wikidata": "Q106543540"
     },
     "aliases": {
       "word_ci": [
@@ -333,7 +360,8 @@
     "type": "person",
     "name": "Do Kwon",
     "meta": {
-      "x_handle": "stablekwon"
+      "x_handle": "stablekwon",
+      "wikidata": "Q111966466"
     },
     "aliases": {
       "word_ci": [
@@ -346,7 +374,8 @@
     "type": "person",
     "name": "Arthur Hayes",
     "meta": {
-      "x_handle": "CryptoHayes"
+      "x_handle": "CryptoHayes",
+      "wikidata": "Q107607701"
     },
     "aliases": {
       "word_ci": [
@@ -359,7 +388,8 @@
     "type": "person",
     "name": "Tom Lee",
     "meta": {
-      "x_handle": "fundstrat"
+      "x_handle": "fundstrat",
+      "wikidata": "Q112796212"
     },
     "aliases": {
       "word_ci": [
@@ -372,7 +402,8 @@
     "type": "person",
     "name": "Christine Lagarde",
     "meta": {
-      "x_handle": "Lagarde"
+      "x_handle": "Lagarde",
+      "wikidata": "Q484605"
     },
     "aliases": {
       "word_ci": [
@@ -386,7 +417,8 @@
     "type": "person",
     "name": "Cynthia Lummis",
     "meta": {
-      "x_handle": "SenLummis"
+      "x_handle": "SenLummis",
+      "wikidata": "Q456064"
     },
     "aliases": {
       "word_ci": [
@@ -400,7 +432,8 @@
     "type": "person",
     "name": "Howard Lutnick",
     "meta": {
-      "x_handle": "howardlutnick"
+      "x_handle": "howardlutnick",
+      "wikidata": "Q16194176"
     },
     "aliases": {
       "word_ci": [
@@ -413,7 +446,9 @@
     "id": "p:kevin-warsh",
     "type": "person",
     "name": "Kevin Warsh",
-    "meta": {},
+    "meta": {
+      "wikidata": "Q6397725"
+    },
     "aliases": {
       "word_ci": [
         "Kevin Warsh",
@@ -425,7 +460,9 @@
     "id": "p:kevin-hassett",
     "type": "person",
     "name": "Kevin Hassett",
-    "meta": {},
+    "meta": {
+      "wikidata": "Q6396461"
+    },
     "aliases": {
       "word_ci": [
         "Kevin Hassett",
@@ -438,7 +475,8 @@
     "type": "person",
     "name": "JD Vance",
     "meta": {
-      "x_handle": "JDVance"
+      "x_handle": "JDVance",
+      "wikidata": "Q28935729"
     },
     "aliases": {
       "word_ci": [
@@ -452,7 +490,8 @@
     "type": "person",
     "name": "David Sacks",
     "meta": {
-      "x_handle": "DavidSacks"
+      "x_handle": "DavidSacks",
+      "wikidata": "Q5238174"
     },
     "aliases": {
       "word_ci": [
@@ -477,7 +516,9 @@
     "id": "p:michelle-bowman",
     "type": "person",
     "name": "Michelle Bowman",
-    "meta": {},
+    "meta": {
+      "wikidata": "Q51891006"
+    },
     "aliases": {
       "word_ci": [
         "Michelle Bowman",
@@ -490,7 +531,8 @@
     "type": "org",
     "name": "SEC",
     "meta": {
-      "x_handle": "SECGov"
+      "x_handle": "SECGov",
+      "wikidata": "Q953944"
     },
     "aliases": {
       "word_ci": [
@@ -506,7 +548,8 @@
     "type": "org",
     "name": "Federal Reserve",
     "meta": {
-      "x_handle": "federalreserve"
+      "x_handle": "federalreserve",
+      "wikidata": "Q53536"
     },
     "aliases": {
       "word_ci": [
@@ -523,7 +566,8 @@
     "type": "org",
     "name": "BlackRock",
     "meta": {
-      "x_handle": "BlackRock"
+      "x_handle": "BlackRock",
+      "wikidata": "Q219635"
     },
     "aliases": {
       "word_ci": [
@@ -537,7 +581,8 @@
     "name": "Strategy",
     "meta": {
       "x_handle": "Strategy",
-      "coingecko_treasury_id": "strategy"
+      "coingecko_treasury_id": "strategy",
+      "wikidata": "Q1192211"
     },
     "aliases": {
       "word_ci": [
@@ -555,7 +600,8 @@
     "name": "Coinbase",
     "meta": {
       "x_handle": "coinbase",
-      "coingecko_treasury_id": "coinbase-global"
+      "coingecko_treasury_id": "coinbase-global",
+      "wikidata": "Q16972754"
     },
     "aliases": {
       "word_ci": [
@@ -571,7 +617,8 @@
     "type": "org",
     "name": "Binance",
     "meta": {
-      "x_handle": "binance"
+      "x_handle": "binance",
+      "wikidata": "Q51403327"
     },
     "aliases": {
       "word_ci": [
@@ -584,7 +631,8 @@
     "type": "org",
     "name": "Tether",
     "meta": {
-      "x_handle": "Tether_to"
+      "x_handle": "Tether_to",
+      "wikidata": "Q136469110"
     },
     "aliases": {
       "word_ci": [
@@ -598,7 +646,8 @@
     "name": "Circle",
     "meta": {
       "x_handle": "circle",
-      "coingecko_treasury_id": "circle-internet-group"
+      "coingecko_treasury_id": "circle-internet-group",
+      "wikidata": "Q17007851"
     },
     "aliases": {
       "exact_cs": [
@@ -634,7 +683,8 @@
     "type": "org",
     "name": "CFTC",
     "meta": {
-      "x_handle": "CFTC"
+      "x_handle": "CFTC",
+      "wikidata": "Q611748"
     },
     "aliases": {
       "word_ci": [
@@ -650,7 +700,8 @@
     "type": "org",
     "name": "US Treasury",
     "meta": {
-      "x_handle": "USTreasury"
+      "x_handle": "USTreasury",
+      "wikidata": "Q648666"
     },
     "aliases": {
       "word_ci": [
@@ -665,7 +716,8 @@
     "type": "org",
     "name": "Ripple",
     "meta": {
-      "x_handle": "Ripple"
+      "x_handle": "Ripple",
+      "wikidata": "Q16904931"
     },
     "aliases": {
       "word_ci": [
@@ -678,7 +730,8 @@
     "type": "org",
     "name": "Kraken",
     "meta": {
-      "x_handle": "krakenfx"
+      "x_handle": "krakenfx",
+      "wikidata": "Q22906202"
     },
     "aliases": {
       "word_ci": [
@@ -691,7 +744,8 @@
     "type": "org",
     "name": "Robinhood",
     "meta": {
-      "x_handle": "RobinhoodApp"
+      "x_handle": "RobinhoodApp",
+      "wikidata": "Q18155123"
     },
     "aliases": {
       "word_ci": [
@@ -707,7 +761,8 @@
     "type": "org",
     "name": "OKX",
     "meta": {
-      "x_handle": "okx"
+      "x_handle": "okx",
+      "wikidata": "Q55627184"
     },
     "aliases": {
       "exact_cs": [
@@ -719,7 +774,9 @@
     "id": "o:bybit",
     "type": "org",
     "name": "Bybit",
-    "meta": {},
+    "meta": {
+      "wikidata": "Q109424729"
+    },
     "aliases": {
       "word_ci": [
         "Bybit"
@@ -731,7 +788,8 @@
     "type": "org",
     "name": "Grayscale",
     "meta": {
-      "x_handle": "Grayscale"
+      "x_handle": "Grayscale",
+      "wikidata": "Q114877232"
     },
     "aliases": {
       "word_ci": [
@@ -743,7 +801,9 @@
     "id": "o:fidelity",
     "type": "org",
     "name": "Fidelity",
-    "meta": {},
+    "meta": {
+      "wikidata": "Q1411292"
+    },
     "aliases": {
       "word_ci": [
         "Fidelity Investments"
@@ -758,7 +818,8 @@
     "type": "org",
     "name": "Ark Invest",
     "meta": {
-      "x_handle": "ARKInvest"
+      "x_handle": "ARKInvest",
+      "wikidata": "Q105102690"
     },
     "aliases": {
       "word_ci": [
@@ -771,7 +832,8 @@
     "type": "org",
     "name": "Polymarket",
     "meta": {
-      "x_handle": "Polymarket"
+      "x_handle": "Polymarket",
+      "wikidata": "Q123502863"
     },
     "aliases": {
       "word_ci": [
@@ -784,7 +846,8 @@
     "type": "org",
     "name": "Kalshi",
     "meta": {
-      "x_handle": "Kalshi"
+      "x_handle": "Kalshi",
+      "wikidata": "Q114586938"
     },
     "aliases": {
       "word_ci": [
@@ -797,7 +860,8 @@
     "type": "org",
     "name": "European Central Bank",
     "meta": {
-      "x_handle": "ecb"
+      "x_handle": "ecb",
+      "wikidata": "Q8901"
     },
     "aliases": {
       "word_ci": [
@@ -812,7 +876,9 @@
     "id": "o:bank-of-japan",
     "type": "org",
     "name": "Bank of Japan",
-    "meta": {},
+    "meta": {
+      "wikidata": "Q333101"
+    },
     "aliases": {
       "word_ci": [
         "Bank of Japan"
@@ -828,7 +894,8 @@
     "type": "org",
     "name": "Bank of England",
     "meta": {
-      "x_handle": "bankofengland"
+      "x_handle": "bankofengland",
+      "wikidata": "Q183231"
     },
     "aliases": {
       "word_ci": [
@@ -845,7 +912,8 @@
     "type": "org",
     "name": "Bureau of Labor Statistics",
     "meta": {
-      "x_handle": "BLS_gov"
+      "x_handle": "BLS_gov",
+      "wikidata": "Q2928428"
     },
     "aliases": {
       "word_ci": [
@@ -862,7 +930,8 @@
     "type": "org",
     "name": "Bureau of Economic Analysis",
     "meta": {
-      "x_handle": "BEA_News"
+      "x_handle": "BEA_News",
+      "wikidata": "Q1443033"
     },
     "aliases": {
       "word_ci": [
@@ -879,7 +948,9 @@
     "id": "o:cme-group",
     "type": "org",
     "name": "CME Group",
-    "meta": {},
+    "meta": {
+      "wikidata": "Q1023876"
+    },
     "aliases": {
       "word_ci": [
         "CME Group"
@@ -893,7 +964,9 @@
     "id": "o:jpmorgan",
     "type": "org",
     "name": "JPMorgan",
-    "meta": {},
+    "meta": {
+      "wikidata": "Q192314"
+    },
     "aliases": {
       "word_ci": [
         "JPMorgan",
@@ -906,7 +979,9 @@
     "id": "o:doj",
     "type": "org",
     "name": "US Department of Justice",
-    "meta": {},
+    "meta": {
+      "wikidata": "Q1553390"
+    },
     "aliases": {
       "word_ci": [
         "Department of Justice",
@@ -921,7 +996,9 @@
     "id": "o:white-house",
     "type": "org",
     "name": "White House",
-    "meta": {},
+    "meta": {
+      "wikidata": "Q35525"
+    },
     "aliases": {
       "word_ci": [
         "White House"
@@ -933,7 +1010,8 @@
     "type": "org",
     "name": "Metaplanet",
     "meta": {
-      "coingecko_treasury_id": "metaplanet"
+      "coingecko_treasury_id": "metaplanet",
+      "wikidata": "Q17214979"
     },
     "aliases": {
       "word_ci": [
@@ -946,7 +1024,8 @@
     "type": "org",
     "name": "BitMine",
     "meta": {
-      "coingecko_treasury_id": "bitmine"
+      "coingecko_treasury_id": "bitmine",
+      "wikidata": "Q137983503"
     },
     "aliases": {
       "word_ci": [
@@ -962,7 +1041,8 @@
     "type": "org",
     "name": "Trump Media",
     "meta": {
-      "coingecko_treasury_id": "trump-media-technology-group-corp"
+      "coingecko_treasury_id": "trump-media-technology-group-corp",
+      "wikidata": "Q109030760"
     },
     "aliases": {
       "word_ci": [
@@ -977,7 +1057,9 @@
     "id": "o:upbit",
     "type": "org",
     "name": "Upbit",
-    "meta": {},
+    "meta": {
+      "wikidata": "Q55731875"
+    },
     "aliases": {
       "word_ci": [
         "Upbit",

@@ -1,0 +1,65 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { coinProfile, firstSentences, pickHit, wikidataProfile } from '../src/enrich.ts';
+
+test('search takes only a hit named exactly like the company and described as one', () => {
+  const hits = [
+    { id: 'Q1', label: 'MARA', description: 'Malaysian government agency' },
+    { id: 'Q2', label: 'MARA Holdings', description: 'American bitcoin mining company' },
+    { id: 'Q3', label: 'Mara', description: 'bitcoin mining company' },
+  ];
+  assert.equal(pickHit(hits, 'MARA'), 'Q3');
+  assert.equal(pickHit(hits.slice(0, 2), 'MARA'), null);
+});
+
+test('a person profile uses the portrait, an organisation profile the logo', () => {
+  const e = {
+    id: 'Q6831501',
+    descriptions: { en: { value: 'american entrepreneur (born 1965)' } },
+    sitelinks: { enwiki: { title: 'Michael Saylor' } },
+    claims: {
+      P18: [{ mainsnak: { datavalue: { value: 'Michael Saylor 2022.png' } } }],
+      P154: [{ mainsnak: { datavalue: { value: 'Logo.svg' } } }],
+      P856: [{ mainsnak: { datavalue: { value: 'https://saylor.example' } } }],
+    },
+  };
+  assert.deepEqual(wikidataProfile(e, 'person', 'Michael Saylor is an entrepreneur. He founded Strategy. He likes bitcoin. He is tall.'), {
+    source: 'wikipedia',
+    headline: 'American entrepreneur (born 1965)',
+    summary: 'Michael Saylor is an entrepreneur. He founded Strategy. He likes bitcoin.',
+    image_url: 'https://commons.wikimedia.org/wiki/Special:FilePath/Michael%20Saylor%202022.png?width=256',
+    url: 'https://en.wikipedia.org/wiki/Michael_Saylor',
+    website: 'https://saylor.example',
+  });
+  assert.equal(wikidataProfile(e, 'org', null).image_url, 'https://commons.wikimedia.org/wiki/Special:FilePath/Logo.svg?width=256');
+});
+
+test('an entity without an English article links to Wikidata and has no summary', () => {
+  const p = wikidataProfile({ id: 'Q17214979', descriptions: { en: { value: 'Japanese Bitcoin treasury' } }, claims: {} }, 'org', null);
+  assert.equal(p.url, 'https://www.wikidata.org/wiki/Q17214979');
+  assert.equal(p.summary, null);
+  assert.equal(p.image_url, null);
+});
+
+test('a coin profile leads with its ticker and first specific category, and strips description HTML', () => {
+  const p = coinProfile({
+    id: 'bitcoin',
+    symbol: 'btc',
+    categories: ['Smart Contract Platform', 'Layer 1 (L1)', 'FTX Holdings'],
+    description: { en: 'Bitcoin is the first <a href="x">cryptocurrency</a>. It was created in 2009.\r\n\r\nMore.' },
+    image: { large: 'https://img.example/btc.png' },
+    links: { homepage: ['', 'http://www.bitcoin.org'] },
+  });
+  assert.deepEqual(p, {
+    source: 'coingecko',
+    headline: 'BTC · Layer 1 (L1)',
+    summary: 'Bitcoin is the first cryptocurrency. It was created in 2009. More.',
+    image_url: 'https://img.example/btc.png',
+    url: 'https://www.coingecko.com/en/coins/bitcoin',
+    website: 'http://www.bitcoin.org',
+  });
+});
+
+test('empty text has no summary', () => {
+  assert.equal(firstSentences(''), null);
+});

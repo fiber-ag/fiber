@@ -7,6 +7,7 @@ import { loadPrompt } from './prompt.ts';
 import { pct, score } from './score.ts';
 import { startStream, stopStream, streamStatus } from './speech.ts';
 import { evalCommand } from './eval.ts';
+import { enrich } from './enrich.ts';
 import { backfillSpeakerLabels, nameSpeakers, sessionSpeakers } from './speakers.ts';
 
 const C: Record<string, string> = {
@@ -303,6 +304,14 @@ try {
       console.log(`registry: ${n.entities} entities, ${n.aliases} aliases`);
       break;
     }
+    case 'enrich': {
+      const ids = args.filter((a) => !a.startsWith('--'));
+      const r = await enrich(db, { all: args.includes('--all'), force: args.includes('--force'), ids });
+      console.log(`profiles: ${r.found.length} found, ${r.missed.length} not found, ${r.failed.length} failed of ${r.targets}`);
+      if (r.missed.length) console.log(`${C.dim}not found: ${r.missed.join(', ')}${C.reset}`);
+      for (const f of r.failed) console.log(`${C.red}failed ${f}${C.reset}`);
+      break;
+    }
     case 'poll':
       await (args.includes('--once') ? pollOnce(db) : pollForever(db));
       break;
@@ -345,7 +354,7 @@ try {
       break;
     }
     default:
-      console.log('usage: fiber <migrate | seed | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | stream <start URL | stop ID | status> | eval <set | v2 | report> [--n N]>');
+      console.log('usage: fiber <migrate | seed | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | stream <start URL | stop ID | status> | eval <set | v2 | report> [--n N]>');
       process.exitCode = cmd ? 1 : 0;
   }
 } finally {
