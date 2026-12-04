@@ -1,5 +1,5 @@
 {
- "spent": 9.417640150000013,
+ "spent": 11.583999750000016,
  "rows": [
   {
    "name": "v2 reference",
@@ -451,6 +451,389 @@
       "source_id": "fed-speeches",
       "statement": "Fed's Michelle Bowman delivered a speech on modernizing the regulatory and supervisory landscape at the 2026 Community Banking Research Conference.",
       "quote": "At the 2026 Community Banking Research Conference"
+     }
+    ]
+   },
+   "ships": false
+  },
+  {
+   "name": "v5 other CLI",
+   "scope": "prompt v5 by another claude CLI (claude-sonnet-5-5) on 102 items",
+   "score": {
+    "items": 102,
+    "calls": 102,
+    "errors": 0,
+    "cost": 0.9719144999999997,
+    "ms": 2253.274509803922,
+    "tokens": {
+     "input_tokens": 206,
+     "output_tokens": 20217,
+     "cache_creation_input_tokens": 181519,
+     "cache_read_input_tokens": 253227
+    },
+    "ok": 52,
+    "costPerOk": 0.018690663461538456,
+    "recall": {
+     "n": 44,
+     "of": 58
+    },
+    "major": {
+     "n": 2,
+     "of": 2
+    },
+    "precision": {
+     "n": 45,
+     "of": 52
+    },
+    "missed": [
+     {
+      "key": "ee53adbaa022cb629b983f02768ca260b18e1e25dfd4510c912e5c5dbec569e7",
+      "source_id": "fed-press",
+      "ref": [
+       "The Federal Reserve published minutes of its Board discount rate meetings held on October 19 and October 28, 2026."
+      ]
+     },
+     {
+      "key": "d7135da4c7421cd835d6c31ddd64f068d05fe673b39a8ca799b7eeb29d5e21dc",
+      "source_id": "boe",
+      "ref": [
+       "Daniel E. Pinto has been appointed as an external member of the Bank of England's Financial Policy Committee."
+      ]
+     },
+     {
+      "key": "657383e9620afc1b422f1d2187e991f6b3e38b01ca0c5b52eb2d7f65cbac8507",
+      "source_id": "fed-press",
+      "ref": [
+       "Federal Reserve and agencies announced dollar thresholds for the smaller loan exemption from appraisal requirements for higher-priced mortgage loans."
+      ]
+     },
+     {
+      "key": "4a25c6e484514c0d942f7d4a14199cd0327652b64461c2b2f3841295e7865a5e",
+      "source_id": "sec-press",
+      "ref": [
+       "The SEC, in coordination with U.S. and global financial regulators, issued a joint investor bulletin as part of World Investor Week."
+      ]
+     },
+     {
+      "key": "407fb77ef373c1966c9eaf6f3a51292ecac33ef16b16b2ffba7176e578c02712",
+      "source_id": "boe",
+      "ref": [
+       "The Bank of England has delayed the November 2026 RTGS standards release."
+      ]
+     },
+     {
+      "key": "a54130eed5696f1b6ec9b6630cdb1bfae8ae2c25260cc79e66a8d311060a6adb",
+      "source_id": "sec-press",
+      "ref": [
+       "The SEC announced its enforcement results for fiscal year 2026, covering the period ended September 30."
+      ]
+     },
+     {
+      "key": "c0c4ef66e0d9307c0568eff5e9abce7818405bc16fc001685f0c5acfed4f12e6",
+      "source_id": "fed-press",
+      "ref": [
+       "The Federal Reserve published the minutes of the Federal Open Market Committee meeting held on October 27-28, 2026."
+      ]
+     },
+     {
+      "key": "95c037787af236636fcb46e37c7007fd9e227490a2518588a653b41c7ab6e89b",
+      "source_id": "boe",
+      "ref": [
+       "The Bank of England issued Statistical Notice 2026/08 announcing changes to the criteria for monthly form BT reporting."
+      ]
+     },
+     {
+      "key": "537d1229e28dcb2912c5d36b882d3c934c143c8dec9f9c139d0dfc4f3a54ddc3",
+      "source_id": "fed-press",
+      "ref": [
+       "Agencies, including the Federal Reserve, extended the comment period for proposed third-party risk management guidance."
+      ]
+     },
+     {
+      "key": "10e87a343d272c4e81eebfda7126b6dfc97bec20af588e274878cac0290875a1",
+      "source_id": "sec-press",
+      "ref": [
+       "The SEC will host a virtual national compliance outreach seminar for investment companies and investment advisers on November 19, 2026."
+      ]
+     },
+     {
+      "key": "6ffb3b6c56d4e0fb074188a0dbdbb407a5ca2984617c844e8072f0f5a4fe9d95",
+      "source_id": "fed-press",
+      "ref": [
+       "The Federal Reserve announced the winners of the College Fed Challenge."
+      ]
+     },
+     {
+      "key": "9dfb56fc15f84da57a24adb8c58be8479b90aa13f3af8f1764c136d07f9d72e6",
+      "source_id": "boj",
+      "ref": [
+       "The Bank of Japan updated its quarterly schedule of outright purchases of Japanese Government Bonds (competitive auction method) for October–December 2026."
+      ]
+     },
+     {
+      "key": "0db61e322f89e17cb0981178169ddad5d0337c88f6214578b0d4647e1d9e1af3",
+      "source_id": "sec-press",
+      "ref": [
+       "The SEC's Division of Examinations published a new exam handbook replacing and expanding upon the previous examination brochure."
+      ]
+     },
+     {
+      "key": "edbb47241779c07c41206a7339749f5f5331499145262f4f627527a6b990994a",
+      "source_id": "theblock",
+      "ref": [
+       "The OCC plans to examine World Liberty's USD1 stablecoin.",
+       "CryptoQuant warns that Bitcoin could fall to $50,000."
+      ]
+     }
+    ],
+    "droppedMajor": [],
+    "unmatched": [
+     {
+      "key": "d8dd7fdade731e41b330d91233beddc9d42a2d85ffe8dd1199bcf3ed38f28c3f",
+      "source_id": "coindesk",
+      "statement": "Jameson Lopp says Bitcoin's quantum fears are getting ahead of the evidence.",
+      "quote": "Bitcoin's quantum fears are getting ahead of the evidence"
+     },
+     {
+      "key": "9b7c60efb407f38150b53c228e32fb4e1c9dc0e4681d6283d444e34c77236fc8",
+      "source_id": "marketwatch",
+      "statement": "Elon Musk discussed robot hands, \"magic cats\" and the Cybercab at Tesla's annual meeting, but Tesla shared little new detail on SpaceX merger prospects.",
+      "quote": "Elon Musk discusses robot hands, “magic cats” and the Cybercab, but the company doesn’t share much new detail on SpaceX merger prospects."
+     },
+     {
+      "key": "6fd55a9a53c8f6f64f41bc38525dd00b1e369fcfdabd8b0591f0b330f6e769db",
+      "source_id": "coindesk",
+      "statement": "The CFTC is proposing protections for retail investors' direct financial exposure, a shift for a regulator that has historically dealt only with institutions.",
+      "quote": "The U.S. derivatives regulator has historically only dealt with institutions but is now proposing protections for regular people's direct financial exposure."
+     },
+     {
+      "key": "a3844d9d62c67ec72701f8346a32edd2b72c335fc5bb2e26eb63ef15a1620435",
+      "source_id": "theblock",
+      "statement": "Mark Cuban says crypto failed to deliver new apps via smart contracts and is now dominated by DeFi, speculation and memecoins.",
+      "quote": "Mark Cuban says crypto failed to deliver new apps via smart contracts and is now dominated by DeFi, speculation and memecoins."
+     },
+     {
+      "key": "8b17b660d6eb9a5bf09f941c2a9ac7ebc056272b2709faea65e0032527fa4d52",
+      "source_id": "bloomberg-live",
+      "statement": "Moritz Kramer of LBBW thinks a rate cut is possible towards the end of the year as inflation falls, similar to the Fed.",
+      "quote": "I would think that we would also see the possibility of a rate cut towards the end of the year as inflation is coming down"
+     },
+     {
+      "key": "82692a9e064369f7cf90858132b518ad16ed880ef2bdcc5c9c762049d65baea2",
+      "source_id": "bea",
+      "statement": "BEA reports the US personal saving rate was 3.0% in May 2026.",
+      "quote": "the personal saving rate-personal saving as a percentage of DPI-was 3.0 percent"
+     },
+     {
+      "key": "7e8ebfec1b135b154a79de166df3fa7745b4da521824437d14d03164c9063f69",
+      "source_id": "fed-speeches",
+      "statement": "Waller of the Federal Reserve delivered a speech on the economic outlook and labor market dynamism at the Bank of England Watchers Conference in London.",
+      "quote": "Waller, The Economic Outlook and Some Thoughts on Labor Market Dynamism"
+     }
+    ]
+   },
+   "ships": false
+  },
+  {
+   "name": "v6 other CLI",
+   "scope": "prompt v6 by another claude CLI (claude-sonnet-5-5, claude-haiku-5-5) on 102 items",
+   "score": {
+    "items": 102,
+    "calls": 102,
+    "errors": 0,
+    "cost": 1.1399359000000002,
+    "ms": 2508.0098039215686,
+    "tokens": {
+     "input_tokens": 208,
+     "output_tokens": 25548,
+     "cache_creation_input_tokens": 209068,
+     "cache_read_input_tokens": 278415
+    },
+    "ok": 53,
+    "costPerOk": 0.02150822452830189,
+    "recall": {
+     "n": 43,
+     "of": 58
+    },
+    "major": {
+     "n": 2,
+     "of": 2
+    },
+    "precision": {
+     "n": 43,
+     "of": 53
+    },
+    "missed": [
+     {
+      "key": "d7135da4c7421cd835d6c31ddd64f068d05fe673b39a8ca799b7eeb29d5e21dc",
+      "source_id": "boe",
+      "ref": [
+       "Daniel E. Pinto has been appointed as an external member of the Bank of England's Financial Policy Committee."
+      ]
+     },
+     {
+      "key": "657383e9620afc1b422f1d2187e991f6b3e38b01ca0c5b52eb2d7f65cbac8507",
+      "source_id": "fed-press",
+      "ref": [
+       "Federal Reserve and agencies announced dollar thresholds for the smaller loan exemption from appraisal requirements for higher-priced mortgage loans."
+      ]
+     },
+     {
+      "key": "4a25c6e484514c0d942f7d4a14199cd0327652b64461c2b2f3841295e7865a5e",
+      "source_id": "sec-press",
+      "ref": [
+       "The SEC, in coordination with U.S. and global financial regulators, issued a joint investor bulletin as part of World Investor Week."
+      ]
+     },
+     {
+      "key": "407fb77ef373c1966c9eaf6f3a51292ecac33ef16b16b2ffba7176e578c02712",
+      "source_id": "boe",
+      "ref": [
+       "The Bank of England has delayed the November 2026 RTGS standards release."
+      ]
+     },
+     {
+      "key": "a54130eed5696f1b6ec9b6630cdb1bfae8ae2c25260cc79e66a8d311060a6adb",
+      "source_id": "sec-press",
+      "ref": [
+       "The SEC announced its enforcement results for fiscal year 2026, covering the period ended September 30."
+      ]
+     },
+     {
+      "key": "01ea143800a492fbcefc4e4a81e68e9a05c6328a1d0efa27b6864309000693a3",
+      "source_id": "decrypt",
+      "ref": [
+       "USD1, the World Liberty stablecoin, slid to $0.94, according to the OCC comptroller's remarks to Congress.",
+       "Lawmakers questioned the bank charter of World Liberty's USD1 stablecoin."
+      ]
+     },
+     {
+      "key": "95c037787af236636fcb46e37c7007fd9e227490a2518588a653b41c7ab6e89b",
+      "source_id": "boe",
+      "ref": [
+       "The Bank of England issued Statistical Notice 2026/08 announcing changes to the criteria for monthly form BT reporting."
+      ]
+     },
+     {
+      "key": "c37ba94075eb73350bb91cf5da889bfed9a3f8064c704260e567f6dd0f5cd6dd",
+      "source_id": "coindesk",
+      "ref": [
+       "Four Satoshi-era wallets moved 200 BTC into modern SegWit addresses on Thursday."
+      ]
+     },
+     {
+      "key": "087d2fac5c6abf47826de73ad24e8b374a796305e7044e79c9a2e31033f1e698",
+      "source_id": "decrypt",
+      "ref": [
+       "Early Bitcoin mining rewards worth $47 million moved on Thursday.",
+       "Galaxy Research identified a common link among the moved Satoshi-era Bitcoin wallets unrelated to AI advances."
+      ]
+     },
+     {
+      "key": "537d1229e28dcb2912c5d36b882d3c934c143c8dec9f9c139d0dfc4f3a54ddc3",
+      "source_id": "fed-press",
+      "ref": [
+       "Agencies, including the Federal Reserve, extended the comment period for proposed third-party risk management guidance."
+      ]
+     },
+     {
+      "key": "10e87a343d272c4e81eebfda7126b6dfc97bec20af588e274878cac0290875a1",
+      "source_id": "sec-press",
+      "ref": [
+       "The SEC will host a virtual national compliance outreach seminar for investment companies and investment advisers on November 19, 2026."
+      ]
+     },
+     {
+      "key": "6ffb3b6c56d4e0fb074188a0dbdbb407a5ca2984617c844e8072f0f5a4fe9d95",
+      "source_id": "fed-press",
+      "ref": [
+       "The Federal Reserve announced the winners of the College Fed Challenge."
+      ]
+     },
+     {
+      "key": "9dfb56fc15f84da57a24adb8c58be8479b90aa13f3af8f1764c136d07f9d72e6",
+      "source_id": "boj",
+      "ref": [
+       "The Bank of Japan updated its quarterly schedule of outright purchases of Japanese Government Bonds (competitive auction method) for October–December 2026."
+      ]
+     },
+     {
+      "key": "0db61e322f89e17cb0981178169ddad5d0337c88f6214578b0d4647e1d9e1af3",
+      "source_id": "sec-press",
+      "ref": [
+       "The SEC's Division of Examinations published a new exam handbook replacing and expanding upon the previous examination brochure."
+      ]
+     },
+     {
+      "key": "edbb47241779c07c41206a7339749f5f5331499145262f4f627527a6b990994a",
+      "source_id": "theblock",
+      "ref": [
+       "The OCC plans to examine World Liberty's USD1 stablecoin.",
+       "CryptoQuant warns that Bitcoin could fall to $50,000."
+      ]
+     }
+    ],
+    "droppedMajor": [],
+    "unmatched": [
+     {
+      "key": "d8dd7fdade731e41b330d91233beddc9d42a2d85ffe8dd1199bcf3ed38f28c3f",
+      "source_id": "coindesk",
+      "statement": "Bitcoin security advocate Jameson Lopp says AI may accelerate cryptographic breakthroughs but cautions against buying into unproven quantum claims about Bitcoin.",
+      "quote": "The Bitcoin security advocate says AI may accelerate cryptographic breakthroughs, but he cautioned against buying into unproven claims."
+     },
+     {
+      "key": "9b7c60efb407f38150b53c228e32fb4e1c9dc0e4681d6283d444e34c77236fc8",
+      "source_id": "marketwatch",
+      "statement": "Elon Musk discussed robot hands, \"magic cats\" and the Cybercab at Tesla's annual meeting, but Tesla shared little new detail on SpaceX merger prospects.",
+      "quote": "Elon Musk discusses robot hands, “magic cats” and the Cybercab, but the company doesn’t share much new detail on SpaceX merger prospects."
+     },
+     {
+      "key": "17037caffba165f40abc5b39d08291d57f50290822a5efe75fce9dd3f391e16d",
+      "source_id": "bloomberg-live",
+      "statement": "A guest economist says nothing in the jobs report would keep the Federal Reserve from hiking interest rates at least this month, and expects close to 100,000 new jobs.",
+      "quote": "there's nothing in the report I would presume that we see today that would keep the Fed from hiking interest rate at least this month"
+     },
+     {
+      "key": "6fd55a9a53c8f6f64f41bc38525dd00b1e369fcfdabd8b0591f0b330f6e769db",
+      "source_id": "coindesk",
+      "statement": "The CFTC is proposing new protections for retail investors with direct financial exposure, as it embraces prediction markets.",
+      "quote": "The U.S. derivatives regulator has historically only dealt with institutions but is now proposing protections for regular people's direct financial exposure."
+     },
+     {
+      "key": "dad0d65f32205f2c692a56c06fa408cb50b6715e343a84443cd8082ba4bb98d0",
+      "source_id": "decrypt",
+      "statement": "Coinbase is making quantum-resistant security its top priority after a U.S. intelligence warning rattled crypto markets.",
+      "quote": "Coinbase is making quantum-resistant security its top priority after a U.S. intelligence warning rattled crypto markets"
+     },
+     {
+      "key": "87dbfb4a13a171fe151cc3e35224b18bdd6750dd33c35bc1fdb871e669f1bae3",
+      "source_id": "bloomberg-live",
+      "statement": "An unnamed guest on Bloomberg expects inflation to fall and says the Fed could hike now and then pause.",
+      "quote": "I would think that inflation will come down and if the Fed hikes now they can say look we achieved this we did the right thing"
+     },
+     {
+      "key": "a3844d9d62c67ec72701f8346a32edd2b72c335fc5bb2e26eb63ef15a1620435",
+      "source_id": "theblock",
+      "statement": "Mark Cuban says crypto failed to deliver new apps via smart contracts and is now dominated by DeFi, speculation and memecoins.",
+      "quote": "Mark Cuban says crypto failed to deliver new apps via smart contracts and is now dominated by DeFi, speculation and memecoins."
+     },
+     {
+      "key": "8b17b660d6eb9a5bf09f941c2a9ac7ebc056272b2709faea65e0032527fa4d52",
+      "source_id": "bloomberg-live",
+      "statement": "Moritz Kramer of LBBW sees the possibility of an ECB rate cut towards the end of the year as inflation comes down.",
+      "quote": "we would also see the possibility of a rate cut towards the end of the year as inflation is coming down"
+     },
+     {
+      "key": "82692a9e064369f7cf90858132b518ad16ed880ef2bdcc5c9c762049d65baea2",
+      "source_id": "bea",
+      "statement": "BEA reports the US personal saving rate was 3.0% in May 2026.",
+      "quote": "the personal saving rate-personal saving as a percentage of DPI-was 3.0 percent"
+     },
+     {
+      "key": "956799c4df4ceb19afe7ac4eeff53055c2fc32566cfc6ced3328b7f3a942939d",
+      "source_id": "sec-press",
+      "statement": "The SEC says it obtained a temporary restraining order, asset freeze and expedited discovery against Indianapolis-based Backward Hat Capital and its co-founders in an offering fraud case.",
+      "quote": "The Securities and Exchange Commission today announced that it has obtained a temporary restraining order, asset freeze, expedited discovery, and other relief against Indianapolis-based Backward Hat Capital, its co-founders Phillip Williams and Devin"
      }
     ]
    },
@@ -1146,9 +1529,9 @@
   }
  ],
  "projection": {
-  "before": 15.93029155588953,
-  "after": 15.285731517752767,
-  "after2": 15.525914092770119,
+  "before": 17.24860095223354,
+  "after": 16.599563061981197,
+  "after2": 16.84212367718588,
   "gateCost": 0.007059421568627451,
   "pooledYes": 0.3684210526315789,
   "batchPerItem": 0.02472203050847459
