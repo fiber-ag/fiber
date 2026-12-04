@@ -1,9 +1,11 @@
 import { spawn } from 'node:child_process';
 
 export const MODEL = 'sonnet';
+export type Model = 'sonnet' | 'haiku';
 const TIMEOUT_MS = 120_000;
 
-export type ClaudeRequest = { system: string; schema: object; user: string };
+// thinking: false runs the model without extended thinking (MAX_THINKING_TOKENS=0); left out, the CLI default applies.
+export type ClaudeRequest = { system: string; schema: object; user: string; model?: Model; thinking?: boolean };
 export type ClaudeMeta = {
   model: string;
   duration_ms: number | null;
@@ -14,15 +16,15 @@ export type ClaudeMeta = {
 export type ClaudeResult = { output: unknown; meta: ClaudeMeta };
 export type RunClaude = (req: ClaudeRequest) => Promise<ClaudeResult>;
 
-export function childEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+export function childEnv(env: NodeJS.ProcessEnv = process.env, thinking?: boolean): NodeJS.ProcessEnv {
   // With ANTHROPIC_API_KEY set the CLI prefers it over the OAuth token and fails 401.
   const { ANTHROPIC_API_KEY: _, ...rest } = env;
-  return rest;
+  return thinking === false ? { ...rest, MAX_THINKING_TOKENS: '0' } : rest;
 }
 
-function exec(args: string[]): Promise<string> {
+function exec(args: string[], thinking?: boolean): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn('claude', args, { env: childEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn('claude', args, { env: childEnv(process.env, thinking), stdio: ['ignore', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (d) => (stdout += d));
@@ -41,18 +43,18 @@ function exec(args: string[]): Promise<string> {
   });
 }
 
-async function runOnce({ system, schema, user }: ClaudeRequest): Promise<ClaudeResult> {
+async function runOnce({ system, schema, user, model = MODEL, thinking }: ClaudeRequest): Promise<ClaudeResult> {
   const args = [
-    '-p', '--model', MODEL, '--output-format', 'json', '--no-session-persistence', '--tools', '',
+    '-p', '--model', model, '--output-format', 'json', '--no-session-persistence', '--tools', '',
     '--setting-sources', '', '--strict-mcp-config',
     '--system-prompt', system, '--json-schema', JSON.stringify(schema), user,
   ];
-  const res = JSON.parse(await exec(args));
+  const res = JSON.parse(await exec(args, thinking));
   const u = res.usage ?? {};
   const meta: ClaudeMeta = {
     // modelUsage also lists a small auxiliary model; the one that wrote the answer has the most output tokens.
     model: Object.entries<{ outputTokens: number }>(res.modelUsage ?? {})
-      .sort((a, b) => b[1].outputTokens - a[1].outputTokens)[0]?.[0] ?? MODEL,
+      .sort((a, b) => b[1].outputTokens - a[1].outputTokens)[0]?.[0] ?? model,
     duration_ms: res.duration_ms ?? null,
     usage: res.usage
       ? {
@@ -81,7 +83,7 @@ export const runClaude: RunClaude = async (req) => {
       const meta = (err as { meta?: ClaudeMeta }).meta;
       return {
         output: null,
-        meta: { model: MODEL, duration_ms: null, usage: null, cost_usd: null, ...meta, error: (err as Error).message },
+        meta: { model: req.model ?? MODEL, duration_ms: null, usage: null, cost_usd: null, ...meta, error: (err as Error).message },
       };
     }
   }

@@ -8,3 +8,8 @@ test('the claude child env drops ANTHROPIC_API_KEY and keeps the OAuth token', (
     PATH: '/bin',
   });
 });
+
+test('a request without thinking sets MAX_THINKING_TOKENS=0 for the child', () => {
+  assert.deepEqual(childEnv({ ANTHROPIC_API_KEY: 'k', PATH: '/bin' }, false), { PATH: '/bin', MAX_THINKING_TOKENS: '0' });
+  assert.deepEqual(childEnv({ PATH: '/bin' }, true), { PATH: '/bin' });
+});
