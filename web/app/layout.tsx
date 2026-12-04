@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono, Unbounded } from "next/font/google";
+import { Geist_Mono, Unbounded } from "next/font/google";
 import Image from "next/image";
 import Link from "next/link";
 import { connection } from "next/server";
@@ -9,8 +9,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { labelCount } from "@/lib/queries";
 import "./globals.css";
 
-// fiber.ag type: Unbounded for the brand, Geist Mono for figures; Geist keeps long claim text readable.
-const sans = Geist({ subsets: ["latin"], variable: "--font-geist" });
+// fiber.ag type: Unbounded for the brand, Geist Mono for everything else.
 const mono = Geist_Mono({ subsets: ["latin"], variable: "--font-geist-mono" });
 const display = Unbounded({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-unbounded" });
 
@@ -27,7 +26,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   await connection();
   const labelled = await labelCount();
   return (
-    <html lang="en" className={`${sans.variable} ${mono.variable} ${display.variable}`} suppressHydrationWarning>
+    <html lang="en" className={`${mono.variable} ${display.variable}`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>

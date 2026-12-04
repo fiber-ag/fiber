@@ -87,9 +87,9 @@
   --color-bear: var(--bear);
   --color-live: var(--live);
   --color-warn: var(--warn);
-  --font-sans: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-geist-mono), ui-monospace, monospace;
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
-  --font-display: var(--font-unbounded), var(--font-geist), sans-serif;
+  --font-display: var(--font-unbounded), sans-serif;
 }
 
 html {

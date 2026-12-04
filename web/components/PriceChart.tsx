@@ -5,6 +5,7 @@ import {
   CandlestickSeries,
   ColorType,
   HistogramSeries,
+  LineStyle,
   createChart,
   type CandlestickData,
   type IChartApi,
@@ -12,12 +13,9 @@ import {
   type UTCTimestamp,
 } from "lightweight-charts";
 import { ClaimPins } from "./ClaimPins";
+import { STREAM, klines, pair as usdtPair } from "@/lib/binance";
 import { BARS, INTERVALS, type Interval } from "@/lib/terminal";
 import type { SignalView } from "@/lib/types";
-
-// Binance's market-data-only hosts: no key, CORS open, and reachable where api.binance.com is geo-blocked.
-const REST = "https://data-api.binance.vision/api/v3/klines";
-const WS = "wss://data-stream.binance.vision/ws";
 
 type Feed = "loading" | "live" | "reconnecting" | "missing";
 export type Bar = CandlestickData<UTCTimestamp> & { volume: number };
@@ -43,13 +41,17 @@ type Props = {
   selected: number | null;
   onSelect: (id: number) => void;
   focus: string | null;
+  /** Called with every live close, so the details panel shows the same price as the chart. */
+  onPrice?: (close: number) => void;
 };
 
-export function PriceChart({ symbol, logo, interval, claims, selected, onSelect, focus }: Props) {
+export function PriceChart({ symbol, logo, interval, claims, selected, onSelect, focus, onPrice }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [api, setApi] = useState<{ chart: IChartApi; candles: ISeriesApi<"Candlestick">; volume: ISeriesApi<"Histogram"> } | null>(null);
   const apiRef = useRef(api);
   apiRef.current = api;
+  const onPriceRef = useRef(onPrice);
+  onPriceRef.current = onPrice;
   // Bumped on pan, zoom and resize so the pins re-read bar coordinates.
   const [, setView] = useState(0);
   const [bars, setBars] = useState<Bar[]>([]);
@@ -61,7 +63,8 @@ export function PriceChart({ symbol, logo, interval, claims, selected, onSelect,
     const chart = createChart(box.current!, {
       autoSize: true,
       layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: css("--ink-faint"), fontSize: 11 },
-      grid: { vertLines: { color: css("--line") }, horzLines: { color: css("--line") } },
+      // TradingView-style grid: faint dotted lines that recede behind the candles.
+      grid: { vertLines: { color: css("--line"), style: LineStyle.Dotted }, horzLines: { color: css("--line"), style: LineStyle.Dotted } },
       rightPriceScale: { borderColor: css("--line") },
       timeScale: { borderColor: css("--line"), timeVisible: true },
     });
@@ -82,12 +85,13 @@ export function PriceChart({ symbol, logo, interval, claims, selected, onSelect,
 
   useEffect(() => {
     const ctrl = new AbortController();
-    const pair = `${symbol}USDT`;
+    const pair = usdtPair(symbol);
     const volColor = (b: Bar) => (b.close >= b.open ? css("--bull") : css("--bear")) + "55";
     const paint = (b: Bar) => {
       apiRef.current?.candles.update(b);
       apiRef.current?.volume.update({ time: b.time, value: b.volume, color: volColor(b) });
       setLast(b);
+      onPriceRef.current?.(b.close);
     };
     let ws: WebSocket | null = null;
     let retry: ReturnType<typeof setTimeout> | undefined;
@@ -96,7 +100,7 @@ export function PriceChart({ symbol, logo, interval, claims, selected, onSelect,
     setLast(null);
 
     const open = () => {
-      ws = new WebSocket(`${WS}/${pair.toLowerCase()}@kline_${interval}`);
+      ws = new WebSocket(`${STREAM}/${pair.toLowerCase()}@kline_${interval}`);
       ws.onopen = () => setFeed("live");
       ws.onmessage = (ev) => {
         const k = JSON.parse(ev.data).k;
@@ -109,11 +113,10 @@ export function PriceChart({ symbol, logo, interval, claims, selected, onSelect,
       };
     };
 
-    fetch(`${REST}?symbol=${pair}&interval=${interval}&limit=${BARS}`, { signal: ctrl.signal })
-      .then(async (res) => {
-        // Binance answers 400 for a pair it does not list (stablecoins, many long-tail tokens).
-        if (!res.ok) return setFeed("missing");
-        const data = ((await res.json()) as (string | number)[][]).map(toBar);
+    klines(symbol, interval, BARS, ctrl.signal)
+      .then((candles) => {
+        if (!candles) return setFeed("missing");
+        const data = candles.map((k): Bar => ({ time: k.t as UTCTimestamp, open: k.o, high: k.h, low: k.l, close: k.c, volume: k.v }));
         const a = apiRef.current;
         if (!a || ctrl.signal.aborted) return;
         a.candles.setData(data);
@@ -121,6 +124,7 @@ export function PriceChart({ symbol, logo, interval, claims, selected, onSelect,
         a.chart.timeScale().fitContent();
         setBars(data);
         setLast(data.at(-1) ?? null);
+        if (data.length) onPriceRef.current?.(data.at(-1)!.close);
         open();
       })
       .catch(() => !ctrl.signal.aborted && setFeed("missing"));

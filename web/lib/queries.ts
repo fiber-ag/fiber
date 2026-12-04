@@ -292,7 +292,7 @@ export async function listEntities(types: EntityType[]): Promise<EntitySummary[]
 type ProfileRow = { source: Profile["source"]; headline: string | null; summary: string | null; image_url: string | null; url: string | null; website: string | null; roles: Role[] };
 
 export async function getEntity(id: string): Promise<EntityDetail | null> {
-  const { rows } = await pool.query<{ id: string; name: string; type: EntityType; meta: { x_handle?: string }; aliases: number; profile: ProfileRow | null }>(
+  const { rows } = await pool.query<{ id: string; name: string; type: EntityType; meta: { x_handle?: string; symbol?: string; image?: string }; aliases: number; profile: ProfileRow | null }>(
     `select e.id, e.name, e.type, e.meta,
        (select count(*) from entity_aliases a where a.entity_id = e.id)::int as aliases,
        (select row_to_json(p) from entity_profiles p where p.entity_id = e.id and p.source <> 'none') as profile
@@ -306,6 +306,8 @@ export async function getEntity(id: string): Promise<EntityDetail | null> {
     id: r.id,
     name: r.name,
     type: r.type,
+    symbol: r.type === "asset" ? (r.meta?.symbol?.toUpperCase() ?? null) : null,
+    image: p?.image_url ?? r.meta?.image ?? null,
     aliases: r.aliases,
     xHandle: r.meta?.x_handle ?? null,
     profile: p && { source: p.source, headline: p.headline, summary: p.summary, image: p.image_url, url: p.url, website: p.website, roles: p.roles },
