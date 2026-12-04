@@ -11,6 +11,8 @@ Wants=network-online.target
 [Service]
 WorkingDirectory=%h/fiber-speech
 EnvironmentFile=%h/.config/fiber-speech.env
+# systemd PATH lacks the per-user installs of uv (run.sh) and deno (yt-dlp JS runtime).
+Environment=PATH=%h/.local/bin:%h/.deno/bin:/usr/local/bin:/usr/bin:/bin
 ExecStart=%h/fiber-speech/deploy/run.sh
 Restart=always
 RestartSec=10
