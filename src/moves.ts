@@ -13,19 +13,13 @@ type Asset = { coin: string; mint: string | null; pool: string | null };
 type PriceMove = NonNullable<Awaited<ReturnType<typeof coinMove>>>;
 
 async function loadSignals(db: Db) {
-  const { rows: [schema] } = await db.query<{ markets: boolean }>(
-    `select to_regclass('signal_markets') is not null as markets`,
-  );
-  const classified = schema.markets
-    ? 'union select sm.target from signal_markets sm where sm.signal_id = s.id'
-    : '';
   const { rows } = await db.query<Signal>(
     `select s.id::text, s.quote, i.body, i.published_at, src.kind,
             array(
               select 'coin:' || (e.meta->>'coingecko_id')
               from signal_entities se join entities e on e.id = se.entity_id
               where se.signal_id = s.id and e.type = 'asset' and e.meta->>'coingecko_id' is not null
-              ${classified}
+              union select sm.target from signal_markets sm where sm.signal_id = s.id
             ) as targets,
             case when src.kind = 'stream' and ss.started_at is not null then (
               select jsonb_agg(jsonb_build_object(

@@ -2,9 +2,18 @@ import "server-only";
 import { pool } from "./db.ts";
 import type { Filter } from "./filters.ts";
 import { formatClock, initials, mergeTurns, sourceName, speakerFromQuote, streamSpeaker, streamStart, withStart, ENTITY_TYPE_LABEL } from "./format.ts";
+import { getSignalMarkets } from "./markets.ts";
+import { getSignalMoves } from "./signal-moves.ts";
 import type { EntityDetail, EntityRef, EntitySummary, EntityType, Profile, SignalDetail, SignalView, StreamSnapshot } from "./types.ts";
 
 export const PAGE_SIZE = 50;
+
+/** Fills each card's market tags and the moves after it, two queries per page. */
+async function withMarkets(views: SignalView[]): Promise<SignalView[]> {
+  const ids = views.map((v) => v.id);
+  const [markets, moves] = await Promise.all([getSignalMarkets(ids), getSignalMoves(ids)]);
+  return views.map((v) => ({ ...v, markets: markets[v.id] ?? [], moves: moves.get(String(v.id)) ?? [] }));
+}
 
 /** ok signals from the newest prompt version only; older versions are kept for evals, not display. */
 const VISIBLE = `
@@ -124,6 +133,8 @@ function toView(r: SignalRow): SignalView {
     title: r.title,
     source,
     speaker: { ...speaker, image },
+    markets: [],
+    moves: [],
     entities: r.entities,
     watch,
   };
@@ -151,7 +162,7 @@ export async function listSignals(f: Filter, scope: Scope = {}, cursor: string |
      limit ${PAGE_SIZE}`,
     [...baseParams(f, scope), c?.at ?? null, c?.id ?? null],
   );
-  return rows.map(toView);
+  return withMarkets(rows.map(toView));
 }
 
 export async function signalsAfter(afterId: number, f: Filter, scope: Scope = {}): Promise<SignalView[]> {
@@ -162,7 +173,7 @@ export async function signalsAfter(afterId: number, f: Filter, scope: Scope = {}
      limit ${PAGE_SIZE}`,
     [...baseParams(f, scope), afterId],
   );
-  return rows.map(toView);
+  return withMarkets(rows.map(toView));
 }
 
 export async function maxSignalId(): Promise<number> {
@@ -301,7 +312,7 @@ export async function getSignal(id: number): Promise<SignalDetail | null> {
       [r.item_id, id],
     ),
   ]);
-  const signal = toView(r);
+  const [signal, ...others] = await withMarkets([toView(r), ...siblings.rows.map(toView)]);
   const it = item.rows[0];
   return {
     signal,
@@ -314,6 +325,6 @@ export async function getSignal(id: number): Promise<SignalDetail | null> {
       // Stream bodies are whole transcripts and treasury bodies repeat the quote; only article text reads as an excerpt.
       excerpt: signal.source.kind === "rss" && it.body ? it.body : null,
     },
-    siblings: siblings.rows.map(toView),
+    siblings: others,
   };
 }

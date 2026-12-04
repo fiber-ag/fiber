@@ -41,12 +41,7 @@ test('moves save linked assets and classifier proxies with benchmarks, once per 
     assert.deepEqual(await computeMoves(db, now), { signals: 1, saved: 1 });
     assert.deepEqual(await computeMoves(db, now), { signals: 1, saved: 0 });
 
-    await db.query(`
-      create table signal_markets (
-        signal_id bigint references signals(id), target text, direction text, primary key (signal_id, target)
-      );
-      insert into signal_markets select id, 'rates', 'down' from signals;
-    `);
+    await db.query(`insert into signal_markets select id, 'rates', 'down', 'v1' from signals`);
     for (const [at, cap] of [[start, 1000], [end, 1200]]) {
       await cached('/coins/categories:' + at,
         [{ id: 'solana-ecosystem', market_cap: cap, updated_at: new Date(at) }], new Date(at));

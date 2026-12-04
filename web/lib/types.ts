@@ -1,3 +1,5 @@
+import type { SignalMarketTag } from "@/components/MarketTags";
+import type { SignalMove } from "./signal-moves.ts";
 export const KINDS = ["announcement", "metric", "roadmap", "opinion", "fact"] as const;
 export type Kind = (typeof KINDS)[number];
 export type Polarity = "bullish" | "bearish" | "neutral" | "none";
@@ -31,6 +33,8 @@ export type SignalView = {
   speaker: { name: string; detail: string; avatar: string; image: string | null; entityId: string | null };
   entities: EntityRef[];
   watch: { href: string; clock: string } | null;
+  markets: SignalMarketTag[];
+  moves: SignalMove[];
 };
 
 export type Segment = { speaker: string | null; t0: number; text: string };

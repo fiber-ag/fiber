@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { Avatar } from "./Avatar";
+import { MarketTags } from "./MarketTags";
+import { MoveStrip } from "./MoveStrip";
 import { KIND_LABEL, entityHref, formatAgo, idType } from "@/lib/format";
 import type { SignalView } from "@/lib/types";
 
@@ -32,11 +34,16 @@ export function SignalCard({ signal: s, fresh = false }: { signal: SignalView; f
         {s.statement}
       </Link>
 
-      <blockquote className="mt-3 border-l-2 border-line pl-3 text-ink-soft">
-        {"“"}
-        {s.quote}
-        {"”"}
-      </blockquote>
+      {s.quote && (
+        <blockquote className="mt-3 border-l-2 border-line pl-3 text-ink-soft">
+          {"“"}
+          {s.quote}
+          {"”"}
+        </blockquote>
+      )}
+
+      <MarketTags markets={s.markets} />
+      <MoveStrip moves={s.moves} />
 
       <footer className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 text-[13px]">
         <span className="inline-flex items-center gap-1.5 font-semibold" style={{ color: `var(--kind-${s.kind})` }}>
