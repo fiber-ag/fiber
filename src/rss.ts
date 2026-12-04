@@ -43,7 +43,7 @@ const atomParser = new XMLParser({
   isArray: (name) => name === 'entry' || name === 'link',
 });
 
-function feedItem(link: unknown, title: unknown, body: unknown, date: unknown): FeedItem[] {
+export function feedItem(link: unknown, title: unknown, body: unknown, date: unknown): FeedItem[] {
   const raw = cleanText(link);
   const text = cleanText(title);
   // BEA writes some links without a scheme ("www.bea.gov/news/...").
