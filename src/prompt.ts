@@ -20,7 +20,7 @@ export type Extracted = {
 
 const DIR = new URL('../prompts/extract/', import.meta.url);
 // The single-item prompt. v3 is the batch prompt (src/batch.ts) and is never the default.
-export const EXTRACT_VERSION = 'v2';
+export const EXTRACT_VERSION = 'v4';
 
 export async function loadPrompt(version?: string): Promise<{ version: string; body: string }> {
   const versions = (await readdir(DIR))

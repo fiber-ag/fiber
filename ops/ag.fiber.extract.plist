@@ -5,7 +5,7 @@
   <key>Label</key><string>ag.fiber.extract</string>
   <key>WorkingDirectory</key><string>/Users/theo/Documents/PROJECT/fiber</string>
   <key>ProgramArguments</key><array><string>/opt/homebrew/bin/pnpm</string><string>fiber</string><string>extract</string></array>
-  <key>EnvironmentVariables</key><dict><key>PATH</key><string>/opt/homebrew/bin:/Users/theo/.local/bin:/usr/local/bin:/usr/bin:/bin</string></dict>
+  <key>EnvironmentVariables</key><dict><key>PATH</key><string>/Users/theo/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string></dict>
   <key>RunAtLoad</key><true/>
   <key>KeepAlive</key><true/>
   <key>ThrottleInterval</key><integer>30</integer>

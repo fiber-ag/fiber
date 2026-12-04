@@ -1,5 +1,5 @@
 {
- "spent": 6.769430250000001,
+ "spent": 9.417640150000013,
  "rows": [
   {
    "name": "v2 reference",
@@ -126,6 +126,335 @@
     ]
    },
    "ships": null
+  },
+  {
+   "name": "v2 other CLI",
+   "scope": "Sonnet v2 replay by another claude CLI (claude-sonnet-5-5) on 102 items",
+   "score": {
+    "items": 102,
+    "calls": 102,
+    "errors": 0,
+    "cost": 1.3465818999999997,
+    "ms": 2502.0882352941176,
+    "tokens": {
+     "input_tokens": 206,
+     "output_tokens": 23113,
+     "cache_creation_input_tokens": 269991,
+     "cache_read_input_tokens": 154094
+    },
+    "ok": 51,
+    "costPerOk": 0.02640356666666666,
+    "recall": {
+     "n": 45,
+     "of": 58
+    },
+    "major": {
+     "n": 2,
+     "of": 2
+    },
+    "precision": {
+     "n": 45,
+     "of": 51
+    },
+    "missed": [
+     {
+      "key": "ee53adbaa022cb629b983f02768ca260b18e1e25dfd4510c912e5c5dbec569e7",
+      "source_id": "fed-press",
+      "ref": [
+       "The Federal Reserve published minutes of its Board discount rate meetings held on October 19 and October 28, 2026."
+      ]
+     },
+     {
+      "key": "657383e9620afc1b422f1d2187e991f6b3e38b01ca0c5b52eb2d7f65cbac8507",
+      "source_id": "fed-press",
+      "ref": [
+       "Federal Reserve and agencies announced dollar thresholds for the smaller loan exemption from appraisal requirements for higher-priced mortgage loans."
+      ]
+     },
+     {
+      "key": "dd0e9226d96e5f316ed78d93a888139b9de3dfebb52e4a10f9a4f25c50e22ce7",
+      "source_id": "bloomberg-live",
+      "ref": [
+       "Trump and his envoys have renewed efforts to end the Ukraine conflict, contrasting with Rubio's private assessment to NATO that Russia is not serious."
+      ]
+     },
+     {
+      "key": "a54130eed5696f1b6ec9b6630cdb1bfae8ae2c25260cc79e66a8d311060a6adb",
+      "source_id": "sec-press",
+      "ref": [
+       "The SEC announced its enforcement results for fiscal year 2026, covering the period ended September 30."
+      ]
+     },
+     {
+      "key": "c0c4ef66e0d9307c0568eff5e9abce7818405bc16fc001685f0c5acfed4f12e6",
+      "source_id": "fed-press",
+      "ref": [
+       "The Federal Reserve published the minutes of the Federal Open Market Committee meeting held on October 27-28, 2026."
+      ]
+     },
+     {
+      "key": "a3844d9d62c67ec72701f8346a32edd2b72c335fc5bb2e26eb63ef15a1620435",
+      "source_id": "theblock",
+      "ref": [
+       "Mark Cuban says Bitcoin and most of crypto have lost their way and calls smart contracts a bust."
+      ]
+     },
+     {
+      "key": "95c037787af236636fcb46e37c7007fd9e227490a2518588a653b41c7ab6e89b",
+      "source_id": "boe",
+      "ref": [
+       "The Bank of England issued Statistical Notice 2026/08 announcing changes to the criteria for monthly form BT reporting."
+      ]
+     },
+     {
+      "key": "c37ba94075eb73350bb91cf5da889bfed9a3f8064c704260e567f6dd0f5cd6dd",
+      "source_id": "coindesk",
+      "ref": [
+       "Four Satoshi-era wallets moved 200 BTC into modern SegWit addresses on Thursday."
+      ]
+     },
+     {
+      "key": "087d2fac5c6abf47826de73ad24e8b374a796305e7044e79c9a2e31033f1e698",
+      "source_id": "decrypt",
+      "ref": [
+       "Early Bitcoin mining rewards worth $47 million moved on Thursday.",
+       "Galaxy Research identified a common link among the moved Satoshi-era Bitcoin wallets unrelated to AI advances."
+      ]
+     },
+     {
+      "key": "537d1229e28dcb2912c5d36b882d3c934c143c8dec9f9c139d0dfc4f3a54ddc3",
+      "source_id": "fed-press",
+      "ref": [
+       "Agencies, including the Federal Reserve, extended the comment period for proposed third-party risk management guidance."
+      ]
+     },
+     {
+      "key": "5fad9eed43dc52478ae8cff3eb5e2c591f2db9638cf1b528950f5c64738add6b",
+      "source_id": "boe",
+      "ref": [
+       "The Bank of England and regulators propose to significantly reduce the number of financial services roles facing enhanced checks under the Senior Manager and Certification Regime."
+      ]
+     },
+     {
+      "key": "6ffb3b6c56d4e0fb074188a0dbdbb407a5ca2984617c844e8072f0f5a4fe9d95",
+      "source_id": "fed-press",
+      "ref": [
+       "The Federal Reserve announced the winners of the College Fed Challenge."
+      ]
+     },
+     {
+      "key": "9dfb56fc15f84da57a24adb8c58be8479b90aa13f3af8f1764c136d07f9d72e6",
+      "source_id": "boj",
+      "ref": [
+       "The Bank of Japan updated its quarterly schedule of outright purchases of Japanese Government Bonds (competitive auction method) for October–December 2026."
+      ]
+     }
+    ],
+    "droppedMajor": [],
+    "unmatched": [
+     {
+      "key": "d8dd7fdade731e41b330d91233beddc9d42a2d85ffe8dd1199bcf3ed38f28c3f",
+      "source_id": "coindesk",
+      "statement": "Bitcoin security advocate Jameson Lopp says Bitcoin's quantum fears are getting ahead of the evidence.",
+      "quote": "Bitcoin's quantum fears are getting ahead of the evidence"
+     },
+     {
+      "key": "6fd55a9a53c8f6f64f41bc38525dd00b1e369fcfdabd8b0591f0b330f6e769db",
+      "source_id": "coindesk",
+      "statement": "The CFTC is proposing new protections for retail investors' direct financial exposure, having historically dealt only with institutions.",
+      "quote": "The U.S. derivatives regulator has historically only dealt with institutions but is now proposing protections for regular people's direct financial exposure."
+     },
+     {
+      "key": "dad0d65f32205f2c692a56c06fa408cb50b6715e343a84443cd8082ba4bb98d0",
+      "source_id": "decrypt",
+      "statement": "Coinbase is making quantum-resistant security its top priority after a U.S. intelligence warning rattled crypto markets.",
+      "quote": "Coinbase is making quantum-resistant security its top priority after a U.S. intelligence warning rattled crypto markets"
+     },
+     {
+      "key": "82692a9e064369f7cf90858132b518ad16ed880ef2bdcc5c9c762049d65baea2",
+      "source_id": "bea",
+      "statement": "BEA reports the US personal saving rate was 3.0% in May 2026.",
+      "quote": "the personal saving rate-personal saving as a percentage of DPI-was 3.0 percent"
+     },
+     {
+      "key": "7e8ebfec1b135b154a79de166df3fa7745b4da521824437d14d03164c9063f69",
+      "source_id": "fed-speeches",
+      "statement": "Fed's Waller delivered a speech on the economic outlook and thoughts on labor market dynamism.",
+      "quote": "Waller, The Economic Outlook and Some Thoughts on Labor Market Dynamism"
+     },
+     {
+      "key": "956799c4df4ceb19afe7ac4eeff53055c2fc32566cfc6ced3328b7f3a942939d",
+      "source_id": "sec-press",
+      "statement": "The SEC announced it obtained a temporary restraining order, asset freeze and expedited discovery against Indianapolis-based Backward Hat Capital and its co-founders.",
+      "quote": "The Securities and Exchange Commission today announced that it has obtained a temporary restraining order, asset freeze, expedited discovery, and other relief against Indianapolis-based Backward Hat Capital, its co-founders Phillip Williams and Devin…"
+     }
+    ]
+   },
+   "ships": false
+  },
+  {
+   "name": "v4 other CLI",
+   "scope": "prompt v4 by another claude CLI (claude-sonnet-5-5) on 102 items",
+   "score": {
+    "items": 102,
+    "calls": 102,
+    "errors": 0,
+    "cost": 1.3016280000000002,
+    "ms": 2497.235294117647,
+    "tokens": {
+     "input_tokens": 206,
+     "output_tokens": 23787,
+     "cache_creation_input_tokens": 255771,
+     "cache_read_input_tokens": 207080
+    },
+    "ok": 53,
+    "costPerOk": 0.024559018867924533,
+    "recall": {
+     "n": 45,
+     "of": 58
+    },
+    "major": {
+     "n": 2,
+     "of": 2
+    },
+    "precision": {
+     "n": 47,
+     "of": 53
+    },
+    "missed": [
+     {
+      "key": "ee53adbaa022cb629b983f02768ca260b18e1e25dfd4510c912e5c5dbec569e7",
+      "source_id": "fed-press",
+      "ref": [
+       "The Federal Reserve published minutes of its Board discount rate meetings held on October 19 and October 28, 2026."
+      ]
+     },
+     {
+      "key": "d7135da4c7421cd835d6c31ddd64f068d05fe673b39a8ca799b7eeb29d5e21dc",
+      "source_id": "boe",
+      "ref": [
+       "Daniel E. Pinto has been appointed as an external member of the Bank of England's Financial Policy Committee."
+      ]
+     },
+     {
+      "key": "657383e9620afc1b422f1d2187e991f6b3e38b01ca0c5b52eb2d7f65cbac8507",
+      "source_id": "fed-press",
+      "ref": [
+       "Federal Reserve and agencies announced dollar thresholds for the smaller loan exemption from appraisal requirements for higher-priced mortgage loans."
+      ]
+     },
+     {
+      "key": "4a25c6e484514c0d942f7d4a14199cd0327652b64461c2b2f3841295e7865a5e",
+      "source_id": "sec-press",
+      "ref": [
+       "The SEC, in coordination with U.S. and global financial regulators, issued a joint investor bulletin as part of World Investor Week."
+      ]
+     },
+     {
+      "key": "407fb77ef373c1966c9eaf6f3a51292ecac33ef16b16b2ffba7176e578c02712",
+      "source_id": "boe",
+      "ref": [
+       "The Bank of England has delayed the November 2026 RTGS standards release."
+      ]
+     },
+     {
+      "key": "a54130eed5696f1b6ec9b6630cdb1bfae8ae2c25260cc79e66a8d311060a6adb",
+      "source_id": "sec-press",
+      "ref": [
+       "The SEC announced its enforcement results for fiscal year 2026, covering the period ended September 30."
+      ]
+     },
+     {
+      "key": "ca688a27006cdc18bac09fd5edb687c617913c993eb5627f3893a13939502053",
+      "source_id": "fed-press",
+      "ref": [
+       "The Federal Reserve published minutes of its Board discount rate meetings held on August 17, September 9, and September 16, 2026."
+      ]
+     },
+     {
+      "key": "95c037787af236636fcb46e37c7007fd9e227490a2518588a653b41c7ab6e89b",
+      "source_id": "boe",
+      "ref": [
+       "The Bank of England issued Statistical Notice 2026/08 announcing changes to the criteria for monthly form BT reporting."
+      ]
+     },
+     {
+      "key": "537d1229e28dcb2912c5d36b882d3c934c143c8dec9f9c139d0dfc4f3a54ddc3",
+      "source_id": "fed-press",
+      "ref": [
+       "Agencies, including the Federal Reserve, extended the comment period for proposed third-party risk management guidance."
+      ]
+     },
+     {
+      "key": "10e87a343d272c4e81eebfda7126b6dfc97bec20af588e274878cac0290875a1",
+      "source_id": "sec-press",
+      "ref": [
+       "The SEC will host a virtual national compliance outreach seminar for investment companies and investment advisers on November 19, 2026."
+      ]
+     },
+     {
+      "key": "6ffb3b6c56d4e0fb074188a0dbdbb407a5ca2984617c844e8072f0f5a4fe9d95",
+      "source_id": "fed-press",
+      "ref": [
+       "The Federal Reserve announced the winners of the College Fed Challenge."
+      ]
+     },
+     {
+      "key": "9dfb56fc15f84da57a24adb8c58be8479b90aa13f3af8f1764c136d07f9d72e6",
+      "source_id": "boj",
+      "ref": [
+       "The Bank of Japan updated its quarterly schedule of outright purchases of Japanese Government Bonds (competitive auction method) for October–December 2026."
+      ]
+     },
+     {
+      "key": "0db61e322f89e17cb0981178169ddad5d0337c88f6214578b0d4647e1d9e1af3",
+      "source_id": "sec-press",
+      "ref": [
+       "The SEC's Division of Examinations published a new exam handbook replacing and expanding upon the previous examination brochure."
+      ]
+     }
+    ],
+    "droppedMajor": [],
+    "unmatched": [
+     {
+      "key": "d8dd7fdade731e41b330d91233beddc9d42a2d85ffe8dd1199bcf3ed38f28c3f",
+      "source_id": "coindesk",
+      "statement": "Jameson Lopp says Bitcoin's quantum fears are getting ahead of the evidence, and cautions against buying into unproven claims, though AI may accelerate cryptographic breakthroughs.",
+      "quote": "Bitcoin's quantum fears are getting ahead of the evidence"
+     },
+     {
+      "key": "df759dbbe443a45d8cb65d980444dd6bf2ac86887e699e5d04a7a6931c9236e1",
+      "source_id": "coindesk",
+      "statement": "Roughly 6.9 million BTC, including Satoshi Nakamoto's early coins, have exposed public keys.",
+      "quote": "CoinDesk reported in April that roughly 6.9 million BTC, including Satoshi Nakamoto's early coins, had exposed public keys."
+     },
+     {
+      "key": "87dbfb4a13a171fe151cc3e35224b18bdd6750dd33c35bc1fdb871e669f1bae3",
+      "source_id": "bloomberg-live",
+      "statement": "A guest on Bloomberg says the Fed could have room for a first rate cut in the last quarter of next year as inflation falls on base effects.",
+      "quote": "I would think that inflation will come down and if the Fed hikes now they can say look we achieved this we did the right thing and and therefore I would even think that by the end of next year as inflation comes down due to base effects mostly that there might be even room for the first cut in interest rates in the last quarter"
+     },
+     {
+      "key": "a3844d9d62c67ec72701f8346a32edd2b72c335fc5bb2e26eb63ef15a1620435",
+      "source_id": "theblock",
+      "statement": "Mark Cuban says BTC and most of crypto have lost their way, as crypto failed to deliver new apps via smart contracts and is dominated by DeFi, speculation and memecoins.",
+      "quote": "Mark Cuban says crypto failed to deliver new apps via smart contracts and is now dominated by DeFi, speculation and memecoins."
+     },
+     {
+      "key": "82692a9e064369f7cf90858132b518ad16ed880ef2bdcc5c9c762049d65baea2",
+      "source_id": "bea",
+      "statement": "BEA reports the US personal saving rate was 3.0% in May 2026.",
+      "quote": "the personal saving rate-personal saving as a percentage of DPI-was 3.0 percent"
+     },
+     {
+      "key": "c1f0a867690795e803b86999aa2c0df0ad39726d33725368baa86240792725e6",
+      "source_id": "fed-speeches",
+      "statement": "Fed's Michelle Bowman delivered a speech on modernizing the regulatory and supervisory landscape at the 2026 Community Banking Research Conference.",
+      "quote": "At the 2026 Community Banking Research Conference"
+     }
+    ]
+   },
+   "ships": false
   },
   {
    "name": "v2 no thinking",
@@ -817,9 +1146,9 @@
   }
  ],
  "projection": {
-  "before": 13.625825135766338,
-  "after": 12.981265097629574,
-  "after2": 13.221447672646924,
+  "before": 15.93029155588953,
+  "after": 15.285731517752767,
+  "after2": 15.525914092770119,
   "gateCost": 0.007059421568627451,
   "pooledYes": 0.3684210526315789,
   "batchPerItem": 0.02472203050847459

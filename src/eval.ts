@@ -17,7 +17,7 @@ import { buildMatcher } from './triage.ts';
 
 const DIR = new URL('../eval/', import.meta.url);
 const RUNS = new URL('runs/', DIR);
-export const BUDGET_USD = 8;
+export const BUDGET_USD = Number(process.env.FIBER_EVAL_BUDGET_USD ?? 8);
 const STOP_AT_USD = BUDGET_USD - 0.25;
 const AUTH_ERROR = /subscription|unauthori[sz]ed|\b40[13]\b|not logged in|api key|authentication/i;
 
@@ -198,8 +198,8 @@ export async function runCached<T>(
 
 // The stored input replayed through v2, with the CLI's default thinking ('v2') or without it ('v2-nothink').
 // 'v2-cli' is the same replay run by whatever `claude` binary is first on PATH (to compare CLI versions).
-export async function runV2(items: Loaded[], variant: 'v2' | 'v2-nothink' | 'v2-cli', run: RunClaude = runClaude): Promise<Run> {
-  const prompt = await loadPrompt('v2');
+export async function runV2(items: Loaded[], variant: 'v2' | 'v2-nothink' | 'v2-cli' | 'v4-cli', run: RunClaude = runClaude): Promise<Run> {
+  const prompt = await loadPrompt(variant === 'v4-cli' ? 'v4' : 'v2');
   const thinking = variant !== 'v2-nothink';
   return runCached(variant, items.map((it) => ({ key: it.item_id, job: it })), async (it) => {
     const { output, meta } = await run({ system: prompt.body, schema: buildSchema(it.candidates.map((c) => c.id)), user: it.input, thinking });
@@ -544,6 +544,13 @@ export async function reportRows(items: Loaded[], ctx: Ctx): Promise<Row[]> {
     const models = [...new Set(other.flatMap((it) => cli[it.item_id].calls.map((c) => c.model)))].join(', ');
     rows.push({ name: 'v2 other CLI', scope: `Sonnet v2 replay by another claude CLI (${models}) on ${other.length} items`, score: s, ships: passes(s) });
   }
+  const v4 = await readRun('v4-cli');
+  const v4items = items.filter((it) => v4[it.item_id]);
+  if (v4items.length) {
+    const s = score(v4items.map((it) => replay(it, v4)));
+    const models = [...new Set(v4items.flatMap((it) => v4[it.item_id].calls.map((c) => c.model)))].join(', ');
+    rows.push({ name: 'v4 other CLI', scope: `prompt v4 by another claude CLI (${models}) on ${v4items.length} items`, score: s, ships: passes(s) });
+  }
   const nothink = await readRun('v2-nothink');
   const cold = items.filter((it) => nothink[it.item_id]);
   if (cold.length) {
@@ -691,7 +698,7 @@ export async function evalCommand(db: Db, args: string[]) {
   const set = await readSet();
   const items = await loadItems(db, set.items);
   const take = <T>(xs: T[]) => xs.slice(0, n ?? xs.length);
-  if (variant === 'v2' || variant === 'v2-nothink' || variant === 'v2-cli') await runV2(take(items), variant);
+  if (variant === 'v2' || variant === 'v2-nothink' || variant === 'v2-cli' || variant === 'v4-cli') await runV2(take(items), variant);
   else if (variant === 'gate') await runGate(take(items));
   else if (variant === 'gate-unreferenced') return gateUnreferenced(db, set, await readPolicy());
   else if (variant === 'batch') {
