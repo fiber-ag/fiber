@@ -1,10 +1,20 @@
+import statistics
 import threading
 import time
 import traceback
+from collections import deque
 from collections.abc import Callable, Iterable
 
 from .feed import Feed
 from .store import Store
+
+
+# ponytail: fixed headroom; make it a flag if one box needs to run hotter or cooler.
+LOAD_LIMIT = 0.8
+
+
+class Full(Exception):
+    """The GPU cannot take another session without every session falling behind live."""
 
 
 class Manager:
@@ -13,6 +23,9 @@ class Manager:
     A session is one broadcast, keyed by its watch URL, so a channel's /live URL starts at most one session per broadcast.
     A user stop, or the broadcast ending, marks the session stopped once its thread has written its last chunk. A service
     shutdown leaves the status alone, so the next start resumes every session that was starting or live.
+
+    Sessions share one GPU, so a new one is admitted only while the measured GPU seconds per audio second (rtf), times the
+    sessions running plus the new one, stays under LOAD_LIMIT. Until a chunk has been measured, only one session runs.
     """
 
     def __init__(self, store: Store, engine, connect: Callable[[str], Iterable[bytes]], probe: Callable[[str], str], chunk_s: float = 30.0):
@@ -20,6 +33,14 @@ class Manager:
         self.workers: dict[str, tuple[threading.Thread, threading.Event]] = {}
         self.user_stopped: set[str] = set()
         self.lock = threading.Lock()
+        self.rtfs: deque[float] = deque(maxlen=20)
+
+    def rtf(self) -> float | None:
+        return statistics.fmean(list(self.rtfs)) if self.rtfs else None
+
+    def capacity(self) -> int | None:
+        rtf = self.rtf()
+        return None if rtf is None else int(LOAD_LIMIT / max(rtf, 1e-6))
 
     def start(self, url: str) -> str:
         # ponytail: probes yt-dlp on every call, even for a broadcast already running; cache by url if polling gets slow.
@@ -28,6 +49,8 @@ class Manager:
         with self.lock:
             if existing := self.store.active(url):
                 return existing[0]
+            if self.workers and (self.rtf() is None or (len(self.workers) + 1) * self.rtf() > LOAD_LIMIT):
+                raise Full(f"{len(self.workers)} sessions use the GPU; measured capacity is {self.capacity()}")
             sid = self.store.create(url, video_id, self.engine.model, self.engine.diarization)
             self.spawn(sid)
         return sid
@@ -68,13 +91,15 @@ class Manager:
                 if s.started_at is None:
                     self.store.update(sid, started_at=feed.started_at, status="live")
                     s = self.store.get(sid)
-                tic = time.perf_counter()
+                tic, compute = time.perf_counter(), transcriber.compute
                 segments = transcriber.process(chunk)
-                took = time.perf_counter() - tic
+                took, rtf = time.perf_counter() - tic, (transcriber.compute - compute) / chunk.seconds
+                with self.lock:
+                    self.rtfs.append(rtf)
                 last_seq = self.store.append(sid, segments)
                 lag = time.time() - feed.started_at - (chunk.t0 + chunk.seconds)
                 print(f"{sid[:8]} t={chunk.t0:7.1f}s {len(segments):2d} segments seq {last_seq}  "
-                      f"process {took:4.1f}s RTF {took / chunk.seconds:.3f}  lag {lag:5.1f}s  reconnects {feed.reconnects}", flush=True)
+                      f"process {took:4.1f}s RTF {rtf:.3f}  lag {lag:5.1f}s  reconnects {feed.reconnects}", flush=True)
             if sid in self.user_stopped or not stop.is_set():
                 self.store.update(sid, status="stopped")
         except Exception as err:

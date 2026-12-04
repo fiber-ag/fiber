@@ -1,5 +1,6 @@
 import os
 import threading
+import time
 from collections.abc import Callable
 
 import numpy as np
@@ -15,10 +16,14 @@ Diarize = Callable[[np.ndarray], tuple[list[Turn], dict[str, np.ndarray]]]
 
 
 class Transcriber:
-    """One session's ASR and diarization state: the rolling diarization window and its speaker registry."""
+    """One session's ASR and diarization state: the rolling diarization window and its speaker registry.
+
+    compute is the seconds this session has held the GPU, without the time spent waiting for other sessions.
+    """
 
     def __init__(self, asr: Callable[[bytes], list[list[Word]]], diarize: Diarize | None, threshold: float, window_s: float):
         self.asr, self.diarize, self.window = asr, diarize, int(window_s * RATE)
+        self.compute = 0.0
         self.registry = Registry(threshold)
         self.audio = np.zeros(0, dtype=np.float32)
         self.audio_t0 = 0.0
@@ -94,12 +99,14 @@ class Engine:
         }
 
     def open(self) -> Transcriber:
-        def asr(pcm: bytes) -> list[list[Word]]:
+        def on_gpu(work: Callable, *args):
             with self.lock:
-                return transcribe(self.whisper, pcm)
+                tic = time.perf_counter()
+                try:
+                    return work(*args)
+                finally:
+                    t.compute += time.perf_counter() - tic
 
-        def diarize(audio: np.ndarray):
-            with self.lock:
-                return self.diarizer(audio)
-
-        return Transcriber(asr, diarize if self.diarizer else None, self.threshold, self.window_s)
+        t = Transcriber(lambda pcm: on_gpu(transcribe, self.whisper, pcm),
+                        (lambda audio: on_gpu(self.diarizer, audio)) if self.diarizer else None, self.threshold, self.window_s)
+        return t

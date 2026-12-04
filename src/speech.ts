@@ -106,10 +106,11 @@ async function ensureSession(db: Db, speech: Speech, sourceId: string, url: stri
 }
 
 // Each stream source is a watch URL or a channel's /live page; whichever is live now gets a session. A source that is
-// not live is skipped quietly, so a channel starts transcribing on the first poll after it goes live. Any other refusal,
-// such as a region block, is logged on every poll.
+// not live is skipped quietly, so a channel starts transcribing on the first poll after it goes live. Sources are tried
+// in tier order, so when the GPU is full (503) the higher tiers already hold its sessions. A full GPU and any other
+// refusal, such as a region block, are logged on every poll.
 export async function watchStreams(db: Db, speech: () => Speech = speechClient) {
-  const sources: { id: string; url: string }[] = (await db.query(`select id, url from sources where kind = 'stream' order by id`)).rows;
+  const sources: { id: string; url: string }[] = (await db.query(`select id, url from sources where kind = 'stream' order by tier, id`)).rows;
   if (sources.length === 0) return;
   const client = speech();
   for (const s of sources) {
@@ -117,7 +118,10 @@ export async function watchStreams(db: Db, speech: () => Speech = speechClient) 
       const started = await ensureSession(db, client, s.id, s.url);
       if (started) console.log(started);
     } catch (err) {
-      if (!(err instanceof SpeechError && err.status === 400 && err.message.includes(' is not live'))) console.log(`${s.id}: speech start failed: ${(err as Error).message}`);
+      if (err instanceof SpeechError && err.status === 400 && err.message.includes(' is not live')) continue;
+      console.log(err instanceof SpeechError && err.status === 503
+        ? `${s.id}: live, but the speech GPU is full: ${err.message}`
+        : `${s.id}: speech start failed: ${(err as Error).message}`);
     }
   }
 }
@@ -135,7 +139,17 @@ export async function stopStream(db: Db, id: string, speech: Speech = speechClie
   console.log(`session ${id}: ${r.status}; the next poll pulls its last segments and marks it stopped`);
 }
 
-export async function streamStatus(db: Db) {
+type Health = { profile: string; device: string; models: { asr: string; diarization: string | null }; active_sessions: number;
+  rtf: number | null; capacity: number | null };
+
+export async function streamStatus(db: Db, speech: () => Speech = speechClient) {
+  try {
+    const h = await speech()<Health>('GET', '/health');
+    console.log(`speech: profile ${h.profile}, ${h.models.asr} on ${h.device}, diarization ${h.models.diarization ? 'on' : 'off'}; ` +
+      `${h.active_sessions} live of ${h.capacity ?? '?'} it can carry (rtf ${h.rtf ?? 'not measured yet'})`);
+  } catch (err) {
+    console.log(`speech: ${(err as Error).message}`);
+  }
   const rows = (await db.query(
     `select s.id, s.source_id, s.video_id, s.status, s.started_at, s.last_seq, s.asr_model, s.remote_id,
             count(g.id)::int as segments, count(g.id) filter (where not g.windowed)::int as pending

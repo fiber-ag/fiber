@@ -61,7 +61,8 @@ set_var SPEECH_DB "$HOME/.local/share/fiber-speech/speech.sqlite"
 if [ "${NO_DIARIZE:-0}" = 1 ]; then
   set_var SPEECH_ARGS --no-diarize
 else
-  set_var SPEECH_ARGS ""
+  # A rerun keeps the profile chosen for this machine.
+  grep -q '^SPEECH_ARGS=' "$ENV_FILE" || set_var SPEECH_ARGS ""
   if ! grep -q '^HF_TOKEN=hf_' "$ENV_FILE"; then
     read -rsp "Hugging Face read token (hf_..., input hidden): " hf; echo
     hf=$(printf '%s' "$hf" | tr -d '[:space:]')

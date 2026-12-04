@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 from fastapi.testclient import TestClient
 
-from fiber_speech.app import create_app
+from fiber_speech.app import create_app, parse_args
 from fiber_speech.feed import BYTES_PER_S, StreamEnded
 from fiber_speech.sessions import Manager
 from fiber_speech.store import Segment, Store
@@ -14,14 +14,26 @@ URL = "https://www.youtube.com/watch?v=vid"
 
 
 class FakeEngine:
+    """rtf is the GPU seconds each audio second costs, charged to the transcriber the way the real engine charges it."""
+
     model = "fake"
     diarization = False
+
+    def __init__(self, rtf: float = 0.0):
+        self.rtf = rtf
 
     def info(self) -> dict:
         return {"device": "cpu", "cuda": False, "models": {"asr": "fake", "diarization": None}}
 
     def open(self):
-        return SimpleNamespace(process=lambda c: [Segment(c.t0, c.t0 + c.seconds, f"chunk at {c.t0:.1f}", "S1")])
+        t = SimpleNamespace(compute=0.0)
+
+        def process(c):
+            t.compute += self.rtf * c.seconds
+            return [Segment(c.t0, c.t0 + c.seconds, f"chunk at {c.t0:.1f}", "S1")]
+
+        t.process = process
+        return t
 
 
 def endless_audio(url: str):
@@ -56,7 +68,8 @@ def page_all(client: TestClient, sid: str, after: int = 0, limit: int = 3) -> li
 def test_every_endpoint_but_health_needs_the_bearer_token(tmp_path):
     manager, client = service(str(tmp_path / "s.sqlite"))
     health = client.get("/health")
-    assert (health.status_code, health.json()) == (200, {"device": "cpu", "cuda": False, "models": {"asr": "fake", "diarization": None}, "active_sessions": 0})
+    assert (health.status_code, health.json()) == (200, {"device": "cpu", "cuda": False, "models": {"asr": "fake", "diarization": None},
+                                                         "profile": "custom", "active_sessions": 0, "rtf": None, "capacity": None})
     assert TOKEN not in health.text
     for headers in ({}, {"Authorization": "Bearer wrong"}, {"Authorization": TOKEN}):
         assert client.post("/sessions", json={"url": URL}, headers=headers).status_code == 401
@@ -129,4 +142,31 @@ def test_a_channel_live_url_and_its_watch_url_share_one_session_and_an_ended_bro
     assert client.post("/sessions", json={"url": URL}, headers=AUTH).json()["id"] == sid
     s = wait_for(lambda: (r := client.get(f"/sessions/{sid}", headers=AUTH).json())["status"] == "stopped" and r)
     assert (s["url"], s["video_id"], s["error"], s["last_seq"]) == (URL, "vid", None, 10)
+    manager.shutdown()
+
+
+def test_a_profile_sets_every_model_flag_and_a_flag_overrides_its_one_setting():
+    a = parse_args(["--profile", "balanced"])
+    assert (a.device, a.asr_model, a.compute_type, a.diarize, a.diarize_window_s) == ("cuda", "large-v3-turbo", "int8_float16", True, 60.0)
+    a = parse_args(["--profile", "light", "--no-diarize", "--asr-model", "medium"])
+    assert (a.asr_model, a.compute_type, a.diarize, a.diarize_window_s) == ("medium", "int8_float16", False, 30.0)
+    a = parse_args(["--no-diarize"])
+    assert (a.profile, a.asr_model, a.compute_type, a.diarize) == ("max", "large-v3", "float16", False)
+
+
+def test_sessions_are_admitted_only_while_the_measured_gpu_load_leaves_room(tmp_path):
+    videos = {f"https://www.youtube.com/@c{i}/live": f"v{i}" for i in range(4)}
+    manager = Manager(Store(str(tmp_path / "s.sqlite")), FakeEngine(rtf=0.25), endless_audio, videos.__getitem__, chunk_s=0.1)
+    client = TestClient(create_app(manager, TOKEN, "light"))
+    start = lambda i: client.post("/sessions", json={"url": f"https://www.youtube.com/@c{i}/live"}, headers=AUTH)
+
+    assert start(0).status_code == 200
+    unmeasured = start(1)
+    assert (unmeasured.status_code, unmeasured.json()) == (503, {"detail": "1 sessions use the GPU; measured capacity is None"})
+    wait_for(lambda: manager.rtf() is not None)
+    assert [start(i).status_code for i in (1, 2, 3)] == [200, 200, 503]
+    assert start(3).json() == {"detail": "3 sessions use the GPU; measured capacity is 3"}
+    assert start(0).status_code == 200
+    health = client.get("/health").json()
+    assert (health["profile"], health["active_sessions"], health["rtf"], health["capacity"]) == ("light", 3, 0.25, 3)
     manager.shutdown()
