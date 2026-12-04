@@ -41,7 +41,9 @@ export type Window = { t0: number; t1: number; segments: Segment[] };
 
 // A window closes only once the stream clock has passed its end, so a window is never cut while its
 // segments are still arriving. A finished session flushes whatever is left.
-export function closedWindows(pending: Segment[], clock: number, final: boolean, spanS = 90): Window[] {
+export const WINDOW_S = 90;
+
+export function closedWindows(pending: Segment[], clock: number, final: boolean, spanS = WINDOW_S): Window[] {
   const windows: Window[] = [];
   for (let i = 0; i < pending.length; ) {
     const end = pending[i].t0 + spanS;
@@ -71,7 +73,7 @@ export function turnLines(w: Window): string {
   return lines.join('\n');
 }
 
-function windowItem(s: Omit<Session, 'final' | 'clock'>, w: Window): { id: string; item: FeedItem } {
+export function windowItem(s: Omit<Session, 'final' | 'clock'>, w: Window): { id: string; item: FeedItem } {
   const wall = (t: number) => new Date(s.started_at.getTime() + t * 1000);
   const name = s.source_id.split('-').map((p) => p[0].toUpperCase() + p.slice(1)).join(' ');
   return {
@@ -86,7 +88,14 @@ function windowItem(s: Omit<Session, 'final' | 'clock'>, w: Window): { id: strin
   };
 }
 
-export async function windowStreams(db: Db, match: Matcher) {
+// Span of a new stream window in seconds. Window ids include t0, so changing it never collides with old windows.
+export function windowSpan(env: NodeJS.ProcessEnv = process.env): number {
+  const s = Number(env.FIBER_WINDOW_S ?? WINDOW_S);
+  if (!Number.isFinite(s) || s < 30) throw new Error(`FIBER_WINDOW_S must be a number of seconds >= 30, got ${env.FIBER_WINDOW_S}`);
+  return s;
+}
+
+export async function windowStreams(db: Db, match: Matcher, spanS = windowSpan()) {
   const sessions: Session[] = (await db.query(
     `select s.id, s.source_id, s.video_id, s.started_at, s.status in ('stopped', 'error') as final,
             (select max(t1) from stream_segments g where g.session_id = s.id) as clock
@@ -101,7 +110,7 @@ export async function windowStreams(db: Db, match: Matcher) {
     )).rows;
     let inserted = 0;
     let triagedIn = 0;
-    for (const w of closedWindows(pending, s.clock, s.final)) {
+    for (const w of closedWindows(pending, s.clock, s.final, spanS)) {
       const { id, item } = windowItem(s, w);
       const r = await transaction(db, async (client) => {
         const r = await insertItem(client, s.source_id, id, item, match, s.id);
