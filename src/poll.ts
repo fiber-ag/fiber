@@ -127,6 +127,12 @@ export async function windowStreams(db: Db, match: Matcher, spanS = windowSpan()
 
 const FETCHERS: Record<string, (url: string) => Promise<FeedItem[]>> = { rss: fetchFeed, coingecko: fetchNews };
 
+// Each fetch outcome is kept on the source row so the web status page can show when a feed last answered.
+async function markPolled(db: Db, sourceId: string, error: string | null) {
+  await db.query('update sources set polled_at = now(), poll_error = $2 where id = $1', [sourceId, error])
+    .catch((err) => console.log(`${sourceId}: could not record the poll: ${(err as Error).message}`));
+}
+
 const TREASURY_EVERY_MS = 3_600_000;
 let treasuryAt = 0;
 
@@ -139,8 +145,10 @@ async function pollTreasury(db: Db) {
       const r = await ingestTreasury(db, s.id, s.url);
       console.log(`${s.id}: ${r.companies} companies, ${r.fetched} recent transactions, new ${r.inserted}`);
       if (r.failed.length) console.log(`${s.id}: failed ${r.failed.length}: ${r.failed.join(', ')}`);
+      await markPolled(db, s.id, r.failed.length ? `${r.failed.length} companies failed` : null);
     } catch (err) {
       console.log(`${s.id}: failed: ${(err as Error).message}`);
+      await markPolled(db, s.id, (err as Error).message);
     }
   }
 }
@@ -156,8 +164,10 @@ export async function pollOnce(db: Db) {
       try {
         const r = await ingest(db, s.id, await FETCHERS[s.kind](s.url), s.about ? withPublisher(match, s.about, s.id) : match);
         console.log(`${s.id}: fetched ${r.fetched}, new ${r.inserted} (${r.triagedIn} in, ${r.inserted - r.triagedIn} out)`);
+        await markPolled(db, s.id, null);
       } catch (err) {
         console.log(`${s.id}: failed: ${(err as Error).message}`);
+        await markPolled(db, s.id, (err as Error).message);
       }
     }),
   );
