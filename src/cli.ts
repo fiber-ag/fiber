@@ -10,6 +10,7 @@ import { evalCommand } from './eval.ts';
 import { enrich } from './enrich.ts';
 import { backfillTreasury } from './treasury.ts';
 import { backfillSpeakerLabels, nameSpeakers, sessionSpeakers } from './speakers.ts';
+import { classifyOnce } from './classify.ts';
 
 const C: Record<string, string> = {
   reset: '\x1b[0m', dim: '\x1b[2m', bold: '\x1b[1m', asset: '\x1b[33m', person: '\x1b[35m', org: '\x1b[36m',
@@ -329,6 +330,16 @@ try {
       else await extractForever(db, { limit, version });
       break;
     }
+    case 'classify': {
+      const limit = flag(args, '--limit') ? Number(flag(args, '--limit')) : null;
+      const version = flag(args, '--prompt');
+      const source = flag(args, '--source') ?? null;
+      const backfill = args.includes('--backfill');
+      const s = await classifyOnce(db, { backfill, source, limit, version });
+      const mean = s.classified ? Math.round(s.duration_ms / s.classified) : 0;
+      console.log(`${C.bold}classify ${s.version}${C.reset}: ${s.classified}/${s.signals} classified, ${s.tags} tags (${s.empty} empty), ${s.errors} errors, mean ${mean} ms, cost_usd ${s.cost_usd.toFixed(4)}`);
+      break;
+    }
     case 'tail':
       if (args.includes('--items')) await tailItems(db, args.includes('--all'));
       else await tailSignals(db, args.includes('--all'), flag(args, '--prompt') ?? (await loadPrompt()).version);
@@ -369,7 +380,7 @@ try {
       break;
     }
     default:
-      console.log('usage: fiber <migrate | seed | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | stream <start URL | stop ID | status> | treasury backfill [ID...] | eval <set | v2 | report> [--n N]>');
+      console.log('usage: fiber <migrate | seed | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | stream <start URL | stop ID | status> | treasury backfill [ID...] | eval <set | v2 | report> [--n N]>');
       process.exitCode = cmd ? 1 : 0;
   }
 } finally {

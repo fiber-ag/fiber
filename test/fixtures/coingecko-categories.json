@@ -1,0 +1,8 @@
+[
+  { "category_id": "solana-ecosystem", "name": "Solana Ecosystem" },
+  { "category_id": "solana-meme-coins", "name": "Solana Meme" },
+  { "category_id": "artificial-intelligence", "name": "Artificial Intelligence (AI)" },
+  { "category_id": "depin", "name": "DePIN" },
+  { "category_id": "real-world-assets-rwa", "name": "Real World Assets (RWA)" },
+  { "category_id": "decentralized-finance-defi", "name": "Decentralized Finance (DeFi)" }
+]
