@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Fiber system overview</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Geist', system-ui, sans-serif; background: #f5f5f5; color: #2d3142; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 3rem 1rem; }
+    .frame { max-width: 1200px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+    .eyebrow { font-family: 'Geist Mono', ui-monospace, monospace; font-size: 0.66rem; font-weight: 500; letter-spacing: 0.18em; text-transform: uppercase; color: #4f5d75; margin-bottom: 0.5rem; }
+    h1 { font-family: 'Instrument Serif', serif; font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2rem); font-weight: 400; letter-spacing: -0.02em; line-height: 1.15; margin-bottom: 1.5rem; }
+    svg { width: 100%; min-width: 960px; display: block; }
+    @media print { .diagram-container { overflow-x: visible; } svg { min-width: 0; } }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Architecture · Fiber</p>
+    <h1>Fiber at a glance</h1>
+    <div class="diagram-container">
+<svg viewBox="0 0 960 580" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="system-overview-title system-overview-desc">
+  <title id="system-overview-title">Fiber system overview</title>
+  <desc id="system-overview-desc">Three loops (poll, extract, moves) feed one Postgres database from feeds, a speech service, Claude and the CoinGecko API, and the web app reads it.</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+    <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+    <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+  </defs>
+  <rect width="100%" height="100%" fill="#f5f5f5"/>
+  <path d="M200,180 H232 Q240,180 240,188 V232 Q240,240 248,240 H280" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <path d="M200,324 H248 Q256,324 256,316 V272 Q256,264 264,264 H280" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <path d="M356,448 V280" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+  <rect x="364" y="356" width="77" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="402.5" y="365" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">NEWS, TREASURY</text>
+  <path d="M432,252 H496" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <rect x="447.5" y="232" width="33" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="464.0" y="241" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">ITEMS</text>
+  <path d="M828,88 V144" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+  <rect x="836" y="110" width="38" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="855.0" y="119" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">CLAIMS</text>
+  <path d="M744,172 H608 Q600,172 600,180 V224" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <rect x="658.5" y="152" width="43" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="680.0" y="161" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">SIGNALS</text>
+  <path d="M648,476 H820 Q828,476 828,468 V376" fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+  <rect x="685.0" y="456" width="38" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="704.0" y="465" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">PRICES</text>
+  <path d="M744,348 H608 Q600,348 600,340 V280" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <rect x="663.5" y="328" width="33" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="680.0" y="337" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">MOVES</text>
+  <path d="M548,224 V120" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <rect x="556" y="166" width="33" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="572.5" y="175" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">READS</text>
+  <rect x="32" y="152" width="168" height="56" rx="6" fill="#f5f5f5"/>
+  <rect x="32" y="152" width="168" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+  <rect x="40" y="158" width="28" height="12" rx="2" fill="none" stroke="#2d3142" stroke-opacity="0.4" stroke-width="0.8"/>
+  <text x="54.0" y="167" fill="#2d3142" fill-opacity="0.8" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">GPU</text>
+  <text x="116.0" y="186.0" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Speech service</text>
+  <text x="116.0" y="200.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">yt-dlp · whisper</text>
+  <rect x="32" y="296" width="168" height="56" rx="6" fill="#f5f5f5"/>
+  <rect x="32" y="296" width="168" height="56" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+  <rect x="40" y="302" width="28" height="12" rx="2" fill="none" stroke="#2d3142" stroke-opacity="0.4" stroke-width="0.8"/>
+  <text x="54.0" y="311" fill="#2d3142" fill-opacity="0.8" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">EXT</text>
+  <text x="116.0" y="330.0" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">RSS and Atom feeds</text>
+  <text x="116.0" y="344.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">news · central banks</text>
+  <rect x="280" y="224" width="152" height="56" rx="6" fill="#f5f5f5"/>
+  <rect x="280" y="224" width="152" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+  <rect x="288" y="230" width="30" height="12" rx="2" fill="none" stroke="#2d3142" stroke-opacity="0.4" stroke-width="0.8"/>
+  <text x="303.0" y="239" fill="#2d3142" fill-opacity="0.8" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">LOOP</text>
+  <text x="356.0" y="258.0" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">fiber poll</text>
+  <text x="356.0" y="272.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">every 60 s</text>
+  <rect x="280" y="448" width="368" height="56" rx="6" fill="#f5f5f5"/>
+  <rect x="280" y="448" width="368" height="56" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+  <rect x="288" y="454" width="28" height="12" rx="2" fill="none" stroke="#2d3142" stroke-opacity="0.4" stroke-width="0.8"/>
+  <text x="302.0" y="463" fill="#2d3142" fill-opacity="0.8" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">API</text>
+  <text x="464.0" y="482.0" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">CoinGecko API</text>
+  <text x="464.0" y="496.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">news · treasury · prices · pools</text>
+  <rect x="496" y="224" width="152" height="56" rx="6" fill="#f5f5f5"/>
+  <rect x="496" y="224" width="152" height="56" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+  <rect x="504" y="230" width="28" height="12" rx="2" fill="none" stroke="#bf4520" stroke-opacity="0.4" stroke-width="0.8"/>
+  <text x="518.0" y="239" fill="#bf4520" fill-opacity="0.8" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">DB</text>
+  <text x="572.0" y="258.0" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Postgres</text>
+  <text x="572.0" y="272.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">the only shared state</text>
+  <rect x="496" y="64" width="152" height="56" rx="6" fill="#f5f5f5"/>
+  <rect x="496" y="64" width="152" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+  <rect x="504" y="70" width="28" height="12" rx="2" fill="none" stroke="#2d3142" stroke-opacity="0.4" stroke-width="0.8"/>
+  <text x="518.0" y="79" fill="#2d3142" fill-opacity="0.8" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">WEB</text>
+  <text x="572.0" y="98.0" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Web app</text>
+  <text x="572.0" y="112.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Next.js · :3100</text>
+  <rect x="744" y="32" width="168" height="56" rx="6" fill="#f5f5f5"/>
+  <rect x="744" y="32" width="168" height="56" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+  <rect x="752" y="38" width="28" height="12" rx="2" fill="none" stroke="#2d3142" stroke-opacity="0.4" stroke-width="0.8"/>
+  <text x="766.0" y="47" fill="#2d3142" fill-opacity="0.8" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">API</text>
+  <text x="828.0" y="66.0" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Claude</text>
+  <text x="828.0" y="80.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Sonnet · Haiku</text>
+  <rect x="744" y="144" width="168" height="56" rx="6" fill="#f5f5f5"/>
+  <rect x="744" y="144" width="168" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+  <rect x="752" y="150" width="30" height="12" rx="2" fill="none" stroke="#2d3142" stroke-opacity="0.4" stroke-width="0.8"/>
+  <text x="767.0" y="159" fill="#2d3142" fill-opacity="0.8" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">LOOP</text>
+  <text x="828.0" y="178.0" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">fiber extract</text>
+  <text x="828.0" y="192.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">every 30 s</text>
+  <rect x="744" y="320" width="168" height="56" rx="6" fill="#f5f5f5"/>
+  <rect x="744" y="320" width="168" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+  <rect x="752" y="326" width="30" height="12" rx="2" fill="none" stroke="#2d3142" stroke-opacity="0.4" stroke-width="0.8"/>
+  <text x="767.0" y="335" fill="#2d3142" fill-opacity="0.8" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">LOOP</text>
+  <text x="828.0" y="354.0" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">fiber moves</text>
+  <text x="828.0" y="368.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">--watch · every 5 min</text>
+  <line x1="32" y1="540" x2="928" y2="540" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+  <text x="32" y="560" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">LEGEND</text>
+  <rect x="112" y="551" width="24" height="12" rx="3" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+  <text x="144" y="560" fill="#2d3142" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">shared store</text>
+  <rect x="243" y="551" width="24" height="12" rx="3" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+  <text x="275" y="560" fill="#2d3142" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">process</text>
+  <rect x="346" y="551" width="24" height="12" rx="3" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+  <text x="378" y="560" fill="#2d3142" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">external</text>
+  <line x1="455" y1="557" x2="479" y2="557" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+  <text x="487" y="560" fill="#2d3142" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">data written</text>
+  <line x1="586" y1="557" x2="610" y2="557" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+  <text x="618" y="560" fill="#2d3142" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">API response</text>
+</svg>
+    </div>
+  </div>
+</body>
+</html>

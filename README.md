@@ -6,6 +6,8 @@ On a live Fed broadcast, a speaker says something bearish on rates at 18:21. Fib
 
 Built for the CoinGecko Long Tail hackathon (Analytics, Data & Media track).
 
+[How Fiber works](docs/how-it-works.md) explains every part of the system in depth, from the schema to the price-move math.
+
 ## Setup
 
 You need Node 26, pnpm and Postgres 16+.

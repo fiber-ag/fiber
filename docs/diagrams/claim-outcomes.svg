@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 960 680" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="claim-outcomes-title claim-outcomes-desc" id="claim-outcomes-root">
+  <title id="claim-outcomes-title">Extraction outcomes for one item</title>
+  <desc id="claim-outcomes-desc">An item is skipped if dedup or the gate screens it out; otherwise Sonnet extracts claims, and each claim is stored as unverified, duplicate, or ok, and ok claims are classified.</desc>
+  <defs>
+      <style>@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;family=Noto+Sans+KR:wght@400;500;600&amp;family=Noto+Serif+KR:wght@400&amp;family=Noto+Sans+TC:wght@400;500;600&amp;family=Noto+Serif+TC:wght@400&amp;display=swap');
+      #claim-outcomes-root { font-family: 'Geist', system-ui, sans-serif; color: #2d3142; }
+      #claim-outcomes-root .diagram-container { width: 100%; overflow-x: auto; }
+      #claim-outcomes-root .diagram-container { overflow-x: visible; }</style>
+    <marker id="claim-outcomes-arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+    <marker id="claim-outcomes-arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+    <marker id="claim-outcomes-arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+  </defs>
+  <rect width="100%" height="100%" fill="#f5f5f5"/>
+  <path d="M392,64 V100" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#claim-outcomes-arrow)"/>
+  <path d="M488,140 H608" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#claim-outcomes-arrow)"/>
+  <rect x="536.5" y="120" width="23" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="548.0" y="129" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">YES</text>
+  <path d="M392,180 V216" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#claim-outcomes-arrow)"/>
+  <rect x="400" y="192" width="18" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="409.0" y="201" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">NO</text>
+  <path d="M392,272 V300" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#claim-outcomes-arrow)"/>
+  <path d="M488,340 H608" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#claim-outcomes-arrow)"/>
+  <rect x="539.0" y="320" width="18" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="548.0" y="329" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">NO</text>
+  <path d="M392,380 V416" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#claim-outcomes-arrow)"/>
+  <rect x="400" y="392" width="23" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="411.5" y="401" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">YES</text>
+  <path d="M488,456 H608" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#claim-outcomes-arrow)"/>
+  <rect x="536.5" y="436" width="23" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="548.0" y="445" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">YES</text>
+  <path d="M392,496 V544" fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#claim-outcomes-arrow)"/>
+  <rect x="400" y="514" width="18" height="12" rx="2" fill="#f5f5f5"/>
+  <text x="409.0" y="523" fill="#5a6580" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.06em">NO</text>
+  <rect x="296" y="24" width="192" height="40" rx="20.0" fill="#f5f5f5"/>
+  <rect x="296" y="24" width="192" height="40" rx="20.0" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+  <text x="392.0" y="48.0" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Item triaged in</text>
+  <polygon points="392,100 488,140 392,180 296,140" fill="#f5f5f5"/>
+  <polygon points="392,100 488,140 392,180 296,140" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+  <text x="392" y="140" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Screened out?</text>
+  <text x="392" y="154" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">dedup · gate</text>
+  <rect x="608" y="116" width="184" height="48" rx="24.0" fill="#f5f5f5"/>
+  <rect x="608" y="116" width="184" height="48" rx="24.0" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+  <text x="700.0" y="139.0" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Skipped</text>
+  <text x="700.0" y="153.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">story_of or gate row</text>
+  <rect x="304" y="216" width="176" height="56" rx="6" fill="#f5f5f5"/>
+  <rect x="304" y="216" width="176" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+  <rect x="312" y="222" width="28" height="12" rx="2" fill="none" stroke="#2d3142" stroke-opacity="0.4" stroke-width="0.8"/>
+  <text x="326.0" y="231" fill="#2d3142" fill-opacity="0.8" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">LLM</text>
+  <text x="392.0" y="250.0" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Extract claims</text>
+  <text x="392.0" y="264.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Sonnet · prompt v5</text>
+  <polygon points="392,300 488,340 392,380 296,340" fill="#f5f5f5"/>
+  <polygon points="392,300 488,340 392,380 296,340" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+  <text x="392" y="340" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Quote in source?</text>
+  <text x="392" y="354" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">isGrounded</text>
+  <rect x="608" y="316" width="184" height="48" rx="24.0" fill="#f5f5f5"/>
+  <rect x="608" y="316" width="184" height="48" rx="24.0" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+  <text x="700.0" y="339.0" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Unverified</text>
+  <text x="700.0" y="353.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">stored, hidden</text>
+  <polygon points="392,416 488,456 392,496 296,456" fill="#f5f5f5"/>
+  <polygon points="392,416 488,456 392,496 296,456" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+  <text x="392" y="456" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Restates known?</text>
+  <text x="392" y="470" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">last 7 days</text>
+  <rect x="608" y="432" width="184" height="48" rx="24.0" fill="#f5f5f5"/>
+  <rect x="608" y="432" width="184" height="48" rx="24.0" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+  <text x="700.0" y="455.0" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Duplicate</text>
+  <text x="700.0" y="469.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">stored, hidden</text>
+  <rect x="296" y="544" width="192" height="56" rx="6" fill="#f5f5f5"/>
+  <rect x="296" y="544" width="192" height="56" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+  <rect x="304" y="550" width="28" height="12" rx="2" fill="none" stroke="#2d3142" stroke-opacity="0.4" stroke-width="0.8"/>
+  <text x="318.0" y="559" fill="#2d3142" fill-opacity="0.8" font-size="7" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle" letter-spacing="0.08em">LLM</text>
+  <text x="392.0" y="578.0" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Store ok, classify</text>
+  <text x="392.0" y="592.0" fill="#4f5d75" font-size="9" font-family="'Geist Mono', ui-monospace, monospace" text-anchor="middle">Haiku · signal_markets</text>
+  <line x1="32" y1="640" x2="928" y2="640" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+  <text x="32" y="660" fill="#4f5d75" font-size="8" font-family="'Geist Mono', ui-monospace, monospace" letter-spacing="0.14em">LEGEND</text>
+  <rect x="112" y="651" width="24" height="12" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+  <text x="144" y="660" fill="#2d3142" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">start or end</text>
+  <rect x="243" y="651" width="24" height="12" rx="3" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+  <text x="275" y="660" fill="#2d3142" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">step</text>
+  <polygon points="341,650 351,657 341,664 331,657" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+  <text x="361" y="660" fill="#2d3142" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">decision</text>
+  <rect x="438" y="651" width="24" height="12" rx="3" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+  <text x="470" y="660" fill="#2d3142" font-size="9" font-family="'Geist Mono', ui-monospace, monospace">the grounding gate</text>
+</svg>
