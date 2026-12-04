@@ -1,26 +1,27 @@
 @import "tailwindcss";
 
 :root {
+  /* fiber.ag palette: void background, signal blue, ink with a blue cast. */
   color-scheme: dark;
-  --bg: #09090b;
-  --surface: #121214;
-  --sunk: #1c1c20;
-  --line: #27272b;
-  --ink: #f4f4f5;
-  --ink-soft: #a1a1aa;
-  --ink-faint: #8a8a94;
-  --accent: #7aaefc;
-  --accent-chip: #16202f;
-  --bull: #4ade80;
-  --bear: #f87171;
-  --live: #ef4444;
+  --bg: #02030a;
+  --surface: #070a17;
+  --sunk: #0e1326;
+  --line: #1a2142;
+  --ink: #e8edff;
+  --ink-soft: #a6b0d6;
+  --ink-faint: #6f7aa3;
+  --accent: #4d8dff;
+  --accent-chip: #0f1a3d;
+  --bull: #3ddc97;
+  --bear: #ff5a6e;
+  --live: #ff3d5a;
   --warn: #f5b84a;
-  --kind-announcement: #7aaefc;
+  --kind-announcement: #4d8dff;
   --kind-metric: #5cc4b4;
-  --kind-roadmap: #b39cf0;
+  --kind-roadmap: #a98cff;
   --kind-opinion: #dcaa62;
-  --kind-fact: #9aa6b6;
-  --flash: #1a2a42;
+  --kind-fact: #8f9bc4;
+  --flash: #12204a;
 }
 
 
@@ -33,7 +34,7 @@
   --ink: #18181b;
   --ink-soft: #52525b;
   --ink-faint: #71717a;
-  --accent: #2563eb;
+  --accent: #2f5bff;
   --accent-chip: #eaf1fe;
   --bull: #15803d;
   --bear: #b91c1c;
@@ -57,7 +58,7 @@
     --ink: #18181b;
     --ink-soft: #52525b;
     --ink-faint: #71717a;
-    --accent: #2563eb;
+    --accent: #2f5bff;
     --accent-chip: #eaf1fe;
     --bull: #15803d;
     --bear: #b91c1c;
@@ -86,7 +87,9 @@
   --color-bear: var(--bear);
   --color-live: var(--live);
   --color-warn: var(--warn);
-  --font-sans: var(--font-schibsted), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --font-display: var(--font-unbounded), var(--font-geist), sans-serif;
 }
 
 html {
