@@ -6,6 +6,7 @@ import { extractForever, extractOnce, type Summary } from './extract.ts';
 import { loadPrompt } from './prompt.ts';
 import { pct, score } from './score.ts';
 import { startStream, stopStream, streamStatus } from './speech.ts';
+import { evalCommand } from './eval.ts';
 import { backfillSpeakerLabels, nameSpeakers, sessionSpeakers } from './speakers.ts';
 
 const C: Record<string, string> = {
@@ -250,6 +251,37 @@ function report(s: Summary) {
   console.log(`${C.bold}extract ${s.version}${C.reset}: ${s.calls} calls, ${s.errors} errors, mean ${mean} ms`);
   console.log(`  signals: ${s.statuses.ok} ok, ${s.statuses.unverified} unverified, ${s.statuses.duplicate} duplicate`);
   console.log(`  usage: ${Object.entries(s.usage).map(([k, v]) => `${k} ${k === 'cost_usd' ? v.toFixed(4) : v}`).join(', ')}`);
+  console.log(`  screened: ${s.repeats} repeat stories skipped, gate ${s.gate.yes} yes / ${s.gate.no} no (${s.gate.errors} errors), gate cost_usd ${s.gate.cost_usd.toFixed(4)}`);
+}
+
+async function cost(db: Db, hours: number) {
+  const rows = (await db.query(
+    `select step, model, count(*)::int as calls, count(error)::int as errors,
+            coalesce(sum((usage->>'cost_usd')::float8), 0) as cost,
+            coalesce(sum((usage->>'input_tokens')::int + (usage->>'cache_read_input_tokens')::int + (usage->>'cache_creation_input_tokens')::int), 0)::int as input,
+            coalesce(sum((usage->>'output_tokens')::int), 0)::int as output
+     from llm_calls where created_at > now() - make_interval(hours => $1) group by 1, 2 order by 1, 2`,
+    [hours],
+  )).rows;
+  const [x] = (await db.query(
+    `with t as (select now() - make_interval(hours => $1) as since)
+     select (select count(*) from signals, t where status = 'ok' and created_at > since)::int as ok,
+            (select count(*) from signals, t where status = 'ok' and major and created_at > since)::int as major,
+            (select count(*) from llm_calls, t where step = 'gate' and created_at > since and output->>'extract' = 'true')::int as gate_yes,
+            (select count(*) from llm_calls, t where step = 'gate' and created_at > since and output->>'extract' = 'false')::int as gate_no,
+            (select count(*) from items, t where story_of is not null and ingested_at > since)::int as repeats,
+            (select count(*) from items, t where triage = 'in' and ingested_at > since)::int as triaged_in`,
+    [hours],
+  )).rows;
+  const total = rows.reduce((a, r) => a + r.cost, 0);
+  console.log(`${C.bold}llm cost, last ${hours} h${C.reset}`);
+  console.log('  step      model                 calls  errors       cost   input tok  output tok');
+  for (const r of rows) {
+    console.log(`  ${r.step.padEnd(9)} ${r.model.padEnd(21)} ${String(r.calls).padStart(5)}  ${String(r.errors).padStart(6)}  $${r.cost.toFixed(3).padStart(8)}  ${String(r.input).padStart(10)}  ${String(r.output).padStart(10)}`);
+  }
+  console.log(`  total     ${''.padEnd(21)} ${String(rows.reduce((a, r) => a + r.calls, 0)).padStart(5)}          $${total.toFixed(3).padStart(8)}`);
+  console.log(`  ${x.triaged_in} items triaged in, ${x.repeats} repeat stories skipped, gate ${x.gate_yes} yes / ${x.gate_no} no`);
+  console.log(`  ${x.ok} ok signals (${x.major} major), ${x.ok ? `$${(total / x.ok).toFixed(4)}` : '-'} per ok signal`);
 }
 
 function flag(args: string[], name: string): string | undefined {
@@ -292,8 +324,14 @@ try {
     case 'score':
       await scoreReport(db);
       break;
+    case 'eval':
+      await evalCommand(db, args);
+      break;
     case 'stats':
       await stats(db);
+      break;
+    case 'cost':
+      await cost(db, flag(args, '--hours') ? Number(flag(args, '--hours')) : 24);
       break;
     case 'speakers':
       await speakers(db, args);
@@ -307,7 +345,7 @@ try {
       break;
     }
     default:
-      console.log('usage: fiber <migrate | seed | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | speakers [SESSION] [--name] | speakers backfill | stream <start URL | stop ID | status>>');
+      console.log('usage: fiber <migrate | seed | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | stream <start URL | stop ID | status> | eval <set | v2 | report> [--n N]>');
       process.exitCode = cmd ? 1 : 0;
   }
 } finally {

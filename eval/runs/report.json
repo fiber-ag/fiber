@@ -1,0 +1,218 @@
+{
+ "spent": 1.2043843,
+ "rows": [
+  {
+   "name": "v2 reference",
+   "scope": "stored Sonnet v2 outputs, all eval items",
+   "score": {
+    "items": 102,
+    "calls": 102,
+    "errors": 0,
+    "cost": 2.4315231500000007,
+    "ms": 15659.803921568628,
+    "tokens": {
+     "input_tokens": 366,
+     "output_tokens": 92101,
+     "cache_read_input_tokens": 319151,
+     "cache_creation_input_tokens": 238171
+    },
+    "ok": 67,
+    "costPerOk": 0.036291390298507475,
+    "recall": {
+     "n": 58,
+     "of": 58
+    },
+    "major": {
+     "n": 2,
+     "of": 2
+    },
+    "precision": {
+     "n": 67,
+     "of": 67
+    },
+    "missed": [],
+    "droppedMajor": [],
+    "unmatched": []
+   },
+   "ships": null
+  },
+  {
+   "name": "v2 ref (floor subset)",
+   "scope": "stored outputs on the 30 rerun items",
+   "score": {
+    "items": 30,
+    "calls": 30,
+    "errors": 0,
+    "cost": 0.74797855,
+    "ms": 16489.8,
+    "tokens": {
+     "input_tokens": 116,
+     "output_tokens": 27994,
+     "cache_read_input_tokens": 97732,
+     "cache_creation_input_tokens": 72674
+    },
+    "ok": 16,
+    "costPerOk": 0.046748659375,
+    "recall": {
+     "n": 13,
+     "of": 13
+    },
+    "major": {
+     "n": 0,
+     "of": 0
+    },
+    "precision": {
+     "n": 16,
+     "of": 16
+    },
+    "missed": [],
+    "droppedMajor": [],
+    "unmatched": []
+   },
+   "ships": null
+  },
+  {
+   "name": "v2 rerun (noise floor)",
+   "scope": "Sonnet v2 replay of the stored input on 30 items, against the stored output",
+   "score": {
+    "items": 30,
+    "calls": 30,
+    "errors": 0,
+    "cost": 0.78402835,
+    "ms": 25049.366666666665,
+    "tokens": {
+     "input_tokens": 120,
+     "output_tokens": 34169,
+     "cache_creation_input_tokens": 54109,
+     "cache_read_input_tokens": 124792
+    },
+    "ok": 16,
+    "costPerOk": 0.049001771875,
+    "recall": {
+     "n": 13,
+     "of": 13
+    },
+    "major": {
+     "n": 0,
+     "of": 0
+    },
+    "precision": {
+     "n": 15,
+     "of": 16
+    },
+    "missed": [],
+    "droppedMajor": [],
+    "unmatched": [
+     {
+      "key": "d8dd7fdade731e41b330d91233beddc9d42a2d85ffe8dd1199bcf3ed38f28c3f",
+      "source_id": "coindesk",
+      "statement": "Jameson Lopp says Bitcoin's quantum fears are getting ahead of the evidence and cautions against buying into unproven claims about AI accelerating cryptographic breakthroughs.",
+      "quote": "Bitcoin's quantum fears are getting ahead of the evidence"
+     }
+    ]
+   },
+   "ships": null
+  },
+  {
+   "name": "v2 no thinking",
+   "scope": "Sonnet v2 replay with MAX_THINKING_TOKENS=0 on 30 items",
+   "score": {
+    "items": 30,
+    "calls": 30,
+    "errors": 2,
+    "cost": 0.4203559499999999,
+    "ms": 8749.42857142857,
+    "tokens": {
+     "input_tokens": 112,
+     "output_tokens": 10012,
+     "cache_creation_input_tokens": 57453,
+     "cache_read_input_tokens": 86514
+    },
+    "ok": 14,
+    "costPerOk": 0.030025424999999994,
+    "recall": {
+     "n": 11,
+     "of": 13
+    },
+    "major": {
+     "n": 0,
+     "of": 0
+    },
+    "precision": {
+     "n": 13,
+     "of": 14
+    },
+    "missed": [
+     {
+      "key": "ee53adbaa022cb629b983f02768ca260b18e1e25dfd4510c912e5c5dbec569e7",
+      "source_id": "fed-press",
+      "ref": [
+       "The Federal Reserve published minutes of its Board discount rate meetings held on October 19 and October 28, 2026."
+      ]
+     },
+     {
+      "key": "4a25c6e484514c0d942f7d4a14199cd0327652b64461c2b2f3841295e7865a5e",
+      "source_id": "sec-press",
+      "ref": [
+       "The SEC, in coordination with U.S. and global financial regulators, issued a joint investor bulletin as part of World Investor Week."
+      ]
+     }
+    ],
+    "droppedMajor": [],
+    "unmatched": [
+     {
+      "key": "dad0d65f32205f2c692a56c06fa408cb50b6715e343a84443cd8082ba4bb98d0",
+      "source_id": "decrypt",
+      "statement": "Coinbase is making quantum-resistant security its top priority following a U.S. intelligence warning.",
+      "quote": "Coinbase is making quantum-resistant security its top priority after a U.S. intelligence warning rattled crypto markets"
+     }
+    ]
+   },
+   "ships": false
+  },
+  {
+   "name": "dedup",
+   "scope": "cross-source title repeats skipped (Jaccard >= 0.6, shared entity, 48 h)",
+   "score": {
+    "items": 102,
+    "calls": 102,
+    "errors": 0,
+    "cost": 2.4315231500000007,
+    "ms": 15659.803921568628,
+    "tokens": {
+     "input_tokens": 366,
+     "output_tokens": 92101,
+     "cache_read_input_tokens": 319151,
+     "cache_creation_input_tokens": 238171
+    },
+    "ok": 67,
+    "costPerOk": 0.036291390298507475,
+    "recall": {
+     "n": 58,
+     "of": 58
+    },
+    "major": {
+     "n": 2,
+     "of": 2
+    },
+    "precision": {
+     "n": 67,
+     "of": 67
+    },
+    "missed": [],
+    "droppedMajor": [],
+    "unmatched": []
+   },
+   "ships": true
+  }
+ ],
+ "stream": [],
+ "projection": {
+  "before": 13.077662817963818,
+  "after": 13.077662817963818,
+  "after2": 13.077662817963818,
+  "gateCost": 0,
+  "pooledYes": 1,
+  "batchPerItem": null
+ }
+}
