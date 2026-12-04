@@ -197,9 +197,11 @@ export async function runCached<T>(
 // ---- variants that call a model
 
 // The stored input replayed through v2, with the CLI's default thinking ('v2') or without it ('v2-nothink').
-export async function runV2(items: Loaded[], thinking: boolean, run: RunClaude = runClaude): Promise<Run> {
+// 'v2-cli' is the same replay run by whatever `claude` binary is first on PATH (to compare CLI versions).
+export async function runV2(items: Loaded[], variant: 'v2' | 'v2-nothink' | 'v2-cli', run: RunClaude = runClaude): Promise<Run> {
   const prompt = await loadPrompt('v2');
-  return runCached(thinking ? 'v2' : 'v2-nothink', items.map((it) => ({ key: it.item_id, job: it })), async (it) => {
+  const thinking = variant !== 'v2-nothink';
+  return runCached(variant, items.map((it) => ({ key: it.item_id, job: it })), async (it) => {
     const { output, meta } = await run({ system: prompt.body, schema: buildSchema(it.candidates.map((c) => c.id)), user: it.input, thinking });
     const signals = (output as { signals?: Extracted[] } | null)?.signals ?? [];
     return { [it.item_id]: { calls: [callRec(meta)], signals: judgeAll(signals, it) } };
@@ -251,7 +253,9 @@ const named = (variant: string) => (THINKING ? variant : `${variant}-nothink`);
 export async function runBatch(items: Loaded[], run: RunClaude = runClaude): Promise<Run> {
   const prompt = await loadPrompt(BATCH_VERSION);
   return runCached(named('batch'), batches(items).map((b) => ({ key: b.map((it) => it.item_id), job: b })), async (b) => {
-    const known = [...new Set(b.flatMap((it) => it.known))];
+    // What was known before the batch: the known list of its earliest-extracted item. A union would include
+    // statements the later items' known lists learned from the earlier items of this very batch.
+    const known = [...b].sort((x, y) => Number(x.ref_call_id) - Number(y.ref_call_id))[0].known;
     const { output, meta } = await run({ system: prompt.body, schema: buildBatchSchema(b), user: batchMessage(b, known), thinking: THINKING });
     const routed = routeBatch(output, b);
     const error = meta.error ?? (output !== null && !Array.isArray((output as { items?: unknown }).items) ? 'no items array' : null);
@@ -533,6 +537,13 @@ export async function reportRows(items: Loaded[], ctx: Ctx): Promise<Row[]> {
     rows.push({ name: 'v2 ref (floor subset)', scope: `stored outputs on the ${rerun.length} rerun items`, score: score(rerun.map(refOutcome)), ships: null });
     rows.push({ name: 'v2 rerun (noise floor)', scope: `Sonnet v2 replay of the stored input on ${rerun.length} items, against the stored output`, score: score(rerun.map((it) => replay(it, v2))), ships: null });
   }
+  const cli = await readRun('v2-cli');
+  const other = items.filter((it) => cli[it.item_id]);
+  if (other.length) {
+    const s = score(other.map((it) => replay(it, cli)));
+    const models = [...new Set(other.flatMap((it) => cli[it.item_id].calls.map((c) => c.model)))].join(', ');
+    rows.push({ name: 'v2 other CLI', scope: `Sonnet v2 replay by another claude CLI (${models}) on ${other.length} items`, score: s, ships: passes(s) });
+  }
   const nothink = await readRun('v2-nothink');
   const cold = items.filter((it) => nothink[it.item_id]);
   if (cold.length) {
@@ -680,7 +691,7 @@ export async function evalCommand(db: Db, args: string[]) {
   const set = await readSet();
   const items = await loadItems(db, set.items);
   const take = <T>(xs: T[]) => xs.slice(0, n ?? xs.length);
-  if (variant === 'v2' || variant === 'v2-nothink') await runV2(take(items), variant === 'v2');
+  if (variant === 'v2' || variant === 'v2-nothink' || variant === 'v2-cli') await runV2(take(items), variant);
   else if (variant === 'gate') await runGate(take(items));
   else if (variant === 'gate-unreferenced') return gateUnreferenced(db, set, await readPolicy());
   else if (variant === 'batch') {

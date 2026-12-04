@@ -1,0 +1,1544 @@
+{
+ "d7135da4c7421cd835d6c31ddd64f068d05fe673b39a8ca799b7eeb29d5e21dc": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 38236,
+    "cost": 0.0164302875,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 2828,
+     "cache_creation_input_tokens": 5559,
+     "cache_read_input_tokens": 3123
+    },
+    "error": null,
+    "share": 0.25
+   }
+  ],
+  "signals": [
+   {
+    "statement": "Daniel E. Pinto has been appointed as an external member of the Bank of England's Financial Policy Committee.",
+    "quote": "Daniel E. Pinto has been appointed as an external member of the Financial Policy Committee.",
+    "entities": [
+     "o:bank-of-england"
+    ],
+    "major": false,
+    "status": "duplicate"
+   }
+  ]
+ },
+ "c015fed1fc92be23ce5112ff35b9cc89fa5f180df609ac1e3bb06abf9a176a28": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 38236,
+    "cost": 0.0164302875,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 2828,
+     "cache_creation_input_tokens": 5559,
+     "cache_read_input_tokens": 3123
+    },
+    "error": null,
+    "share": 0.25
+   }
+  ],
+  "signals": [
+   {
+    "statement": "The Bank of England's Monetary Policy Committee increased Bank Rate to 4% in November 2026.",
+    "quote": "Bank rate increased to 4%",
+    "entities": [
+     "o:bank-of-england"
+    ],
+    "major": false,
+    "status": "duplicate"
+   }
+  ]
+ },
+ "5fad9eed43dc52478ae8cff3eb5e2c591f2db9638cf1b528950f5c64738add6b": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 38236,
+    "cost": 0.0164302875,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 2828,
+     "cache_creation_input_tokens": 5559,
+     "cache_read_input_tokens": 3123
+    },
+    "error": null,
+    "share": 0.25
+   }
+  ],
+  "signals": [
+   {
+    "statement": "UK regulators propose to significantly reduce the number of financial services roles required to face enhanced checks under the Senior Manager and Certification Regime.",
+    "quote": "The number of financial services roles required to face enhanced checks from regulators will fall significantly under proposals that will support growth.",
+    "entities": [
+     "o:bank-of-england"
+    ],
+    "major": false,
+    "status": "duplicate"
+   }
+  ]
+ },
+ "407fb77ef373c1966c9eaf6f3a51292ecac33ef16b16b2ffba7176e578c02712": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 38236,
+    "cost": 0.0164302875,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 2828,
+     "cache_creation_input_tokens": 5559,
+     "cache_read_input_tokens": 3123
+    },
+    "error": null,
+    "share": 0.25
+   }
+  ],
+  "signals": [
+   {
+    "statement": "The Bank of England announced a delay to the November 2026 RTGS standards release.",
+    "quote": "Delay to the November 2026 RTGS standards release",
+    "entities": [
+     "o:bank-of-england"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "a19bbdcc46d3f80a3ef1428375617bfeb719c90b7b40406c651ef271bd1914fe": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 10051,
+    "cost": 0.018031400000000003,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 458,
+     "cache_creation_input_tokens": 2630,
+     "cache_read_input_tokens": 2223
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": []
+ },
+ "9a97580cb016bd66377e3941a1fee621c825beaa16f916522c89916c5acda614": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 9216,
+    "cost": 0.017657950000000002,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 413,
+     "cache_creation_input_tokens": 2665,
+     "cache_read_input_tokens": 2334
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": []
+ },
+ "c2f836051e32ffb57e15b3d3490314c7deda4068c3ec6df2621832c16c5ebe39": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 66376,
+    "cost": 0.02375736,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 5324,
+     "cache_creation_input_tokens": 9272,
+     "cache_read_input_tokens": 4426
+    },
+    "error": null,
+    "share": 0.2
+   }
+  ],
+  "signals": [
+   {
+    "statement": "BEA reports worldwide employment by U.S. multinational enterprises increased 0.9% to 44.2 million workers in 2024.",
+    "quote": "Worldwide employment by U.S. multinational enterprises increased 0.9 percent to 44.2 million workers in 2024 (preliminary) from 43.8 million workers in 2023 (revised), according to statistics released today by the U.S. Bureau of Economic Analysis",
+    "entities": [
+     "o:bea"
+    ],
+    "major": false,
+    "status": "duplicate"
+   }
+  ]
+ },
+ "93c89f0c3311c178cf70817343b798388a191115d4a12e9bfea4c40a7f4915e6": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 66376,
+    "cost": 0.02375736,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 5324,
+     "cache_creation_input_tokens": 9272,
+     "cache_read_input_tokens": 4426
+    },
+    "error": null,
+    "share": 0.2
+   }
+  ],
+  "signals": [
+   {
+    "statement": "BEA reports majority-owned U.S. affiliates of foreign multinational enterprises employed 8.57 million workers in 2024, a 0.2% increase from 8.56 million in 2023.",
+    "quote": "Majority-owned U.S. affiliates of foreign multinational enterprises employed 8.57 million workers in the United States in 2024, a 0.2 percent increase from 8.56 million workers in 2023, according to statistics on U.S. affiliate operations and finances released today by the U.S. Bureau of Economic Analysis",
+    "entities": [
+     "o:bea"
+    ],
+    "major": false,
+    "status": "duplicate"
+   }
+  ]
+ },
+ "82692a9e064369f7cf90858132b518ad16ed880ef2bdcc5c9c762049d65baea2": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 66376,
+    "cost": 0.02375736,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 5324,
+     "cache_creation_input_tokens": 9272,
+     "cache_read_input_tokens": 4426
+    },
+    "error": null,
+    "share": 0.2
+   }
+  ],
+  "signals": [
+   {
+    "statement": "BEA reports the US personal saving rate was 3.0% in May 2026.",
+    "quote": "the personal saving rate-personal saving as a percentage of DPI-was 3.0 percent",
+    "entities": [
+     "o:bea"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "98a196a7a19e9c7c0986762890933539b599fe439748eabae1ea555322301384": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 66376,
+    "cost": 0.02375736,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 5324,
+     "cache_creation_input_tokens": 9272,
+     "cache_read_input_tokens": 4426
+    },
+    "error": null,
+    "share": 0.2
+   }
+  ],
+  "signals": [
+   {
+    "statement": "BEA reports foreign direct investment expenditures to acquire, establish, or expand U.S. businesses totaled $232.2 billion in 2025, up $76.8 billion (49.5%) from 2024.",
+    "quote": "Expenditures by foreign direct investors to acquire, establish, or expand U.S. businesses totaled $232.2 billion in 2025, according to preliminary statistics released today by the U.S. Bureau of Economic Analysis. Expenditures increased $76.8 billion, or 49.5 percent, from 2024 levels.",
+    "entities": [
+     "o:bea"
+    ],
+    "major": false,
+    "status": "duplicate"
+   }
+  ]
+ },
+ "c412f0b51dd2d4f79cb3fd99b134740f9d293f339893f1e8e842c74e0fb1429e": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 66376,
+    "cost": 0.02375736,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 5324,
+     "cache_creation_input_tokens": 9272,
+     "cache_read_input_tokens": 4426
+    },
+    "error": null,
+    "share": 0.2
+   }
+  ],
+  "signals": [
+   {
+    "statement": "BEA reports the U.S. current-account deficit narrowed by $22.8 billion (9.2%) to $226.4 billion in Q3 2025.",
+    "quote": "The U.S. current-account deficit narrowed by $22.8 billion, or 9.2 percent, to $226.4 billion in the third quarter of 2025, according to statistics released today by BEA.",
+    "entities": [
+     "o:bea"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "6fd55a9a53c8f6f64f41bc38525dd00b1e369fcfdabd8b0591f0b330f6e769db": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 30530,
+    "cost": 0.026334875,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 2011,
+     "cache_creation_input_tokens": 5229,
+     "cache_read_input_tokens": 3460
+    },
+    "error": null,
+    "share": 0.5
+   }
+  ],
+  "signals": [
+   {
+    "statement": "CFTC is proposing new retail investor protections as it embraces prediction markets.",
+    "quote": "CFTC proposes new protections for retail investors as it embraces prediction markets",
+    "entities": [
+     "o:cftc"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "df759dbbe443a45d8cb65d980444dd6bf2ac86887e699e5d04a7a6931c9236e1": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 30530,
+    "cost": 0.026334875,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 2011,
+     "cache_creation_input_tokens": 5229,
+     "cache_read_input_tokens": 3460
+    },
+    "error": null,
+    "share": 0.5
+   }
+  ],
+  "signals": []
+ },
+ "d47f41d0bb46729a6a365c4ad78c094141aeec228daa16f2bae043a3662ca6d0": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 89261,
+    "cost": 0.0270482,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 6560,
+     "cache_creation_input_tokens": 9156,
+     "cache_read_input_tokens": 3180
+    },
+    "error": null,
+    "share": 0.2
+   }
+  ],
+  "signals": [
+   {
+    "statement": "Bitcoin fell to a 28-month low of $52K amid quantum and AI security fears.",
+    "quote": "Bitcoin falls to 28-month low of $52K on quantum, AI security fears",
+    "entities": [
+     "cg:bitcoin"
+    ],
+    "major": true,
+    "status": "ok"
+   }
+  ]
+ },
+ "04f598ecb86d903b811b661fa8762b1ae7775662ac0192162d3a71267d434438": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 89261,
+    "cost": 0.0270482,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 6560,
+     "cache_creation_input_tokens": 9156,
+     "cache_read_input_tokens": 3180
+    },
+    "error": null,
+    "share": 0.2
+   }
+  ],
+  "signals": [
+   {
+    "statement": "Ex-White House crypto adviser Patrick Witt says chances of advancing parts of the CLARITY Act are 'less likely than not' but not zero.",
+    "quote": "chances of shipping parts of the stalled crypto bill are \"less likely than not\" but not zero",
+    "entities": [
+     "o:white-house"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "52ab3ce636d5f6a3b8c96b736809f659471364ea1daff39798f91574f587504a": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 89261,
+    "cost": 0.0270482,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 6560,
+     "cache_creation_input_tokens": 9156,
+     "cache_read_input_tokens": 3180
+    },
+    "error": null,
+    "share": 0.2
+   }
+  ],
+  "signals": [
+   {
+    "statement": "Bitcoin fell to an intraday low of $59,165 as tech stocks opened lower.",
+    "quote": "Bitcoin fell to intraday low of $59,165 as tech stocks opened lower and traders reacted to developments at Nvidia.",
+    "entities": [
+     "cg:bitcoin"
+    ],
+    "major": false,
+    "status": "duplicate"
+   }
+  ]
+ },
+ "72c00e5091c7656e50f663f358d75e55e732c1264ba2f099bb60c00eae7903f1": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 89261,
+    "cost": 0.0270482,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 6560,
+     "cache_creation_input_tokens": 9156,
+     "cache_read_input_tokens": 3180
+    },
+    "error": null,
+    "share": 0.2
+   }
+  ],
+  "signals": [
+   {
+    "statement": "US spot Bitcoin ETF outflows hit $4.18 billion over 10 trading days, with Glassnode pointing to possible hedge fund exits.",
+    "quote": "US spot Bitcoin ETF outflows hit $4.18 billion over 10 trading days, with Glassnode pointing to possible hedge fund exits.",
+    "entities": [
+     "cg:bitcoin"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "e514586dca3fc0e249312eba797467525f4115058bd520ff571634efc570db03": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 89261,
+    "cost": 0.0270482,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 6560,
+     "cache_creation_input_tokens": 9156,
+     "cache_read_input_tokens": 3180
+    },
+    "error": null,
+    "share": 0.2
+   }
+  ],
+  "signals": [
+   {
+    "statement": "Coinbase declared 'Code Red' and is accelerating quantum security upgrades.",
+    "quote": "Coinbase declares 'Code Red' as quantum fears could reshape crypto investing",
+    "entities": [
+     "o:coinbase"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "bc9853ae3b3e822e972ecaff0059004550cc5b9bcdb01790a388ed37e4314c28": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 44389,
+    "cost": 0.023197816666666666,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 2920,
+     "cache_creation_input_tokens": 6093,
+     "cache_read_input_tokens": 3509
+    },
+    "error": null,
+    "share": 0.3333333333333333
+   }
+  ],
+  "signals": [
+   {
+    "statement": "Dunamu co-founder Kim Hyung-nyon resigned, citing excessive regulation and delays in the company's planned merger.",
+    "quote": "Dunamu's Kim Hyung-nyon cited excessive regulation and delays in the company's planned merger as reasons for submitting his resignation.",
+    "entities": [
+     "o:upbit"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "e406232b04fa91090be21c1b6ccb4f32075f5609efe0990bb17875623da18e13": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 44389,
+    "cost": 0.023197816666666666,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 2920,
+     "cache_creation_input_tokens": 6093,
+     "cache_read_input_tokens": 3509
+    },
+    "error": null,
+    "share": 0.3333333333333333
+   }
+  ],
+  "signals": [
+   {
+    "statement": "Donald Trump signed a law requiring data centers, including crypto mining sites, to cover their own grid costs.",
+    "quote": "Trump signs law making data centers pay their own grid costs",
+    "entities": [
+     "p:donald-trump"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "3e50e5d79866a5c5c2317651c69ebdea0f33ccb91cc4239dd854320d86273c2f": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 44389,
+    "cost": 0.023197816666666666,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 2920,
+     "cache_creation_input_tokens": 6093,
+     "cache_read_input_tokens": 3509
+    },
+    "error": null,
+    "share": 0.3333333333333333
+   }
+  ],
+  "signals": [
+   {
+    "statement": "At least 2,300 Satoshi-era Bitcoin worth $119 million moved in just over 24 hours.",
+    "quote": "At least 2,300 Satoshi-era Bitcoin worth $119 million have moved in just over 24 hours",
+    "entities": [
+     "cg:bitcoin"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "35148b2448eaac02b5ba46757fc8084d691adedf5c085c5b9d23c6a394412e05": {
+  "calls": [
+   {
+    "model": "sonnet",
+    "ms": null,
+    "cost": 0,
+    "usage": null,
+    "error": "claude killed by SIGKILL after 120000 ms",
+    "share": 0.2
+   }
+  ],
+  "signals": []
+ },
+ "a3b37a8fa10f5c1da7a0bbff30604fc61bd72838c110479f9db5115a968debea": {
+  "calls": [
+   {
+    "model": "sonnet",
+    "ms": null,
+    "cost": 0,
+    "usage": null,
+    "error": "claude killed by SIGKILL after 120000 ms",
+    "share": 0.2
+   }
+  ],
+  "signals": []
+ },
+ "c37ba94075eb73350bb91cf5da889bfed9a3f8064c704260e567f6dd0f5cd6dd": {
+  "calls": [
+   {
+    "model": "sonnet",
+    "ms": null,
+    "cost": 0,
+    "usage": null,
+    "error": "claude killed by SIGKILL after 120000 ms",
+    "share": 0.2
+   }
+  ],
+  "signals": []
+ },
+ "b0e8ca9938bcb98e843e87fdc5cda1ea2acfa2f6f7edd00b8d9900ea03dfc450": {
+  "calls": [
+   {
+    "model": "sonnet",
+    "ms": null,
+    "cost": 0,
+    "usage": null,
+    "error": "claude killed by SIGKILL after 120000 ms",
+    "share": 0.2
+   }
+  ],
+  "signals": []
+ },
+ "8a512d00b5a61d69819981c1e8404b26707acf34f7d6d52ce80a54fa06b3c448": {
+  "calls": [
+   {
+    "model": "sonnet",
+    "ms": null,
+    "cost": 0,
+    "usage": null,
+    "error": "claude killed by SIGKILL after 120000 ms",
+    "share": 0.2
+   }
+  ],
+  "signals": []
+ },
+ "251c08321e210f3e5087addc6acc01cdf25428992fb7bceb9aab69c3e5b937cf": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 108827,
+    "cost": 0.03529469000000001,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 8696,
+     "cache_creation_input_tokens": 11537,
+     "cache_read_input_tokens": 3419
+    },
+    "error": null,
+    "share": 0.2
+   }
+  ],
+  "signals": [
+   {
+    "statement": "Polygon extends its cross-border payments platform to Coinbase's Base, enabling businesses to send USDC on Base or deliver local currency to bank accounts.",
+    "quote": "Businesses paying sellers abroad can now send USDC on Base or deliver local currency to bank accounts through a single integration, as Polygon extends its payments platform to the Coinbase-incubated network",
+    "entities": [
+     "cg:polygon-ecosystem-token",
+     "cg:usd-coin",
+     "o:coinbase"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "31ae9d87a164f0f9439177e6ed64279e8e51274ebd3faf883d54d2175aaf0678": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 108827,
+    "cost": 0.03529469000000001,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 8696,
+     "cache_creation_input_tokens": 11537,
+     "cache_read_input_tokens": 3419
+    },
+    "error": null,
+    "share": 0.2
+   }
+  ],
+  "signals": [
+   {
+    "statement": "Bitcoin fell 15% overnight to new multi-year lows amid AI-powered cryptography warnings.",
+    "quote": "Bitcoin has fallen 15% overnight to new multi-year lows",
+    "entities": [
+     "cg:bitcoin"
+    ],
+    "major": false,
+    "status": "duplicate"
+   }
+  ]
+ },
+ "37bbf3cfc2f30220a763404e8436697f37754254d38d9426c9a2446935810ebd": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 108827,
+    "cost": 0.03529469000000001,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 8696,
+     "cache_creation_input_tokens": 11537,
+     "cache_read_input_tokens": 3419
+    },
+    "error": null,
+    "share": 0.2
+   }
+  ],
+  "signals": [
+   {
+    "statement": "Bitcoin crashed by more than 11% after tech giants and U.S. agencies urged a faster move to quantum-resistant encryption.",
+    "quote": "Bitcoin crashed by more than 11% on the day after tech giants and U.S. agencies urged a faster move to quantum-resistant encryption",
+    "entities": [
+     "cg:bitcoin"
+    ],
+    "major": false,
+    "status": "duplicate"
+   }
+  ]
+ },
+ "01ea143800a492fbcefc4e4a81e68e9a05c6328a1d0efa27b6864309000693a3": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 108827,
+    "cost": 0.03529469000000001,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 8696,
+     "cache_creation_input_tokens": 11537,
+     "cache_read_input_tokens": 3419
+    },
+    "error": null,
+    "share": 0.2
+   }
+  ],
+  "signals": [
+   {
+    "statement": "USD1 slid to $0.94.",
+    "quote": "the Trump-linked stablecoin's slide to $0.94",
+    "entities": [
+     "cg:usd1-wlfi",
+     "p:donald-trump"
+    ],
+    "major": false,
+    "status": "ok"
+   },
+   {
+    "statement": "OCC Comptroller Jonathan Gould told Congress the regulator would examine USD1's depeg.",
+    "quote": "Jonathan Gould said the regulator would examine the Trump-linked stablecoin's slide to $0.94",
+    "entities": [
+     "cg:usd1-wlfi",
+     "p:donald-trump"
+    ],
+    "major": false,
+    "status": "duplicate"
+   }
+  ]
+ },
+ "b241bfcec1c1cc2ec2a3dca4eeb15cc4298a3ce1536334f52c30bc43853b73b5": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 108827,
+    "cost": 0.03529469000000001,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 8696,
+     "cache_creation_input_tokens": 11537,
+     "cache_read_input_tokens": 3419
+    },
+    "error": null,
+    "share": 0.2
+   }
+  ],
+  "signals": [
+   {
+    "statement": "Bitcoin reclaimed $61K.",
+    "quote": "as It Reclaims $61K",
+    "entities": [
+     "cg:bitcoin"
+    ],
+    "major": false,
+    "status": "ok"
+   },
+   {
+    "statement": "More than half of Bitcoin's supply is held at a loss, a level that has historically marked past market bottoms.",
+    "quote": "More than half of Bitcoin's supply is held at a loss, a level that marked past bottoms",
+    "entities": [
+     "cg:bitcoin"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "5070fbb0b4ec611392977aabe6dde21e1e401e4c640ced8f29937359c502cffc": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 12136,
+    "cost": 0.007727283333333332,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 692,
+     "cache_creation_input_tokens": 2985,
+     "cache_read_input_tokens": 2457
+    },
+    "error": null,
+    "share": 0.3333333333333333
+   }
+  ],
+  "signals": []
+ },
+ "ced38aab47980a9fdb5dbcc88ae6cc0b648353a152620876a7f4b65e3b6c627c": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 12136,
+    "cost": 0.007727283333333332,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 692,
+     "cache_creation_input_tokens": 2985,
+     "cache_read_input_tokens": 2457
+    },
+    "error": null,
+    "share": 0.3333333333333333
+   }
+  ],
+  "signals": []
+ },
+ "58bc7856b7cca52e51e9544d4d9f5e731d2c0209e1e69ba7bad03e987ac8d356": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 12136,
+    "cost": 0.007727283333333332,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 692,
+     "cache_creation_input_tokens": 2985,
+     "cache_read_input_tokens": 2457
+    },
+    "error": null,
+    "share": 0.3333333333333333
+   }
+  ],
+  "signals": []
+ },
+ "087d2fac5c6abf47826de73ad24e8b374a796305e7044e79c9a2e31033f1e698": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 86744,
+    "cost": 0.043089616666666664,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 6099,
+     "cache_creation_input_tokens": 9269,
+     "cache_read_input_tokens": 3587
+    },
+    "error": null,
+    "share": 0.3333333333333333
+   }
+  ],
+  "signals": [
+   {
+    "statement": "Early Bitcoin mining rewards worth $47 million moved on Thursday.",
+    "quote": "Early Bitcoin mining rewards worth $47 million moved Thursday",
+    "entities": [
+     "cg:bitcoin"
+    ],
+    "major": false,
+    "status": "duplicate"
+   },
+   {
+    "statement": "Galaxy Research identified a common link among the moved Satoshi-era Bitcoin wallets unrelated to AI advances.",
+    "quote": "Galaxy Research identified a common link among the wallets that has nothing to do with advances in AI",
+    "entities": [
+     "cg:bitcoin"
+    ],
+    "major": false,
+    "status": "duplicate"
+   }
+  ]
+ },
+ "a7ba7c2c53552a41a0d975e1cb31d2c19bcfd2d56a82e20bc3c83b692012ad44": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 86744,
+    "cost": 0.043089616666666664,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 6099,
+     "cache_creation_input_tokens": 9269,
+     "cache_read_input_tokens": 3587
+    },
+    "error": null,
+    "share": 0.3333333333333333
+   }
+  ],
+  "signals": [
+   {
+    "statement": "Zcash (ZEC) rose 17% while Bitcoin fell to a multi-year low amid quantum-computing fears.",
+    "quote": "sent ZEC up 17% even as Bitcoin plunged to a multi-year low on the same quantum fears",
+    "entities": [
+     "cg:zcash",
+     "cg:bitcoin"
+    ],
+    "major": false,
+    "status": "ok"
+   },
+   {
+    "statement": "Zcash developers reached broad consensus to deploy the 'Bonsai' quantum-resistant signature scheme in December.",
+    "quote": "developers reached broad consensus to deploy in December",
+    "entities": [
+     "cg:zcash"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "dad0d65f32205f2c692a56c06fa408cb50b6715e343a84443cd8082ba4bb98d0": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 86744,
+    "cost": 0.043089616666666664,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 6099,
+     "cache_creation_input_tokens": 9269,
+     "cache_read_input_tokens": 3587
+    },
+    "error": null,
+    "share": 0.3333333333333333
+   }
+  ],
+  "signals": [
+   {
+    "statement": "Coinbase has made quantum-resistant security its top priority following a U.S. intelligence warning.",
+    "quote": "Coinbase is making quantum-resistant security its top priority after a U.S. intelligence warning rattled crypto markets",
+    "entities": [
+     "o:coinbase"
+    ],
+    "major": false,
+    "status": "ok"
+   },
+   {
+    "statement": "Brian Armstrong says Coinbase customer assets face no immediate threat from recent quantum-computing discoveries.",
+    "quote": "CEO Brian Armstrong saying customer assets face no immediate threat from recent discoveries",
+    "entities": [
+     "o:coinbase",
+     "p:brian-armstrong"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "657383e9620afc1b422f1d2187e991f6b3e38b01ca0c5b52eb2d7f65cbac8507": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 37411,
+    "cost": 0.016376650000000003,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 2837,
+     "cache_creation_input_tokens": 5508,
+     "cache_read_input_tokens": 3002
+    },
+    "error": null,
+    "share": 0.25
+   }
+  ],
+  "signals": [
+   {
+    "statement": "Agencies, including the Federal Reserve, announced dollar thresholds for the smaller loan exemption from appraisal requirements for higher-priced mortgage loans.",
+    "quote": "Agencies announce dollar thresholds for smaller loan exemption from appraisal requirements for higher-priced mortgage loans",
+    "entities": [
+     "o:federal-reserve"
+    ],
+    "major": false,
+    "status": "duplicate"
+   }
+  ]
+ },
+ "c0c4ef66e0d9307c0568eff5e9abce7818405bc16fc001685f0c5acfed4f12e6": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 37411,
+    "cost": 0.016376650000000003,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 2837,
+     "cache_creation_input_tokens": 5508,
+     "cache_read_input_tokens": 3002
+    },
+    "error": null,
+    "share": 0.25
+   }
+  ],
+  "signals": [
+   {
+    "statement": "The Federal Reserve published the minutes of the Federal Open Market Committee meeting held on October 27-28, 2026.",
+    "quote": "Minutes of the Federal Open Market Committee, October 27-28, 2026",
+    "entities": [
+     "o:federal-reserve"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "2993c3bddd49024d05647913b2ad8bc21e65d6f48a70b505640acf65befbd64e": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 37411,
+    "cost": 0.016376650000000003,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 2837,
+     "cache_creation_input_tokens": 5508,
+     "cache_read_input_tokens": 3002
+    },
+    "error": null,
+    "share": 0.25
+   }
+  ],
+  "signals": [
+   {
+    "statement": "The Federal Reserve Board announced the termination of an enforcement action with Allegiant United Holdings, LLC, Nano Financial Holdings, Inc., and Nano Banc.",
+    "quote": "Federal Reserve Board announces termination of enforcement action with Allegiant United Holdings, LLC, Nano Financial Holdings, Inc., and Nano Banc",
+    "entities": [
+     "o:federal-reserve"
+    ],
+    "major": false,
+    "status": "duplicate"
+   }
+  ]
+ },
+ "8fbb18afd13a46e5b4eb26323d8bf8c2d68a4fb1e36ad4818efd87315f813800": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 37411,
+    "cost": 0.016376650000000003,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 2837,
+     "cache_creation_input_tokens": 5508,
+     "cache_read_input_tokens": 3002
+    },
+    "error": null,
+    "share": 0.25
+   }
+  ],
+  "signals": [
+   {
+    "statement": "The Federal Reserve Board announced an enforcement action against American Express Company for failure to sufficiently detect and report suspicious activity related to money laundering.",
+    "quote": "Federal Reserve Board announces enforcement action against American Express Company to address, among other things, the firm's failure to sufficiently detect and report certain suspicious activity related to money laundering",
+    "entities": [
+     "o:federal-reserve"
+    ],
+    "major": false,
+    "status": "duplicate"
+   }
+  ]
+ },
+ "28d105bf74070304feba290f645741688c5f8c212ef4cddfb453b5232afeb9d1": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 12385,
+    "cost": 0.02094285,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 626,
+     "cache_creation_input_tokens": 2731,
+     "cache_read_input_tokens": 2212
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": []
+ },
+ "417d850b7ce157550c41ce69c14c64c3ef15ff88bd5a9dd98e7443f5f3ff6187": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 34344,
+    "cost": 0.012963360000000002,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 2822,
+     "cache_creation_input_tokens": 5414,
+     "cache_read_input_tokens": 2911
+    },
+    "error": null,
+    "share": 0.2
+   }
+  ],
+  "signals": [
+   {
+    "statement": "The SEC announced settled charges against three Morgan Stanley entities for security-based swap reporting violations.",
+    "quote": "The Securities and Exchange Commission today announced settled charges against registered security-based swap (SBS) dealers Morgan Stanley Capital Services LLC, Morgan Stanley & Co. International PLC, and Morgan Stanley Europe SE",
+    "entities": [
+     "o:sec"
+    ],
+    "major": false,
+    "status": "duplicate"
+   }
+  ]
+ },
+ "ef9bf2ff25dbd046fa4e0e093f6531b47338375331a6200bd93f68589450d21d": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 34344,
+    "cost": 0.012963360000000002,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 2822,
+     "cache_creation_input_tokens": 5414,
+     "cache_read_input_tokens": 2911
+    },
+    "error": null,
+    "share": 0.2
+   }
+  ],
+  "signals": [
+   {
+    "statement": "The SEC issued a proposal to rescind Rule 613 of Regulation NMS and restructure the governance and funding model of the Consolidated Audit Trail.",
+    "quote": "The Commission is proposing to rescind Rule 613 of Regulation NMS, which…",
+    "entities": [
+     "o:sec"
+    ],
+    "major": false,
+    "status": "duplicate"
+   }
+  ]
+ },
+ "956799c4df4ceb19afe7ac4eeff53055c2fc32566cfc6ced3328b7f3a942939d": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 34344,
+    "cost": 0.012963360000000002,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 2822,
+     "cache_creation_input_tokens": 5414,
+     "cache_read_input_tokens": 2911
+    },
+    "error": null,
+    "share": 0.2
+   }
+  ],
+  "signals": [
+   {
+    "statement": "The SEC charged Backward Hat Capital and its co-founders with a $560 million offering fraud and obtained a temporary restraining order and asset freeze.",
+    "quote": "The Securities and Exchange Commission today announced that it has obtained a temporary restraining order, asset freeze, expedited discovery, and other relief against Indianapolis-based Backward Hat Capital, its co-founders Phillip Williams and Devin…",
+    "entities": [
+     "o:sec"
+    ],
+    "major": false,
+    "status": "duplicate"
+   }
+  ]
+ },
+ "0a070562210eb71d768d2367786d2f6eebfe582ab2e54174b434c10ac28e40ab": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 34344,
+    "cost": 0.012963360000000002,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 2822,
+     "cache_creation_input_tokens": 5414,
+     "cache_read_input_tokens": 2911
+    },
+    "error": null,
+    "share": 0.2
+   }
+  ],
+  "signals": [
+   {
+    "statement": "The SEC charged eight Colorado-based entities for defrauding U.S. investors of more than $37 million through fake crypto asset trading platforms.",
+    "quote": "The Securities and Exchange Commission today charged eight Colorado-based entities, likely operated by individuals located overseas, for defrauding U.S. investors out of more than $37 million.",
+    "entities": [
+     "o:sec"
+    ],
+    "major": false,
+    "status": "duplicate"
+   }
+  ]
+ },
+ "a54130eed5696f1b6ec9b6630cdb1bfae8ae2c25260cc79e66a8d311060a6adb": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 34344,
+    "cost": 0.012963360000000002,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 2822,
+     "cache_creation_input_tokens": 5414,
+     "cache_read_input_tokens": 2911
+    },
+    "error": null,
+    "share": 0.2
+   }
+  ],
+  "signals": [
+   {
+    "statement": "The SEC announced its enforcement results for fiscal year 2026, which ended September 30.",
+    "quote": "The Securities and Exchange Commission today provided its enforcement results for the past fiscal year which ended September 30.",
+    "entities": [
+     "o:sec"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "2e61c8d88453009b3380be592b0b229b0b6a2e251fc46fc2c3f534563f436a5a": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 106435,
+    "cost": 0.03740810000000001,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 7279,
+     "cache_creation_input_tokens": 10118,
+     "cache_read_input_tokens": 3163
+    },
+    "error": null,
+    "share": 0.25
+   }
+  ],
+  "signals": [
+   {
+    "statement": "Michelle Bowman delivered a pre-recorded speech at the ASBA–BCBS–FSI High-Level Meeting for the Americas on Banking Supervision in Brasília, Brazil.",
+    "quote": "Speech At the ASBA–BCBS–FSI High-Level Meeting for the Americas on Banking Supervision, Brasília, Brazil (via pre-recorded video)",
+    "entities": [
+     "p:michelle-bowman"
+    ],
+    "major": false,
+    "status": "unverified"
+   }
+  ]
+ },
+ "91ef37faa926d13c27dba34264884a871f984182cdabea34f67a5d4358fb4aa9": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 106435,
+    "cost": 0.03740810000000001,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 7279,
+     "cache_creation_input_tokens": 10118,
+     "cache_read_input_tokens": 3163
+    },
+    "error": null,
+    "share": 0.25
+   }
+  ],
+  "signals": []
+ },
+ "7e8ebfec1b135b154a79de166df3fa7745b4da521824437d14d03164c9063f69": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 106435,
+    "cost": 0.03740810000000001,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 7279,
+     "cache_creation_input_tokens": 10118,
+     "cache_read_input_tokens": 3163
+    },
+    "error": null,
+    "share": 0.25
+   }
+  ],
+  "signals": []
+ },
+ "9c2e70ef035e5c9105ceefde718e0cbf739c42f3095788716af63f6a93ada4a8": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 106435,
+    "cost": 0.03740810000000001,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 7279,
+     "cache_creation_input_tokens": 10118,
+     "cache_read_input_tokens": 3163
+    },
+    "error": null,
+    "share": 0.25
+   }
+  ],
+  "signals": [
+   {
+    "statement": "Michelle Bowman delivered a speech on supervisory modernization following Silicon Valley Bank at the Bangkok Economic Festival in Bangkok, Thailand.",
+    "quote": "Supervisory Modernization After Silicon Valley Bank",
+    "entities": [
+     "p:michelle-bowman"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "008f467da501d240f76dd66182161971489681bf962e8dd45e440950266f390b": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 40974,
+    "cost": 0.025707483333333336,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 3290,
+     "cache_creation_input_tokens": 6601,
+     "cache_read_input_tokens": 3579
+    },
+    "error": null,
+    "share": 0.3333333333333333
+   }
+  ],
+  "signals": [
+   {
+    "statement": "Bitcoin fell 15% after an NSA post-quantum cryptography warning.",
+    "quote": "Bitcoin fell 15% after an NSA post-quantum cryptography warning",
+    "entities": [
+     "cg:bitcoin"
+    ],
+    "major": false,
+    "status": "duplicate"
+   },
+   {
+    "statement": "Michael Saylor and Changpeng Zhao say the NSA post-quantum cryptography warning is a call to prepare, not a breach of Bitcoin.",
+    "quote": "Saylor, CZ, the Winklevoss twins say it's a call to prepare, not a breach",
+    "entities": [
+     "p:michael-saylor",
+     "p:changpeng-zhao",
+     "cg:bitcoin"
+    ],
+    "major": false,
+    "status": "duplicate"
+   }
+  ]
+ },
+ "a3844d9d62c67ec72701f8346a32edd2b72c335fc5bb2e26eb63ef15a1620435": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 40974,
+    "cost": 0.025707483333333336,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 3290,
+     "cache_creation_input_tokens": 6601,
+     "cache_read_input_tokens": 3579
+    },
+    "error": null,
+    "share": 0.3333333333333333
+   }
+  ],
+  "signals": [
+   {
+    "statement": "Mark Cuban says Bitcoin and most of crypto have lost their way and calls smart contracts a bust.",
+    "quote": "Mark Cuban says 'BTC and most of crypto have lost their way,' calls smart contracts a bust",
+    "entities": [
+     "cg:bitcoin"
+    ],
+    "major": false,
+    "status": "duplicate"
+   }
+  ]
+ },
+ "6cc2868dee315596949e3fe3bc830b4ec7f962d244ba791cb016ae10f61f78c7": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 40974,
+    "cost": 0.025707483333333336,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 3290,
+     "cache_creation_input_tokens": 6601,
+     "cache_read_input_tokens": 3579
+    },
+    "error": null,
+    "share": 0.3333333333333333
+   }
+  ],
+  "signals": [
+   {
+    "statement": "JPMorgan sees bitcoin short covering after 'extreme' bearish positioning.",
+    "quote": "JPMorgan sees bitcoin short covering after 'extreme' bearish positioning",
+    "entities": [
+     "o:jpmorgan",
+     "cg:bitcoin"
+    ],
+    "major": false,
+    "status": "duplicate"
+   }
+  ]
+ },
+ "8fff0efa89b971026b3d2e744b5b863f43c22523ba8096af383a8710c89e9d5c": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 73901,
+    "cost": 0.01931231,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 5072,
+     "cache_creation_input_tokens": 4565,
+     "cache_read_input_tokens": 6316
+    },
+    "error": null,
+    "share": 0.2
+   }
+  ],
+  "signals": [
+   {
+    "statement": "Trump Media borrowed $450 million from Coinbase and Blockchain.com to pay off $883.5 million in debt, per a filing.",
+    "quote": "Trump Media borrowed $450 million from Coinbase and Blockchain.com to pay off $883.5 million in debt: filing",
+    "entities": [
+     "o:trump-media",
+     "o:coinbase"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "edbb47241779c07c41206a7339749f5f5331499145262f4f627527a6b990994a": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 73901,
+    "cost": 0.01931231,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 5072,
+     "cache_creation_input_tokens": 4565,
+     "cache_read_input_tokens": 6316
+    },
+    "error": null,
+    "share": 0.2
+   }
+  ],
+  "signals": []
+ },
+ "b17d8d0e9dfdff305051a648dd2aca435e925a1552d0c28a1bdcb34a41c26f98": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 73901,
+    "cost": 0.01931231,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 5072,
+     "cache_creation_input_tokens": 4565,
+     "cache_read_input_tokens": 6316
+    },
+    "error": null,
+    "share": 0.2
+   }
+  ],
+  "signals": [
+   {
+    "statement": "CryptoQuant says Bitcoin price could fall toward $50,000 if demand stays weak, with $53,000 as the main support level.",
+    "quote": "The price of bitcoin could fall toward $50,000 if demand stays weak, CryptoQuant said, pointing to $53,000 as the main level of support.",
+    "entities": [
+     "cg:bitcoin"
+    ],
+    "major": false,
+    "status": "duplicate"
+   }
+  ]
+ },
+ "b2492b11d4fc8b7b2030e44703f075dcd4744272f3421538dcfb2fc093f428ee": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 73901,
+    "cost": 0.01931231,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 5072,
+     "cache_creation_input_tokens": 4565,
+     "cache_read_input_tokens": 6316
+    },
+    "error": null,
+    "share": 0.2
+   }
+  ],
+  "signals": [
+   {
+    "statement": "OKXICE, the JV between OKX and Intercontinental Exchange, opened round-the-clock trading of tokenized U.S. stocks to eligible U.S. investors on Nov 23.",
+    "quote": "OKXICE, the JV between OKX and Intercontinental Exchange, opened round-the-clock trading of tokenized U.S. stocks to eligible U.S. investors on Nov 23",
+    "entities": [
+     "o:okx"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "969878798e9d5a8833a736bfb10eb2774e007768dffe44dcd630234b524f7aef": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 73901,
+    "cost": 0.01931231,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 5072,
+     "cache_creation_input_tokens": 4565,
+     "cache_read_input_tokens": 6316
+    },
+    "error": null,
+    "share": 0.2
+   }
+  ],
+  "signals": [
+   {
+    "statement": "SEC Chair Paul Atkins says the SEC is preparing to advance broader rulemaking for tokenized securities in coming months.",
+    "quote": "SEC Chair Paul Atkins has signalled that his agency is preparing to advance broader rulemaking for tokenized securities.",
+    "entities": [
+     "o:sec",
+     "p:paul-atkins"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ }
+}

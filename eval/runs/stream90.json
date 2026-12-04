@@ -1,0 +1,264 @@
+{
+ "a06a0c50-2191-4676-9b4c-177b64d2b92d:270": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 19165,
+    "cost": 0.021926800000000003,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 895,
+     "cache_creation_input_tokens": 1706,
+     "cache_read_input_tokens": 3891
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": []
+ },
+ "4c134093-5028-4aed-909c-96ec835eab74:0": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 23123,
+    "cost": 0.0290791,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 1295,
+     "cache_creation_input_tokens": 2006,
+     "cache_read_input_tokens": 3912
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [
+   {
+    "statement": "Donald Trump and his envoys have renewed efforts to end the Ukraine conflict, with Trump making more optimistic public comments about peace.",
+    "quote": "more optimistic public comments from President Donald Trump and his envoys who've renewed efforts to end the peace. conflict",
+    "entities": [
+     "p:donald-trump"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "4c134093-5028-4aed-909c-96ec835eab74:390": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 20033,
+    "cost": 0.0267459,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 1170,
+     "cache_creation_input_tokens": 1866,
+     "cache_read_input_tokens": 3948
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [
+   {
+    "statement": "Moritz Kramer (LBBW) says nothing in the jobs report would prevent the Fed from hiking interest rates this month, calling it a 'slam dunk'.",
+    "quote": "there's nothing in the report I would presume that we see today that would keep the Fed from hiking interest rate at least this month",
+    "entities": [
+     "o:federal-reserve"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "4c134093-5028-4aed-909c-96ec835eab74:300": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 41762,
+    "cost": 0.06087895,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 2676,
+     "cache_creation_input_tokens": 5027,
+     "cache_read_input_tokens": 2569
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [
+   {
+    "statement": "Bitcoin dropped below $51,000 intraday and is trading around $52,000, down sharply on the day.",
+    "quote": "went below $51,000, heading towards the $52,000 mark now, but still down sharply on the day",
+    "entities": [
+     "cg:bitcoin"
+    ],
+    "major": true,
+    "status": "ok"
+   },
+   {
+    "statement": "Traders are pricing in rate hikes from the Federal Reserve, the ECB, and the Bank of England.",
+    "quote": "traders pricing in rate hikes from the Federal Reserve, the ECB and the Bank of England",
+    "entities": [
+     "o:federal-reserve",
+     "o:ecb",
+     "o:bank-of-england"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "4c134093-5028-4aed-909c-96ec835eab74:480": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 36854,
+    "cost": 0.05182265,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 2509,
+     "cache_creation_input_tokens": 3191,
+     "cache_read_input_tokens": 3988
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [
+   {
+    "statement": "Moritz Kramer says one or two FOMC members may vote for a 50 basis point hike at the current meeting.",
+    "quote": "one or two might actually go for 50 basis points when the vote comes in",
+    "entities": [
+     "o:federal-reserve"
+    ],
+    "major": false,
+    "status": "ok"
+   },
+   {
+    "statement": "Moritz Kramer says there may be room for the Fed's first interest rate cut in the last quarter of next year.",
+    "quote": "by the end of next year as inflation comes down due to base effects mostly that there might be even room for the first cut in interest rates in the last quarter",
+    "entities": [
+     "o:federal-reserve"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "4c134093-5028-4aed-909c-96ec835eab74:570": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 21727,
+    "cost": 0.0303702,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 1373,
+     "cache_creation_input_tokens": 2026,
+     "cache_read_input_tokens": 3929
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [
+   {
+    "statement": "Yanis Dornaris told Bloomberg there is too much uncertainty to say anything about the ECB's outlook for 2027.",
+    "quote": "there's too much uncertainty to say anything about their outlook for 2027",
+    "entities": [
+     "o:ecb"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "4c134093-5028-4aed-909c-96ec835eab74:750": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 36300,
+    "cost": 0.048572250000000004,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 2331,
+     "cache_creation_input_tokens": 3051,
+     "cache_read_input_tokens": 3920
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [
+   {
+    "statement": "Moritz Kramer says ECB's TPI is unlikely to be activated for France anytime soon, as it was designed for countries under speculative attack.",
+    "quote": "I wouldn't expect that TPI would be activated anytime soon for France because TPI has in the end been developed for countries that get under a speculative attack.",
+    "entities": [
+     "o:ecb"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "4c134093-5028-4aed-909c-96ec835eab74:660": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 92287,
+    "cost": 0.13861469999999998,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 6908,
+     "cache_creation_input_tokens": 8876,
+     "cache_read_input_tokens": 2429
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [
+   {
+    "statement": "Moritz Kramer (LBBW) expects the ECB to deliver another rate hike in Q1 2027.",
+    "quote": "we would expect another rate hike probably in the first quarter",
+    "entities": [
+     "o:ecb"
+    ],
+    "major": false,
+    "status": "ok"
+   },
+   {
+    "statement": "Moritz Kramer (LBBW) sees a possibility of an ECB rate cut towards end-2027 as inflation falls.",
+    "quote": "we would also see the possibility of a rate cut towards the end of the year as inflation is coming down",
+    "entities": [
+     "o:ecb"
+    ],
+    "major": false,
+    "status": "ok"
+   },
+   {
+    "statement": "Christine Lagarde is departing as ECB president amid a current leadership transition.",
+    "quote": "the change at the top that we're seeing now with with the course coming in and Lagarde going out",
+    "entities": [
+     "p:christine-lagarde",
+     "o:ecb"
+    ],
+    "major": false,
+    "status": "ok"
+   },
+   {
+    "statement": "Moritz Kramer (LBBW) says returning inflation to the 2% target has remained elusive for the Fed for over five years.",
+    "quote": "this is something that has remained elusive for the Fed for over five years now",
+    "entities": [
+     "o:federal-reserve"
+    ],
+    "major": false,
+    "status": "unverified"
+   }
+  ]
+ }
+}

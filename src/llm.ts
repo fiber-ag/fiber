@@ -2,7 +2,8 @@ import { spawn } from 'node:child_process';
 
 export const MODEL = 'sonnet';
 export type Model = 'sonnet' | 'haiku';
-const TIMEOUT_MS = 120_000;
+// A batch of five items with thinking can take over two minutes.
+const TIMEOUT_MS = 240_000;
 
 // thinking: false runs the model without extended thinking (MAX_THINKING_TOKENS=0); left out, the CLI default applies.
 export type ClaudeRequest = { system: string; schema: object; user: string; model?: Model; thinking?: boolean };

@@ -1,0 +1,190 @@
+{
+ "a06a0c50-2191-4676-9b4c-177b64d2b92d:180": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 12767,
+    "cost": 0.017132,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 557,
+     "cache_creation_input_tokens": 1674,
+     "cache_read_input_tokens": 4195
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": []
+ },
+ "4c134093-5028-4aed-909c-96ec835eab74:0": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 32092,
+    "cost": 0.037433799999999996,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 1657,
+     "cache_creation_input_tokens": 2706,
+     "cache_read_input_tokens": 4131
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": []
+ },
+ "4c134093-5028-4aed-909c-96ec835eab74:204": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 47123,
+    "cost": 0.06412095,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 3045,
+     "cache_creation_input_tokens": 4175,
+     "cache_read_input_tokens": 4479
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [
+   {
+    "statement": "Bitcoin fell below $51,000 and was trading near $52,000, still down sharply on the day.",
+    "quote": "Off the lows, though, when it went below $51,000, heading towards the $52,000 mark now, but still down sharply on the day",
+    "entities": [
+     "cg:bitcoin"
+    ],
+    "major": false,
+    "status": "ok"
+   },
+   {
+    "statement": "Traders are pricing in rate hikes from the Federal Reserve, the ECB and the Bank of England.",
+    "quote": "traders pricing in rate hikes from the Federal Reserve, the ECB and the Bank of England",
+    "entities": [
+     "o:federal-reserve",
+     "o:ecb",
+     "o:bank-of-england"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "4c134093-5028-4aed-909c-96ec835eab74:387": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 83412,
+    "cost": 0.11299355,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 5694,
+     "cache_creation_input_tokens": 6653,
+     "cache_read_input_tokens": 4306
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [
+   {
+    "statement": "LBBW's Moritz Kramer says nothing in today's jobs report would keep the Fed from hiking interest rates at least this month.",
+    "quote": "there's nothing in the report I would presume that we see today that would keep the Fed from hiking interest rate at least this month",
+    "entities": [
+     "o:federal-reserve"
+    ],
+    "major": false,
+    "status": "ok"
+   },
+   {
+    "statement": "LBBW's Moritz Kramer expects one or two FOMC members to vote for 50 basis points at the current FOMC meeting.",
+    "quote": "I would expect that at bed. this FOMC meeting, one or two might actually go for 50 basis points when the vote comes in",
+    "entities": [
+     "o:federal-reserve"
+    ],
+    "major": false,
+    "status": "ok"
+   },
+   {
+    "statement": "LBBW's Moritz Kramer says the Fed may have room for its first interest rate cut in the last quarter of next year.",
+    "quote": "there might be even room for the first cut in interest rates in the last quarter",
+    "entities": [
+     "o:federal-reserve",
+     "o:ecb"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "4c134093-5028-4aed-909c-96ec835eab74:750": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 34413,
+    "cost": 0.0433689,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 1994,
+     "cache_creation_input_tokens": 2912,
+     "cache_read_input_tokens": 4203
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [
+   {
+    "statement": "Moritz Kramer (LBBW) says ECB's Transmission Protection Instrument is unlikely to be activated for France anytime soon.",
+    "quote": "I wouldn't expect that TPI would be activated anytime soon for France",
+    "entities": [
+     "o:ecb"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ },
+ "4c134093-5028-4aed-909c-96ec835eab74:569": {
+  "calls": [
+   {
+    "model": "claude-sonnet-4-6",
+    "ms": 93704,
+    "cost": 0.12036704999999999,
+    "usage": {
+     "input_tokens": 4,
+     "output_tokens": 6127,
+     "cache_creation_input_tokens": 6901,
+     "cache_read_input_tokens": 4291
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [
+   {
+    "statement": "Moritz Kramer of LBBW expects the ECB to deliver another rate hike probably in the first quarter.",
+    "quote": "we would expect another rate hike probably in the first quarter",
+    "entities": [
+     "o:ecb"
+    ],
+    "major": false,
+    "status": "ok"
+   },
+   {
+    "statement": "Moritz Kramer says Christine Lagarde is going out at the top of the ECB with a new person coming in.",
+    "quote": "the change at the top that we're seeing now with with the course coming in and Lagarde going out",
+    "entities": [
+     "p:christine-lagarde",
+     "o:ecb"
+    ],
+    "major": false,
+    "status": "ok"
+   }
+  ]
+ }
+}

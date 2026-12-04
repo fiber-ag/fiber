@@ -1,0 +1,222 @@
+{
+ "94b2e9c621ee6539c7096698a54513507adcb3505c9d3b52971205579e15e804": {
+  "calls": [
+   {
+    "model": "claude-haiku-4-5-20251001",
+    "ms": 5141,
+    "cost": 0.005129,
+    "usage": {
+     "input_tokens": 2717,
+     "output_tokens": 356,
+     "cache_creation_input_tokens": 0,
+     "cache_read_input_tokens": 0
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [],
+  "extract": false,
+  "reason": "Interview teaser with no actual claims or statements; promotional content only"
+ },
+ "f7c32220bf2a469de597b0960cf9ad09359f8415213d82740010dc23ae830112": {
+  "calls": [
+   {
+    "model": "claude-haiku-4-5-20251001",
+    "ms": 6826,
+    "cost": 0.008956,
+    "usage": {
+     "input_tokens": 5929,
+     "output_tokens": 487,
+     "cache_creation_input_tokens": 0,
+     "cache_read_input_tokens": 0
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [],
+  "extract": true,
+  "reason": "Solar trade protection policy claim; $2.5B plant at risk despite protections"
+ },
+ "7535ee343d719be3036a849836474fa6610e8a533aabdeb4d7a43a46ce40576e": {
+  "calls": [
+   {
+    "model": "claude-haiku-4-5-20251001",
+    "ms": 7545,
+    "cost": 0.007828000000000002,
+    "usage": {
+     "input_tokens": 4448,
+     "output_tokens": 557,
+     "cache_creation_input_tokens": 0,
+     "cache_read_input_tokens": 0
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [],
+  "extract": true,
+  "reason": "Official call with Japan FM about FX developments amid yen decline"
+ },
+ "740d534264c302c8662f4cefece9a0406baa8112b92f431cab206c838e0a207f": {
+  "calls": [
+   {
+    "model": "claude-haiku-4-5-20251001",
+    "ms": 4404,
+    "cost": 0.004604,
+    "usage": {
+     "input_tokens": 2618,
+     "output_tokens": 279,
+     "cache_creation_input_tokens": 0,
+     "cache_read_input_tokens": 0
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [],
+  "extract": true,
+  "reason": "$31B tariff refund lawsuit; specific legal action with dated market impact"
+ },
+ "c5801a5351b9de6990cd9890e3708ffc8e44cc471b33d9d2aa03e4b890e23f94": {
+  "calls": [
+   {
+    "model": "claude-haiku-4-5-20251001",
+    "ms": 2538,
+    "cost": 0.003657,
+    "usage": {
+     "input_tokens": 2446,
+     "output_tokens": 127,
+     "cache_creation_input_tokens": 0,
+     "cache_read_input_tokens": 0
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [],
+  "extract": true,
+  "reason": "Bitcoin price move with specific trigger (encryption risk warnings)"
+ },
+ "380ce25469176cd84a4d7a90cbf0e2e1cc0bb49fc8e1e54be687249335829b91": {
+  "calls": [
+   {
+    "model": "claude-haiku-4-5-20251001",
+    "ms": 7080,
+    "cost": 0.009455,
+    "usage": {
+     "input_tokens": 6209,
+     "output_tokens": 528,
+     "cache_creation_input_tokens": 0,
+     "cache_read_input_tokens": 0
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [],
+  "extract": true,
+  "reason": "Trump administration excludes IMF/World Bank heads from G20; policy shift"
+ },
+ "6dcfefef10333ba0f5663e7ee3becbe5a8d2eeddb4e99eff06b05aa03b720115": {
+  "calls": [
+   {
+    "model": "claude-haiku-4-5-20251001",
+    "ms": 4305,
+    "cost": 0.005854000000000001,
+    "usage": {
+     "input_tokens": 3959,
+     "output_tokens": 267,
+     "cache_creation_input_tokens": 0,
+     "cache_read_input_tokens": 0
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [],
+  "extract": false,
+  "reason": "Headline teaser advertising content without disclosing any specific signal."
+ },
+ "f891ecc082348097dfb17947c283bdc0d68ea00c60241179d674e62842e20819": {
+  "calls": [
+   {
+    "model": "claude-haiku-4-5-20251001",
+    "ms": 6156,
+    "cost": 0.006761,
+    "usage": {
+     "input_tokens": 4209,
+     "output_tokens": 397,
+     "cache_creation_input_tokens": 0,
+     "cache_read_input_tokens": 0
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [],
+  "extract": false,
+  "reason": "Vague headline; body lacks specific threat details or quantifiable impact"
+ },
+ "edbe696dc2a1a3884627de8ed1b09427a12fb37cc7c837a55038192f9740a3db": {
+  "calls": [
+   {
+    "model": "claude-haiku-4-5-20251001",
+    "ms": 4180,
+    "cost": 0.004510999999999999,
+    "usage": {
+     "input_tokens": 2574,
+     "output_tokens": 273,
+     "cache_creation_input_tokens": 0,
+     "cache_read_input_tokens": 0
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [],
+  "extract": true,
+  "reason": "Bitcoin price decline reported with attributed reason (AI security concerns)"
+ },
+ "7393333959a6871d0ec9e716bea56b246aede08e3a345f6dc11e7553f9a10ee8": {
+  "calls": [
+   {
+    "model": "claude-haiku-4-5-20251001",
+    "ms": 4557,
+    "cost": 0.0047680000000000005,
+    "usage": {
+     "input_tokens": 2648,
+     "output_tokens": 301,
+     "cache_creation_input_tokens": 0,
+     "cache_read_input_tokens": 0
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [],
+  "extract": true,
+  "reason": "Nomura forecast: BOJ steady rate increases needed for yen reversal"
+ },
+ "2b394cb9e58d8ee3d66b0d5a27be12a56c4ff513af3176b4e221fcc021dfdb4d": {
+  "calls": [
+   {
+    "model": "claude-haiku-4-5-20251001",
+    "ms": 3972,
+    "cost": 0.004361,
+    "usage": {
+     "input_tokens": 2537,
+     "output_tokens": 252,
+     "cache_creation_input_tokens": 0,
+     "cache_read_input_tokens": 0
+    },
+    "error": null,
+    "share": 1
+   }
+  ],
+  "signals": [],
+  "extract": false,
+  "reason": "Opinion teaser lacking specific SEC decision, timeline, or market impact claim"
+ }
+}
