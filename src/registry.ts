@@ -70,15 +70,67 @@ export function assetEntity(coin: Coin): Entity {
   };
 }
 
-async function fetchTopCoins(): Promise<Coin[]> {
+export type TreasuryHolder = { id: string; symbol: string | null; name: string; country: string | null };
+
+// Company names that are ordinary words, generic phrases, or another entity's name.
+const SKIP_HOLDER_ALIASES = new Set([
+  'block', 'bullish', 'treasury', 'moon', 'murano', 'fold', 'tron', 'silvia', 'bitcoin treasury',
+  'digital commodities', 'value creation', 'quantum solutions', 'net', 'nakamoto', 'sos',
+]);
+
+const HOLDER_EXTRA_ALIASES: Record<string, string[]> = {
+  block: ['Block Inc'],
+  kindlymd: ['Nakamoto Inc'],
+  'space-exploration-technologies-corp': ['SpaceX'],
+  'hut-8-mining-corp': ['Hut 8'],
+};
+
+const LEGAL_SUFFIX = /[\s,]+(inc|corp|corporation|ltd|limited|holdings?|plc|ag|se|s\.a|sa|a\.s|as|asa|ab|pcl|l\.p|co)\.?$/i;
+
+function holderName(name: string): string {
+  let n = cleanName(name);
+  while (LEGAL_SUFFIX.test(n)) n = n.replace(LEGAL_SUFFIX, '');
+  return n;
+}
+
+// Governments (no exchange symbol) get no aliases: a country name would pull most news into triage.
+// Company aliases are case-sensitive because names like "American Bitcoin" also read as plain phrases.
+export function holderEntity(h: TreasuryHolder): Entity {
+  const name = holderName(h.name);
+  const aliases = h.symbol
+    ? [name, ...(HOLDER_EXTRA_ALIASES[h.id] ?? [])]
+        .filter((a) => a.length > 2 && !SKIP_HOLDER_ALIASES.has(a.toLowerCase()))
+        .map((alias) => ({ alias, mode: 'exact_cs' as const }))
+    : [];
+  return {
+    id: `o:${h.id}`,
+    type: 'org',
+    name: h.symbol ? name : cleanName(h.name),
+    meta: { coingecko_treasury_id: h.id, ticker: h.symbol, country: h.country },
+    aliases,
+  };
+}
+
+async function coingecko<T>(path: string): Promise<T> {
   const key = process.env.COINGECKO_API_KEY;
   if (!key) throw new Error('COINGECKO_API_KEY is not set');
-  const res = await fetch(
-    'https://pro-api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1',
-    { headers: { 'x-cg-pro-api-key': key }, signal: AbortSignal.timeout(30_000) },
-  );
+  const res = await fetch(`https://pro-api.coingecko.com/api/v3${path}`, {
+    headers: { 'x-cg-pro-api-key': key },
+    signal: AbortSignal.timeout(30_000),
+  });
   if (!res.ok) throw new Error(`coingecko ${res.status}`);
   return res.json();
+}
+
+const fetchTopCoins = () => coingecko<Coin[]>('/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=250&page=1');
+
+async function fetchTreasuryHolders(): Promise<TreasuryHolder[]> {
+  const all: TreasuryHolder[] = [];
+  for (let page = 1; ; page++) {
+    const rows = await coingecko<TreasuryHolder[]>(`/entities/list?per_page=250&page=${page}`);
+    all.push(...rows);
+    if (rows.length < 250) return all;
+  }
 }
 
 async function readJson<T>(path: string): Promise<T> {
@@ -99,7 +151,10 @@ export async function loadHandWritten(): Promise<Entity[]> {
 }
 
 export async function seed(db: Db): Promise<{ entities: number; aliases: number }> {
-  const entities = [...(await fetchTopCoins()).map(assetEntity), ...(await loadHandWritten())];
+  const hand = await loadHandWritten();
+  const handTreasury = new Set(hand.map((e) => e.meta.coingecko_treasury_id).filter(Boolean));
+  const holders = (await fetchTreasuryHolders()).filter((h) => !handTreasury.has(h.id)).map(holderEntity);
+  const entities = [...(await fetchTopCoins()).map(assetEntity), ...holders, ...hand];
   const sources = await readJson<{ id: string; kind: string; url: string; tier: number; about?: string }[]>('sources.json');
   const client = await db.connect();
   try {
