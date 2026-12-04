@@ -1,0 +1,104 @@
+{
+ "transactions": [
+  {
+   "date": 1794268800000,
+   "source_url": "https://www.globenewswire.com/news-release/2026/11/10/3400206/0/en/forward-industries-grows-sol-holdings-to-approximately-8-7-million-sol-increasing-sol-per-share-to-0-0824.html",
+   "coin_id": "solana",
+   "type": "buy",
+   "holding_net_change": 226396,
+   "transaction_value_usd": 0,
+   "holding_balance": 8727694,
+   "average_entry_value_usd": 0
+  },
+  {
+   "date": 1790812800000,
+   "source_url": "https://www.globenewswire.com/news-release/2026/10/01/3373414/0/en/forward-industries-grows-sol-holdings-by-949k-to-8-5-million-sol-in-fiscal-fourth-quarter-increasing-sol-per-share-to-0-0806.html",
+   "coin_id": "solana",
+   "type": "buy",
+   "holding_net_change": 337298,
+   "transaction_value_usd": 0,
+   "holding_balance": 8501298,
+   "average_entry_value_usd": 0
+  },
+  {
+   "date": 1789948800000,
+   "source_url": "https://www.globenewswire.com/news-release/2026/09/21/3365847/0/en/forward-industries-sol-holdings-rise-to-approximately-8-16-million-sol.html",
+   "coin_id": "solana",
+   "type": "buy",
+   "holding_net_change": 356978,
+   "transaction_value_usd": 0,
+   "holding_balance": 8164000,
+   "average_entry_value_usd": 0
+  },
+  {
+   "date": 1785715200000,
+   "source_url": "https://www.globenewswire.com/news-release/2026/08/12/3344072/0/en/forward-industries-reports-fiscal-third-quarter-2026-financial-and-operating-results.html",
+   "coin_id": "solana",
+   "type": "buy",
+   "holding_net_change": 254324,
+   "transaction_value_usd": 0,
+   "holding_balance": 7807022,
+   "average_entry_value_usd": 0
+  },
+  {
+   "date": 1782777600000,
+   "source_url": "https://www.globenewswire.com/news-release/2026/07/01/3320680/0/en/forward-industries-expands-solana-treasury-by-over-500k-sol-in-fiscal-q3-2026-now-holds-over-7-5m-sol.html",
+   "coin_id": "solana",
+   "type": "buy",
+   "holding_net_change": 508618,
+   "transaction_value_usd": 39500000,
+   "holding_balance": 7552698,
+   "average_entry_value_usd": 77.66
+  },
+  {
+   "date": 1773705600000,
+   "source_url": "https://www.sec.gov/Archives/edgar/data/38264/000168316826001997/forward_ex9901.htm",
+   "coin_id": "solana",
+   "type": "buy",
+   "holding_net_change": 51035,
+   "transaction_value_usd": 0,
+   "holding_balance": 7013536,
+   "average_entry_value_usd": 0
+  },
+  {
+   "date": 1767139200000,
+   "source_url": "https://www.sec.gov/Archives/edgar/data/38264/000168316826001997/forward_ex9901.htm",
+   "coin_id": "solana",
+   "type": "buy",
+   "holding_net_change": 51933,
+   "transaction_value_usd": 0,
+   "holding_balance": 6962501,
+   "average_entry_value_usd": 0
+  },
+  {
+   "date": 1763251200000,
+   "source_url": "https://www.businesswire.com/news/home/20251117292229/en/Forward-Industries-Total-Holdings-Rise-to-6.9-Million-SOL-as-of-November-15-2025",
+   "coin_id": "solana",
+   "type": "buy",
+   "holding_net_change": 38969,
+   "transaction_value_usd": 0,
+   "holding_balance": 6910568,
+   "average_entry_value_usd": 0
+  },
+  {
+   "date": 1760486400000,
+   "source_url": "https://otp.tools.investis.com/clients/us/forward_industries1/usn/usnews-story.aspx?cid=565&newsid=102731",
+   "coin_id": "solana",
+   "type": "buy",
+   "holding_net_change": 49599.06,
+   "transaction_value_usd": 3448143.2,
+   "holding_balance": 6871599.06,
+   "average_entry_value_usd": 69.52
+  },
+  {
+   "date": 1757894400000,
+   "source_url": "https://www.businesswire.com/news/home/20250914533324/en/Forward-Industries-Now-Holds-More-Than-6.8-Million-SOL-Tokens-as-It-Commences-Solana-Treasury-Strategy",
+   "coin_id": "solana",
+   "type": "buy",
+   "holding_net_change": 6822000,
+   "transaction_value_usd": 1582704000,
+   "holding_balance": 6822000,
+   "average_entry_value_usd": 232
+  }
+ ]
+}

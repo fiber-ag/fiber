@@ -10,7 +10,7 @@ function apiKey(): string {
   return key;
 }
 
-async function getJson(url: string): Promise<any> {
+export async function getJson(url: string): Promise<any> {
   const res = await fetch(url, { headers: { 'x-cg-pro-api-key': apiKey() }, signal: AbortSignal.timeout(20_000) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
