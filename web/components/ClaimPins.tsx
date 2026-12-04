@@ -10,7 +10,7 @@ import { groupByBar } from "@/lib/terminal";
 import type { SignalView } from "@/lib/types";
 
 type Props = {
-  api: { chart: IChartApi; candles: ISeriesApi<"Candlestick"> };
+  api: { chart: IChartApi; price: ISeriesApi<"Area"> };
   bars: Bar[];
   last: Bar;
   barMs: number;
@@ -64,7 +64,8 @@ export function ClaimPins({ api, bars, last, barMs, claims, selected, onSelect, 
     const bar = byTime.get(g.time) ?? (g.time > (last.time as number) ? last : undefined);
     if (!bar) return [];
     const x = ts.timeToCoordinate(bar.time as UTCTimestamp);
-    const y = api.candles.priceToCoordinate(bar.high);
+    // On the area line, which plots closes.
+    const y = api.price.priceToCoordinate(bar.close);
     if (x === null || y === null || x < 0 || x > plotW) return [];
     return [{ ...g, x: x as number, y: y as number }];
   });
