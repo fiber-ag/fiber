@@ -124,7 +124,7 @@ async function pendingItems(db: Db, version: string, limit: number | null, sourc
      join sources src on src.id = i.source_id
      join item_mentions m on m.item_id = i.id
      join entities e on e.id = m.entity_id
-     where i.triage = 'in'
+     where i.triage = 'in' and src.kind <> 'treasury'
        and not exists (select 1 from llm_calls c where c.item_id = i.id and c.step = 'extract' and c.prompt_version = $1 and c.error is null)
        -- A failed call (outage, rate limit) is retried, but an item that keeps failing stops after 3 tries.
        and (select count(*) from llm_calls c where c.item_id = i.id and c.step = 'extract' and c.prompt_version = $1) < 3

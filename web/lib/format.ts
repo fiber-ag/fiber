@@ -14,6 +14,8 @@ const SOURCE_NAMES: Record<string, string> = {
   decrypt: "Decrypt",
   cointelegraph: "Cointelegraph",
   "bloomberg-live": "Bloomberg Live",
+  "coingecko-news": "CoinGecko News",
+  "coingecko-treasury": "CoinGecko Treasuries",
 };
 
 export function sourceName(id: string): string {

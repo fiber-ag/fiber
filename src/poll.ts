@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type pg from 'pg';
 import { transaction, type Db } from './db/pool.ts';
-import { fetchNews } from './coingecko.ts';
+import { fetchNews, ingestTreasury } from './coingecko.ts';
 import { loadAliases } from './registry.ts';
 import { fetchFeed, itemId, type FeedItem } from './rss.ts';
 import { pullStreams, watchStreams } from './speech.ts';
@@ -118,6 +118,23 @@ export async function windowStreams(db: Db, match: Matcher) {
 
 const FETCHERS: Record<string, (url: string) => Promise<FeedItem[]>> = { rss: fetchFeed, coingecko: fetchNews };
 
+const TREASURY_EVERY_MS = 3_600_000;
+let treasuryAt = 0;
+
+async function pollTreasury(db: Db) {
+  if (Date.now() - treasuryAt < TREASURY_EVERY_MS) return;
+  treasuryAt = Date.now();
+  const sources: { id: string; url: string }[] = (await db.query(`select id, url from sources where kind = 'treasury'`)).rows;
+  for (const s of sources) {
+    try {
+      const r = await ingestTreasury(db, s.id, s.url);
+      console.log(`${s.id}: ${r.companies} companies, ${r.fetched} recent transactions, new ${r.inserted}`);
+    } catch (err) {
+      console.log(`${s.id}: failed: ${(err as Error).message}`);
+    }
+  }
+}
+
 export async function pollOnce(db: Db) {
   const match = buildMatcher(await loadAliases(db));
   const sources: { id: string; kind: string; url: string; about: string | null }[] = (
@@ -134,6 +151,7 @@ export async function pollOnce(db: Db) {
       }
     }),
   );
+  await pollTreasury(db);
   try {
     await watchStreams(db);
     await pullStreams(db);
