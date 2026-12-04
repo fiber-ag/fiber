@@ -3,7 +3,7 @@ import threading
 import pytest
 
 from fiber_speech.asr import Word, place
-from fiber_speech.feed import BYTES_PER_S, Feed
+from fiber_speech.feed import BYTES_PER_S, Feed, StreamEnded
 
 
 def test_place_moves_words_onto_the_stream_clock_and_drops_noise():
@@ -91,3 +91,17 @@ def test_stop_ends_the_feed_mid_connection():
         got.append(chunk.t0)
         stop.set()
     assert got == [0.0]
+
+
+def test_a_finished_broadcast_ends_the_feed_after_its_last_audio():
+    calls = []
+
+    def connect():
+        calls.append(len(calls))
+        if len(calls) > 1:
+            raise StreamEnded("was_live")
+        yield b"\x00\x00" * int(2.5 * BYTES_PER_S / 2)
+
+    sleeps: list[float] = []
+    got = [(c.t0, c.seconds) for c in Feed(connect, chunk_s=1, now=lambda: 0.0, sleep=sleeps.append)]
+    assert (got, len(calls), sleeps) == ([(0.0, 1.0), (1.0, 1.0)], 2, [1])

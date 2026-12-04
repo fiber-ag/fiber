@@ -10,8 +10,9 @@ from .store import Store
 class Manager:
     """Runs one ingest thread per active session.
 
-    A user stop marks the session stopped once its thread has written its last chunk. A service shutdown leaves
-    the status alone, so the next start resumes every session that was starting or live.
+    A session is one broadcast, keyed by its watch URL, so a channel's /live URL starts at most one session per broadcast.
+    A user stop, or the broadcast ending, marks the session stopped once its thread has written its last chunk. A service
+    shutdown leaves the status alone, so the next start resumes every session that was starting or live.
     """
 
     def __init__(self, store: Store, engine, connect: Callable[[str], Iterable[bytes]], probe: Callable[[str], str], chunk_s: float = 30.0):
@@ -21,9 +22,9 @@ class Manager:
         self.lock = threading.Lock()
 
     def start(self, url: str) -> str:
-        if existing := self.store.active(url):
-            return existing[0]
+        # ponytail: probes yt-dlp on every call, even for a broadcast already running; cache by url if polling gets slow.
         video_id = self.probe(url)
+        url = f"https://www.youtube.com/watch?v={video_id}"
         with self.lock:
             if existing := self.store.active(url):
                 return existing[0]
@@ -74,7 +75,7 @@ class Manager:
                 lag = time.time() - feed.started_at - (chunk.t0 + chunk.seconds)
                 print(f"{sid[:8]} t={chunk.t0:7.1f}s {len(segments):2d} segments seq {last_seq}  "
                       f"process {took:4.1f}s RTF {took / chunk.seconds:.3f}  lag {lag:5.1f}s  reconnects {feed.reconnects}", flush=True)
-            if sid in self.user_stopped:
+            if sid in self.user_stopped or not stop.is_set():
                 self.store.update(sid, status="stopped")
         except Exception as err:
             traceback.print_exc()

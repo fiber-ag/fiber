@@ -5,6 +5,10 @@
   { "id": "cointelegraph", "kind": "rss", "url": "https://cointelegraph.com/rss", "tier": 2 },
   { "id": "goldman-sachs-yt", "kind": "rss", "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCyz6-taovlaOkPsPtK4KNEg", "tier": 2 },
   { "id": "bloomberg-live", "kind": "stream", "url": "https://www.youtube.com/watch?v=QB5BNdBFujE", "tier": 2 },
+  { "id": "bloomberg-live-channel", "kind": "stream", "url": "https://www.youtube.com/@Bloomberg_Live/live", "tier": 2 },
+  { "id": "bloomberg-podcasts", "kind": "stream", "url": "https://www.youtube.com/@BloombergPodcasts/live", "tier": 2 },
+  { "id": "yahoo-finance", "kind": "stream", "url": "https://www.youtube.com/@YahooFinance/live", "tier": 2 },
+  { "id": "cnbc-international", "kind": "stream", "url": "https://www.youtube.com/@CNBCInternationalLive/live", "tier": 2 },
 
   { "id": "bloomberg-markets", "kind": "rss", "url": "https://feeds.bloomberg.com/markets/news.rss", "tier": 1 },
   { "id": "bloomberg-economics", "kind": "rss", "url": "https://feeds.bloomberg.com/economics/news.rss", "tier": 1 },

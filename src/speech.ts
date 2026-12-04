@@ -14,6 +14,14 @@ export type RemoteSession = {
 export type RemoteSegment = { seq: number; t0: number; t1: number; text: string; speaker: string | null };
 export type Speech = <T>(method: 'GET' | 'POST', path: string, body?: unknown) => Promise<T>;
 
+export class SpeechError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
 export function speechClient(env: NodeJS.ProcessEnv = process.env): Speech {
   const token = env.SPEECH_TOKEN;
   if (!token) throw new Error('SPEECH_TOKEN is not set: add the token the speech service was started with to .env');
@@ -31,7 +39,7 @@ export function speechClient(env: NodeJS.ProcessEnv = process.env): Speech {
       const cause = (err as Error & { cause?: Error }).cause?.message ?? (err as Error).message;
       throw new Error(`speech service unreachable at ${base}: ${cause}`);
     }
-    if (!res.ok) throw new Error(`speech ${method} ${path}: ${res.status} ${await res.text()}`);
+    if (!res.ok) throw new SpeechError(res.status, `speech ${method} ${path}: ${res.status} ${await res.text()}`);
     return (await res.json()) as T;
   };
 }
@@ -82,19 +90,42 @@ export async function pullStreams(db: Db, speech: () => Speech = speechClient) {
   }
 }
 
-export async function startStream(db: Db, url: string, speech: Speech = speechClient()) {
-  const source = (await db.query(`select id from sources where kind = 'stream' and url = $1`, [url])).rows[0];
-  if (!source) throw new Error(`no stream source has url ${url}: add it to registry/sources.json and run \`pnpm fiber seed\``);
+// The speech service returns the running session for a broadcast it already transcribes, so this only records a new one.
+async function ensureSession(db: Db, speech: Speech, sourceId: string, url: string): Promise<string | null> {
   const { id: remoteId } = await speech<{ id: string }>('POST', '/sessions', { url, start: 'live_edge' });
+  if ((await db.query('select 1 from stream_sessions where remote_id = $1', [remoteId])).rowCount) return null;
   const r = await speech<RemoteSession>('GET', `/sessions/${remoteId}`);
   const { id } = (await db.query(
     `insert into stream_sessions (source_id, video_id, status, started_at, error, asr_model, remote_id)
      values ($1, $2, $3, $4, $5, $6, $7)
      on conflict (remote_id) do update set status = excluded.status
      returning id`,
-    [source.id, r.video_id, r.status, r.started_at, r.error, r.model, remoteId],
+    [sourceId, r.video_id, r.status, r.started_at, r.error, r.model, remoteId],
   )).rows[0];
-  console.log(`session ${id}: ${source.id} ${r.video_id} ${r.status}, ${r.model}, diarization ${r.diarization ? 'on' : 'off'} (remote ${remoteId})`);
+  return `session ${id}: ${sourceId} ${r.video_id} ${r.status}, ${r.model}, diarization ${r.diarization ? 'on' : 'off'} (remote ${remoteId})`;
+}
+
+// Each stream source is a watch URL or a channel's /live page; whichever is live now gets a session. A source that is
+// not live is skipped quietly, so a channel starts transcribing on the first poll after it goes live. Any other refusal,
+// such as a region block, is logged on every poll.
+export async function watchStreams(db: Db, speech: () => Speech = speechClient) {
+  const sources: { id: string; url: string }[] = (await db.query(`select id, url from sources where kind = 'stream' order by id`)).rows;
+  if (sources.length === 0) return;
+  const client = speech();
+  for (const s of sources) {
+    try {
+      const started = await ensureSession(db, client, s.id, s.url);
+      if (started) console.log(started);
+    } catch (err) {
+      if (!(err instanceof SpeechError && err.status === 400 && err.message.includes(' is not live'))) console.log(`${s.id}: speech start failed: ${(err as Error).message}`);
+    }
+  }
+}
+
+export async function startStream(db: Db, url: string, speech: Speech = speechClient()) {
+  const source = (await db.query(`select id from sources where kind = 'stream' and url = $1`, [url])).rows[0];
+  if (!source) throw new Error(`no stream source has url ${url}: add it to registry/sources.json and run \`pnpm fiber seed\``);
+  console.log((await ensureSession(db, speech, source.id, url)) ?? `${source.id} is already being transcribed: see \`pnpm fiber stream status\``);
 }
 
 export async function stopStream(db: Db, id: string, speech: Speech = speechClient()) {

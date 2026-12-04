@@ -4,7 +4,7 @@ from types import SimpleNamespace
 from fastapi.testclient import TestClient
 
 from fiber_speech.app import create_app
-from fiber_speech.feed import BYTES_PER_S
+from fiber_speech.feed import BYTES_PER_S, StreamEnded
 from fiber_speech.sessions import Manager
 from fiber_speech.store import Segment, Store
 
@@ -102,4 +102,31 @@ def test_a_restart_resumes_live_sessions_on_the_same_clock_and_cursor(tmp_path):
     segments = page_all(client, sid, limit=500)
     assert [g["seq"] for g in segments] == list(range(1, len(segments) + 1))
     assert all(a["t1"] <= b["t0"] + 1e-6 for a, b in zip(segments, segments[1:]))
+    manager.shutdown()
+
+
+def test_a_channel_live_url_and_its_watch_url_share_one_session_and_an_ended_broadcast_stops_it(tmp_path):
+    live = {"vid": True}
+
+    def probe(url: str) -> str:
+        if url.endswith("/@quiet/live"):
+            raise ValueError(f"{url} is not live: not_live")
+        return "vid"
+
+    def broadcast(url: str):
+        assert url == URL
+        if not live["vid"]:
+            raise StreamEnded("was_live")
+        for _ in range(10):
+            yield b"\x00\x00" * (BYTES_PER_S // 20)
+        live["vid"] = False
+
+    manager = Manager(Store(str(tmp_path / "s.sqlite")), FakeEngine(), broadcast, probe, chunk_s=0.1)
+    client = TestClient(create_app(manager, TOKEN))
+    not_live = client.post("/sessions", json={"url": "https://www.youtube.com/@quiet/live"}, headers=AUTH)
+    assert (not_live.status_code, not_live.json()) == (400, {"detail": "https://www.youtube.com/@quiet/live is not live: not_live"})
+    sid = client.post("/sessions", json={"url": "https://www.youtube.com/@loud/live"}, headers=AUTH).json()["id"]
+    assert client.post("/sessions", json={"url": URL}, headers=AUTH).json()["id"] == sid
+    s = wait_for(lambda: (r := client.get(f"/sessions/{sid}", headers=AUTH).json())["status"] == "stopped" and r)
+    assert (s["url"], s["video_id"], s["error"], s["last_seq"]) == (URL, "vid", None, 10)
     manager.shutdown()
