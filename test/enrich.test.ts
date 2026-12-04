@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { coinProfile, firstSentences, pickHit, wikidataProfile } from '../src/enrich.ts';
+import { coinProfile, firstSentences, pickHit, verifiedRoles, wikidataProfile } from '../src/enrich.ts';
 
 test('search takes only a hit named exactly like the company and described as one', () => {
   const hits = [
@@ -68,4 +68,27 @@ test('a coin profile leads with its ticker and first specific category, and stri
 
 test('empty text has no summary', () => {
   assert.equal(firstSentences(''), null);
+});
+
+test('roles keep only organisations the summary names, trimmed, at most three', () => {
+  const summary = 'Elon Musk is the chief executive officer of Tesla and SpaceX. He previously led Twitter.';
+  const output = {
+    roles: [
+      { title: ' CEO ', org: 'Tesla' },
+      { title: 'CEO', org: 'spacex' },
+      { title: 'Owner', org: 'xAI' },
+      { title: 'Industrialist', org: null },
+      { title: 'Chair', org: 'Tesla' },
+    ],
+  };
+  assert.deepEqual(verifiedRoles(output, summary), [
+    { title: 'CEO', org: 'Tesla' },
+    { title: 'CEO', org: 'spacex' },
+    { title: 'Industrialist', org: null },
+  ]);
+});
+
+test('a failed or malformed roles call yields no roles', () => {
+  assert.deepEqual(verifiedRoles(null, 'x'), []);
+  assert.deepEqual(verifiedRoles({ roles: [{ title: '', org: null }, { org: 'Tesla' }] }, 'Tesla'), []);
 });

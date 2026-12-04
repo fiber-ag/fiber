@@ -1,4 +1,6 @@
+import { readFile } from 'node:fs/promises';
 import type { Db } from './db/pool.ts';
+import { runClaude, type RunClaude } from './llm.ts';
 import { cleanText } from './rss.ts';
 
 type EntityType = 'asset' | 'person' | 'org';
@@ -11,6 +13,8 @@ export type Profile = {
   website: string | null;
 };
 type Target = { id: string; type: EntityType; name: string; meta: Record<string, any> };
+
+export type Role = { title: string; org: string | null };
 
 const NONE: Profile = { source: 'none', headline: null, summary: null, image_url: null, url: null, website: null };
 const UA = 'fiber-research/0.1 (entity profiles)';
@@ -103,10 +107,52 @@ async function fromCoinGecko(t: Target): Promise<Profile> {
   ));
 }
 
+export const ROLES_VERSION = 'roles-v2';
+const ROLES_PROMPT = new URL('../prompts/roles/v2.md', import.meta.url);
+const ROLES_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['roles'],
+  properties: {
+    roles: {
+      type: 'array',
+      maxItems: 3,
+      items: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['title', 'org'],
+        properties: { title: { type: 'string', maxLength: 40 }, org: { type: ['string', 'null'], maxLength: 60 } },
+      },
+    },
+  },
+};
+
+/** Keeps a role only when its organisation is named in the summary, so the model cannot invent an employer. */
+export function verifiedRoles(output: unknown, summary: string): Role[] {
+  const roles = (output as { roles?: unknown } | null)?.roles;
+  if (!Array.isArray(roles)) return [];
+  const text = summary.toLowerCase();
+  return roles
+    .filter((r): r is Role => typeof r?.title === 'string' && r.title.trim() !== '' && (r.org === null || typeof r.org === 'string'))
+    .filter((r) => r.org === null || text.includes(r.org.toLowerCase()))
+    .slice(0, 3)
+    .map((r) => ({ title: r.title.trim(), org: r.org?.trim() || null }));
+}
+
+async function askRoles(db: Db, t: Target, summary: string, run: RunClaude): Promise<Role[]> {
+  const input = `Name: ${t.name}\nArticle: ${summary}`;
+  const { output, meta } = await run({ system: await readFile(ROLES_PROMPT, 'utf8'), schema: ROLES_SCHEMA, user: input, model: 'haiku', thinking: false });
+  await db.query(
+    `insert into llm_calls (step, prompt_version, model, input, output, error, duration_ms, usage) values ('roles', $1, $2, $3, $4, $5, $6, $7)`,
+    [ROLES_VERSION, meta.model, input, output === null ? null : JSON.stringify(output), meta.error, meta.duration_ms, meta.usage && { ...meta.usage, cost_usd: meta.cost_usd }],
+  );
+  return verifiedRoles(output, summary);
+}
+
 const SOURCE: Record<EntityType, (t: Target) => Promise<Profile>> = { asset: fromCoinGecko, person: fromWikidata, org: fromWikidata };
 
 /** Profiles for entities without one; by default only entities that have a signal. Misses are stored as 'none' so they are not retried. */
-export async function enrich(db: Db, opts: { all?: boolean; force?: boolean; ids?: string[] } = {}) {
+export async function enrich(db: Db, opts: { all?: boolean; force?: boolean; ids?: string[]; run?: RunClaude } = {}) {
   const targets: Target[] = (await db.query(
     `select e.id, e.type, e.name, e.meta from entities e
      where ($1::text[] is null or e.id = any($1))
@@ -125,12 +171,14 @@ export async function enrich(db: Db, opts: { all?: boolean; force?: boolean; ids
     for (let t = queue.shift(); t; t = queue.shift()) {
       try {
         const p = await SOURCE[t.type](t);
+        // Only people: an organisation's or coin's headline already says what it is.
+        const roles = t.type === 'person' && p.summary ? await askRoles(db, t, p.summary, opts.run ?? runClaude) : [];
         await db.query(
-          `insert into entity_profiles (entity_id, source, headline, summary, image_url, url, website)
-           values ($1, $2, $3, $4, $5, $6, $7)
+          `insert into entity_profiles (entity_id, source, headline, summary, image_url, url, website, roles)
+           values ($1, $2, $3, $4, $5, $6, $7, $8)
            on conflict (entity_id) do update set source = excluded.source, headline = excluded.headline, summary = excluded.summary,
-             image_url = excluded.image_url, url = excluded.url, website = excluded.website, fetched_at = now()`,
-          [t.id, p.source, p.headline, p.summary, p.image_url, p.url, p.website],
+             image_url = excluded.image_url, url = excluded.url, website = excluded.website, roles = excluded.roles, fetched_at = now()`,
+          [t.id, p.source, p.headline, p.summary, p.image_url, p.url, p.website, JSON.stringify(roles)],
         );
         (p.source === 'none' ? missed : found).push(t.id);
       } catch (err) {
