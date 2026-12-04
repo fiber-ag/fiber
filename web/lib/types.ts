@@ -24,7 +24,7 @@ export type SignalView = {
 };
 
 export type Segment = { speaker: string | null; t0: number; text: string };
-export type Turn = { speaker: string | null; t0: number; text: string };
+export type Turn = { speaker: string | null; name: string | null; t0: number; text: string };
 
 export type StreamSnapshot = {
   session: { id: string; videoId: string; status: "starting" | "live" | "stopped" | "error"; startedAt: string | null };
