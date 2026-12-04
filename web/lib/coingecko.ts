@@ -13,11 +13,10 @@ export type TokenStats = {
   rank: number | null;
 };
 
-const TTL_MS = 60_000;
 const demo = () => process.env.COINGECKO_API_PLAN === "demo";
 
 /** The registry asset a ticker names; where two share one, the higher market cap wins. */
-async function coinId(symbol: string): Promise<string | null> {
+export async function coinId(symbol: string): Promise<string | null> {
   const { rows } = await pool.query<{ id: string }>(
     `select meta->>'coingecko_id' as id from entities
      where type = 'asset' and upper(meta->>'symbol') = $1 and meta->>'coingecko_id' is not null
@@ -28,10 +27,10 @@ async function coinId(symbol: string): Promise<string | null> {
 }
 
 /** Same cache table and key scheme as the pipeline's cachedMarketData; a failed refresh serves the stale copy. */
-async function cached(path: string): Promise<unknown> {
+export async function cached(path: string, ttlMs: number): Promise<unknown> {
   const { rows } = await pool.query<{ payload: unknown; fresh: boolean }>(
     `select payload, fetched_at >= $2 as fresh from coingecko_cache where cache_key = $1`,
-    [path, new Date(Date.now() - TTL_MS)],
+    [path, new Date(Date.now() - ttlMs)],
   );
   if (rows[0]?.fresh) return rows[0].payload;
   const key = process.env.COINGECKO_API_KEY;
@@ -60,7 +59,7 @@ const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : n
 export async function tokenStats(symbol: string): Promise<TokenStats | null> {
   const id = await coinId(symbol);
   if (!id) return null;
-  const rows = await cached(`/coins/markets?vs_currency=usd&ids=${encodeURIComponent(id)}`);
+  const rows = await cached(`/coins/markets?vs_currency=usd&ids=${encodeURIComponent(id)}`, 60_000);
   const c = Array.isArray(rows) ? (rows[0] as Record<string, unknown> | undefined) : undefined;
   if (!c) return null;
   return {

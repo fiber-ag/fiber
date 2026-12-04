@@ -13,7 +13,9 @@ import {
   type UTCTimestamp,
 } from "lightweight-charts";
 import { ClaimPins } from "./ClaimPins";
-import { STREAM, klines, pair as usdtPair } from "@/lib/binance";
+import { applyTick, type Market, type PriceEvent } from "@/lib/market";
+import { loadCandles, marketSource, priceStreamUrl } from "@/lib/prices";
+import type { Candle } from "@/lib/quant";
 import { BARS, INTERVALS, type Interval } from "@/lib/terminal";
 import type { SignalView } from "@/lib/types";
 
@@ -21,14 +23,8 @@ type Feed = "loading" | "live" | "reconnecting" | "missing";
 export type Bar = CandlestickData<UTCTimestamp> & { volume: number };
 
 const css = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-const toBar = (k: (string | number)[]): Bar => ({
-  time: Math.floor(Number(k[0]) / 1000) as UTCTimestamp,
-  open: Number(k[1]),
-  high: Number(k[2]),
-  low: Number(k[3]),
-  close: Number(k[4]),
-  volume: Number(k[5]),
-});
+const toBar = (k: Candle): Bar => ({ time: k.t as UTCTimestamp, open: k.o, high: k.h, low: k.l, close: k.c, volume: k.v });
+const toCandle = (b: Bar): Candle => ({ t: b.time, o: b.open, h: b.high, l: b.low, c: b.close, v: b.volume });
 const price = (n: number) => n.toLocaleString("en-US", { maximumSignificantDigits: n < 1 ? 4 : 7 });
 const pct = (n: number) => `${n > 0 ? "+" : ""}${n.toFixed(2)}%`;
 
@@ -57,14 +53,18 @@ export function PriceChart({ symbol, logo, interval, claims, selected, onSelect,
   const [bars, setBars] = useState<Bar[]>([]);
   const [last, setLast] = useState<Bar | null>(null);
   const [feed, setFeed] = useState<Feed>("loading");
+  const [market, setMarket] = useState<Market | null>(null);
   const barMs = INTERVALS.find((i) => i.id === interval)!.ms;
 
   useEffect(() => {
     const chart = createChart(box.current!, {
       autoSize: true,
       layout: { background: { type: ColorType.Solid, color: "transparent" }, textColor: css("--ink-faint"), fontSize: 11 },
-      // TradingView-style grid: faint dotted lines that recede behind the candles.
-      grid: { vertLines: { color: css("--line"), style: LineStyle.Dotted }, horzLines: { color: css("--line"), style: LineStyle.Dotted } },
+      // TradingView's grid: sparse-dotted lines on the price and time ticks, barely above the background, so candles lead.
+      grid: {
+        vertLines: { color: `${css("--ink-faint")}40`, style: LineStyle.SparseDotted },
+        horzLines: { color: `${css("--ink-faint")}40`, style: LineStyle.SparseDotted },
+      },
       rightPriceScale: { borderColor: css("--line") },
       timeScale: { borderColor: css("--line"), timeVisible: true },
     });
@@ -85,56 +85,54 @@ export function PriceChart({ symbol, logo, interval, claims, selected, onSelect,
 
   useEffect(() => {
     const ctrl = new AbortController();
-    const pair = usdtPair(symbol);
     const volColor = (b: Bar) => (b.close >= b.open ? css("--bull") : css("--bear")) + "55";
+    let current: Bar | undefined;
     const paint = (b: Bar) => {
+      // A late event for an older bar would make the series throw; the stream only ever moves forward.
+      if (current && b.time < current.time) return;
+      current = b;
       apiRef.current?.candles.update(b);
       apiRef.current?.volume.update({ time: b.time, value: b.volume, color: volColor(b) });
       setLast(b);
       onPriceRef.current?.(b.close);
     };
-    let ws: WebSocket | null = null;
-    let retry: ReturnType<typeof setTimeout> | undefined;
+    let es: EventSource | null = null;
     setFeed("loading");
     setBars([]);
     setLast(null);
+    setMarket(null);
 
-    const open = () => {
-      ws = new WebSocket(`${STREAM}/${pair.toLowerCase()}@kline_${interval}`);
-      ws.onopen = () => setFeed("live");
-      ws.onmessage = (ev) => {
-        const k = JSON.parse(ev.data).k;
-        paint(toBar([k.t, k.o, k.h, k.l, k.c, k.v]));
-      };
-      ws.onclose = () => {
-        if (ctrl.signal.aborted) return;
-        setFeed("reconnecting");
-        retry = setTimeout(open, 3000);
-      };
-    };
-
-    klines(symbol, interval, BARS, ctrl.signal)
-      .then((candles) => {
-        if (!candles) return setFeed("missing");
-        const data = candles.map((k): Bar => ({ time: k.t as UTCTimestamp, open: k.o, high: k.h, low: k.l, close: k.c, volume: k.v }));
+    loadCandles(symbol, interval, BARS, ctrl.signal)
+      .then((res) => {
+        if (!res) return setFeed("missing");
+        const data = res.candles.map(toBar);
         const a = apiRef.current;
         if (!a || ctrl.signal.aborted) return;
         a.candles.setData(data);
         a.volume.setData(data.map((b) => ({ time: b.time, value: b.volume, color: volColor(b) })));
         a.chart.timeScale().fitContent();
+        current = data.at(-1);
+        setMarket(res.market);
         setBars(data);
-        setLast(data.at(-1) ?? null);
-        if (data.length) onPriceRef.current?.(data.at(-1)!.close);
-        open();
+        setLast(current ?? null);
+        if (current) onPriceRef.current?.(current.close);
+        // EventSource reconnects on its own; the server relay resubscribes on the shared CoinGecko socket.
+        es = new EventSource(priceStreamUrl(symbol, interval));
+        es.onopen = () => setFeed("live");
+        es.onerror = () => setFeed("reconnecting");
+        es.onmessage = (ev) => {
+          const e: PriceEvent = JSON.parse(ev.data);
+          setFeed("live");
+          paint(e.kind === "candle" ? toBar(e.candle) : toBar(applyTick(current && toCandle(current), e, barMs)));
+        };
       })
       .catch(() => !ctrl.signal.aborted && setFeed("missing"));
 
     return () => {
       ctrl.abort();
-      clearTimeout(retry);
-      ws?.close();
+      es?.close();
     };
-  }, [symbol, interval]);
+  }, [symbol, interval, barMs]);
 
   const first = bars[0]?.time ?? Infinity;
   const bucket = (iso: string) => (Math.floor(Date.parse(iso) / barMs) * barMs) / 1000;
@@ -161,8 +159,9 @@ export function PriceChart({ symbol, logo, interval, claims, selected, onSelect,
       <div className="pointer-events-none absolute top-2 left-3 z-10 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 font-mono text-[12px] tabular-nums">
         <span className="inline-flex items-center gap-1.5 self-center font-sans text-[13px] font-semibold text-ink">
           <TokenLogo symbol={symbol} src={logo} size={18} />
-          {symbol}/USDT · {interval}
+          {symbol}/USD · {interval}
         </span>
+        {market && <span className="font-sans text-[11px] text-ink-faint">{marketSource(market)}</span>}
         <FeedDot feed={feed} />
         {last && (
           <>
@@ -179,7 +178,7 @@ export function PriceChart({ symbol, logo, interval, claims, selected, onSelect,
         )}
       </div>
       {feed === "missing" && (
-        <p className="absolute inset-0 z-10 grid place-items-center text-sm text-ink-soft">No Binance {symbol}/USDT market to chart.</p>
+        <p className="absolute inset-0 z-10 grid place-items-center text-sm text-ink-soft">No CoinGecko market for {symbol}.</p>
       )}
       <div ref={box} className="absolute inset-0" />
       {api && bars.length > 0 && last && (
