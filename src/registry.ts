@@ -100,7 +100,7 @@ export async function loadHandWritten(): Promise<Entity[]> {
 
 export async function seed(db: Db): Promise<{ entities: number; aliases: number }> {
   const entities = [...(await fetchTopCoins()).map(assetEntity), ...(await loadHandWritten())];
-  const sources = await readJson<{ id: string; kind: string; url: string; tier: number; about?: string }[]>('sources.json');
+  const sources = await readJson<{ id: string; kind: string; url: string; tier: number; about?: string; extract?: 'gate' | 'always' }[]>('sources.json');
   const client = await db.connect();
   try {
     await client.query('begin');
@@ -121,9 +121,10 @@ export async function seed(db: Db): Promise<{ entities: number; aliases: number 
     // After entities: sources.about references them.
     for (const s of sources) {
       await client.query(
-        `insert into sources (id, kind, url, tier, about) values ($1, $2, $3, $4, $5)
-         on conflict (id) do update set kind = excluded.kind, url = excluded.url, tier = excluded.tier, about = excluded.about`,
-        [s.id, s.kind, s.url, s.tier, s.about ?? null],
+        `insert into sources (id, kind, url, tier, about, extract) values ($1, $2, $3, $4, $5, $6)
+         on conflict (id) do update set kind = excluded.kind, url = excluded.url, tier = excluded.tier, about = excluded.about,
+                                        extract = excluded.extract`,
+        [s.id, s.kind, s.url, s.tier, s.about ?? null, s.extract ?? 'always'],
       );
     }
     await client.query('commit');
