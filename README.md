@@ -2,7 +2,7 @@
 
 Market intelligence from what people say. Fiber reads news feeds, central-bank and regulator releases, and live broadcasts, extracts verified claims, and tags each one with the markets and tokens it is about. Then it measures what those markets did next, using CoinGecko data and Solana DEX pools.
 
-A Fed speaker says something bearish on rates at 18:21. Fiber shows the quote and who said it, tags it `rates ▼`, and fills in what BTC and SOL did over the next 15 minutes, hour and day, each next to a benchmark. With `moves --watch` running, the Solana ecosystem category's market cap follows from the hour mark.
+On a live Fed broadcast, a speaker says something bearish on rates at 18:21. Fiber shows the quote and who said it, tags it `rates ▼`, and fills in what BTC and SOL did over the next 15 minutes, hour and day, each next to a benchmark. Feed claims (articles, releases) get the next hour, day and week. With `moves --watch` running, the Solana ecosystem category's market cap follows from the hour mark.
 
 Built for the CoinGecko Long Tail hackathon (Analytics, Data & Media track).
 
@@ -69,7 +69,7 @@ Responses are cached in Postgres (`coingecko_cache`). Pages never call CoinGecko
   - Solana pool tokens (minute candles), benchmarked against SOL, get every window.
   - Other coins, and SOL itself (benchmarked against BTC), get 15m and 1h only for claims less than a day old, since CoinGecko keeps five-minute prices for the last day only. Older claims show 24h and 7d. A 15m move can take a few passes to appear when CoinGecko's samples are unevenly spaced.
   - Sectors (15-minute snapshots) get 1h and longer.
-  - A window is saved only once it has settled: its end, plus a sixth of the window, plus five minutes.
+  - A window is saved only once it has settled: its end, plus a sixth of the window (at most an hour), plus five minutes.
   - A feed item stamped exactly 00:00 UTC is treated as a date without a time and gets no move.
 - A macro tag maps to crypto proxies through a fixed table in `src/move-math.ts`, not through the AI. Proxy moves are labelled "via <tag>".
 

@@ -1,6 +1,6 @@
 import type { Db } from './db/pool.ts';
 import { CoinGeckoError } from './market-data.ts';
-import { benchmarkFor, claimTime, elapsedWindows, moveTargets, type MoveWindow } from './move-math.ts';
+import { benchmarkFor, claimTime, elapsedWindows, moveTargets, RETENTION_DAYS, type MoveWindow } from './move-math.ts';
 import { captureCategories, categoryMove, coinMove, poolMove } from './move-prices.ts';
 import { SOL_MINT } from './solana-registry.ts';
 
@@ -57,7 +57,7 @@ async function loadSignals(db: Db, now: number, backfill: boolean) {
      from signals s join items i on i.id = s.item_id join sources src on src.id = i.source_id
      left join stream_sessions ss on ss.id = i.stream_session_id
      where s.status = 'ok' and i.published_at is not null and src.kind <> 'treasury'
-       and ($1 or i.published_at > $2::timestamptz - interval '8 days')
+       and ($1 or i.published_at > $2::timestamptz - interval '1 day' * ${RETENTION_DAYS})
      order by i.published_at desc, s.id desc`,
     [backfill, new Date(now)],
   );
@@ -66,7 +66,7 @@ async function loadSignals(db: Db, now: number, backfill: boolean) {
 
 export async function computeMoves(db: Db, now = Date.now(), backfill = false) {
   // ponytail: windows close within 7 days, so older responses are only refetch savings; drop them to bound the table.
-  await db.query(`delete from coingecko_cache where fetched_at < $1::timestamptz - interval '8 days'`, [new Date(now)]);
+  await db.query(`delete from coingecko_cache where fetched_at < $1::timestamptz - interval '1 day' * ${RETENTION_DAYS}`, [new Date(now)]);
   const { rows } = await db.query<Asset>(
     `select meta->>'coingecko_id' as coin, meta#>>'{platforms,solana}' as mint, meta->>'solana_pool' as pool
      from entities where type = 'asset' and meta->>'coingecko_id' is not null`,
@@ -132,7 +132,7 @@ export async function computeMoves(db: Db, now = Date.now(), backfill = false) {
            where $11 or exists (select 1 from signal_markets where signal_id = $1 and target = any($12::text[]))
            on conflict (signal_id, target, "window") do nothing`,
           [signal.id, target, name, move.startPrice, move.endPrice, move.pct, benchmarkId, benchmark.pct,
-            pool ? `onchain:${pool}` : 'coins', direct ? null : origin.macro.join(', '), origin.linked, origin.tags],
+            pool && mint ? `onchain:${pool}` : 'coins', direct ? null : origin.macro.join(', '), origin.linked, origin.tags],
         );
         saved += rowCount ?? 0;
       }

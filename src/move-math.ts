@@ -46,14 +46,20 @@ export function claimTime(item: Claim): number | null {
   return null;
 }
 
+// A window is final only once the nearest sample after its end could have arrived: the edge tolerance
+// (a sixth of the window, never more than the coarsest series Fiber reads, hourly) plus five minutes of data
+// latency. Measuring earlier would save a number a later pass would not.
+export const settle = (name: MoveWindow) => Math.min(HOUR, durations[name] / 6) + 5 * MINUTE;
+
+/** How long a claim stays in the moves job and its price data in the cache; the 7d window settles well inside it. */
+export const RETENTION_DAYS = 8;
+
 export function elapsedWindows(kind: string, start: number | null, now: number) {
   if (start === null) return [];
   const names = kind === 'stream' ? streamWindows : kind === 'rss' || kind === 'coingecko' ? feedWindows : [];
-  // A window is final only once the nearest sample after its end could have arrived (a sixth of the window,
-  // plus five minutes of data latency); measuring earlier would save a number a later pass would not.
   return names
     .map((name) => ({ name, end: start + durations[name] }))
-    .filter(({ name, end }) => end + durations[name] / 6 + 5 * MINUTE <= now);
+    .filter(({ name, end }) => end + settle(name) <= now);
 }
 
 const macroProxies = new Map<string, readonly string[]>([

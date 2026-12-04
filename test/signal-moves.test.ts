@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { benchmarkFor, claimTime, elapsedWindows, moveTargets, priceMove } from '../src/move-math.ts';
+import { benchmarkFor, claimTime, elapsedWindows, moveTargets, priceMove, RETENTION_DAYS } from '../src/move-math.ts';
 import { parseCandles, parseCoinPrices } from '../src/move-prices.ts';
 import { readFileSync } from 'node:fs';
 import { selectSolanaPool, SOL_MINT, USDC_MINT } from '../src/solana-registry.ts';
@@ -36,7 +36,9 @@ test('stream quotes can start in a timed segment inside a merged speaker turn', 
 test('windows are source-specific and only complete at or after the end', () => {
   assert.deepEqual(elapsedWindows('stream', +time, +time + 22.5 * minute - 1), []);
   assert.deepEqual(elapsedWindows('stream', +time, +time + 75 * minute).map(x => x.name), ['15m', '1h']);
-  assert.deepEqual(elapsedWindows('rss', +time, +time + 8.2 * 1440 * minute).map(x => x.name), ['1h', '24h', '7d']);
+  assert.deepEqual(elapsedWindows('rss', +time, +time + 7 * 1440 * minute + 65 * minute).map(x => x.name), ['1h', '24h', '7d']);
+  // The 7d window must settle while the claim and its starting prices are still retained.
+  assert.deepEqual(elapsedWindows('rss', +time, +time + RETENTION_DAYS * 1440 * minute - 6 * 60 * minute).map(x => x.name), ['1h', '24h', '7d']);
   assert.deepEqual(elapsedWindows('stream', null, +time + 1440 * minute), []);
 });
 
