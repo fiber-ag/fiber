@@ -122,9 +122,10 @@ async function store(
           const speaker = item.source_kind === 'stream' ? (speakers.find((v) => v.label === label)?.entity_id ?? null) : s.speaker;
           const signalId = (await client.query(
             `insert into signals (item_id, call_id, statement, kind, polarity, specific, novel, major, speaker_entity_id,
-                                  quote, quote_verified, status, speaker_label)
-             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) returning id`,
-            [item.id, callIds[n], s.statement, s.kind, s.polarity, s.specific, s.novel, s.major, speaker, s.quote, verified, status, label],
+                                  quote, quote_verified, status, speaker_label, attribution)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) returning id`,
+            [item.id, callIds[n], s.statement, s.kind, s.polarity, s.specific, s.novel, s.major, speaker, s.quote, verified, status, label,
+             s.attribution ?? null],
           )).rows[0].id;
           await client.query(
             `insert into signal_entities (signal_id, entity_id, role) select $1, * from unnest($2::text[], $3::text[])`,

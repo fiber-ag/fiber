@@ -26,7 +26,7 @@ const AUTH_ERROR = /subscription|unauthori[sz]ed|\b40[13]\b|not logged in|api ke
 export type EvalItem = { item_id: string; source_id: string; source_kind: 'rss' | 'stream'; ref_call_id: string; ref_model: string };
 export type EvalSet = { seed: string; created_at: string; items: EvalItem[]; streams: { session_id: string; until_t: number }[] };
 
-export type Sig = { statement: string; quote: string; entities: string[]; major: boolean; status: Status };
+export type Sig = { statement: string; quote: string; entities: string[]; major: boolean; status: Status; attribution?: Extracted['attribution'] };
 export type CallRec = { model: string; ms: number | null; cost: number; usage: Record<string, number> | null; error: string | null; share: number };
 export type ItemRun = { calls: CallRec[]; signals: Sig[]; extract?: boolean; reason?: string | null };
 export type Run = Record<string, ItemRun>;
@@ -132,7 +132,7 @@ export function judgeAll(signals: Extracted[], item: Pick<Loaded, 'title' | 'bod
   const known: Known[] = item.known.map((statement) => ({ statement, quote: '', entities: ids }));
   return signals.map((s) => {
     const { status, entities } = judge(s, item, known);
-    return { statement: s.statement, quote: s.quote, entities: entities.map((e) => e.id), major: s.major, status };
+    return { statement: s.statement, quote: s.quote, entities: entities.map((e) => e.id), major: s.major, status, ...(s.attribution ? { attribution: s.attribution } : {}) };
   });
 }
 
@@ -200,8 +200,11 @@ export async function runCached<T>(
 
 // The stored input replayed through v2, with the CLI's default thinking ('v2') or without it ('v2-nothink').
 // 'v2-cli' is the same replay run by whatever `claude` binary is first on PATH (to compare CLI versions).
-export async function runV2(items: Loaded[], variant: 'v2' | 'v2-nothink' | 'v2-cli' | 'v4-cli' | 'v5-cli', run: RunClaude = runClaude): Promise<Run> {
-  const prompt = await loadPrompt(variant === 'v4-cli' ? 'v4' : variant === 'v5-cli' ? 'v5' : 'v2');
+type ReplayVariant = 'v2' | 'v2-nothink' | 'v2-cli' | 'v4-cli' | 'v5-cli' | 'v6-cli';
+const REPLAYS: ReplayVariant[] = ['v2', 'v2-nothink', 'v2-cli', 'v4-cli', 'v5-cli', 'v6-cli'];
+
+export async function runV2(items: Loaded[], variant: ReplayVariant, run: RunClaude = runClaude): Promise<Run> {
+  const prompt = await loadPrompt(variant.endsWith('-cli') ? variant.slice(0, -4) : 'v2');
   const thinking = variant !== 'v2-nothink';
   return runCached(variant, items.map((it) => ({ key: it.item_id, job: it })), async (it) => {
     const ids = it.candidates.map((c) => c.id);
@@ -547,7 +550,7 @@ export async function reportRows(items: Loaded[], ctx: Ctx): Promise<Row[]> {
     const models = [...new Set(other.flatMap((it) => cli[it.item_id].calls.map((c) => c.model)))].join(', ');
     rows.push({ name: 'v2 other CLI', scope: `Sonnet v2 replay by another claude CLI (${models}) on ${other.length} items`, score: s, ships: passes(s) });
   }
-  for (const v of ['v4', 'v5']) {
+  for (const v of ['v4', 'v5', 'v6']) {
     const run = await readRun(`${v}-cli`);
     const done = items.filter((it) => run[it.item_id]);
     if (!done.length) continue;
@@ -702,7 +705,7 @@ export async function evalCommand(db: Db, args: string[]) {
   const set = await readSet();
   const items = await loadItems(db, set.items);
   const take = <T>(xs: T[]) => xs.slice(0, n ?? xs.length);
-  if (variant === 'v2' || variant === 'v2-nothink' || variant === 'v2-cli' || variant === 'v4-cli' || variant === 'v5-cli') await runV2(take(items), variant);
+  if (REPLAYS.includes(variant as ReplayVariant)) await runV2(take(items), variant as ReplayVariant);
   else if (variant === 'gate') await runGate(take(items));
   else if (variant === 'gate-unreferenced') return gateUnreferenced(db, set, await readPolicy());
   else if (variant === 'batch') {

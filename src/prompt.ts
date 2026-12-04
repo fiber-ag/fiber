@@ -3,6 +3,7 @@ import { readdir, readFile } from 'node:fs/promises';
 export const KINDS = ['announcement', 'metric', 'roadmap', 'opinion', 'fact'] as const;
 export const POLARITIES = ['bullish', 'bearish', 'neutral', 'none'] as const;
 export const ROLES = ['subject', 'mentioned'] as const;
+export const ATTRIBUTIONS = ['primary', 'reported'] as const;
 
 export type Candidate = { id: string; name: string; type: 'asset' | 'person' | 'org' };
 export type ExtractInput = { source_id: string; source_kind: 'rss' | 'stream' | 'coingecko'; title: string; body: string; candidates: Candidate[] };
@@ -16,13 +17,15 @@ export type Extracted = {
   specific: boolean;
   novel: boolean;
   major: boolean;
+  // From v6: whether the speaker (or the announcing subject) says it in their own voice or someone relays it.
+  attribution?: (typeof ATTRIBUTIONS)[number];
 };
 
 const DIR = new URL('../prompts/extract/', import.meta.url);
 // The single-item prompt. v3 is the batch prompt (src/batch.ts) and is never the default.
 export const EXTRACT_VERSION = 'v5';
 // A version listed here produces output its successor accepts as-is: items it already extracted are not redone.
-export const SUCCEEDS: Record<string, string[]> = { v5: ['v4'] };
+export const SUCCEEDS: Record<string, string[]> = { v5: ['v4'], v6: ['v5', 'v4'] };
 
 export async function loadPrompt(version?: string): Promise<{ version: string; body: string }> {
   const versions = (await readdir(DIR))
@@ -41,8 +44,11 @@ export async function loadPrompt(version?: string): Promise<{ version: string; b
 // rewritten each call (about 60% of a v4 call's cost); `keepCandidates` enforces the candidate list in code.
 export const FIXED_SCHEMA_FROM = 5;
 
+export const ATTRIBUTION_FROM = 6;
+
 export function schemaFor(version: string, candidateIds: string[]) {
-  return Number(version.replace(/\D/g, '')) >= FIXED_SCHEMA_FROM ? buildSchema() : buildSchema(candidateIds);
+  const n = Number(version.replace(/\D/g, ''));
+  return buildSchema(n >= FIXED_SCHEMA_FROM ? undefined : candidateIds, n >= ATTRIBUTION_FROM);
 }
 
 export function keepCandidates(signals: Extracted[], candidateIds: string[]): Extracted[] {
@@ -52,7 +58,7 @@ export function keepCandidates(signals: Extracted[], candidateIds: string[]): Ex
     .filter((s) => s.entities.length > 0);
 }
 
-export function buildSchema(candidateIds?: string[]) {
+export function buildSchema(candidateIds?: string[], attribution = false) {
   const id = candidateIds ? { type: 'string', enum: candidateIds } : { type: 'string' };
   return {
     type: 'object',
@@ -64,7 +70,7 @@ export function buildSchema(candidateIds?: string[]) {
         items: {
           type: 'object',
           additionalProperties: false,
-          required: ['quote', 'statement', 'entities', 'speaker', 'kind', 'polarity', 'specific', 'novel', 'major'],
+          required: ['quote', 'statement', 'entities', 'speaker', 'kind', 'polarity', 'specific', 'novel', 'major', ...(attribution ? ['attribution'] : [])],
           properties: {
             quote: { type: 'string', minLength: 1 },
             statement: { type: 'string', maxLength: 199 },
@@ -84,6 +90,7 @@ export function buildSchema(candidateIds?: string[]) {
             specific: { type: 'boolean' },
             novel: { type: 'boolean' },
             major: { type: 'boolean' },
+            ...(attribution ? { attribution: { type: 'string', enum: ATTRIBUTIONS } } : {}),
           },
         },
       },

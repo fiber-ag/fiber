@@ -40,3 +40,13 @@ test('keepCandidates drops ids outside the candidate list and signals left with 
     [['cg:bitcoin'], 'p:michael-saylor'],
   ]);
 });
+
+test('v6 adds a required attribution field to the fixed schema; v5 has none', () => {
+  const v6 = schemaFor('v6', ['cg:bitcoin']).properties.signals.items;
+  assert.deepEqual(v6.properties.attribution, { type: 'string', enum: ['primary', 'reported'] });
+  assert.ok(v6.required.includes('attribution'));
+  assert.equal(JSON.stringify(schemaFor('v6', ['cg:bitcoin'])), JSON.stringify(schemaFor('v6', ['o:sec'])));
+  const v5 = schemaFor('v5', ['cg:bitcoin']).properties.signals.items;
+  assert.equal('attribution' in v5.properties, false);
+  assert.equal(v5.required.includes('attribution'), false);
+});
