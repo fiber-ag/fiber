@@ -1,0 +1,76 @@
+import "server-only";
+import { pool } from "./db.ts";
+
+/** The CoinGecko stats the terminal's details panel shows. */
+export type TokenStats = {
+  id: string;
+  name: string;
+  price: number | null;
+  change24h: number | null;
+  volume24h: number | null;
+  marketCap: number | null;
+  fdv: number | null;
+  rank: number | null;
+};
+
+const TTL_MS = 60_000;
+const demo = () => process.env.COINGECKO_API_PLAN === "demo";
+
+/** The registry asset a ticker names; where two share one, the higher market cap wins. */
+async function coinId(symbol: string): Promise<string | null> {
+  const { rows } = await pool.query<{ id: string }>(
+    `select meta->>'coingecko_id' as id from entities
+     where type = 'asset' and upper(meta->>'symbol') = $1 and meta->>'coingecko_id' is not null
+     order by (meta->>'market_cap_rank')::int nulls last limit 1`,
+    [symbol],
+  );
+  return rows[0]?.id ?? null;
+}
+
+/** Same cache table and key scheme as the pipeline's cachedMarketData; a failed refresh serves the stale copy. */
+async function cached(path: string): Promise<unknown> {
+  const { rows } = await pool.query<{ payload: unknown; fresh: boolean }>(
+    `select payload, fetched_at >= $2 as fresh from coingecko_cache where cache_key = $1`,
+    [path, new Date(Date.now() - TTL_MS)],
+  );
+  if (rows[0]?.fresh) return rows[0].payload;
+  const key = process.env.COINGECKO_API_KEY;
+  try {
+    if (!key) throw new Error("COINGECKO_API_KEY is not set");
+    const res = await fetch(`${demo() ? "https://api.coingecko.com/api/v3" : "https://pro-api.coingecko.com/api/v3"}${path}`, {
+      headers: { [demo() ? "x-cg-demo-api-key" : "x-cg-pro-api-key"]: key },
+      signal: AbortSignal.timeout(10_000),
+    });
+    if (!res.ok) throw new Error(`coingecko ${res.status}`);
+    const payload: unknown = await res.json();
+    await pool.query(
+      `insert into coingecko_cache (cache_key, payload) values ($1, $2)
+       on conflict (cache_key) do update set payload = excluded.payload, fetched_at = now()`,
+      [path, JSON.stringify(payload)],
+    );
+    return payload;
+  } catch (err) {
+    if (rows[0]) return rows[0].payload;
+    throw err;
+  }
+}
+
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+
+export async function tokenStats(symbol: string): Promise<TokenStats | null> {
+  const id = await coinId(symbol);
+  if (!id) return null;
+  const rows = await cached(`/coins/markets?vs_currency=usd&ids=${encodeURIComponent(id)}`);
+  const c = Array.isArray(rows) ? (rows[0] as Record<string, unknown> | undefined) : undefined;
+  if (!c) return null;
+  return {
+    id,
+    name: typeof c.name === "string" ? c.name : symbol,
+    price: num(c.current_price),
+    change24h: num(c.price_change_percentage_24h),
+    volume24h: num(c.total_volume),
+    marketCap: num(c.market_cap),
+    fdv: num(c.fully_diluted_valuation),
+    rank: num(c.market_cap_rank),
+  };
+}
