@@ -11,6 +11,7 @@ import { enrich } from './enrich.ts';
 import { backfillTreasury } from './treasury.ts';
 import { backfillSpeakerLabels, nameSpeakers, sessionSpeakers } from './speakers.ts';
 import { classifyOnce } from './classify.ts';
+import { fetchImages } from './images.ts';
 
 const C: Record<string, string> = {
   reset: '\x1b[0m', dim: '\x1b[2m', bold: '\x1b[1m', asset: '\x1b[33m', person: '\x1b[35m', org: '\x1b[36m',
@@ -320,6 +321,12 @@ try {
       for (const f of r.failed) console.log(`${C.red}failed ${f}${C.reset}`);
       break;
     }
+    case 'images': {
+      const n = Number(args[args.indexOf('--limit') + 1]);
+      const r = await fetchImages(db, args.includes('--limit') && n > 0 ? n : 200);
+      console.log(`images: ${r.found} found, ${r.none} none, ${r.retry} to retry, of ${r.checked} checked`);
+      break;
+    }
     case 'poll':
       await (args.includes('--once') ? pollOnce(db) : pollForever(db));
       break;
@@ -391,7 +398,7 @@ try {
       break;
     }
     default:
-      console.log('usage: fiber <migrate | seed | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | stream <start URL | stop ID | status> | treasury backfill [ID...] | eval <set | v2 | report> [--n N]>');
+      console.log('usage: fiber <migrate | seed | images [--limit N] | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | stream <start URL | stop ID | status> | treasury backfill [ID...] | eval <set | v2 | report> [--n N]>');
       process.exitCode = cmd ? 1 : 0;
   }
 } finally {
