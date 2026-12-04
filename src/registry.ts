@@ -12,7 +12,7 @@ export type Entity = {
   meta: Record<string, unknown>;
   aliases: { alias: string; mode: Mode }[];
 };
-export type Coin = { id: string; symbol: string; name: string; market_cap_rank: number | null };
+export type Coin = { id: string; symbol: string; name: string; market_cap_rank: number | null; image?: string | null };
 
 // Keyed by lowercase alias text; applies to coin names and symbols alike.
 // 'exact_cs' keeps an ordinary-word alias only in its capitalised form ("Sky", "SKY", not "sky").
@@ -67,7 +67,7 @@ export function assetEntity(coin: Coin): Entity {
     id: `cg:${coin.id}`,
     type: 'asset',
     name,
-    meta: { symbol, coingecko_id: coin.id, market_cap_rank: coin.market_cap_rank },
+    meta: { symbol, coingecko_id: coin.id, market_cap_rank: coin.market_cap_rank, image: coin.image ?? null },
     aliases: [...aliases].map(([alias, mode]) => ({ alias, mode })),
   };
 }

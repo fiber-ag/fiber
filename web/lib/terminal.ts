@@ -36,3 +36,17 @@ export function tokenMenu(claims: Pick<SignalView, "entities">[]): string[] {
   const ranked = [...counts].sort((a, b) => b[1] - a[1]).map(([t]) => t);
   return [...new Set(["BTC", "ETH", "SOL", ...ranked])];
 }
+
+/** Claims bucketed into the chart bar they fall in (bar open time in seconds), oldest bar first, newest claim first within a bar. */
+export function groupByBar<T extends { at: string }>(claims: T[], barMs: number): { time: number; claims: T[] }[] {
+  const groups = new Map<number, T[]>();
+  for (const c of claims) {
+    const time = (Math.floor(Date.parse(c.at) / barMs) * barMs) / 1000;
+    const list = groups.get(time);
+    if (list) list.push(c);
+    else groups.set(time, [c]);
+  }
+  return [...groups]
+    .sort((a, b) => a[0] - b[0])
+    .map(([time, list]) => ({ time, claims: list.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)) }));
+}
