@@ -3,6 +3,7 @@ import type pg from 'pg';
 import { transaction, type Db } from './db/pool.ts';
 import { fetchNews, ingestTreasury } from './coingecko.ts';
 import { loadAliases } from './registry.ts';
+import { fetchImages } from './images.ts';
 import { fetchFeed, itemId, type FeedItem } from './rss.ts';
 import { pullStreams, watchStreams } from './speech.ts';
 import { buildMatcher, withPublisher, type Matcher } from './triage.ts';
@@ -189,6 +190,8 @@ export async function pollForever(db: Db, everyMs = 60_000) {
   for (;;) {
     console.log(`poll ${new Date().toISOString()}`);
     await pollOnce(db);
+    // Pictures for articles the extractor has since turned into claims; a failure here never stops polling.
+    await fetchImages(db, 40).catch((err) => console.error('images failed', err));
     await new Promise((r) => setTimeout(r, everyMs));
   }
 }

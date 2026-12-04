@@ -1,12 +1,12 @@
 import "server-only";
 import { pool } from "./db.ts";
 import type { Filter } from "./filters.ts";
-import { formatClock, initials, sourceName, speakerFromQuote, streamSpeaker, streamStart, withStart, ENTITY_TYPE_LABEL } from "./format.ts";
+import { formatClock, initials, mergeTurns, sourceName, speakerFromQuote, streamSpeaker, streamStart, withStart, ENTITY_TYPE_LABEL } from "./format.ts";
 import type { Label } from "./labels.ts";
 import { sourceGroup, type SourceGroup } from "./sources.ts";
 import { getSignalMarkets } from "./markets.ts";
 import { getSignalMoves } from "./signal-moves.ts";
-import type { Attribution, EntityDetail, EntityRef, EntitySummary, EntityType, Profile, Role, SignalDetail, SignalView, SourceKind, Status } from "./types.ts";
+import type { Attribution, EntityDetail, EntityRef, EntitySummary, EntityType, Profile, Role, SignalDetail, SignalView, SourceKind, Status, Turn } from "./types.ts";
 
 export const PAGE_SIZE = 50;
 
@@ -40,7 +40,7 @@ const SIGNAL_COLUMNS = `
     select json_agg(json_build_object('source_id', r.source_id, 'url', r.url) order by r.ingested_at)
     from items r where r.story_of = v.item_id
   ), '[]') as repeats,
-  i.url, i.title, i.source_id, src.kind as source_kind,
+  i.url, i.title, i.image_url, i.source_id, src.kind as source_kind,
   case when src.kind = 'stream' then i.body end as body,
   sp.id as speaker_id, sp.name as speaker_name, sp.type as speaker_type,
   v.speaker_label, ss.name as voice_name, ss.role as voice_role, ss.entity_id as voice_entity_id, ss.evidence as voice_evidence,
@@ -104,6 +104,7 @@ type SignalRow = {
   quote: string;
   at: Date;
   at_key: string;
+  image_url: string | null;
   url: string;
   title: string;
   source_id: string;
@@ -172,6 +173,7 @@ function toView(r: SignalRow): SignalView {
     at: r.at.toISOString(),
     url: r.url,
     title: r.title,
+    image: r.image_url,
     source,
     speaker: { ...speaker, image, evidence: r.source_kind === "stream" && r.voice_name ? r.voice_evidence : null },
     entities: r.entities,
@@ -218,17 +220,6 @@ export async function signalsAfter(afterId: number, f: Filter, scope: Scope = {}
     params,
   );
   return withMarkets(rows.map(toView));
-}
-
-/** Logo per ticker symbol; where two assets share a symbol, the higher market cap wins. */
-export async function tokenLogos(): Promise<Record<string, string>> {
-  const { rows } = await pool.query<{ symbol: string; image: string }>(
-    `select distinct on (upper(e.meta->>'symbol')) upper(e.meta->>'symbol') as symbol, coalesce(p.image_url, e.meta->>'image') as image
-     from entities e left join entity_profiles p on p.entity_id = e.id
-     where e.type = 'asset' and e.meta->>'symbol' is not null and coalesce(p.image_url, e.meta->>'image') is not null
-     order by upper(e.meta->>'symbol'), (e.meta->>'market_cap_rank')::int nulls last`,
-  );
-  return Object.fromEntries(rows.map((r) => [r.symbol, r.image]));
 }
 
 export async function maxSignalId(): Promise<number> {
@@ -323,8 +314,8 @@ export async function getSignal(id: number): Promise<SignalDetail | null> {
   const r = rows[0];
   if (!r) return null;
   const [item, siblings] = await Promise.all([
-    pool.query<{ published_at: Date | null; ingested_at: Date; body: string }>(
-      `select published_at, ingested_at, body from items where id = $1`,
+    pool.query<{ published_at: Date | null; ingested_at: Date; body: string; article_text: string | null; image_url: string | null; session_id: string | null }>(
+      `select published_at, ingested_at, body, article_text, image_url, stream_session_id as session_id from items where id = $1`,
       [r.item_id],
     ),
     pool.query<SignalRow>(
@@ -334,6 +325,7 @@ export async function getSignal(id: number): Promise<SignalDetail | null> {
   ]);
   const [signal, ...others] = await withMarkets([toView(r), ...siblings.rows.map(toView)]);
   const it = item.rows[0];
+  const moment = it.session_id && signal.watch ? await streamMoment(it.session_id, streamStart(signal.watch.href)) : null;
   return {
     signal,
     article: {
@@ -344,9 +336,32 @@ export async function getSignal(id: number): Promise<SignalDetail | null> {
       ingestedAt: it.ingested_at.toISOString(),
       // Stream bodies are whole transcripts and treasury bodies repeat the quote; only article text reads as an excerpt.
       excerpt: signal.source.kind === "rss" && it.body ? it.body : null,
+      text: it.article_text,
+      image: it.image_url,
     },
+    moment,
     siblings: others,
   };
+}
+
+/** Seconds of transcript a claim page shows before and after the moment a claim was made. */
+const MOMENT_BEFORE = 45;
+const MOMENT_AFTER = 75;
+
+/** A broadcast's video and the named transcript turns around `start` seconds. */
+async function streamMoment(sessionId: string, start: number): Promise<SignalDetail["moment"]> {
+  const [session, segments, names] = await Promise.all([
+    pool.query<{ video_id: string }>(`select video_id from stream_sessions where id = $1`, [sessionId]),
+    pool.query<{ speaker: string | null; t0: number; text: string }>(
+      `select speaker, t0, text from stream_segments where session_id = $1 and t0 between $2 and $3 order by t0, id`,
+      [sessionId, start - MOMENT_BEFORE, start + MOMENT_AFTER],
+    ),
+    pool.query<{ label: string; name: string }>(`select label, name from stream_speakers where session_id = $1`, [sessionId]),
+  ]);
+  const videoId = session.rows[0]?.video_id;
+  if (!videoId) return null;
+  const turns: Turn[] = mergeTurns(segments.rows, Object.fromEntries(names.rows.map((n) => [n.label, n.name])));
+  return { videoId, start, turns };
 }
 
 export async function labelCount(): Promise<number> {

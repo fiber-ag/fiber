@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { SignalCard } from "./SignalCard";
+import { ClaimItem } from "./ClaimItem";
+import { dayLabel } from "@/lib/format";
 import type { SignalView } from "@/lib/types";
 
 type Props = {
@@ -10,6 +11,8 @@ type Props = {
   query: string;
   pageSize: number;
   afterId: number;
+  /** The entity whose page this feed is on, so its claims do not repeat its own name. */
+  owner?: string;
 };
 
 /** Claims matching `query`, newest first: the server page plus everything the signals stream delivers after it. */
@@ -32,7 +35,7 @@ export function useLiveSignals(initial: SignalView[], query: string, afterId: nu
   return { items, setItems, fresh };
 }
 
-export function LiveFeed({ initial, query, pageSize, afterId }: Props) {
+export function LiveFeed({ initial, query, pageSize, afterId, owner }: Props) {
   const { items, setItems, fresh } = useLiveSignals(initial, query, afterId);
   const [hasMore, setHasMore] = useState(initial.length === pageSize);
   const [loading, setLoading] = useState(false);
@@ -57,20 +60,42 @@ export function LiveFeed({ initial, query, pageSize, afterId }: Props) {
   }
 
   if (items.length === 0) {
-    return <p className="rounded-xl border border-line bg-surface p-8 text-center text-ink-soft">Nothing matches these filters yet.</p>;
+    return <p className="py-12 text-center text-ink-soft">Nothing matches these filters yet.</p>;
+  }
+
+  // Claims arrive newest first, so each day's run is contiguous.
+  const now = Date.now();
+  const days: { label: string; items: SignalView[] }[] = [];
+  for (const s of items) {
+    const label = dayLabel(s.at, now);
+    const last = days.at(-1);
+    if (last?.label === label) last.items.push(s);
+    else days.push({ label, items: [s] });
   }
 
   return (
-    <div className="space-y-3">
-      {items.map((s) => (
-        <SignalCard key={s.id} signal={s} fresh={fresh.has(s.id)} />
+    <div>
+      {days.map((d) => (
+        <section key={d.label} aria-label={d.label}>
+          <h3
+            className="sticky top-[60px] z-10 border-b border-line bg-bg/95 py-2 text-[11px] font-semibold tracking-wider text-ink-faint uppercase backdrop-blur"
+            suppressHydrationWarning
+          >
+            {d.label}
+          </h3>
+          <div className="divide-y divide-line">
+            {d.items.map((s) => (
+              <ClaimItem key={s.id} signal={s} fresh={fresh.has(s.id)} owner={owner} />
+            ))}
+          </div>
+        </section>
       ))}
       {hasMore && (
         <button
           type="button"
           onClick={loadMore}
           disabled={loading}
-          className="w-full rounded-xl border border-line bg-surface py-3 text-sm font-medium text-ink-soft hover:text-ink disabled:opacity-60"
+          className="mt-4 w-full rounded-lg border border-line py-2.5 text-sm font-medium text-ink-soft hover:text-ink disabled:opacity-60"
         >
           {loading ? "Loading…" : "Load more"}
         </button>

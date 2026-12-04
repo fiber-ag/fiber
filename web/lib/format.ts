@@ -155,3 +155,14 @@ export function withStart(url: string, seconds: number): string {
   const t = Math.floor(seconds);
   return /[?&]t=\d+/.test(url) ? url.replace(/([?&]t=)\d+/, `$1${t}`) : `${url}${url.includes("?") ? "&" : "?"}t=${t}`;
 }
+
+/** The day heading a feed groups a claim under: Today, Yesterday, else a weekday and date, with the year once it differs. */
+export function dayLabel(iso: string, now: number): string {
+  const d = new Date(iso);
+  const n = new Date(now);
+  const day = (x: Date) => Date.UTC(x.getFullYear(), x.getMonth(), x.getDate());
+  const diff = Math.round((day(n) - day(d)) / 86_400_000);
+  if (diff === 0) return "Today";
+  if (diff === 1) return "Yesterday";
+  return d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", ...(d.getFullYear() === n.getFullYear() ? {} : { year: "numeric" }) });
+}

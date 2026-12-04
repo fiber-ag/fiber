@@ -38,6 +38,8 @@ export type SignalView = {
   at: string;
   url: string;
   title: string;
+  /** The article's own picture (og:image), when its page declares one. */
+  image: string | null;
   source: { id: string; kind: SourceKind; name: string };
   /** `said` is false when the name line falls back to the subject or the source because nobody is named.
    *  `evidence` is the transcript line a stream voice was named from. */
@@ -120,7 +122,13 @@ export type SignalDetail = {
     source: SignalView["source"];
     publishedAt: string | null;
     ingestedAt: string;
+    /** The feed's own summary; the page's paragraphs, when fetched, are in `text`. */
     excerpt: string | null;
+    /** The article's paragraphs, blank-line separated, as read from its page. */
+    text: string | null;
+    image: string | null;
   };
+  /** For a broadcast: the video and the transcript around the moment the claim was made. */
+  moment: { videoId: string; start: number; turns: Turn[] } | null;
   siblings: SignalView[];
 };

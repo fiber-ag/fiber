@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
-import { KIND_CHIPS, SOURCE_CHIPS, filterParams, type Filter } from "@/lib/filters";
+import { KIND_CHIPS, filterParams, type Filter } from "@/lib/filters";
 
 function Chip({ href, on, children, small = false }: { href: string; on: boolean; children: React.ReactNode; small?: boolean }) {
   return (
@@ -17,15 +17,6 @@ function Chip({ href, on, children, small = false }: { href: string; on: boolean
     >
       {children}
     </Link>
-  );
-}
-
-function Toggle({ on, onChange, children }: { on: boolean; onChange: (on: boolean) => void; children: React.ReactNode }) {
-  return (
-    <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-ink-soft select-none">
-      <input type="checkbox" checked={on} onChange={(e) => onChange(e.target.checked)} className="size-4 accent-[var(--accent)]" />
-      {children}
-    </label>
   );
 }
 
@@ -57,66 +48,44 @@ export function FilterBar({ filter, basePath, keep = {} }: { filter: Filter; bas
   };
   const go = (next: Filter) => router.push(href(next), { scroll: false });
 
+  // One row for readers: claim type on the left, search on the right. Reviewer filters (source, major, unlabelled,
+  // unverified) still parse from the URL but have no controls here.
   return (
-    <div className="space-y-3">
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        {KIND_CHIPS.map((c) => (
+          <Chip key={c.label} small href={href({ ...filter, kind: c.kind })} on={filter.kind === c.kind}>
+            {c.label}
+          </Chip>
+        ))}
+      </div>
       <form
         role="search"
         onSubmit={(e) => {
           e.preventDefault();
           go({ ...filter, q: search.current?.value.trim() || null });
         }}
-        className="flex items-center gap-2"
+        className="relative ml-auto w-full sm:w-64"
       >
-        <div className="relative min-w-0 flex-1">
-          <input
-            ref={search}
-            key={filter.q ?? ""}
-            type="search"
-            name="q"
-            defaultValue={filter.q ?? ""}
-            placeholder="Search claims, quotes, names"
-            aria-label="Search claims, quotes and names"
-            aria-keyshortcuts="/"
-            className="h-9 w-full rounded-lg border border-line bg-surface pr-9 pl-3 text-sm text-ink placeholder:text-ink-faint focus:border-accent focus:outline-none"
-          />
-          <kbd className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 rounded border border-line px-1.5 text-[11px] text-ink-faint">/</kbd>
-        </div>
-        <button type="submit" className="h-9 shrink-0 rounded-lg border border-line bg-surface px-3 text-sm font-medium text-ink-soft hover:text-ink">
-          Search
-        </button>
-        {filter.q && (
-          <Link href={href({ ...filter, q: null })} scroll={false} className="shrink-0 text-sm text-ink-faint hover:text-ink">
-            Clear
+        <input
+          ref={search}
+          key={filter.q ?? ""}
+          type="search"
+          name="q"
+          defaultValue={filter.q ?? ""}
+          placeholder="Search claims"
+          aria-label="Search claims, quotes and names"
+          aria-keyshortcuts="/"
+          className="h-8 w-full rounded-md border border-line bg-surface pr-8 pl-3 text-[13px] text-ink placeholder:text-ink-faint focus:border-accent focus:outline-none"
+        />
+        {filter.q ? (
+          <Link href={href({ ...filter, q: null })} scroll={false} aria-label="Clear search" className="absolute top-1/2 right-2 -translate-y-1/2 text-ink-faint hover:text-ink">
+            ×
           </Link>
+        ) : (
+          <kbd className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 rounded border border-line px-1.5 text-[11px] text-ink-faint">/</kbd>
         )}
       </form>
-
-      <div className="flex flex-wrap items-center gap-2">
-        {KIND_CHIPS.map((c) => (
-          <Chip key={c.label} href={href({ ...filter, kind: c.kind })} on={filter.kind === c.kind}>
-            {c.label}
-          </Chip>
-        ))}
-      </div>
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-[13px] text-ink-faint">Source</span>
-        {SOURCE_CHIPS.map((c) => (
-          <Chip key={c.label} small href={href({ ...filter, source: c.source })} on={filter.source === c.source}>
-            {c.label}
-          </Chip>
-        ))}
-      </div>
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-        <Toggle on={filter.major} onChange={(major) => go({ ...filter, major })}>
-          Major only
-        </Toggle>
-        <Toggle on={filter.unlabelled} onChange={(unlabelled) => go({ ...filter, unlabelled })}>
-          Unlabelled only
-        </Toggle>
-        <Toggle on={filter.all} onChange={(all) => go({ ...filter, all })}>
-          Include unverified and duplicates
-        </Toggle>
-      </div>
     </div>
   );
 }

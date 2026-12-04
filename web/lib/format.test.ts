@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { filterParams, parseFilter } from "./filters.ts";
-import { KIND_LABEL, entityHref, formatClock, idType, initials, mergeTurns, speakerFromQuote, streamSpeaker, streamStart, withStart } from "./format.ts";
+import { KIND_LABEL, entityHref, formatClock, idType, initials, mergeTurns, speakerFromQuote, streamSpeaker, streamStart, withStart, dayLabel } from "./format.ts";
 
 test("mergeTurns joins consecutive segments from the same speaker", () => {
   const turns = mergeTurns([
@@ -138,4 +138,12 @@ test("filterParams writes back what parseFilter reads", () => {
 
 test("registry id prefixes map to entity types", () => {
   assert.deepEqual(["p:elon-musk", "o:strategy", "cg:bitcoin"].map(idType), ["person", "org", "asset"]);
+});
+
+test("dayLabel names today and yesterday, then weekday and date, with the year only when it differs", () => {
+  const now = new Date(2026, 11, 5, 9, 0).getTime();
+  assert.equal(dayLabel(new Date(2026, 11, 5, 0, 1).toISOString(), now), "Today");
+  assert.equal(dayLabel(new Date(2026, 11, 4, 23, 59).toISOString(), now), "Yesterday");
+  assert.equal(dayLabel(new Date(2026, 11, 3, 12).toISOString(), now), "Thu, Dec 3");
+  assert.equal(dayLabel(new Date(2025, 11, 31, 12).toISOString(), now), "Wed, Dec 31, 2025");
 });

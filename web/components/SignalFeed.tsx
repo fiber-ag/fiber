@@ -3,10 +3,9 @@ import { LiveFeed } from "./LiveFeed";
 import { filterParams, type Filter } from "@/lib/filters";
 import { PAGE_SIZE, listSignals, maxSignalId, type Scope } from "@/lib/queries";
 
-type Props = { filter: Filter; scope?: Scope; basePath: string; keep?: Record<string, string>; children?: React.ReactNode };
+type Props = { filter: Filter; scope?: Scope; basePath: string; keep?: Record<string, string> };
 
-/** `children` sit between the filter bar and the feed. */
-export async function SignalFeed({ filter, scope = {}, basePath, keep, children }: Props) {
+export async function SignalFeed({ filter, scope = {}, basePath, keep }: Props) {
   // Read the high-water mark first so a signal landing between the two queries is streamed, not lost.
   const afterId = await maxSignalId();
   const initial = await listSignals(filter, scope);
@@ -19,8 +18,7 @@ export async function SignalFeed({ filter, scope = {}, basePath, keep, children 
   return (
     <section className="space-y-4">
       <FilterBar filter={filter} basePath={basePath} keep={keep} />
-      {children}
-      <LiveFeed key={query.toString()} initial={initial} query={query.toString()} pageSize={PAGE_SIZE} afterId={afterId} />
+      <LiveFeed key={query.toString()} initial={initial} query={query.toString()} pageSize={PAGE_SIZE} afterId={afterId} owner={scope.speaker ?? scope.entity ?? undefined} />
     </section>
   );
 }
