@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import nlp from 'compromise';
 import type { Db } from './db/pool.ts';
 import { normalize } from './extract.ts';
 import { runClaude, type RunClaude } from './llm.ts';
@@ -107,11 +108,41 @@ export function userMessage(transcript: string, known: Speaker[]): string {
   ].join('\n');
 }
 
-export type NameResult = { called: boolean; named: Speaker[]; dropped: Named[]; error: string | null };
+const TITLES = new Set(['mr', 'mrs', 'ms', 'dr', 'sir', 'madam', 'president', 'vice', 'senator', 'minister', 'premier', 'chairman',
+  'secretary', 'governor', 'chancellor', 'prime', 'defence', 'defense', 'finance', 'foreign', 'congressman', 'congresswoman']);
+
+const words = (name: string) => name.toLowerCase().split(' ').filter(Boolean);
+const within = (name: string, other: string) => words(name).every((w) => words(other).includes(w));
+
+// Person names in transcript text: compromise's people, plus runs of two or more capitalised proper nouns it does
+// not know as places or organisations (it misses unfamiliar names such as "Sundar Pichai"), plus registry people.
+// Titles are dropped so "Mr. Wong" compares as "Wong".
+export function personNames(text: string, match: Matcher, persons: Set<string>): string[] {
+  const doc = nlp(text);
+  const runs = doc.match('#ProperNoun+').not('(#Place|#Organization)').out('array') as string[];
+  const found = [...(doc.people().out('array') as string[]), ...runs.filter((r) => r.trim().split(/\s+/).length > 1)]
+    .map((n) => n.replace(/[^\p{L}\p{N}' -]/gu, ' ').split(/\s+/).filter((w) => w && !TITLES.has(w.toLowerCase())).join(' '))
+    .filter((n) => /^\p{Lu}/u.test(n));
+  const registry = match(text).filter((m) => persons.has(m.entity_id)).map((m) => m.alias);
+  const names: string[] = [];
+  for (const n of [...found, ...registry]) if (!names.some((m) => within(n, m))) names.push(n);
+  return names;
+}
+
+export type Decision = { call: boolean; reason: string };
+
+// The namer can only help when the new text names someone the session's mapping does not already cover.
+export function namerDecision(names: string[], mapped: string[]): Decision {
+  if (names.length === 0) return { call: false, reason: 'skip (no names)' };
+  const fresh = names.filter((n) => !mapped.some((m) => within(n, m)));
+  return fresh.length ? { call: true, reason: `call (new: ${fresh.join(', ')})` } : { call: false, reason: `skip (known: ${names.join(', ')})` };
+}
+
+export type NameResult = { called: boolean; named: Speaker[]; dropped: Named[]; error: string | null; decision: string | null };
 
 // Names the voices of one session from its last ten minutes, at most once per new segment batch.
 export async function nameSpeakers(db: Db, sessionId: string, run: RunClaude = runClaude): Promise<NameResult> {
-  const none: NameResult = { called: false, named: [], dropped: [], error: null };
+  const none: NameResult = { called: false, named: [], dropped: [], error: null, decision: null };
   const session = (await db.query(
     `select named_seq, (select max(seq) from stream_segments where session_id = $1) as last_seq
      from stream_sessions where id = $1`,
@@ -131,11 +162,24 @@ export async function nameSpeakers(db: Db, sessionId: string, run: RunClaude = r
   const advance = () => db.query('update stream_sessions set named_seq = $2 where id = $1', [sessionId, lastSeq]);
   if (labels.length === 0) {
     await advance();
-    return none;
+    return { ...none, decision: 'skip (no voices)' };
+  }
+
+  const known = await sessionSpeakers(db, sessionId);
+  const match = buildMatcher(await loadAliases(db));
+  const persons = new Set<string>((await db.query(`select id from entities where type = 'person'`)).rows.map((r) => r.id));
+  const fresh: string = (await db.query(
+    `select coalesce(string_agg(text, ' ' order by t0, seq), '') as text from stream_segments
+     where session_id = $1 and seq > $2 and seq <= $3`,
+    [sessionId, session.named_seq, lastSeq],
+  )).rows[0].text;
+  const decision = namerDecision(personNames(fresh, match, persons), known.map((s) => s.name));
+  if (!decision.call) {
+    await advance();
+    return { ...none, decision: decision.reason };
   }
 
   const transcript = turnLines({ t0: 0, t1: 0, segments });
-  const known = await sessionSpeakers(db, sessionId);
   const input = userMessage(transcript, known);
   const { output, meta } = await run({ system: await readFile(PROMPT, 'utf8'), schema: buildSchema(labels), user: input });
   const proposed = (output as { speakers?: Named[] } | null)?.speakers;
@@ -147,10 +191,8 @@ export async function nameSpeakers(db: Db, sessionId: string, run: RunClaude = r
     [SPEAKERS_VERSION, meta.model, input, output === null ? null : JSON.stringify(output), error, meta.duration_ms,
      meta.usage && { ...meta.usage, cost_usd: meta.cost_usd }],
   )).rows[0].id;
-  if (error) return { ...none, called: true, error };
+  if (error) return { ...none, called: true, error, decision: decision.reason };
 
-  const match = buildMatcher(await loadAliases(db));
-  const persons = new Set<string>((await db.query(`select id from entities where type = 'person'`)).rows.map((r) => r.id));
   const named: Speaker[] = [];
   const dropped: Named[] = [];
   for (const p of proposed!) {
@@ -185,7 +227,7 @@ export async function nameSpeakers(db: Db, sessionId: string, run: RunClaude = r
   } finally {
     client.release();
   }
-  return { called: true, named, dropped, error: null };
+  return { called: true, named, dropped, error: null, decision: decision.reason };
 }
 
 // One-off: stream signals extracted before speaker_label existed get it from their item's turn lines.

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { makePool } from '../src/db/pool.ts';
 import { migrate } from '../src/db/migrate.ts';
 import type { ClaudeRequest, ClaudeResult } from '../src/llm.ts';
-import { isEvidenced, linkEntity, nameSpeakers, relabel, speakerFromQuote } from '../src/speakers.ts';
+import { isEvidenced, linkEntity, nameSpeakers, namerDecision, personNames, relabel, speakerFromQuote } from '../src/speakers.ts';
 import { buildMatcher } from '../src/triage.ts';
 
 const transcript = [
@@ -39,6 +39,21 @@ test('a speaker name links to the one registry person it matches', () => {
   assert.equal(linkEntity('Michael Saylor', match, persons), 'p:michael-saylor');
   assert.equal(linkEntity('John', match, persons), null);
   assert.equal(linkEntity('Strategy', match, persons), null);
+});
+
+const decide = (text: string, mapped: string[]) => namerDecision(personNames(text, match, persons), mapped);
+
+test('the namer is skipped when new text names nobody, or only people the session already has', () => {
+  assert.deepEqual(decide('markets open higher, the dollar is weaker', []), { call: false, reason: 'skip (no names)' });
+  assert.deepEqual(decide('Thanks, Katie.', ['Katie Greifeld']), { call: false, reason: 'skip (known: Katie)' });
+  assert.deepEqual(decide('Thank you, Mr. Wong.', ['Alice Wong']), { call: false, reason: 'skip (known: Wong)' });
+});
+
+test('the namer is called when new text names someone the session does not have', () => {
+  assert.deepEqual(decide("I'm Guy Johnson", []), { call: true, reason: 'call (new: Guy Johnson)' });
+  assert.deepEqual(decide('joining us now Sundar Pichai', ['Katie Greifeld']), { call: true, reason: 'call (new: Sundar Pichai)' });
+  assert.deepEqual(decide('Michael Saylor', []), { call: true, reason: 'call (new: Michael Saylor)' });
+  assert.deepEqual(decide('we asked saylor about it', []), { call: true, reason: 'call (new: Saylor)' });
 });
 
 test('named turns carry the name and role, unnamed turns are unchanged', () => {
@@ -118,7 +133,7 @@ test('naming upserts grounded speakers, advances named_seq, and keeps a name an 
 
     assert.equal((await nameSpeakers(db, session, run)).called, false);
 
-    await db.query(`insert into stream_segments (session_id, seq, t0, t1, text, speaker) values ($1, 4, 12, 15, 'Bitcoin is fine.', 'S2')`, [session]);
+    await db.query(`insert into stream_segments (session_id, seq, t0, t1, text, speaker) values ($1, 4, 12, 15, 'Jack Dorsey joins us later.', 'S2')`, [session]);
     reply = { speakers: [{ label: 'S2', name: 'Jack Dorsey', role: null, evidence: 'I am Jack Dorsey' }] };
     const second = await nameSpeakers(db, session, run);
     assert.deepEqual([second.called, second.named, second.dropped.length], [true, [], 1]);

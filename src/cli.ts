@@ -228,8 +228,7 @@ async function speakers(db: Db, args: string[]) {
   if (!id) throw new Error('no stream sessions');
   if (args.includes('--name')) {
     const r = await nameSpeakers(db, id);
-    if (!r.called) console.log('namer: nothing new since the last run');
-    else if (r.error) console.log(`namer: ERROR ${r.error}`);
+    console.log(`namer: ${r.decision ?? 'nothing new since the last run'}${r.error ? ` -> ERROR ${r.error}` : ''}`);
     for (const d of r.dropped) console.log(`${C.dim}dropped ${d.label} = ${d.name}: "${d.evidence}"${C.reset}`);
   }
   const labels: string[] = (await db.query(

@@ -138,9 +138,10 @@ async function pendingItems(db: Db, version: string, limit: number | null, sourc
 // registry people to the item's candidates so the model may attribute to them.
 async function streamSpeakers(db: Db, item: Item, run: RunClaude): Promise<Speaker[]> {
   const r = await nameSpeakers(db, item.stream_session_id!, run);
-  if (r.called) {
+  if (r.decision) {
     const names = r.named.map((s) => `${s.label}=${s.name}`).join(' ') || 'none';
-    console.log(`speakers ${item.stream_session_id}: ${r.error ? `ERROR ${r.error}` : `named ${names}, dropped ${r.dropped.length}`}`);
+    const outcome = !r.called ? '' : r.error ? ` -> ERROR ${r.error}` : ` -> named ${names}, dropped ${r.dropped.length}`;
+    console.log(`speakers: ${item.stream_session_id} ${r.decision}${outcome}`);
   }
   const speakers = await sessionSpeakers(db, item.stream_session_id!);
   const have = new Set(item.candidates.map((c) => c.id));
