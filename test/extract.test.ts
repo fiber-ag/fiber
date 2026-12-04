@@ -153,3 +153,52 @@ test('a stream signal keeps its turn quote and stores no speaker', async () => {
     await db.end();
   }
 });
+
+test('a stream item is extracted with named turns and its signal takes the label and the named person', async () => {
+  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://theo@localhost:5432/fiber_test');
+  try {
+    await migrate(db);
+    await db.query('truncate stream_speakers, stream_segments, stream_sessions, labels, signal_entities, signals, llm_calls, item_mentions, items, entity_aliases, entities, sources cascade');
+    await db.query(`insert into sources values ('bloomberg-live', 'stream', 'https://www.youtube.com/watch?v=vid', 2)`);
+    await db.query(`insert into entities (id, type, name) values ('cg:bitcoin', 'asset', 'Bitcoin'), ('p:michael-saylor', 'person', 'Michael Saylor')`);
+    await db.query(`insert into entity_aliases values ('p:michael-saylor', 'Saylor', 'word_ci')`);
+    const session: string = (await db.query(
+      `insert into stream_sessions (source_id, video_id, started_at, status) values ('bloomberg-live', 'vid', '2026-12-04T14:00:00Z', 'live') returning id`,
+    )).rows[0].id;
+    await db.query(
+      `insert into stream_segments (session_id, seq, t0, t1, text, speaker, windowed) values
+       ($1, 1, 0, 4, 'Michael Saylor joins us.', 'S1', true), ($1, 2, 4, 9, 'We bought more bitcoin this week.', 'S2', true)`,
+      [session],
+    );
+    await db.query(
+      `insert into items (id, source_id, url, title, body, triage, stream_session_id) values ('s', 'bloomberg-live', 'https://www.youtube.com/watch?v=vid&t=0',
+       'Bloomberg Live 14:00-14:00 UTC', '[00:00 S1] Michael Saylor joins us.\n[00:04 S2] We bought more bitcoin this week.', 'in', $1)`,
+      [session],
+    );
+    await db.query(`insert into item_mentions values ('s', 'cg:bitcoin', 'bitcoin')`);
+    const meta = { model: 'fake', duration_ms: 100, usage: null, cost_usd: null, error: null };
+    const requests: ClaudeRequest[] = [];
+    const run = async (req: ClaudeRequest): Promise<ClaudeResult> => {
+      requests.push(req);
+      if ('speakers' in (req.schema as any).properties) {
+        return { output: { speakers: [{ label: 'S2', name: 'Michael Saylor', role: 'Strategy chairman', evidence: 'Michael Saylor joins us.' }] }, meta };
+      }
+      return { output: { signals: [{
+        quote: 'We bought more bitcoin this week.', statement: 'Michael Saylor says Strategy bought more bitcoin this week.',
+        entities: [{ id: 'cg:bitcoin', role: 'subject' }], speaker: null, kind: 'fact', polarity: 'neutral',
+        specific: true, novel: true, major: false,
+      }] }, meta };
+    };
+
+    await extractOnce(db, { run, version: 'v1' });
+    assert.equal(requests.length, 2);
+    assert.match(requests[1].user, /Body: \[00:00 S1\] Michael Saylor joins us\.\n\[00:04 S2 = Michael Saylor, Strategy chairman\] We bought more bitcoin this week\./);
+    assert.deepEqual((requests[1].schema as any).properties.signals.items.properties.speaker.anyOf[0].enum, ['cg:bitcoin', 'p:michael-saylor']);
+    assert.deepEqual(
+      (await db.query('select status, speaker_label, speaker_entity_id from signals')).rows,
+      [{ status: 'ok', speaker_label: 'S2', speaker_entity_id: 'p:michael-saylor' }],
+    );
+  } finally {
+    await db.end();
+  }
+});

@@ -50,16 +50,33 @@ export function formatAgo(iso: string, now: number): string {
   return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
-export function mergeTurns(segments: Segment[]): Turn[] {
+/** Joins consecutive segments from one voice; two labels the transcript named as the same person count as one voice. */
+export function mergeTurns(segments: Segment[], names: Record<string, string> = {}): Turn[] {
   const turns: Turn[] = [];
   for (const seg of segments) {
     const text = seg.text.trim();
     if (!text) continue;
     const last = turns.at(-1);
-    if (last && last.speaker === seg.speaker) last.text = `${last.text} ${text}`;
-    else turns.push({ speaker: seg.speaker, t0: seg.t0, text });
+    const name = (seg.speaker && names[seg.speaker]) || null;
+    if (last && (last.name ?? last.speaker) === (name ?? seg.speaker)) last.text = `${last.text} ${text}`;
+    else turns.push({ speaker: seg.speaker, name, t0: seg.t0, text });
   }
   return turns;
+}
+
+type Speaker = { name: string; detail: string; avatar: string; entityId: string | null };
+
+/** The card name line of a stream signal: the voice's name from the transcript, else the registry speaker, else its label. */
+export function streamSpeaker(
+  source: string,
+  label: string | null,
+  named: { name: string; role: string | null; entityId: string | null } | null,
+  entity: { id: string; name: string } | null,
+): Speaker {
+  const where = label ? `${source} · ${label}` : source;
+  if (named) return { name: named.name, detail: named.role ?? where, avatar: initials(named.name), entityId: named.entityId ?? entity?.id ?? null };
+  if (entity) return { name: entity.name, detail: where, avatar: initials(entity.name), entityId: entity.id };
+  return { name: where, detail: "Live stream", avatar: label ?? initials(source), entityId: null };
 }
 
 const normalize = (s: string) =>

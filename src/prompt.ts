@@ -77,7 +77,7 @@ export function userMessage(item: ExtractInput, known: string[]): string {
     `Source: ${item.source_id}`,
     ...(item.source_kind === 'stream'
       ? ['Source: live TV speech-to-text transcript. Capitalisation and names may be misspelt; quote the transcript exactly as written.',
-         'Each body line is one speaker turn, "[mm:ss Sn] text": Sn is an anonymous voice, not a name. Quote from within one turn, without the bracket.']
+         'Each body line is one speaker turn, "[mm:ss Sn] text": Sn is an anonymous voice, not a name. "[mm:ss Sn = Name, role] text" is a voice the transcript itself has named. Quote from within one turn, without the bracket.']
       : []),
     `Title: ${item.title}`,
     `Body: ${item.body}`,

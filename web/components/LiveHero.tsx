@@ -73,10 +73,20 @@ export function LiveHero({ initial }: { initial: StreamSnapshot }) {
           {turns.map((t) => (
             <li key={`${t.t0}-${t.speaker}`} className="flex gap-3">
               <div className="flex w-12 shrink-0 flex-col items-start gap-1">
-                <span className="rounded-md bg-sunk px-1.5 py-px text-[12px] font-semibold text-ink-soft">{t.speaker ?? "—"}</span>
+                {!t.name && (
+                  <span className="rounded-md bg-sunk px-1.5 py-px text-[12px] font-semibold text-ink-soft">{t.speaker ?? "—"}</span>
+                )}
                 <span className="text-[12px] tabular-nums text-ink-faint">{formatClock(t.t0)}</span>
               </div>
-              <p className="min-w-0 text-[14px] leading-relaxed text-ink-soft">{tail(t.text)}</p>
+              <div className="min-w-0">
+                {t.name && (
+                  <p className="text-[13px] font-semibold text-ink">
+                    {t.name}
+                    <span className="ml-1.5 text-[11px] font-normal text-ink-faint">{t.speaker}</span>
+                  </p>
+                )}
+                <p className="text-[14px] leading-relaxed text-ink-soft">{tail(t.text)}</p>
+              </div>
             </li>
           ))}
         </ol>

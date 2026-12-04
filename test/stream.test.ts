@@ -71,6 +71,8 @@ test('windowing a live session twice creates each window item once', async () =>
       { title: 'Bloomberg Live 09:00-09:00 UTC', body: '[00:00] A later session of the same video.', url: 'https://www.youtube.com/watch?v=vid&t=0',
         published_at: new Date('2026-12-05T09:00:00Z'), triage: 'out', mentions: null },
     ]);
+    assert.deepEqual((await db.query('select stream_session_id, count(*)::int from items group by 1 order by 2 desc')).rows,
+      [{ stream_session_id: session, count: 2 }, { stream_session_id: replay, count: 1 }]);
     const pending = (await db.query('select text from stream_segments where not windowed')).rows;
     assert.deepEqual(pending, [{ text: 'Next.' }]);
   } finally {

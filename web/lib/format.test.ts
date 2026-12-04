@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseFilter } from "./filters.ts";
-import { KIND_LABEL, entityHref, formatClock, initials, mergeTurns, speakerFromQuote, streamStart, withStart } from "./format.ts";
+import { KIND_LABEL, entityHref, formatClock, initials, mergeTurns, speakerFromQuote, streamSpeaker, streamStart, withStart } from "./format.ts";
 
 test("mergeTurns joins consecutive segments from the same speaker", () => {
   const turns = mergeTurns([
@@ -14,11 +14,53 @@ test("mergeTurns joins consecutive segments from the same speaker", () => {
     { speaker: null, t0: 23, text: "plays" },
   ]);
   assert.deepEqual(turns, [
-    { speaker: "S1", t0: 10.4, text: "Rates are on hold." },
-    { speaker: "S2", t0: 15.9, text: "Bitcoin is up." },
-    { speaker: "S1", t0: 20, text: "Thanks." },
-    { speaker: null, t0: 22, text: "Music plays" },
+    { speaker: "S1", name: null, t0: 10.4, text: "Rates are on hold." },
+    { speaker: "S2", name: null, t0: 15.9, text: "Bitcoin is up." },
+    { speaker: "S1", name: null, t0: 20, text: "Thanks." },
+    { speaker: null, name: null, t0: 22, text: "Music plays" },
   ]);
+});
+
+test("mergeTurns names turns and joins two labels named as the same person", () => {
+  const turns = mergeTurns(
+    [
+      { speaker: "S4", t0: 0, text: "Let's discuss with Moritz Kramer." },
+      { speaker: "S11", t0: 5, text: "Thanks." },
+      { speaker: "S12", t0: 9, text: "Rates stay high." },
+      { speaker: "S4", t0: 14, text: "Absolutely." },
+      { speaker: "S2", t0: 18, text: "Next." },
+    ],
+    { S4: "Stephen Carroll", S11: "Moritz Kramer", S12: "Moritz Kramer" },
+  );
+  assert.deepEqual(turns, [
+    { speaker: "S4", name: "Stephen Carroll", t0: 0, text: "Let's discuss with Moritz Kramer." },
+    { speaker: "S11", name: "Moritz Kramer", t0: 5, text: "Thanks. Rates stay high." },
+    { speaker: "S4", name: "Stephen Carroll", t0: 14, text: "Absolutely." },
+    { speaker: "S2", name: null, t0: 18, text: "Next." },
+  ]);
+});
+
+test("streamSpeaker shows the transcript name with its role, else the registry person, else the label", () => {
+  const kramer = { name: "Moritz Kramer", role: "Chief Economist at LBBW", entityId: null };
+  assert.deepEqual(streamSpeaker("Bloomberg Live", "S11", kramer, null), {
+    name: "Moritz Kramer", detail: "Chief Economist at LBBW", avatar: "MK", entityId: null,
+  });
+  assert.deepEqual(streamSpeaker("Bloomberg Live", "S4", { name: "Stephen", role: null, entityId: null }, null), {
+    name: "Stephen", detail: "Bloomberg Live · S4", avatar: "ST", entityId: null,
+  });
+  assert.deepEqual(
+    streamSpeaker("Bloomberg Live", "S2", { name: "Michael Saylor", role: null, entityId: "p:michael-saylor" }, { id: "p:michael-saylor", name: "Michael Saylor" }),
+    { name: "Michael Saylor", detail: "Bloomberg Live · S2", avatar: "MS", entityId: "p:michael-saylor" },
+  );
+  assert.deepEqual(streamSpeaker("Bloomberg Live", "S2", null, { id: "p:michael-saylor", name: "Michael Saylor" }), {
+    name: "Michael Saylor", detail: "Bloomberg Live · S2", avatar: "MS", entityId: "p:michael-saylor",
+  });
+  assert.deepEqual(streamSpeaker("Bloomberg Live", "S2", null, null), {
+    name: "Bloomberg Live · S2", detail: "Live stream", avatar: "S2", entityId: null,
+  });
+  assert.deepEqual(streamSpeaker("Bloomberg Live", null, null, null), {
+    name: "Bloomberg Live", detail: "Live stream", avatar: "BL", entityId: null,
+  });
 });
 
 const body = [

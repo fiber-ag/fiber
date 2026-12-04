@@ -1,7 +1,7 @@
 import "server-only";
 import { pool } from "./db.ts";
 import type { Filter } from "./filters.ts";
-import { formatClock, initials, mergeTurns, sourceName, speakerFromQuote, streamStart, withStart, ENTITY_TYPE_LABEL } from "./format.ts";
+import { formatClock, initials, mergeTurns, sourceName, speakerFromQuote, streamSpeaker, streamStart, withStart, ENTITY_TYPE_LABEL } from "./format.ts";
 import type { EntityDetail, EntityRef, EntitySummary, EntityType, SignalView, StreamSnapshot } from "./types.ts";
 
 export const PAGE_SIZE = 50;
@@ -27,6 +27,7 @@ const SIGNAL_COLUMNS = `
   i.url, i.title, i.source_id, src.kind as source_kind,
   case when src.kind = 'stream' then i.body end as body,
   sp.id as speaker_id, sp.name as speaker_name, sp.type as speaker_type,
+  v.speaker_label, ss.name as voice_name, ss.role as voice_role, ss.entity_id as voice_entity_id,
   coalesce((
     select json_agg(json_build_object('id', e.id, 'name', e.name, 'type', e.type, 'role', se.role) order by se.role desc, e.name)
     from signal_entities se join entities e on e.id = se.entity_id
@@ -35,7 +36,8 @@ const SIGNAL_COLUMNS = `
 from visible v
 join items i on i.id = v.item_id
 join sources src on src.id = i.source_id
-left join entities sp on sp.id = v.speaker_entity_id`;
+left join entities sp on sp.id = v.speaker_entity_id
+left join stream_speakers ss on ss.session_id = i.stream_session_id and ss.label = v.speaker_label`;
 
 const SIGNAL_WHERE = `
 where ($1::text is null or v.kind = $1)
@@ -63,6 +65,10 @@ type SignalRow = {
   speaker_id: string | null;
   speaker_name: string | null;
   speaker_type: EntityType | null;
+  speaker_label: string | null;
+  voice_name: string | null;
+  voice_role: string | null;
+  voice_entity_id: string | null;
   entities: EntityRef[];
 };
 
@@ -74,10 +80,12 @@ function toView(r: SignalRow): SignalView {
 
   if (r.source_kind === "stream") {
     const found = r.body ? speakerFromQuote(r.body, r.quote) : null;
-    const label = found?.speaker ? `${source.name} · ${found.speaker}` : source.name;
-    speaker = r.speaker_name
-      ? { name: r.speaker_name, detail: label, avatar: initials(r.speaker_name), entityId: r.speaker_id }
-      : { name: label, detail: "Live stream", avatar: found?.speaker ?? initials(source.name), entityId: null };
+    speaker = streamSpeaker(
+      source.name,
+      r.speaker_label ?? found?.speaker ?? null,
+      r.voice_name ? { name: r.voice_name, role: r.voice_role, entityId: r.voice_entity_id } : null,
+      r.speaker_id && r.speaker_name ? { id: r.speaker_id, name: r.speaker_name } : null,
+    );
     const at = streamStart(r.url) + (found?.offset ?? 0);
     watch = { href: withStart(r.url, at), clock: formatClock(at) };
   } else if (r.speaker_name && r.speaker_type) {
@@ -159,6 +167,10 @@ export async function latestStream(): Promise<StreamSnapshot | null> {
   );
   const session = s.rows[0];
   if (!session) return null;
+  const names = await pool.query<{ label: string; name: string }>(
+    `select label, name from stream_speakers where session_id = $1`,
+    [session.id],
+  );
   const seg = await pool.query<{ speaker: string | null; t0: number; text: string }>(
     `select speaker, t0, text from (
        select speaker, t0, text, id from stream_segments where session_id = $1 order by id desc limit 120
@@ -172,7 +184,7 @@ export async function latestStream(): Promise<StreamSnapshot | null> {
       status: session.status,
       startedAt: session.started_at?.toISOString() ?? null,
     },
-    turns: mergeTurns(seg.rows).slice(-8),
+    turns: mergeTurns(seg.rows, Object.fromEntries(names.rows.map((n) => [n.label, n.name]))).slice(-8),
   };
 }
 
