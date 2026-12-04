@@ -87,7 +87,8 @@ export async function fetchSolanaAssets(db: Db, nativeSol: Coin | undefined): Pr
   const toPin = pending.filter((mint): mint is string => !!mint && !pools.has(mint)).values();
   await Promise.all(Array.from({ length: 2 }, async () => {
     for (const mint of toPin) {
-      const pool = await findPool(db, mint);
+      // A failed lookup leaves the mint unpinned for the next seed rather than aborting this one.
+      const pool = await findPool(db, mint).catch((error) => console.error(`seed: pool for ${mint}: ${(error as Error).message}`));
       if (pool) pools.set(mint, pool);
     }
   }));

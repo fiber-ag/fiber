@@ -82,13 +82,24 @@ const PRICES: Record<string, [number, number, number, number]> = {
   'claude-haiku-5-5': [0.1, 0.5, 0.125, 0.01],
 };
 
+// Structured outputs reject string and number constraints. The CLI path keeps them; here they are dropped and the
+// callers' own checks (isGrounded, DB constraints) stay the guard.
+const UNSUPPORTED = new Set(['minLength', 'maxLength', 'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'multipleOf', 'maxItems']);
+export function apiSchema(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(apiSchema);
+  if (!schema || typeof schema !== 'object') return schema;
+  return Object.fromEntries(Object.entries(schema).flatMap(([k, v]) =>
+    UNSUPPORTED.has(k) || (k === 'minItems' && typeof v === 'number' && v > 1) ? [] : [[k, apiSchema(v)]],
+  ));
+}
+
 export function buildRequest({ system, schema, user, model = MODEL, thinking }: ClaudeRequest) {
   return {
     model: MODEL_IDS[model],
     max_tokens: 16000,
     system,
     messages: [{ role: 'user', content: user }],
-    output_config: { format: { type: 'json_schema', schema } },
+    output_config: { format: { type: 'json_schema', schema: apiSchema(schema) } },
     // Sonnet 5.5 rejects thinking "disabled"; "between_tools" is its thinking-off mode.
     ...(thinking === false ? { thinking: { type: model === 'sonnet' ? 'between_tools' : 'disabled' } } : {}),
   };

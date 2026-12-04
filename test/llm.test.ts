@@ -57,3 +57,11 @@ test('a refusal or truncated HTTP response throws with its meta attached', async
   const res = { model: 'claude-haiku-5-5', stop_reason: 'max_tokens', content: [{ type: 'text', text: '{"ok":' }], usage: { input_tokens: 10, output_tokens: 5 } };
   assert.throws(() => parseResponse(res, 5), (err: Error & { meta?: { model: string } }) => /max_tokens/.test(err.message) && err.meta?.model === 'claude-haiku-5-5');
 });
+
+test('the HTTP path sends schemas without constraints structured outputs reject', async () => {
+  const { buildRequest } = await import('../src/llm.ts');
+  const { buildSchema } = await import('../src/prompt.ts');
+  const sent = JSON.stringify(buildRequest({ system: 's', schema: buildSchema(['cg:solana']), user: 'u' }).output_config);
+  for (const key of ['minLength', 'maxLength']) assert.ok(!sent.includes(`"${key}"`), key);
+  assert.ok(sent.includes('"minItems":1') && sent.includes('"enum":["cg:solana"]'));
+});

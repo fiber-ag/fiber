@@ -67,20 +67,23 @@ export function moveTargets(targets: string[]): string[] {
   ))];
 }
 
-function priceAt(points: Point[], time: number, lag: number): Point | undefined {
-  let last: Point | undefined;
+function priceAt(points: Point[], time: number, tolerance: number): Point | undefined {
+  let best: Point | undefined;
   for (const p of points) {
-    if (p.at <= time && time - p.at <= lag && p.price > 0 && Number.isFinite(p.price) && (!last || p.at > last.at)) last = p;
+    if (!(p.price > 0) || !Number.isFinite(p.price) || Math.abs(p.at - time) > tolerance) continue;
+    if (!best || Math.abs(p.at - time) < Math.abs(best.at - time)) best = p;
   }
-  return last;
+  return best;
 }
 
-// A price may sit at most a twelfth of the window before each edge, so a "+1h" move cannot be an hourly
-// sample from before the claim. Data coarser than that gives no move rather than a loose one.
-export function priceMove(points: Point[], start: number, end: number, lag: number) {
-  lag = Math.min(lag, (end - start) / 12);
-  const first = priceAt(points, start, lag);
-  const last = priceAt(points, end, lag);
+// `step` is the series' sampling interval. A series coarser than half the window gives no move (an hourly
+// series cannot measure "+1h"). Otherwise each edge takes the nearest sample within one step and at most a
+// sixth of the window, so at most a sixth of a measured move can fall outside the window.
+export function priceMove(points: Point[], start: number, end: number, step: number) {
+  if (step > (end - start) / 2) return null;
+  const tolerance = Math.min(step, (end - start) / 6);
+  const first = priceAt(points, start, tolerance);
+  const last = priceAt(points, end, tolerance);
   if (!first || !last || first.at >= last.at) return null;
   const pct = ((last.price - first.price) / first.price) * 100;
   return Number.isFinite(pct) ? { startPrice: first.price, endPrice: last.price, pct } : null;

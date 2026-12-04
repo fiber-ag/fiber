@@ -7,8 +7,7 @@ const percent = new Intl.NumberFormat("en", {
 });
 const formatMove = (value: number) => percent.format(value / 100);
 
-// `direct` holds targets the claim names; any other move is a macro proxy, labelled with the tags (`via`) behind it.
-export function MoveStrip({ moves, direct, via }: { moves: readonly SignalMove[]; direct: ReadonlySet<string>; via: string }) {
+export function MoveStrip({ moves }: { moves: readonly SignalMove[] }) {
   if (!moves.length) return null;
   return (
     <section aria-label="Market move after this claim" className="mt-4 border-t border-line pt-3">
@@ -20,7 +19,7 @@ export function MoveStrip({ moves, direct, via }: { moves: readonly SignalMove[]
         {moves.map((move) => (
           <li key={`${move.target}/${move.window}`} className="flex flex-wrap items-baseline gap-x-2 rounded-md bg-sunk px-2 py-1 text-xs tabular-nums">
             <span className="font-medium">{move.label}{move.target.startsWith("cat:") && " market cap"}</span>
-            {!direct.has(move.target) && via && <span className="text-ink-faint">via {via}</span>}
+            {move.via && <span className="text-ink-faint">via {move.via}</span>}
             <span className="text-ink-soft">+{move.window}</span>
             <span className={move.pctMove > 0 ? "font-semibold text-bull" : move.pctMove < 0 ? "font-semibold text-bear" : "font-semibold"}>
               {formatMove(move.pctMove)}

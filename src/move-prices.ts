@@ -32,14 +32,14 @@ const seconds = (ms: number) => Math.floor(ms / 1000);
 
 export async function coinMove(db: Db, coin: string, start: number, end: number, now: number) {
   const path = `/coins/${encodeURIComponent(coin)}/market_chart/range?vs_currency=usd`;
-  if (now - start < DAY - 5 * MINUTE && end - start <= HOUR) {
-    // Auto granularity gives five-minute samples only for the most recent day.
+  if (end - start <= HOUR) {
+    // Auto granularity gives five-minute samples only for a range inside the last day; keep a margin so
+    // `to` rounding down never pushes `from` past it. Older short windows have no fine data: no move.
+    if (now - start >= DAY - 15 * MINUTE) return null;
     const to = floor(now, 5 * MINUTE);
-    const recent = await cachedMarketData(db, `${path}&from=${seconds(to - DAY)}&to=${seconds(to)}`, MINUTE);
-    const move = priceMove(parseCoinPrices(recent), start, end, 5 * MINUTE);
-    if (move) return move;
+    const recent = await cachedMarketData(db, `${path}&from=${seconds(to - DAY + 10 * MINUTE)}&to=${seconds(to)}`, MINUTE);
+    return priceMove(parseCoinPrices(recent), start, end, 5 * MINUTE);
   }
-  if (end - start < HOUR) return null;
 
   const points = (at: number) => {
     const day = floor(at, DAY);
@@ -85,7 +85,8 @@ export async function categoryMove(db: Db, category: string, start: number, end:
     `select payload from coingecko_cache
      where cache_key like '/coins/categories:%'
        and (fetched_at between $1 and $2 or fetched_at between $3 and $4)`,
-    [new Date(start - SNAPSHOT), new Date(start + SNAPSHOT), new Date(end - SNAPSHOT), new Date(end + SNAPSHOT)],
+    // fetched_at is when the snapshot row was written; its payload's updated_at can be up to a snapshot older.
+    [new Date(start - 2 * SNAPSHOT), new Date(start + 2 * SNAPSHOT), new Date(end - 2 * SNAPSHOT), new Date(end + 2 * SNAPSHOT)],
   );
   const points = snapshots.rows.flatMap(({ payload }) => jsonArray(payload).flatMap((row) => {
     const { id, market_cap, updated_at } = jsonObject(row);

@@ -8,6 +8,8 @@ export type SignalMove = {
   pctMove: number;
   benchmarkLabel: string;
   benchmarkPct: number;
+  /** Macro tags this proxy move stands for; null when the claim names the target. */
+  via: string | null;
 };
 
 export async function getSignalMoves(signalIds: readonly (number | string)[]): Promise<Map<string, SignalMove[]>> {
@@ -16,7 +18,7 @@ export async function getSignalMoves(signalIds: readonly (number | string)[]): P
   const { rows } = await pool.query<SignalMove & { signalId: string }>(
     `select m.signal_id::text as "signalId", m.target, m."window",
             coalesce(e.meta->>'symbol', e.name, initcap(replace(split_part(m.target, ':', 2), '-', ' '))) as label,
-            m.pct_move as "pctMove", m.benchmark_pct as "benchmarkPct",
+            m.pct_move as "pctMove", m.benchmark_pct as "benchmarkPct", m.via,
             coalesce(b.meta->>'symbol', b.name,
               case m.benchmark when 'bitcoin' then 'BTC' when 'solana' then 'SOL' when 'ethereum' then 'ETH' end,
               m.benchmark) as "benchmarkLabel"

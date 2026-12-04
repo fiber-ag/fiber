@@ -52,6 +52,8 @@ test('move math uses distinct bounded observations, excluding future prices', ()
   const points = [{ at: end + 1, price: 140 }, { at: end, price: 120 }, { at: start, price: 100 }];
   assert.deepEqual(priceMove(points, start, end, minute), { startPrice: 100, endPrice: 120, pct: 20 });
   assert.equal(priceMove(points.slice(0, 2), start, end, minute), null);
+  // A five-minute series reaches a 15m window's edges through the nearest sample within 2.5 minutes.
+  assert.deepEqual(priceMove([{ at: start + 2 * minute, price: 100 }, { at: end - 2 * minute, price: 110 }], start, end, 5 * minute)?.pct, 10);
   assert.equal(priceMove([{ at: start, price: 100 }], start, end, 20 * minute), null);
   assert.equal(priceMove([{ at: start - 2 * minute, price: 100 }, points[1]], start, end, minute), null);
   assert.equal(priceMove([{ at: start, price: 100 }, { at: end, price: 95 }], start, end, minute)?.pct, -5);
@@ -97,5 +99,5 @@ test('a +1h move refuses an hourly sample from before the claim', () => {
   const hourly = [{ at: t - 30 * 60_000, price: 100 }, { at: t + 30 * 60_000, price: 120 }];
   assert.equal(priceMove(hourly, t, t + hour, hour), null);
   const fine = [{ at: t - 60_000, price: 100 }, { at: t + hour - 60_000, price: 110 }];
-  assert.deepEqual(priceMove(fine, t, t + hour, hour), { startPrice: 100, endPrice: 110, pct: 10 });
+  assert.deepEqual(priceMove(fine, t, t + hour, 5 * 60_000), { startPrice: 100, endPrice: 110, pct: 10 });
 });

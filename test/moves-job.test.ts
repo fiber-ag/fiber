@@ -32,7 +32,7 @@ test('moves save linked assets and classifier proxies with benchmarks, once per 
       await db.query('insert into coingecko_cache (cache_key, payload, fetched_at) values ($1, $2, $3)',
         [key, JSON.stringify(payload), at]);
     };
-    const recentFrom = now / 1000 - 86_400;
+    const recentFrom = now / 1000 - 86_400 + 600;
     const assets = new Map([['bitcoin', 100], ['solana', 50], ['ethereum', 200]]);
     for (const [coin, price] of assets) {
       const path = `/coins/${coin}/market_chart/range?vs_currency=usd&from=${recentFrom}&to=${now / 1000}`;
@@ -58,6 +58,13 @@ test('moves save linked assets and classifier proxies with benchmarks, once per 
         benchmark: 'ethereum', benchmark_pct: -45, data_source: 'coins' },
       { target: 'coin:solana', window: '1h', start_price: 50, end_price: 110, pct_move: 120,
         benchmark: 'bitcoin', benchmark_pct: 10, data_source: 'coins' },
+    ]);
+
+    const via = await db.query(`select target, via from signal_moves order by target`);
+    assert.deepEqual(via.rows, [
+      { target: 'cat:solana-ecosystem', via: 'rates' },
+      { target: 'coin:bitcoin', via: 'rates' },
+      { target: 'coin:solana', via: null },
     ]);
 
     await db.query(`
