@@ -1,6 +1,5 @@
 import type { Db } from './db/pool.ts';
 import { cleanText } from './rss.ts';
-import { cgHeaders, cgUrl } from './coingecko-api.ts';
 
 type EntityType = 'asset' | 'person' | 'org';
 export type Profile = {
@@ -96,9 +95,11 @@ async function fromWikidata(t: Target): Promise<Profile> {
 }
 
 async function fromCoinGecko(t: Target): Promise<Profile> {
+  const key = process.env.COINGECKO_API_KEY;
+  if (!key) throw new Error('COINGECKO_API_KEY is not set');
   return coinProfile(await getJson(
-    cgUrl(`/coins/${t.meta.coingecko_id}?localization=false&tickers=false&market_data=false&community_data=false&developer_data=false`),
-    cgHeaders(),
+    `https://pro-api.coingecko.com/api/v3/coins/${t.meta.coingecko_id}?localization=false&tickers=false&market_data=false&community_data=false&developer_data=false`,
+    { 'x-cg-pro-api-key': key },
   ));
 }
 
