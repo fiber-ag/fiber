@@ -34,3 +34,11 @@ export function buildMatcher(rows: AliasRow[]): Matcher {
     return [...hits.values()];
   };
 }
+
+// A publisher's own feed is about the publisher even when an item never names it ("Bank rate increased to 4%").
+export function withPublisher(match: Matcher, entity_id: string, source_id: string): Matcher {
+  return (text) => {
+    const hits = match(text);
+    return hits.some((h) => h.entity_id === entity_id) ? hits : [{ entity_id, alias: `source:${source_id}` }, ...hits];
+  };
+}

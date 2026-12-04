@@ -821,6 +821,58 @@
     }
   },
   {
+    "id": "o:bank-of-england",
+    "type": "org",
+    "name": "Bank of England",
+    "meta": {
+      "x_handle": "bankofengland"
+    },
+    "aliases": {
+      "word_ci": [
+        "Bank of England"
+      ],
+      "exact_cs": [
+        "BoE",
+        "BOE"
+      ]
+    }
+  },
+  {
+    "id": "o:bls",
+    "type": "org",
+    "name": "Bureau of Labor Statistics",
+    "meta": {
+      "x_handle": "BLS_gov"
+    },
+    "aliases": {
+      "word_ci": [
+        "Bureau of Labor Statistics",
+        "nonfarm payrolls"
+      ],
+      "exact_cs": [
+        "BLS"
+      ]
+    }
+  },
+  {
+    "id": "o:bea",
+    "type": "org",
+    "name": "Bureau of Economic Analysis",
+    "meta": {
+      "x_handle": "BEA_News"
+    },
+    "aliases": {
+      "word_ci": [
+        "Bureau of Economic Analysis",
+        "personal consumption expenditures"
+      ],
+      "exact_cs": [
+        "BEA",
+        "PCE"
+      ]
+    }
+  },
+  {
     "id": "o:cme-group",
     "type": "org",
     "name": "CME Group",

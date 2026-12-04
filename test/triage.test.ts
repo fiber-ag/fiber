@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildMatcher } from '../src/triage.ts';
+import { buildMatcher, withPublisher } from '../src/triage.ts';
 import type { AliasRow } from '../src/registry.ts';
 
 const rows: AliasRow[] = [
@@ -42,4 +42,14 @@ test('possessive surname, capitalised org and lowercase asset name', () => {
 
 test('aliases need word boundaries', () => {
   assert.deepEqual(ids('BTCUSD and Solanas and TrumpCoin'), []);
+});
+
+test('a publisher feed mentions its publisher even when the text does not name it', () => {
+  const fed = buildMatcher([...rows, { entity_id: 'o:federal-reserve', alias: 'Federal Reserve', mode: 'word_ci' }]);
+  const fromFed = withPublisher(fed, 'o:federal-reserve', 'fed-press');
+  assert.deepEqual(fromFed('Bank rate held; Bitcoin flat'), [
+    { entity_id: 'o:federal-reserve', alias: 'source:fed-press' },
+    { entity_id: 'cg:bitcoin', alias: 'Bitcoin' },
+  ]);
+  assert.deepEqual(fromFed('Federal Reserve issues FOMC statement'), [{ entity_id: 'o:federal-reserve', alias: 'Federal Reserve' }]);
 });
