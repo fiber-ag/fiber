@@ -15,6 +15,8 @@ EnvironmentFile=%h/.config/fiber-speech.env
 Environment=PATH=%h/.deno/bin:/usr/local/bin:/usr/bin:/bin
 # Without this, Python buffers print() under systemd and journalctl shows nothing until exit.
 Environment=PYTHONUNBUFFERED=1
+# hf-xet downloads stall on some networks; plain HTTPS resumes a partial file instead of restarting.
+Environment=HF_HUB_DISABLE_XET=1
 ExecStart=%h/fiber-speech/deploy/run.sh
 Restart=always
 RestartSec=10
