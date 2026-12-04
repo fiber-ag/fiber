@@ -11,6 +11,10 @@ RATE = 16_000
 BYTES_PER_S = RATE * 2
 
 
+class StreamEnded(Exception):
+    """The broadcast is over, so the feed ends instead of reconnecting."""
+
+
 @dataclass(frozen=True)
 class Chunk:
     t0: float
@@ -68,6 +72,8 @@ class Feed:
                         yield Chunk(t0, bytes(buf[: self.chunk_bytes]))
                         del buf[: self.chunk_bytes]
                         t0 += self.chunk_bytes / BYTES_PER_S
+            except StreamEnded:
+                return
             except Exception as err:
                 print(f"audio connection failed: {err}", file=sys.stderr, flush=True)
             if t0 is not None:
@@ -88,16 +94,28 @@ def resolve(url: str) -> dict:
         return ydl.extract_info(url, download=False)
 
 
-def video_id(url: str) -> str:
+def live_video_id(url: str) -> str:
+    """The id of the broadcast live at url now, which may be a watch URL or a channel's /live page."""
     try:
-        return resolve(url)["id"]
+        info = resolve(url)
     except yt_dlp.utils.DownloadError as err:
-        raise ValueError(f"cannot resolve {url}: {err}") from err
+        if isinstance(err.exc_info[1], yt_dlp.utils.GeoRestrictedError):
+            raise ValueError(f"{url} is blocked in this region: {err}") from err
+        raise ValueError(f"{url} is not live: {err}") from err
+    if info.get("live_status") != "is_live":
+        raise ValueError(f"{url} is not live: {info.get('live_status')}")
+    return info["id"]
 
 
 def ffmpeg_audio(url: str) -> Iterator[bytes]:
-    """One connection: re-resolves the expiring HLS URL, then decodes from the live edge to 16 kHz mono s16le."""
-    hls = resolve(url)["url"]
+    """One connection: re-resolves the expiring HLS URL, then decodes from the live edge to 16 kHz mono s16le.
+
+    Once the broadcast ends the URL resolves to its replay, which is not decoded: that would transcribe it again from the start.
+    """
+    info = resolve(url)
+    if info.get("live_status") != "is_live":
+        raise StreamEnded(info.get("live_status"))
+    hls = info["url"]
     args = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-live_start_index", "-1", "-i", hls,
             "-vn", "-ac", "1", "-ar", str(RATE), "-f", "s16le", "-"]
     proc = subprocess.Popen(args, stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)

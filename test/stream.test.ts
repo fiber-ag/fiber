@@ -4,7 +4,7 @@ import { makePool } from '../src/db/pool.ts';
 import { migrate } from '../src/db/migrate.ts';
 import { closedWindows, turnLines, windowStreams } from '../src/poll.ts';
 import { buildMatcher } from '../src/triage.ts';
-import { pullStreams, type RemoteSegment, type RemoteSession, type Speech } from '../src/speech.ts';
+import { pullStreams, SpeechError, watchStreams, type RemoteSegment, type RemoteSession, type Speech } from '../src/speech.ts';
 
 const seg = (id: string, t0: number, text = id, speaker: string | null = null) => ({ id, t0, t1: t0 + 20, text, speaker });
 
@@ -135,4 +135,49 @@ test('an unreachable speech service fails one session and the cycle carries on',
     await db.end();
   }
   assert.deepEqual(logs, ['bloomberg-live: speech pull failed: speech service unreachable at http://127.0.0.1:8100: connect ECONNREFUSED']);
+});
+
+test('watching stream sources starts one session per live broadcast and skips channels that are not live', async () => {
+  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://theo@localhost:5432/fiber_test');
+  const logs: string[] = [];
+  const log = console.log;
+  try {
+    await migrate(db);
+    await db.query('truncate stream_segments, stream_sessions, sources cascade');
+    await db.query(`insert into sources values
+      ('quiet', 'stream', 'https://www.youtube.com/@quiet/live', 2),
+      ('yahoo-finance', 'stream', 'https://www.youtube.com/@YahooFinance/live', 2),
+      ('broken', 'stream', 'https://www.youtube.com/@broken/live', 2),
+      ('blocked', 'stream', 'https://www.youtube.com/@blocked/live', 2)`);
+    const remote: RemoteSession = { id: 'r1', url: 'https://www.youtube.com/watch?v=vid', video_id: 'vid', status: 'starting', error: null,
+      started_at: null, last_seq: 0, model: 'faster-whisper large-v3 float16', diarization: true };
+    const fake: Speech = async <T,>(method: string, path: string, body?: unknown): Promise<T> => {
+      if (method === 'GET') return remote as T;
+      const { url } = body as { url: string };
+      if (url.includes('@quiet')) throw new SpeechError(400, `speech POST /sessions: 400 ${url} is not live: not_live`);
+      if (url.includes('@blocked')) throw new SpeechError(400, `speech POST /sessions: 400 ${url} is blocked in this region`);
+      if (url.includes('@broken')) throw new SpeechError(500, 'speech POST /sessions: 500 Internal Server Error');
+      return { id: 'r1' } as T;
+    };
+    console.log = (line: string) => logs.push(line);
+    await watchStreams(db, () => fake);
+    await watchStreams(db, () => fake);
+  } finally {
+    console.log = log;
+  }
+  try {
+    const rows = (await db.query('select source_id, video_id, status, remote_id from stream_sessions')).rows;
+    assert.deepEqual(rows, [{ source_id: 'yahoo-finance', video_id: 'vid', status: 'starting', remote_id: 'r1' }]);
+    const id = (await db.query('select id from stream_sessions')).rows[0].id;
+    const blocked = 'blocked: speech start failed: speech POST /sessions: 400 https://www.youtube.com/@blocked/live is blocked in this region';
+    assert.deepEqual(logs, [
+      blocked,
+      'broken: speech start failed: speech POST /sessions: 500 Internal Server Error',
+      `session ${id}: yahoo-finance vid starting, faster-whisper large-v3 float16, diarization on (remote r1)`,
+      blocked,
+      'broken: speech start failed: speech POST /sessions: 500 Internal Server Error',
+    ]);
+  } finally {
+    await db.end();
+  }
 });

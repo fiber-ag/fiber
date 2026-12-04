@@ -97,10 +97,10 @@ def main() -> None:
     import uvicorn
 
     from .engine import Engine
-    from .feed import ffmpeg_audio, video_id
+    from .feed import ffmpeg_audio, live_video_id
 
     engine = Engine(args.device, args.asr_model, args.compute_type, args.diarize, args.speaker_threshold, args.diarize_window_s)
-    manager = Manager(Store(args.db), engine, ffmpeg_audio, video_id, args.chunk_s)
+    manager = Manager(Store(args.db), engine, ffmpeg_audio, live_video_id, args.chunk_s)
     manager.resume()
     print(f"fiber-speech on {args.host}:{args.port}: {engine.model}, diarization {'on' if args.diarize else 'off'}, "
           f"resumed {len(manager.workers)} sessions", flush=True)
