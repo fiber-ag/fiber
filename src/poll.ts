@@ -129,6 +129,7 @@ async function pollTreasury(db: Db) {
     try {
       const r = await ingestTreasury(db, s.id, s.url);
       console.log(`${s.id}: ${r.companies} companies, ${r.fetched} recent transactions, new ${r.inserted}`);
+      if (r.failed.length) console.log(`${s.id}: failed ${r.failed.length}: ${r.failed.join(', ')}`);
     } catch (err) {
       console.log(`${s.id}: failed: ${(err as Error).message}`);
     }

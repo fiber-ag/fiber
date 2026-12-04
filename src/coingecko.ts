@@ -80,8 +80,26 @@ export async function ingestTreasury(db: Db, sourceId: string, base: string, sin
   )).rows.map((r) => [r.cg, { entity_id: r.entity_id, symbol: r.symbol }]));
   let fetched = 0;
   let inserted = 0;
-  for (const company of companies) {
-    const all: TreasuryTx[] = (await getJson(`${base}/${company.treasury_id}/transaction_history`)).transactions;
+  const failed: string[] = [];
+  const queue = [...companies];
+  const worker = async () => {
+    for (let company = queue.shift(); company; company = queue.shift()) {
+      try {
+        const r = await ingestCompany(company);
+        fetched += r.fetched;
+        inserted += r.inserted;
+      } catch (err) {
+        failed.push(`${company.treasury_id} (${(err as Error).message})`);
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: 8 }, worker));
+  return { companies: companies.length, fetched, inserted, failed };
+
+  async function ingestCompany(company: TreasuryCompany) {
+    let fetched = 0;
+    let inserted = 0;
+    const all: TreasuryTx[] = (await getJson(`${base}/${company.treasury_id}/transaction_history`)).transactions ?? [];
     const txs = all.filter((t) => t.date >= Date.now() - sinceMs);
     fetched += txs.length;
     for (const tx of txs) {
@@ -111,6 +129,6 @@ export async function ingestTreasury(db: Db, sourceId: string, base: string, sin
       });
       if (added) inserted++;
     }
+    return { fetched, inserted };
   }
-  return { companies: companies.length, fetched, inserted };
 }
