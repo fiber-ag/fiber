@@ -39,3 +39,33 @@ test('parses a saved youtube channel atom feed into video items', () => {
   assert.equal(items[1].url, 'https://www.youtube.com/shorts/0TsGHpeO32s');
   assert.equal(items[1].title, 'Goldman Sachs’ Jacqueline Arthur on how AI is uniting technology and talent');
 });
+
+test('parses RSS 1.0 (RDF) items that sit beside the channel', () => {
+  const xml = `<?xml version="1.0"?>
+<rdf:RDF xmlns="http://purl.org/rss/1.0/" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:dc="http://purl.org/dc/elements/1.1/">
+  <channel rdf:about="https://asia.nikkei.com/rss/feed/nar"><title>Nikkei Asia</title></channel>
+  <item rdf:about="https://asia.nikkei.com/economy/india-raises-rates">
+    <title><![CDATA[India raises rates by 50 basis points]]></title>
+    <link>https://asia.nikkei.com/economy/india-raises-rates</link>
+    <dc:date>2026-12-04T03:00:00Z</dc:date>
+  </item>
+</rdf:RDF>`;
+  assert.deepEqual(parseFeed(xml), [{
+    url: 'https://asia.nikkei.com/economy/india-raises-rates',
+    title: 'India raises rates by 50 basis points',
+    body: '',
+    published_at: new Date('2026-12-04T03:00:00Z'),
+  }]);
+});
+
+test('a scheme-less link gets https and an unparseable link drops only its own item', () => {
+  const xml = `<rss version="2.0"><channel>
+    <item><title>GDP, 4th quarter</title><link>www.bea.gov/news/2026/gdp-q4</link></item>
+    <item><title>Broken</title><link>https://exa mple.com/x</link></item>
+    <item><title>Personal income</title><link>https://www.bea.gov/news/2026/income</link></item>
+  </channel></rss>`;
+  assert.deepEqual(parseFeed(xml).map((i) => i.url), [
+    'https://www.bea.gov/news/2026/gdp-q4',
+    'https://www.bea.gov/news/2026/income',
+  ]);
+});

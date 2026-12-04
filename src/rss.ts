@@ -3,8 +3,8 @@ import { XMLParser } from 'fast-xml-parser';
 
 export type FeedItem = { url: string; title: string; body: string; published_at: Date | null };
 
-const USER_AGENT =
-  'Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0 Safari/537.36';
+// SEC and BLS refuse browser user agents and require a declared bot with a contact address.
+const USER_AGENT = 'fiber-news-research admin@example.org';
 
 const parser = new XMLParser({ ignoreAttributes: true, parseTagValue: false, isArray: (name) => name === 'item' });
 
@@ -44,9 +44,11 @@ const atomParser = new XMLParser({
 });
 
 function feedItem(link: unknown, title: unknown, body: unknown, date: unknown): FeedItem[] {
-  const url = cleanText(link);
+  const raw = cleanText(link);
   const text = cleanText(title);
-  if (!url || !text) return [];
+  // BEA writes some links without a scheme ("www.bea.gov/news/...").
+  const url = raw && !/^[a-z]+:\/\//i.test(raw) ? `https://${raw}` : raw;
+  if (!url || !text || !URL.canParse(url)) return [];
   const published = date ? new Date(String(date)) : null;
   return [{
     url: canonicalUrl(url),
@@ -72,8 +74,10 @@ function parseAtom(entries: AtomEntry[]): FeedItem[] {
 export function parseFeed(xml: string): FeedItem[] {
   const atom = atomParser.parse(xml)?.feed;
   if (atom) return parseAtom(atom.entry ?? []);
-  const items: Record<string, unknown>[] = parser.parse(xml)?.rss?.channel?.item ?? [];
-  return items.flatMap((it) => feedItem(it.link, it.title, it.description, it.pubDate));
+  const doc = parser.parse(xml);
+  // RSS 1.0 (RDF) puts items beside the channel rather than inside it.
+  const items: Record<string, unknown>[] = doc?.rss?.channel?.item ?? doc?.['rdf:RDF']?.item ?? [];
+  return items.flatMap((it) => feedItem(it.link, it.title, it.description, it.pubDate ?? it['dc:date']));
 }
 
 export async function fetchFeed(url: string): Promise<FeedItem[]> {
