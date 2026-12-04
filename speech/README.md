@@ -67,7 +67,7 @@ Diarization uses gated pyannote models.
 
 Without the token, run with `--no-diarize`. Segments then have `speaker: null`.
 
-## Install with uv
+## Install
 
 Clone the repo on the GPU host:
 
@@ -78,11 +78,14 @@ git clone https://github.com/talax0n/fiber ~/fiber && ln -s ~/fiber/speech ~/fib
 On the GPU host:
 
 ```sh
-sudo apt install ffmpeg
-curl -LsSf https://astral.sh/uv/install.sh | sh
+sudo apt install ffmpeg python3-venv unzip
 curl -fsSL https://deno.land/install.sh | sh     # yt-dlp needs a JavaScript runtime; node 20+ also works
-cd ~/fiber-speech && uv sync --frozen --no-dev
+python3 -m venv ~/.venvs/fiber-speech            # Python 3.11 or 3.12; Ubuntu 24.04 ships 3.12
+~/.venvs/fiber-speech/bin/pip install -r ~/fiber-speech/requirements.txt
+~/.venvs/fiber-speech/bin/pip install --no-deps ~/fiber-speech
 ```
+
+`requirements.txt` pins every package to the versions in `uv.lock`. Regenerate it after a lock change with `uv export --frozen --no-dev --no-hashes --no-emit-project --no-header -o requirements.txt`.
 
 Put the secrets in an env file that only you can read:
 
@@ -100,7 +103,7 @@ set -a; . ~/.config/fiber-speech.env; set +a
 deploy/run.sh
 ```
 
-`deploy/run.sh` puts the cuBLAS and cuDNN libraries from the venv on `LD_LIBRARY_PATH` for faster-whisper, then starts `fiber-speech`. The first start downloads the models (about 3 GB).
+`deploy/run.sh` uses the venv at `$FIBER_SPEECH_VENV` (default `~/.venvs/fiber-speech`), puts the cuBLAS and cuDNN libraries from the venv on `LD_LIBRARY_PATH` for faster-whisper, then starts `fiber-speech`. The first start downloads the models (about 3 GB).
 
 | Flag | Default | |
 |---|---|---|
