@@ -1,0 +1,89 @@
+export const MINUTE = 60_000;
+export const HOUR = 60 * MINUTE;
+
+const durations = { '15m': 15 * MINUTE, '1h': HOUR, '24h': 24 * HOUR, '7d': 7 * 24 * HOUR };
+export type MoveWindow = keyof typeof durations;
+export type Point = { at: number; price: number };
+
+const streamWindows: MoveWindow[] = ['15m', '1h', '24h'];
+const feedWindows: MoveWindow[] = ['1h', '24h', '7d'];
+
+const normalize = (text: string) => text.toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, ' ').trim();
+const turnPattern = /^\[(?:(\d+):)?(\d+):(\d+)(?:\s+S\d+)?\]\s*(.*)$/;
+
+type TimedText = { at: number; text: string };
+type Claim = { kind: string; published_at: Date | null; body: string; quote: string; segments?: TimedText[] | null };
+
+export function claimTime(item: Claim): number | null {
+  const published = item.published_at?.getTime();
+  if (published === undefined || !Number.isFinite(published)) return null;
+  if (item.kind === 'rss' || item.kind === 'coingecko') return published;
+  if (item.kind !== 'stream') return null;
+
+  const quote = normalize(item.quote);
+  if (!quote) return null;
+  const turns = item.body.split('\n').flatMap((line) => {
+    const turn = turnPattern.exec(line.trim());
+    if (!turn || !turn[4].trim()) return [];
+    const offset = Number(turn[1] ?? 0) * 3600 + Number(turn[2]) * 60 + Number(turn[3]);
+    return [{ at: published + offset * 1000, text: normalize(turn[4]) }];
+  });
+  const body = turns.map(({ text }) => text).join(' ');
+  const first = body.indexOf(quote);
+  if (first < 0 || first !== body.lastIndexOf(quote)) return null;
+
+  // A speaker turn can merge several timestamped ASR segments. Use the finer
+  // timestamps only when the stored segments reconstruct this item's transcript.
+  const segments = (item.segments ?? []).map(({ at, text }) => ({ at, text: normalize(text) })).filter(({ text }) => text);
+  const timed = segments.map(({ text }) => text).join(' ') === body ? segments : turns;
+  let position = 0;
+  for (const { at, text } of timed) {
+    if (position === first) return at;
+    position += text.length + 1;
+  }
+  return null;
+}
+
+export function elapsedWindows(kind: string, start: number | null, now: number) {
+  if (start === null) return [];
+  const names = kind === 'stream' ? streamWindows : kind === 'rss' || kind === 'coingecko' ? feedWindows : [];
+  return names.map((name) => ({ name, end: start + durations[name] })).filter(({ end }) => end <= now);
+}
+
+const macroProxies = new Map<string, readonly string[]>([
+  ['rates', ['coin:bitcoin', 'coin:solana', 'cat:solana-ecosystem']],
+  ['usd', ['coin:bitcoin', 'coin:solana', 'cat:solana-ecosystem']],
+  ['liquidity', ['coin:bitcoin', 'coin:solana', 'cat:solana-ecosystem']],
+  ['inflation', ['coin:bitcoin', 'coin:solana', 'cat:solana-ecosystem']],
+  ['equities', ['coin:bitcoin', 'coin:solana']],
+  ['credit', ['coin:bitcoin']],
+  ['labor', ['coin:bitcoin']],
+  ['oil', ['coin:bitcoin']],
+]);
+
+export function moveTargets(targets: string[]): string[] {
+  return [...new Set(targets.flatMap((target) =>
+    macroProxies.get(target) ?? (/^(coin|cat):[a-z0-9_-]+$/.test(target) ? [target] : []),
+  ))];
+}
+
+function priceAt(points: Point[], time: number, lag: number): Point | undefined {
+  let last: Point | undefined;
+  for (const p of points) {
+    if (p.at <= time && time - p.at <= lag && p.price > 0 && Number.isFinite(p.price) && (!last || p.at > last.at)) last = p;
+  }
+  return last;
+}
+
+export function priceMove(points: Point[], start: number, end: number, lag: number) {
+  const first = priceAt(points, start, lag);
+  const last = priceAt(points, end, lag);
+  if (!first || !last || first.at >= last.at) return null;
+  const pct = ((last.price - first.price) / first.price) * 100;
+  return Number.isFinite(pct) ? { startPrice: first.price, endPrice: last.price, pct } : null;
+}
+
+export function benchmarkFor(target: string, hasSolanaMint: boolean): string {
+  if (target.startsWith('cat:') || (hasSolanaMint && target !== 'coin:solana')) return 'solana';
+  return target === 'coin:bitcoin' ? 'ethereum' : 'bitcoin';
+}

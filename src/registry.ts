@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import type { Db } from './db/pool.ts';
+import { fetchSolanaAssets } from './solana-registry.ts';
 
 export type Mode = 'word_ci' | 'exact_cs';
 export type AliasRow = { entity_id: string; alias: string; mode: Mode };
@@ -10,7 +11,7 @@ export type Entity = {
   meta: Record<string, unknown>;
   aliases: { alias: string; mode: Mode }[];
 };
-type Coin = { id: string; symbol: string; name: string; market_cap_rank: number | null };
+export type Coin = { id: string; symbol: string; name: string; market_cap_rank: number | null };
 
 // Keyed by lowercase alias text; applies to coin names and symbols alike.
 // 'exact_cs' keeps an ordinary-word alias only in its capitalised form ("Sky", "SKY", not "sky").
@@ -154,7 +155,15 @@ export async function seed(db: Db): Promise<{ entities: number; aliases: number 
   const hand = await loadHandWritten();
   const handTreasury = new Set(hand.map((e) => e.meta.coingecko_treasury_id).filter(Boolean));
   const holders = (await fetchTreasuryHolders()).filter((h) => !handTreasury.has(h.id)).map(holderEntity);
-  const entities = [...(await fetchTopCoins()).map(assetEntity), ...holders, ...hand];
+  const topCoins = await fetchTopCoins();
+  const assets = new Map(topCoins.map((coin) => [coin.id, assetEntity(coin)]));
+  for (const { coin, mint, pool } of await fetchSolanaAssets(db, topCoins.find((coin) => coin.id === 'solana'))) {
+    const entity = assetEntity(coin);
+    if (mint) entity.meta.platforms = { solana: mint };
+    if (pool) entity.meta.solana_pool = pool;
+    assets.set(coin.id, entity);
+  }
+  const entities = [...assets.values(), ...holders, ...hand];
   const sources = await readJson<{ id: string; kind: string; url: string; tier: number; about?: string; extract?: 'gate' | 'always' }[]>('sources.json');
   const client = await db.connect();
   try {
