@@ -29,18 +29,6 @@ export function fitInterval(claimAt: string, now: number): Interval {
   return (INTERVALS.find((i) => i.ms * BARS * 0.8 > age) ?? INTERVALS.at(-1)!).id;
 }
 
-export type TokenChoice = { symbol: string; count: number };
-
-/** Every token the picker offers: the majors, then those the loaded claims mention most, then the rest of the registry A–Z. */
-export function tokenChoices(claims: Pick<SignalView, "entities">[], registry: string[]): TokenChoice[] {
-  const counts = new Map<string, number>();
-  for (const c of claims) for (const t of claimTokens(c)) counts.set(t, (counts.get(t) ?? 0) + 1);
-  const majors = ["BTC", "ETH", "SOL"];
-  const mentioned = [...counts].filter(([t]) => !majors.includes(t)).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([t]) => t);
-  const rest = registry.filter((t) => !majors.includes(t) && !counts.has(t)).sort();
-  return [...majors, ...mentioned, ...rest].map((symbol) => ({ symbol, count: counts.get(symbol) ?? 0 }));
-}
-
 /** Claims bucketed into the chart bar they fall in (bar open time in seconds), oldest bar first, newest claim first within a bar. */
 export function groupByBar<T extends { at: string }>(claims: T[], barMs: number): { time: number; claims: T[] }[] {
   const groups = new Map<number, T[]>();

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { EntityHeader } from "@/components/EntityHeader";
+import { EntityAbout, EntityHeader, hasAbout } from "@/components/EntityHeader";
 import { SignalFeed } from "@/components/SignalFeed";
 import { filterParams, parseFilter } from "@/lib/filters";
 import { getEntity } from "@/lib/queries";
@@ -13,8 +13,8 @@ type Props = {
 };
 
 const TABS = [
-  { id: "said", label: "Said" },
-  { id: "about", label: "About" },
+  { id: "said", label: "Said by them" },
+  { id: "about", label: "About them" },
 ] as const;
 
 export default async function PersonPage({ params, searchParams }: Props) {
@@ -27,32 +27,39 @@ export default async function PersonPage({ params, searchParams }: Props) {
   const basePath = `/people/${encodeURIComponent(id)}`;
 
   return (
-    <div className="space-y-6">
+    <div className="mx-auto max-w-6xl space-y-8">
       <EntityHeader entity={entity} />
-      <nav className="flex gap-1 border-b border-line">
-        {TABS.map((t) => {
-          const q = filterParams(filter);
-          q.set("tab", t.id);
-          return (
-            <Link
-              key={t.id}
-              href={`${basePath}?${q}`}
-              scroll={false}
-              className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium ${
-                tab === t.id ? "border-accent text-ink" : "border-transparent text-ink-soft hover:text-ink"
-              }`}
-            >
-              {t.label}
-            </Link>
-          );
-        })}
-      </nav>
-      <SignalFeed
-        filter={filter}
-        scope={tab === "said" ? { speaker: id } : { entity: id }}
-        basePath={basePath}
-        keep={{ tab }}
-      />
+      <div className={`grid gap-10 ${hasAbout(entity) ? "lg:grid-cols-[minmax(0,1fr)_280px]" : "max-w-3xl"}`}>
+        <div className="min-w-0 space-y-5">
+          <nav className="flex gap-1 border-b border-line" aria-label="Claims by or about">
+            {TABS.map((t) => {
+              const q = filterParams(filter);
+              q.set("tab", t.id);
+              return (
+                <Link
+                  key={t.id}
+                  href={`${basePath}?${q}`}
+                  scroll={false}
+                  aria-current={tab === t.id ? "page" : undefined}
+                  className={`-mb-px border-b-2 px-3 py-2 text-[13px] font-medium ${
+                    tab === t.id ? "border-accent text-ink" : "border-transparent text-ink-soft hover:text-ink"
+                  }`}
+                >
+                  {t.label}
+                </Link>
+              );
+            })}
+          </nav>
+          <SignalFeed filter={filter} scope={tab === "said" ? { speaker: id } : { entity: id }} basePath={basePath} keep={{ tab }} />
+        </div>
+        {hasAbout(entity) && (
+          <aside className="order-first lg:order-none">
+            <div className="lg:sticky lg:top-[84px]">
+              <EntityAbout entity={entity} />
+            </div>
+          </aside>
+        )}
+      </div>
     </div>
   );
 }

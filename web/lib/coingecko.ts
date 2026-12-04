@@ -73,3 +73,16 @@ export async function tokenStats(symbol: string): Promise<TokenStats | null> {
     rank: num(c.market_cap_rank),
   };
 }
+
+export type Ticker = { id: string; symbol: string; name: string; image: string | null; price: number; change24h: number | null };
+
+/** The top coins by market cap with price and 24h change, for the front page strip and story chips. */
+export async function marketBoard(): Promise<Ticker[]> {
+  const rows = await cached("/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=100&page=1", 60_000);
+  if (!Array.isArray(rows)) return [];
+  return rows.flatMap((r: Record<string, unknown>) => {
+    const price = num(r.current_price);
+    if (typeof r.id !== "string" || typeof r.symbol !== "string" || price === null) return [];
+    return [{ id: r.id, symbol: r.symbol.toUpperCase(), name: String(r.name ?? r.symbol), image: typeof r.image === "string" ? r.image : null, price, change24h: num(r.price_change_percentage_24h) }];
+  });
+}

@@ -1,19 +1,45 @@
-import { EntityCard } from "@/components/EntityCard";
+import Link from "next/link";
+import { Directory, EntityRow } from "@/components/EntityRow";
 import { listEntities } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
 
-export default async function CompaniesPage() {
-  const entities = await listEntities(["org", "asset"]);
+const TABS = [
+  { id: null, label: "All" },
+  { id: "asset", label: "Coins" },
+  { id: "org", label: "Organizations" },
+] as const;
+
+export default async function EntitiesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const type = (await searchParams).type;
+  const tab = TABS.find((t) => t.id === type) ?? TABS[0];
+  const all = await listEntities(["org", "asset"]);
+  const shown = tab.id ? all.filter((e) => e.type === tab.id) : all;
+
   return (
-    <div className="space-y-4">
-      <h1 className="text-lg font-semibold">Companies and coins</h1>
-      {entities.length === 0 && <p className="text-ink-soft">No company or asset has a signal yet.</p>}
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {entities.map((e) => (
-          <EntityCard key={e.id} entity={e} />
-        ))}
-      </div>
-    </div>
+    <Directory
+      title="Entities"
+      intro={`${shown.length} companies, coins and institutions with claims, most recent first.`}
+      tabs={
+        <nav className="flex gap-1 border-b border-line" aria-label="Entity type">
+          {TABS.map((t) => (
+            <Link
+              key={t.label}
+              href={t.id ? `/companies?type=${t.id}` : "/companies"}
+              aria-current={t === tab ? "page" : undefined}
+              className={`-mb-px border-b-2 px-3 py-2 text-[13px] font-medium ${t === tab ? "border-accent text-ink" : "border-transparent text-ink-soft hover:text-ink"}`}
+            >
+              {t.label}
+              <span className="ml-1.5 text-ink-faint tabular-nums">{t.id ? all.filter((e) => e.type === t.id).length : all.length}</span>
+            </Link>
+          ))}
+        </nav>
+      }
+    >
+      {shown.length === 0 && <li className="py-12 text-center text-ink-soft">Nothing here has a claim yet.</li>}
+      {shown.map((e) => (
+        <EntityRow key={e.id} entity={e} />
+      ))}
+    </Directory>
   );
 }

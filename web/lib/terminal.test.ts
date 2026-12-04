@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { claimTokens, fitInterval, groupByBar, tokenChoices } from "./terminal.ts";
+import { claimTokens, fitInterval, groupByBar } from "./terminal.ts";
 import type { EntityRef } from "./types.ts";
 
 const ent = (type: EntityRef["type"], symbol: string | null): EntityRef => ({
@@ -19,19 +19,6 @@ test("the chart interval is the finest one whose 1000 bars still cover the claim
   assert.equal(fitInterval("2026-11-20T12:00:00Z", now), "1h");
   assert.equal(fitInterval("2026-09-01T12:00:00Z", now), "4h");
   assert.equal(fitInterval("2024-01-01T00:00:00Z", now), "1d");
-});
-
-test("token choices run majors, then most mentioned, then the rest of the registry A-Z", () => {
-  const claims = [{ entities: [ent("asset", "JUP")] }, { entities: [ent("asset", "PUMP"), ent("asset", "JUP")] }, { entities: [ent("asset", "SOL")] }];
-  assert.deepEqual(tokenChoices(claims, ["ZRO", "AAVE", "JUP", "BTC"]), [
-    { symbol: "BTC", count: 0 },
-    { symbol: "ETH", count: 0 },
-    { symbol: "SOL", count: 1 },
-    { symbol: "JUP", count: 2 },
-    { symbol: "PUMP", count: 1 },
-    { symbol: "AAVE", count: 0 },
-    { symbol: "ZRO", count: 0 },
-  ]);
 });
 
 test("claims in the same bar share one group, newest first; groups run oldest bar first", () => {

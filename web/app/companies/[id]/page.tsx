@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { EntityChart } from "@/components/EntityChart";
-import { EntityHeader } from "@/components/EntityHeader";
+import { EntityAbout, EntityHeader, hasAbout } from "@/components/EntityHeader";
 import { SignalFeed } from "@/components/SignalFeed";
 import { parseFilter } from "@/lib/filters";
 import { getEntity, listSignals } from "@/lib/queries";
@@ -25,11 +25,23 @@ export default async function CompanyPage({ params, searchParams }: Props) {
     entity.symbol ? listSignals(filter, { entity: id }) : Promise.resolve([]),
   ]);
   return (
-    <div className="space-y-6">
+    <div className="mx-auto max-w-6xl space-y-8">
       <EntityHeader entity={entity} />
       {entity.symbol && <EntityChart symbol={entity.symbol} logo={entity.image} claims={claims} />}
-      <TreasurySplit splits={splits} />
-      <SignalFeed filter={filter} scope={{ entity: id }} basePath={`/companies/${encodeURIComponent(id)}`} />
+      {/* A reading column for claims, with the profile in a narrow column beside it. */}
+      <div className={`grid gap-10 ${hasAbout(entity) ? "lg:grid-cols-[minmax(0,1fr)_280px]" : "max-w-3xl"}`}>
+        <div className="min-w-0 space-y-6">
+          <TreasurySplit splits={splits} />
+          <SignalFeed filter={filter} scope={{ entity: id }} basePath={`/companies/${encodeURIComponent(id)}`} />
+        </div>
+        {hasAbout(entity) && (
+          <aside className="order-first lg:order-none">
+            <div className="lg:sticky lg:top-[84px]">
+              <EntityAbout entity={entity} />
+            </div>
+          </aside>
+        )}
+      </div>
     </div>
   );
 }

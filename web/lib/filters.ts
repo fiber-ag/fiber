@@ -1,4 +1,4 @@
-import { parseSourceGroup, SOURCE_GROUP_LABEL, SOURCE_GROUPS, type SourceGroup } from "./sources.ts";
+import { parseSourceGroup, type SourceGroup } from "./sources.ts";
 import { KINDS, type Kind } from "./types.ts";
 
 /** `all` adds unverified and duplicate signals; `q` searches statement, quote and entity or speaker names. */
@@ -41,9 +41,4 @@ export const KIND_CHIPS: { kind: Kind | null; label: string }[] = [
   { kind: "roadmap", label: "Roadmap" },
   { kind: "opinion", label: "Opinions" },
   { kind: "fact", label: "Facts" },
-];
-
-export const SOURCE_CHIPS: { source: SourceGroup | null; label: string }[] = [
-  { source: null, label: "All" },
-  ...SOURCE_GROUPS.map((source) => ({ source, label: SOURCE_GROUP_LABEL[source] })),
 ];

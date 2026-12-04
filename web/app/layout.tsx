@@ -5,7 +5,6 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { LabelCount } from "@/components/LabelCount";
 import { Nav } from "@/components/Nav";
-import { ThemeToggle } from "@/components/ThemeToggle";
 import { labelCount } from "@/lib/queries";
 import "./globals.css";
 
@@ -18,8 +17,6 @@ export const metadata: Metadata = {
   description: "Market intelligence terminal",
 };
 
-// Runs before paint so a stored theme never flashes the other one.
-const themeScript = `try{var t=localStorage.getItem("theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}`;
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   // The label counter is read per request, never baked into a prerendered page.
@@ -27,9 +24,6 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const labelled = await labelCount();
   return (
     <html lang="en" className={`${mono.variable} ${display.variable}`} suppressHydrationWarning>
-      <head>
-        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
-      </head>
       <body className="min-h-dvh font-sans">
         <header className="sticky top-0 z-20 border-b border-line bg-bg/90 backdrop-blur">
           <div className="mx-auto flex h-[60px] max-w-[1352px] items-center gap-4 px-4 sm:px-6">
@@ -40,7 +34,6 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <Nav />
             <div className="ml-auto flex items-center gap-3">
               <LabelCount initial={labelled} />
-              <ThemeToggle />
             </div>
           </div>
         </header>

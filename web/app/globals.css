@@ -1,76 +1,27 @@
 @import "tailwindcss";
 
 :root {
-  /* fiber.ag palette: void background, signal blue, ink with a blue cast. */
-  color-scheme: dark;
-  --bg: #02030a;
-  --surface: #070a17;
-  --sunk: #0e1326;
-  --line: #1a2142;
-  --ink: #e8edff;
-  --ink-soft: #a6b0d6;
-  --ink-faint: #6f7aa3;
-  --accent: #4d8dff;
-  --accent-chip: #0f1a3d;
-  --bull: #3ddc97;
-  --bear: #ff5a6e;
-  --live: #ff3d5a;
-  --warn: #f5b84a;
-  --kind-announcement: #4d8dff;
-  --kind-metric: #5cc4b4;
-  --kind-roadmap: #a98cff;
-  --kind-opinion: #dcaa62;
-  --kind-fact: #8f9bc4;
-  --flash: #12204a;
-}
-
-
-:root[data-theme="light"] {
+  /* Light only: white pages, fiber.ag's signal blue, and ink with a navy cast so the brand carries without the dark field. */
   color-scheme: light;
   --bg: #ffffff;
-  --surface: #fafafa;
-  --sunk: #f0f0f2;
-  --line: #e4e4e7;
-  --ink: #18181b;
-  --ink-soft: #52525b;
-  --ink-faint: #71717a;
+  --surface: #f7f8fc;
+  --sunk: #eef1f8;
+  --line: #e2e6f0;
+  --ink: #0b1020;
+  --ink-soft: #46506d;
+  --ink-faint: #737c99;
   --accent: #2f5bff;
-  --accent-chip: #eaf1fe;
-  --bull: #15803d;
-  --bear: #b91c1c;
-  --live: #dc2626;
+  --accent-chip: #eaf0ff;
+  --bull: #0f9d63;
+  --bear: #d92d4a;
+  --live: #e5384f;
   --warn: #b45309;
-  --kind-announcement: #2563eb;
-  --kind-metric: #0f766e;
-  --kind-roadmap: #6d28d9;
-  --kind-opinion: #a16207;
-  --kind-fact: #475569;
-  --flash: #dbe7fd;
-}
-
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) {
-    color-scheme: light;
-    --bg: #ffffff;
-    --surface: #fafafa;
-    --sunk: #f0f0f2;
-    --line: #e4e4e7;
-    --ink: #18181b;
-    --ink-soft: #52525b;
-    --ink-faint: #71717a;
-    --accent: #2f5bff;
-    --accent-chip: #eaf1fe;
-    --bull: #15803d;
-    --bear: #b91c1c;
-    --live: #dc2626;
-    --warn: #b45309;
-    --kind-announcement: #2563eb;
-    --kind-metric: #0f766e;
-    --kind-roadmap: #6d28d9;
-    --kind-opinion: #a16207;
-    --kind-fact: #475569;
-    --flash: #dbe7fd;
-  }
+  --kind-announcement: #2f5bff;
+  --kind-metric: #0f8a7d;
+  --kind-roadmap: #6d4ce0;
+  --kind-opinion: #b7791f;
+  --kind-fact: #55607a;
+  --flash: #e3ebff;
 }
 
 @theme inline {
@@ -97,29 +48,32 @@ html {
 }
 
 /* Themed scrollbars: a thin navy thumb that lights on hover, no track. The standard properties cover Chrome,
-   Edge and Firefox (Chrome ignores the ::-webkit rules once these are set); Safari still needs the ::-webkit rules. */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: var(--line) transparent;
-}
-*:hover {
-  scrollbar-color: var(--ink-faint) transparent;
-}
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-::-webkit-scrollbar-track,
-::-webkit-scrollbar-corner {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  border: 2px solid transparent;
-  border-radius: 999px;
-  background: var(--line) padding-box;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: var(--ink-faint) padding-box;
+   Edge and Firefox (Chrome ignores the ::-webkit rules once these are set); Safari still needs the ::-webkit rules.
+   In @layer base so utilities such as [scrollbar-width:none] still win. */
+@layer base {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--line) transparent;
+  }
+  *:hover {
+    scrollbar-color: var(--ink-faint) transparent;
+  }
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background: var(--line) padding-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: var(--ink-faint) padding-box;
+  }
 }
 
 body {
@@ -140,23 +94,4 @@ body {
 
 .flash {
   animation: flash 2.4s ease-out;
-}
-
-/* The toggle shows the theme you would switch to; CSS picks the icon so server and client render the same markup. */
-.theme-moon {
-  display: none;
-}
-:root[data-theme="light"] .theme-sun {
-  display: none;
-}
-:root[data-theme="light"] .theme-moon {
-  display: block;
-}
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]) .theme-sun {
-    display: none;
-  }
-  :root:not([data-theme="dark"]) .theme-moon {
-    display: block;
-  }
 }
