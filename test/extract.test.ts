@@ -121,6 +121,9 @@ test('extract stores ok, unverified and duplicate signals with their entities', 
       { item_id: 'c', prompt_version: 'v1', error: 'claude error: overloaded' },
     ]);
 
+    // c failed: it is retried until it has failed 3 times, then left alone.
+    assert.equal((await extractOnce(db, { run, version: 'v1' })).calls, 1);
+    assert.equal((await extractOnce(db, { run, version: 'v1' })).calls, 1);
     assert.equal((await extractOnce(db, { run, version: 'v1' })).calls, 0);
   } finally {
     await db.end();
