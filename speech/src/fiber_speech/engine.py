@@ -47,8 +47,13 @@ class Diarizer:
         import torch
         from pyannote.audio import Pipeline
 
+        from pyannote.audio.core.task import Problem, Resolution, Specifications
+        from torch.torch_version import TorchVersion
+
         self.torch = torch
-        self.pipeline = Pipeline.from_pretrained(DIARIZATION_MODEL, use_auth_token=token)
+        # torch >= 2.6 loads checkpoints weights-only; pyannote 3.x checkpoints also pickle these classes.
+        with torch.serialization.safe_globals([TorchVersion, Specifications, Problem, Resolution]):
+            self.pipeline = Pipeline.from_pretrained(DIARIZATION_MODEL, use_auth_token=token)
         if self.pipeline is None:
             raise RuntimeError(f"could not load {DIARIZATION_MODEL}: accept its terms on huggingface.co with the HF_TOKEN account")
         self.pipeline.to(torch.device(device))
