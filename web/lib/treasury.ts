@@ -19,40 +19,6 @@ export type TreasurySplitRow = {
   pool: string;
 };
 
-export type TreasuryRow = {
-  treasury_id: string;
-  entity_id: string | null;
-  name: string;
-  balance: number;
-  balance_date: string;
-  net_change: number;
-  source_url: string;
-  reports: number;
-  close: number | null;
-  close_day: string | null;
-};
-
-export async function listTreasuries(coinId = "solana"): Promise<TreasuryRow[]> {
-  const { rows } = await pool.query(
-    `with latest as (
-       select distinct on (b.treasury_id) b.*, count(*) over (partition by b.treasury_id)::int as reports
-       from treasury_balances b where b.coin_id = $1
-       order by b.treasury_id, b.balance_date desc
-     ),
-     px as (
-       select close, day::text as day from pool_candles c
-       where c.pool = (select pool from treasury_splits where coin_id = $1 limit 1)
-       order by day desc limit 1
-     )
-     select l.treasury_id, l.entity_id, coalesce(e.name, l.treasury_id) as name, l.balance, l.balance_date::text,
-            l.net_change, l.source_url, l.reports, px.close, px.day as close_day
-     from latest l left join entities e on e.id = l.entity_id left join px on true
-     order by l.balance desc`,
-    [coinId],
-  );
-  return rows;
-}
-
 export async function getTreasurySplits(entityId: string, coinId = "solana"): Promise<TreasurySplitRow[]> {
   const { rows } = await pool.query(
     `select s.start_date::text, s.end_date::text, s.start_units, s.end_units, s.start_price, s.end_price,

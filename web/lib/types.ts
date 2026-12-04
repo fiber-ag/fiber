@@ -102,6 +102,10 @@ export type EntityDetail = {
   id: string;
   name: string;
   type: EntityType;
+  /** Ticker of an asset, which is what gives the entity page a price chart; null for people and organisations. */
+  symbol: string | null;
+  /** Profile picture, falling back to the CoinGecko logo the registry keeps for assets. */
+  image: string | null;
   aliases: number;
   xHandle: string | null;
   profile: Profile | null;

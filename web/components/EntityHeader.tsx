@@ -18,7 +18,7 @@ export function EntityHeader({ entity: e }: { entity: EntityDetail }) {
   const headline = p?.headline ?? ENTITY_TYPE_LABEL[e.type];
   return (
     <header className="flex items-start gap-4 rounded-2xl border border-line bg-surface p-5">
-      <Avatar name={e.name} image={p?.image ?? null} person={e.type === "person"} className="size-16 text-xl" />
+      <Avatar name={e.name} image={e.image} person={e.type === "person"} className="size-16 text-xl" />
       <div className="min-w-0 flex-1">
         <h1 className="text-2xl font-semibold tracking-tight">{e.name}</h1>
         <Roles roles={p?.roles ?? []} fallback={headline} className="mt-1.5 text-[13px]" />
