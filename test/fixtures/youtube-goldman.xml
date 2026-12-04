@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/" xmlns="http://www.w3.org/2005/Atom">
+ <link rel="self" href="http://www.youtube.com/feeds/videos.xml?channel_id=UCyz6-taovlaOkPsPtK4KNEg"/>
+ <id>yt:channel:yz6-taovlaOkPsPtK4KNEg</id>
+ <yt:channelId>yz6-taovlaOkPsPtK4KNEg</yt:channelId>
+ <title>Goldman Sachs</title>
+ <link rel="alternate" href="https://www.youtube.com/channel/UCyz6-taovlaOkPsPtK4KNEg"/>
+ <author>
+  <name>Goldman Sachs</name>
+  <uri>https://www.youtube.com/channel/UCyz6-taovlaOkPsPtK4KNEg</uri>
+ </author>
+ <published>2006-08-14T11:36:27+00:00</published>
+ <entry>
+  <id>yt:video:LiqhJ7C5m3Y</id>
+  <yt:videoId>LiqhJ7C5m3Y</yt:videoId>
+  <yt:channelId>UCyz6-taovlaOkPsPtK4KNEg</yt:channelId>
+  <title>How AI Is Reshaping the Workplace at Goldman Sachs</title>
+  <link rel="alternate" href="https://www.youtube.com/watch?v=LiqhJ7C5m3Y"/>
+  <author>
+   <name>Goldman Sachs</name>
+   <uri>https://www.youtube.com/channel/UCyz6-taovlaOkPsPtK4KNEg</uri>
+  </author>
+  <published>2026-12-02T13:00:39+00:00</published>
+  <updated>2026-12-03T22:34:22+00:00</updated>
+  <media:group>
+   <media:title>How AI Is Reshaping the Workplace at Goldman Sachs</media:title>
+   <media:content url="https://www.youtube.com/v/LiqhJ7C5m3Y?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i1.ytimg.com/vi/LiqhJ7C5m3Y/hqdefault.jpg" width="480" height="360"/>
+   <media:description>Artificial intelligence (AI) is changing the nature of work at Goldman Sachs, say Chief Information Officer Marco Argenti and Global Head of Human Capital Management Jacqueline Arthur on the Exchanges podcast. 
+
+Key takeaways:
+1. Technology and talent are one shared agenda at Goldman Sachs: Arthur says AI tools, skills, training, hiring, and changes to work must be treated as part of the firm’s broader operating model. 
+2. Tenets can guide AI, but culture remains human: Argenti says Goldman Sachs can align AI with the firm’s business principles and engineering tenets. Arthur says trust, transparency, and human accountability remain essential. 
+3. The apprenticeship model is evolving: Supervising AI agents brings delegation and oversight earlier into careers, Argenti says. Arthur says productivity gains must be matched by continuous, hands-on learning and skill development.
+
+[00:00] Introduction 
+[02:06] Technology and talent unified 
+[05:43] Developers shifting from how to why 
+[08:19] AI tools across Goldman Sachs 
+[10:41] Apprenticeship and continuous learning 
+[20:02] Aligning AI with corporate tenets 
+[25:11] Reverse mentoring and &quot;disruptunity&quot;
+
+Also available on Spotify (https://click.gs.com/myyr) and Apple Podcasts (https://click.gs.com/7x11).
+
+This episode was recorded on October 28, 2026.
+
+The opinions and views expressed herein are as of the date of publication, subject to change without notice, and may not necessarily reflect the institutional views of Goldman Sachs or its affiliates. The material provided is intended for informational purposes only, and does not constitute investment, legal, or tax advice, a recommendation from any Goldman Sachs entity to take any particular action or be used as a basis for any other investment decision, or an offer or solicitation to purchase or sell any securities or financial products.  Any forward-looking statements, case studies, computations or examples set forth herein are for illustrative purposes only. Past performance is not indicative of future results. Neither Goldman Sachs nor any of its affiliates make any representations or warranties, express or implied, as to the accuracy or completeness of the statements or information contained herein and disclaim any liability whatsoever for reliance on such information for any purpose.  Each name of a third-party organization mentioned is the property of the company to which it relates, is used here strictly for informational and identification purposes only and is not used to imply any sponsorship, affiliation, endorsement, ownership or license rights between any such company and Goldman Sachs. This material should not be copied, distributed, published, or reproduced in whole or in part or disclosed by any recipient to any other person without the express written consent of Goldman Sachs.  
+
+A transcript is provided for convenience and may differ from the original video or audio content.  Goldman Sachs is not responsible for any errors in the transcript.
+
+©2026 Goldman Sachs. All rights reserved.</media:description>
+   <media:community>
+    <media:starRating count="0" average="0.00" min="1" max="5"/>
+    <media:statistics views="6274"/>
+   </media:community>
+  </media:group>
+ </entry>
+ <entry>
+  <id>yt:video:0TsGHpeO32s</id>
+  <yt:videoId>0TsGHpeO32s</yt:videoId>
+  <yt:channelId>UCyz6-taovlaOkPsPtK4KNEg</yt:channelId>
+  <title>Goldman Sachs’ Jacqueline Arthur on how AI is uniting technology and talent</title>
+  <link rel="alternate" href="https://www.youtube.com/shorts/0TsGHpeO32s"/>
+  <author>
+   <name>Goldman Sachs</name>
+   <uri>https://www.youtube.com/channel/UCyz6-taovlaOkPsPtK4KNEg</uri>
+  </author>
+  <published>2026-12-02T13:00:34+00:00</published>
+  <updated>2026-12-02T13:00:44+00:00</updated>
+  <media:group>
+   <media:title>Goldman Sachs’ Jacqueline Arthur on how AI is uniting technology and talent</media:title>
+   <media:content url="https://www.youtube.com/v/0TsGHpeO32s?version=3" type="application/x-shockwave-flash" width="640" height="390"/>
+   <media:thumbnail url="https://i1.ytimg.com/vi/0TsGHpeO32s/hqdefault.jpg" width="480" height="360"/>
+   <media:description></media:description>
+   <media:community>
+    <media:starRating count="0" average="0.00" min="1" max="5"/>
+    <media:statistics views="605"/>
+   </media:community>
+  </media:group>
+ </entry>
+</feed>

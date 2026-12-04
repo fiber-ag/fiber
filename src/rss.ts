@@ -36,20 +36,44 @@ export function itemId(url: string): string {
   return createHash('sha256').update(canonicalUrl(url)).digest('hex');
 }
 
-export function parseFeed(xml: string): FeedItem[] {
-  const items: Record<string, unknown>[] = parser.parse(xml)?.rss?.channel?.item ?? [];
-  return items.flatMap((it) => {
-    const link = cleanText(it.link);
-    const title = cleanText(it.title);
-    if (!link || !title) return [];
-    const date = it.pubDate ? new Date(String(it.pubDate)) : null;
-    return [{
-      url: canonicalUrl(link),
-      title,
-      body: cleanText(it.description),
-      published_at: date && !Number.isNaN(date.getTime()) ? date : null,
-    }];
+const atomParser = new XMLParser({
+  ignoreAttributes: false,
+  attributeNamePrefix: '',
+  parseTagValue: false,
+  isArray: (name) => name === 'entry' || name === 'link',
+});
+
+function feedItem(link: unknown, title: unknown, body: unknown, date: unknown): FeedItem[] {
+  const url = cleanText(link);
+  const text = cleanText(title);
+  if (!url || !text) return [];
+  const published = date ? new Date(String(date)) : null;
+  return [{
+    url: canonicalUrl(url),
+    title: text,
+    body: cleanText(body),
+    published_at: published && !Number.isNaN(published.getTime()) ? published : null,
+  }];
+}
+
+// Atom elements with attributes, such as <title type="html">, parse to objects holding the text under #text.
+const atomText = (v: unknown) => (v !== null && typeof v === 'object' ? (v as Record<string, unknown>)['#text'] : v);
+
+type AtomEntry = Record<string, any>;
+
+function parseAtom(entries: AtomEntry[]): FeedItem[] {
+  return entries.flatMap((e) => {
+    const link = (e.link ?? []).find((l: AtomEntry) => !l.rel || l.rel === 'alternate')?.href;
+    const body = e['media:group']?.['media:description'] ?? e.summary ?? e.content;
+    return feedItem(link, atomText(e.title), atomText(body), e.published ?? e.updated);
   });
+}
+
+export function parseFeed(xml: string): FeedItem[] {
+  const atom = atomParser.parse(xml)?.feed;
+  if (atom) return parseAtom(atom.entry ?? []);
+  const items: Record<string, unknown>[] = parser.parse(xml)?.rss?.channel?.item ?? [];
+  return items.flatMap((it) => feedItem(it.link, it.title, it.description, it.pubDate));
 }
 
 export async function fetchFeed(url: string): Promise<FeedItem[]> {

@@ -27,3 +27,15 @@ test('urls differing in utm params, fragment, host case and trailing slash share
   assert.equal(itemId(b), 'e38df4c73ab1ed4d1f16807a4db7480d0d260dfe20a7f52ad8dc27af217453f2');
   assert.notEqual(itemId('https://cointelegraph.com/news/foo?id=1'), itemId(b));
 });
+
+test('parses a saved youtube channel atom feed into video items', () => {
+  const items = parseFeed(readFileSync(new URL('fixtures/youtube-goldman.xml', import.meta.url), 'utf8'));
+  assert.equal(items.length, 2);
+  assert.equal(items[0].url, 'https://www.youtube.com/watch?v=LiqhJ7C5m3Y');
+  assert.equal(items[0].title, 'How AI Is Reshaping the Workplace at Goldman Sachs');
+  assert.deepEqual(items[0].published_at, new Date('2026-12-02T13:00:39Z'));
+  assert.match(items[0].body, /^Artificial intelligence \(AI\) is changing the nature of work at Goldman Sachs/);
+  assert.match(items[0].body, /3\. The apprenticeship model is evolving/);
+  assert.equal(items[1].url, 'https://www.youtube.com/shorts/0TsGHpeO32s');
+  assert.equal(items[1].title, 'Goldman Sachs’ Jacqueline Arthur on how AI is uniting technology and talent');
+});

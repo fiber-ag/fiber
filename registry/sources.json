@@ -3,5 +3,6 @@
   { "id": "theblock", "kind": "rss", "url": "https://www.theblock.co/rss.xml", "tier": 1 },
   { "id": "decrypt", "kind": "rss", "url": "https://decrypt.co/feed", "tier": 2 },
   { "id": "cointelegraph", "kind": "rss", "url": "https://cointelegraph.com/rss", "tier": 2 },
+  { "id": "goldman-sachs-yt", "kind": "rss", "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCyz6-taovlaOkPsPtK4KNEg", "tier": 2 },
   { "id": "bloomberg-live", "kind": "stream", "url": "https://www.youtube.com/watch?v=QB5BNdBFujE", "tier": 2 }
 ]
