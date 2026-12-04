@@ -88,8 +88,16 @@ class Feed:
             self.sleep(min(60, 2**failures))
 
 
+class Silent:
+    """yt-dlp prints errors to stderr even when quiet; callers already log the exception it raises."""
+
+    def debug(self, msg: str) -> None: ...
+    info = warning = error = debug
+
+
 def resolve(url: str) -> dict:
-    opts = {"format": "bestaudio/best", "quiet": True, "no_warnings": True, "noplaylist": True, "js_runtimes": {"deno": {}, "node": {}}}
+    opts = {"format": "bestaudio/best", "quiet": True, "no_warnings": True, "noplaylist": True,
+            "js_runtimes": {"deno": {}, "node": {}}, "logger": Silent()}
     with yt_dlp.YoutubeDL(opts) as ydl:
         return ydl.extract_info(url, download=False)
 
@@ -100,8 +108,8 @@ def live_video_id(url: str) -> str:
         info = resolve(url)
     except yt_dlp.utils.DownloadError as err:
         if isinstance(err.exc_info[1], yt_dlp.utils.GeoRestrictedError):
-            raise ValueError(f"{url} is blocked in this region: {err}") from err
-        raise ValueError(f"{url} is not live: {err}") from err
+            raise ValueError(f"{url} is blocked in this region") from err
+        raise ValueError(f"{url} is not live: {str(err).removeprefix('ERROR: ')}") from err
     if info.get("live_status") != "is_live":
         raise ValueError(f"{url} is not live: {info.get('live_status')}")
     return info["id"]

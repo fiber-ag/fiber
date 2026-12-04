@@ -1,5 +1,7 @@
 import argparse
+import copy
 import hmac
+import logging
 import os
 import sys
 from datetime import UTC, datetime
@@ -19,6 +21,25 @@ PROFILES = {
     "light": {"device": "cuda", "asr_model": "large-v3-turbo", "compute_type": "int8_float16", "diarize": True, "diarize_window_s": 30.0},
     "cpu": {"device": "cpu", "asr_model": "small", "compute_type": "int8", "diarize": False, "diarize_window_s": 60.0},
 }
+
+
+class QuietPolls(logging.Filter):
+    """Clients poll the GET endpoints every second or two, so only failed GETs reach the access log."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        _, method, _, _, status = record.args
+        return method != "GET" or status >= 400
+
+
+def log_config() -> dict:
+    import uvicorn.config
+
+    config = copy.deepcopy(uvicorn.config.LOGGING_CONFIG)
+    config["formatters"]["default"]["fmt"] = "%(levelname)s %(message)s"
+    config["formatters"]["access"]["fmt"] = "%(request_line)s -> %(status_code)s"
+    config["filters"] = {"quiet_polls": {"()": QuietPolls}}
+    config["handlers"]["access"]["filters"] = ["quiet_polls"]
+    return config
 
 
 class StartRequest(BaseModel):
@@ -67,8 +88,10 @@ def create_app(manager: Manager, token: str, profile: str = "custom") -> FastAPI
         try:
             return {"id": manager.start(req.url)}
         except ValueError as err:
+            print(f"rejected: {err}", flush=True)
             raise HTTPException(400, str(err)) from err
         except Full as err:
+            print(f"rejected {req.url}: {err}", flush=True)
             raise HTTPException(503, str(err)) from err
 
     @api.get("/sessions/{sid}")
@@ -125,6 +148,6 @@ def main() -> None:
     print(f"fiber-speech on {args.host}:{args.port}: profile {args.profile}, {engine.model} on {args.device}, diarization {'on' if args.diarize else 'off'}, "
           f"resumed {len(manager.workers)} sessions", flush=True)
     try:
-        uvicorn.run(create_app(manager, token, args.profile), host=args.host, port=args.port)
+        uvicorn.run(create_app(manager, token, args.profile), host=args.host, port=args.port, log_config=log_config())
     finally:
         manager.shutdown()

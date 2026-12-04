@@ -20,6 +20,7 @@ Environment=HF_HUB_DISABLE_XET=1
 # SPEECH_ARGS (env file) passes extra flags, e.g. --no-diarize; empty means none.
 ExecStart=%h/fiber-speech/deploy/run.sh $SPEECH_ARGS
 Restart=always
+SyslogIdentifier=fiber-speech
 RestartSec=10
 
 [Install]
