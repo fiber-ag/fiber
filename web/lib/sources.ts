@@ -4,7 +4,7 @@ export const SOURCE_GROUPS = ["crypto", "macro", "live", "treasury"] as const;
 export type SourceGroup = (typeof SOURCE_GROUPS)[number];
 
 export const SOURCE_GROUP_LABEL: Record<SourceGroup, string> = {
-  crypto: "Crypto news",
+  crypto: "News",
   macro: "Macro & regulators",
   live: "Live",
   treasury: "Treasury",
