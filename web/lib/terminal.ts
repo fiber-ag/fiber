@@ -1,6 +1,6 @@
 import type { SignalView } from "./types.ts";
 
-/** Binance kline intervals the terminal offers; `ms` is one bar. */
+/** Chart intervals; each maps to a CoinGecko on-chain OHLCV timeframe and a G3 stream interval. `ms` is one bar. */
 export const INTERVALS = [
   { id: "1m", ms: 60_000, label: "1 minute" },
   { id: "15m", ms: 15 * 60_000, label: "15 minutes" },
@@ -10,7 +10,7 @@ export const INTERVALS = [
 ] as const;
 export type Interval = (typeof INTERVALS)[number]["id"];
 
-/** Bars fetched per chart load; Binance caps one klines request at 1000. */
+/** Bars fetched per chart load; CoinGecko caps one on-chain OHLCV request at 1000. */
 export const BARS = 1000;
 
 /** Ticker symbols of the assets a claim is tagged with, subject first, without repeats. */

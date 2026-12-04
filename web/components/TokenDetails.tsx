@@ -2,14 +2,15 @@
 
 import { useEffect, useState } from "react";
 import { TokenLogo } from "./PriceChart";
-import { klines } from "@/lib/binance";
+import type { Market } from "@/lib/market";
+import { loadCandles, marketSource } from "@/lib/prices";
 import type { TokenStats } from "@/lib/coingecko";
 import { PERFORMANCE, atrPct, changePct, macdPct, performance, rsi, structure, trend, type Candle, type Structure } from "@/lib/quant";
 
 const TFS = ["15m", "1h", "4h", "1d"] as const;
 const REFRESH_MS = 60_000;
 
-type Quant = { daily: Candle[]; byTf: Record<(typeof TFS)[number], Candle[]> } | "missing";
+type Quant = { market: Market; daily: Candle[]; byTf: Record<(typeof TFS)[number], Candle[]> } | "missing";
 
 const usd = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -42,12 +43,21 @@ export function TokenDetails({ symbol, logo, live }: { symbol: string; logo: str
         setStats(res.ok ? await res.json() : "missing");
       } catch {}
       try {
-        const [daily, ...tfs] = await Promise.all([klines(symbol, "1d", 400, ctrl.signal), ...TFS.map((tf) => klines(symbol, tf, 250, ctrl.signal))]);
+        // Daily history comes from the coin, not the pool: a young pool cannot reach a year back for 1Y, YTD or the 200-day EMA.
+        const [daily, ...tfs] = await Promise.all([
+          loadCandles(symbol, "1d", 400, ctrl.signal, "coin"),
+          ...TFS.filter((tf) => tf !== "1d").map((tf) => loadCandles(symbol, tf, 250, ctrl.signal)),
+        ]);
+        const intraday = TFS.filter((tf) => tf !== "1d");
         setQuant(
           daily
             ? {
-                daily,
-                byTf: Object.fromEntries(TFS.map((tf, i) => [tf, tfs[i] ?? []])) as Record<(typeof TFS)[number], Candle[]>,
+                market: daily.market,
+                daily: daily.candles,
+                byTf: {
+                  ...Object.fromEntries(intraday.map((tf, i) => [tf, tfs[i]?.candles ?? []])),
+                  "1d": daily.candles,
+                } as Record<(typeof TFS)[number], Candle[]>,
               }
             : "missing",
         );
@@ -75,7 +85,7 @@ export function TokenDetails({ symbol, logo, live }: { symbol: string; logo: str
             <span className="text-[15px] font-semibold text-ink">{symbol}</span>
             <span className="ml-auto inline-flex items-center gap-1.5 rounded border border-line px-1.5 py-0.5 text-[10px] text-ink-faint">
               <span className="size-1.5 rounded-full bg-bull" />
-              BINANCE
+              COINGECKO
             </span>
           </div>
           <p className="mt-1 text-ink-faint">{s?.name ?? (stats === "missing" ? "Not on CoinGecko" : " ")}</p>
@@ -103,11 +113,11 @@ export function TokenDetails({ symbol, logo, live }: { symbol: string; logo: str
         )}
       </div>
 
-      {quant === "missing" && <p className="text-ink-faint">No Binance {symbol}/USDT candles, so no technicals.</p>}
+      {quant === "missing" && <p className="text-ink-faint">No CoinGecko candles for {symbol}, so no technicals.</p>}
       {quant && quant !== "missing" && <QuantPanels quant={quant} />}
       {quant === null && <p className="text-ink-faint">Loading candles…</p>}
 
-      <p className="col-span-full text-[10px] text-ink-faint">Stats: CoinGecko. Candles: Binance. Computed in your browser.</p>
+      <p className="col-span-full text-[10px] text-ink-faint">Stats and candles: CoinGecko{quant && quant !== "missing" ? ` (${marketSource(quant.market)})` : ""}. Computed in your browser.</p>
     </div>
   );
 }
