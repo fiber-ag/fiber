@@ -19,6 +19,8 @@ const DIR = new URL('../eval/', import.meta.url);
 const RUNS = new URL('runs/', DIR);
 export const BUDGET_USD = Number(process.env.FIBER_EVAL_BUDGET_USD ?? 8);
 const STOP_AT_USD = BUDGET_USD - 0.25;
+// Lets a gate re-measurement (another model or CLI) keep its own run file beside the original.
+const GATE_RUN = process.env.FIBER_EVAL_GATE_RUN ?? 'gate';
 const AUTH_ERROR = /subscription|unauthori[sz]ed|\b40[13]\b|not logged in|api key|authentication/i;
 
 export type EvalItem = { item_id: string; source_id: string; source_kind: 'rss' | 'stream'; ref_call_id: string; ref_model: string };
@@ -209,7 +211,7 @@ export async function runV2(items: Loaded[], variant: 'v2' | 'v2-nothink' | 'v2-
 }
 
 export async function runGate(items: Loaded[], run: RunClaude = runClaude): Promise<Run> {
-  return runCached('gate', items.map((it) => ({ key: it.item_id, job: it })), async (it) => {
+  return runCached(GATE_RUN, items.map((it) => ({ key: it.item_id, job: it })), async (it) => {
     const g = await askGate(it, run);
     return { [it.item_id]: { calls: [callRec(g.meta)], signals: [], extract: g.extract, reason: g.reason } };
   });
@@ -525,7 +527,7 @@ function planned(items: Loaded[], spec: Spec, ctx: Ctx): Outcome[] | null {
 }
 
 async function loadCtx(db: Db): Promise<Ctx> {
-  return { repeats: (await simulateStories(db)).repeats, policy: await readPolicy(), gate: await readRun('gate'), batch: await readRun(named('batch')) };
+  return { repeats: (await simulateStories(db)).repeats, policy: await readPolicy(), gate: await readRun(GATE_RUN), batch: await readRun(named('batch')) };
 }
 
 export async function reportRows(items: Loaded[], ctx: Ctx): Promise<Row[]> {
