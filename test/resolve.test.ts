@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { makePool, type Db } from '../src/db/pool.ts';
 import { migrate } from '../src/db/migrate.ts';
-import { pendingPairs } from '../src/pipeline/resolve.ts';
+import type { RunClaude } from '../src/llm.ts';
+import { checkPair, pendingPairs, resolveOnce, undoMerge, type ClaimCard } from '../src/pipeline/resolve.ts';
 
 async function withDb(name: string, fn: (db: Db) => Promise<void>) {
   const url = new URL(process.env.TEST_DATABASE_URL ?? 'postgres://localhost:5432/fiber_test');
@@ -82,5 +83,84 @@ test('pendingPairs finds same-entity pairs within 7 days and skips same-call, li
     for (let i = 0; i < 3; i++) await call(db, '11:12', 'boom');
     assert.deepEqual(await pendingPairs(db, 'v1', null), [], 'a pair that failed 3 times is given up');
     assert.deepEqual(await pendingPairs(db, 'v2', 1), [['1', '2']], 'a new prompt version re-checks, limited');
+  });
+});
+
+const card = (o: Partial<ClaimCard>): ClaimCard => ({
+  id: '1', statement: 's', stance: 'neutral', certainty: 'likely', condition: null, target: null, prediction: null,
+  first_said_at: new Date(T0), status: 'live', entities: [], evidence: [], ...o,
+});
+const price = (direction: string, value: number | null, target_time: string | null) =>
+  ({ type: 'price', asset: 'cg:bitcoin', threshold: { direction, value, unit: value === null ? null : 'usd' }, target_time });
+
+test('checkPair drops merges that break the same-claim rule', () => {
+  const a = card({ id: '1' });
+  const same = { verdict: 'same' as const, reason: 'r' };
+  const reasons = (b: Partial<ClaimCard>, a2: Partial<ClaimCard> = {}) => checkPair(same, { ...a, ...a2 }, card({ id: '2', ...b }));
+  assert.deepEqual(reasons({}), []);
+  assert.deepEqual(checkPair({ verdict: 'different', reason: 'r' }, a, card({ id: '2', stance: 'bearish' })), []);
+  assert.deepEqual(reasons({ stance: 'bearish' }), ['pair 1:2: stance differs']);
+  assert.deepEqual(reasons({ target: 'price' }, { target: 'earnings' }), ['pair 1:2: target differs']);
+  assert.deepEqual(reasons({ target: 'price' }), [], 'a null target is not a difference');
+  assert.deepEqual(reasons({ prediction: price('up', 100000, null) }), ['pair 1:2: only one has a prediction']);
+  assert.deepEqual(reasons({ prediction: { type: 'event', resolves_if: 'x', threshold: null, target_time: null } }, { prediction: price('up', null, null) }),
+    ['pair 1:2: prediction type differs']);
+  assert.deepEqual(reasons({ prediction: price('down', 100000, null) }, { prediction: price('up', 100000, null) }), ['pair 1:2: direction differs']);
+  assert.deepEqual(reasons({ prediction: price('up', 150000, null) }, { prediction: price('up', 100000, null) }), ['pair 1:2: threshold differs']);
+  assert.deepEqual(reasons({ prediction: price('up', 100000, '2027-06-30') }, { prediction: price('up', 100000, '2027-12-31') }), ['pair 1:2: target_time differs']);
+  assert.deepEqual(reasons({ prediction: price('up', 100000, '2027-12-31') }, { prediction: price('up', 100000, '2027-12-31') }), []);
+  assert.deepEqual(reasons({ condition: 'if the Fed cuts' }), ['pair 1:2: only one has a condition']);
+});
+
+// The fake resolve agent: a claim B from outlet B is a re-report, any other pair is the same claim.
+const fake: RunClaude = async ({ user, schema }) => ({
+  output: (schema as { properties: object }).properties && 'verdict' in (schema as { properties: object }).properties
+    ? { verdict: user.slice(user.indexOf('Claim B')).includes('s-b') ? 're_report' : 'same', reason: 'test' }
+    : { events: [] },
+  meta: { model: 'test', duration_ms: 1, usage: null, cost_usd: 0.01, error: null },
+});
+
+test('resolveOnce merges re-reports and independent voices, skips chains, and undoes', async () => {
+  await withDb('resolve_merge', async (db) => {
+    const log = console.log;
+    console.log = () => {};
+    try {
+      const s1 = await seedClaim(db, { id: 1, call: 201, day: 0, source: 's-a', voice: 'p:musk', statement: 'Elon Musk says Bitcoin remains safe for now amid quantum concerns' });
+      const s2 = await seedClaim(db, { id: 2, call: 202, day: 1, source: 's-b', voice: 'p:musk', statement: "Elon Musk says bitcoin holders' coins are safe for now amid the quantum concerns" });
+      await seedClaim(db, { id: 3, call: 203, day: 2, source: 's-c', voice: 'p:x', statement: 'Analyst X says Bitcoin remains safe for now amid quantum concerns' });
+      const resolveCalls = async () => (await db.query(`select subject_id from llm_calls where step = 'resolve' order by id`)).rows.map((r) => r.subject_id);
+
+      const sum = await resolveOnce(db, { run: fake });
+      assert.deepEqual({ pairs: sum.pairs, merged: sum.merged, re_reports: sum.re_reports, errors: sum.errors }, { pairs: 3, merged: 2, re_reports: 1, errors: 0 });
+      assert.deepEqual(await resolveCalls(), ['1:2', '1:3'], 'pair 2:3 is skipped once 2 is merged');
+      assert.deepEqual((await db.query(`select id::text, status from claims order by id`)).rows,
+        [{ id: '1', status: 'live' }, { id: '2', status: 'merged' }, { id: '3', status: 'merged' }]);
+      assert.deepEqual((await db.query(`select src_id, dst_id from edges where rel = 'same_as' and retracted_at is null order by src_id`)).rows,
+        [{ src_id: '2', dst_id: '1' }, { src_id: '3', dst_id: '1' }]);
+      assert.equal((await db.query(`select 1 from edges where rel = 'evidenced_by' and src_id = '1' and retracted_at is null`)).rowCount, 3);
+      assert.deepEqual((await db.query(
+        `select src_id, meta->>'merged_from' as from from edges where rel = 'voices' and dst_id = '1' and retracted_at is null order by src_id`)).rows,
+        [{ src_id: 'p:musk', from: null }, { src_id: 'p:x', from: '3' }], 'an independent voice joins; a re-report adds none');
+      assert.deepEqual((await db.query(`select src_id, dst_id from edges where rel = 're_report_of'`)).rows, [{ src_id: s2, dst_id: s1 }]);
+
+      await resolveOnce(db, { run: fake });
+      assert.deepEqual(await resolveCalls(), ['1:2', '1:3'], 'a second pass makes no call');
+
+      const undo = (await db.query(`select id from llm_calls where step = 'resolve' and subject_id = '1:3'`)).rows[0].id;
+      assert.equal(await undoMerge(db, String(undo)), true);
+      assert.equal(await undoMerge(db, String(undo)), false, 'undo twice is a no-op');
+      assert.equal((await db.query(`select status from claims where id = 3`)).rows[0].status, 'live');
+      assert.equal((await db.query(`select 1 from edges where call_id = $1 and retracted_at is null`, [undo])).rowCount, 0);
+      assert.equal((await db.query(`select 1 from edges where rel = 'about' and src_id = '1' and retracted_at is null`)).rowCount, 1, 'claim 1 keeps its own edges');
+      await resolveOnce(db, { run: fake });
+      assert.deepEqual(await resolveCalls(), ['1:2', '1:3'], 'an undone pair is not merged again');
+
+      await seedClaim(db, { id: 4, call: 204, day: 0.5, source: 's-c', stance: 'bearish', statement: 'Elon Musk says Bitcoin remains safe for now amid quantum concerns' });
+      await resolveOnce(db, { run: fake });
+      assert.equal((await db.query(`select status from claims where id = 4`)).rows[0].status, 'live');
+      assert.deepEqual((await db.query(`select dropped from llm_calls where step = 'resolve' and subject_id = '1:4'`)).rows[0].dropped, ['pair 1:4: stance differs']);
+    } finally {
+      console.log = log;
+    }
   });
 });
