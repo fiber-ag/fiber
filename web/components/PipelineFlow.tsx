@@ -198,7 +198,11 @@ function graph(t: Record<string, number | null>, failedCalls: number) {
       tone: v("review_errors") ? "warn" : "live", status: v("review_errors") ? `${n(v("review_errors"))} failed reviews` : "live",
       detail: `${n(v("reviewed"))} reviewed · ${v("reviewed") ? Math.round((100 * v("review_pass")) / v("reviewed")) : 0}% pass`, lastAt: t.last_review_at,
     },
-    { id: "clean", x: COL[2], y: ROW[3], title: "Cleaning agent", icon: ICON.brush, job: "Dedup and fix names in any entry", ...planned("phase 6") },
+    {
+      id: "clean", x: COL[2], y: ROW[3], title: "Cleaning agent", icon: ICON.brush, job: "Typed edits from review findings; every edit a revision you can undo",
+      tone: v("clean_pending") ? "warn" : "live", status: v("clean_pending") ? `${n(v("clean_pending"))} waiting for a person` : "live",
+      detail: `${n(v("clean_applied"))} applied · ${n(v("clean_dropped"))} dropped · ${n(v("clean_undone"))} undone`, lastAt: t.last_clean_at,
+    },
     {
       id: "lessons", x: COL[3], y: ROW[3], title: "Working memory", icon: ICON.book, job: "Lessons from review and graph context for each agent",
       tone: "live", status: `${n(v("lessons_active"))} active`,
@@ -223,7 +227,7 @@ function graph(t: Record<string, number | null>, failedCalls: number) {
     live("publish", "outcomes", "b", "t", `${n(v("moves"))} moves`),
     live("identity", "publish", "t", "bl", `${n(v("voice_matched"))} by voice · ${n(v("voice_asked"))} asked`),
     live("review", "publish", "t", "bl", `${n(v("reviewed"))} reviewed`),
-    plan("clean", "publish", "t", "bl"),
+    live("clean", "publish", "t", "bl", `${n(v("reextracted"))} re-extracted`),
     live("lessons", "arguments", "t", "b", `${n(v("lessons_active"))} active`),
   ];
   return { specs, links };
