@@ -23,6 +23,7 @@ export async function argumentsAgent(version: string = ARGUMENTS_PROMPT, prompt?
          where status = 'live' and call_id in (
            select id from llm_calls where step = 'arguments' and subject_kind = 'episode' and subject_id = $1 and error is null and id <> $2)`,
         [input.episode.id, callId]);
+      await tx.query('update llm_calls set dropped = $1 where id = $2', [dropped, callId]);
       const ids = new Map<string, string>();
       for (const c of claims) ids.set(c.key, await insertClaim(tx, c, callId));
       for (const l of links) {

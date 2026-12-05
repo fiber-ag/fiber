@@ -12,7 +12,7 @@ const claim = (key: string, about: string, span: number, quote: string, who: str
 });
 const run: RunClaude = async () => ({
   output: {
-    claims: [claim('c1', 't:rates', 1, 'Powell said rate cut ahead', 'p:powell'), claim('c2', 'cg:solana', 2, 'SOL rallied', null)],
+    claims: [claim('c1', 't:rates', 1, 'Powell said rate cut ahead', 'p:powell'), claim('c2', 'cg:solana', 2, 'SOL rallied', null), claim('c3', 'cg:solana', 2, 'SOL crashed', null)],
     links: [{ from: 'c2', rel: 'supports', to: 'c1' }],
   },
   meta: { model: 'test', duration_ms: 1, usage: null, cost_usd: 0.01, error: null },
@@ -39,13 +39,14 @@ test('pipelineOnce builds episodes, files claims with edges, and is idempotent',
     `);
     console.log = () => {};
     assert.equal((await pipelineOnce(db, { run, limit: 0 })).calls, 0, 'limit 0 makes no model call');
-    assert.deepEqual(await pipelineOnce(db, { run }), { episodes: 1, calls: 1, errors: 0, filed: 2, dropped: 0, cost_usd: 0.01 });
+    assert.deepEqual(await pipelineOnce(db, { run }), { episodes: 1, calls: 1, errors: 0, filed: 2, dropped: 2, cost_usd: 0.01 });
     assert.deepEqual(await pipelineOnce(db, { run }), { episodes: 0, calls: 0, errors: 0, filed: 0, dropped: 0, cost_usd: 0 });
     console.log = log;
     const edges = (await db.query(`select rel, src_kind, dst_kind, meta->>'quote' as quote from edges order by rel, dst_id`)).rows;
     assert.deepEqual(edges.map((e) => e.rel), ['about', 'about', 'evidenced_by', 'evidenced_by', 'supports', 'voices']);
     assert.equal(edges.find((e) => e.rel === 'voices').src_kind, 'entity');
-    assert.deepEqual((await db.query(`select step, subject_kind, prompt_version from llm_calls`)).rows, [{ step: 'arguments', subject_kind: 'episode', prompt_version: 'v1' }]);
+    assert.deepEqual((await db.query(`select step, subject_kind, prompt_version, dropped from llm_calls`)).rows,
+      [{ step: 'arguments', subject_kind: 'episode', prompt_version: 'v1', dropped: ['quote not in span 2', 'claim c3: no evidence'] }], 'drop reasons are stored on the call');
 
     console.log = () => {};
     assert.equal((await pipelineOnce(db, { run, version: 'v2', prompt: { version: 'v2', body: 'test' } })).filed, 2);

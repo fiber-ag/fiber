@@ -1,0 +1,192 @@
+import { formatAgo } from "@/lib/format";
+import { AutoRefresh } from "@/components/AutoRefresh";
+import { PipelineFlow } from "@/components/PipelineFlow";
+import { monitor } from "@/lib/monitor";
+
+export const dynamic = "force-dynamic";
+
+const n = (x: number) => x.toLocaleString("en-US");
+const usd = (x: number) => `$${x.toFixed(3)}`;
+const th = "px-3 py-2 text-left text-[12px] font-semibold whitespace-nowrap text-ink-faint";
+const td = "px-3 py-2 align-top";
+const num = `${td} text-right tabular-nums whitespace-nowrap`;
+
+function Ago({ iso }: { iso: string | null }) {
+  if (!iso) return <span className="text-ink-faint">never</span>;
+  return (
+    <time dateTime={iso} title={new Date(iso).toUTCString()} suppressHydrationWarning>
+      {formatAgo(iso, Date.now())}
+    </time>
+  );
+}
+
+function Section({ title, note, children }: { title: string; note?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <section className="space-y-3">
+      <div>
+        <h2 className="text-[13px] font-semibold tracking-wider text-ink-faint uppercase">{title}</h2>
+        {note && <p className="mt-1 text-[13px] text-ink-faint">{note}</p>}
+      </div>
+      <div className="overflow-x-auto rounded-xl border border-line bg-surface">{children}</div>
+    </section>
+  );
+}
+
+/** The agent pipeline end to end: each stage's throughput, every agent's calls, and the latest calls with their outcome. */
+export default async function MonitorPage() {
+  const { totals, agents, calls, drops, pending } = await monitor();
+  const failed = agents.reduce((a, r) => a + r.errors, 0);
+  const now = Date.now();
+  const dropped = totals.drops ?? 0;
+  const tiles = [
+    { label: "Episodes pending", value: n(pending), tone: "" },
+    { label: "Agent calls ok", value: n(agents.reduce((a, r) => a + r.ok, 0)), tone: "text-bull" },
+    { label: "Failed calls", value: n(failed), tone: failed ? "text-bear" : "" },
+    { label: "Parts dropped", value: n(dropped), tone: dropped ? "text-warn" : "" },
+    { label: "Agent cost", value: usd(agents.reduce((a, r) => a + r.cost, 0)), tone: "" },
+  ];
+  return (
+    <div className="space-y-8" data-monitor-page>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight">Pipeline monitor</h1>
+          <p className="mt-1 text-[13px] text-ink-faint">
+            From source to published claim, refreshed every 3 seconds. {n(pending)} episodes waiting for the arguments agent; run <code>fiber pipeline</code> to work them.
+          </p>
+        </div>
+        <AutoRefresh at={now} />
+      </div>
+
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+        {tiles.map((t) => (
+          <div key={t.label} className="rounded-xl border border-line bg-surface px-4 py-3">
+            <div className={`text-xl font-semibold tabular-nums ${t.tone}`}>{t.value}</div>
+            <div className="text-[12px] text-ink-faint">{t.label}</div>
+          </div>
+        ))}
+      </div>
+
+      <section className="space-y-3">
+        <div>
+          <h2 className="text-[13px] font-semibold tracking-wider text-ink-faint uppercase">Pipeline map</h2>
+          <p className="mt-1 text-[13px] text-ink-faint">Green lines are live and carry their counts; a moving dot means that stage wrote something in the last 2 minutes. Dashed lines are planned. Hover a stage to trace its path, click to pin it.</p>
+        </div>
+        <PipelineFlow totals={totals} failedCalls={failed} now={now} />
+      </section>
+
+      <Section title="Agents" note="Every model call keyed by a subject, by agent and prompt version.">
+        {agents.length === 0 ? (
+          <p className="p-4 text-[14px] text-ink-soft">No agent calls yet.</p>
+        ) : (
+          <table className="w-full text-[14px]">
+            <thead className="border-b border-line">
+              <tr>
+                <th className={th}>Agent</th>
+                <th className={th}>Prompt</th>
+                <th className={`${th} text-right`}>Calls</th>
+                <th className={`${th} text-right`}>OK</th>
+                <th className={`${th} text-right`}>Errors</th>
+                <th className={`${th} text-right`}>Cost</th>
+                <th className={`${th} text-right`}>Avg time</th>
+                <th className={th}>Last call</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {agents.map((a) => (
+                <tr key={`${a.step}-${a.version}`}>
+                  <td className={`${td} font-medium`}>{a.step}</td>
+                  <td className={td}>{a.version}</td>
+                  <td className={num}>{n(a.calls)}</td>
+                  <td className={num}>{n(a.ok)}</td>
+                  <td className={`${num} ${a.errors ? "text-bear" : ""}`}>{n(a.errors)}</td>
+                  <td className={num}>{usd(a.cost)}</td>
+                  <td className={num}>{(a.avgMs / 1000).toFixed(1)} s</td>
+                  <td className={td}>
+                    <Ago iso={a.lastAt} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Section>
+
+      <Section
+        title="Why drafts were dropped"
+        note="Each part of an answer the code checks rejected, grouped by rule. A claim can lose one bad quote and still be filed. Calls from before drops were stored have no reasons."
+      >
+        {drops.length === 0 ? (
+          <p className="p-4 text-[14px] text-ink-soft">Nothing dropped yet.</p>
+        ) : (
+          <table className="w-full text-[14px]">
+            <thead className="border-b border-line">
+              <tr>
+                <th className={th}>Agent</th>
+                <th className={th}>Reason</th>
+                <th className={`${th} text-right`}>Count</th>
+                <th className={th}>Last seen</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {drops.map((d) => (
+                <tr key={`${d.step}-${d.reason}`} data-drop={d.reason}>
+                  <td className={`${td} font-medium`}>{d.step}</td>
+                  <td className={td}>{d.reason}</td>
+                  <td className={num}>{n(d.count)}</td>
+                  <td className={`${td} whitespace-nowrap`}>
+                    <Ago iso={d.lastAt} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Section>
+
+      <Section title="Latest calls" note="Drafted: claims the agent wrote. Filed: claims that passed the checks. Dropped parts are listed under the title.">
+        {calls.length === 0 ? (
+          <p className="p-4 text-[14px] text-ink-soft">No agent calls yet.</p>
+        ) : (
+          <table className="w-full text-[14px]">
+            <thead className="border-b border-line">
+              <tr>
+                <th className={th}>When</th>
+                <th className={th}>Agent</th>
+                <th className={th}>Subject</th>
+                <th className={`${th} text-right`}>Drafted</th>
+                <th className={`${th} text-right`}>Filed</th>
+                <th className={`${th} text-right`}>Cost</th>
+                <th className={`${th} text-right`}>Time</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {calls.map((c) => (
+                <tr key={c.id} data-call={c.id}>
+                  <td className={`${td} whitespace-nowrap`}>
+                    <Ago iso={c.at} />
+                  </td>
+                  <td className={`${td} whitespace-nowrap`}>
+                    {c.step} <span className="text-ink-faint">{c.version}</span>
+                  </td>
+                  <td className={td}>
+                    <span className="line-clamp-1">{c.title ?? c.subject}</span>
+                    {c.error && <span className="block text-[12px] text-bear">{c.error}</span>}
+                    {c.dropped?.map((r) => (
+                      <span key={r} className="block text-[12px] text-bear">
+                        dropped: {r}
+                      </span>
+                    ))}
+                  </td>
+                  <td className={num}>{c.drafted ?? "-"}</td>
+                  <td className={`${num} ${c.drafted !== null && c.filed < c.drafted ? "text-bear" : ""}`}>{c.filed}</td>
+                  <td className={num}>{usd(c.cost)}</td>
+                  <td className={num}>{c.ms === null ? "-" : `${(c.ms / 1000).toFixed(1)} s`}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Section>
+    </div>
+  );
+}

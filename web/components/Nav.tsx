@@ -13,6 +13,7 @@ const LINKS = [
   { href: "/", label: "Home", icon: icon("M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z") },
   { href: "/companies", label: "Explore", icon: icon("M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm9 16-4-4") },
   { href: "/people", label: "Voices", icon: icon("M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-7 9a7 7 0 0 1 14 0") },
+  { href: "/monitor", label: "Monitor", icon: icon("M4 5h16v11H4zM8 20h8M12 16v4") },
   { href: "/status", label: "Status", icon: icon("M3 12h4l3-8 4 16 3-8h4") },
 ];
 
