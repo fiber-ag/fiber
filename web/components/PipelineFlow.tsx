@@ -188,7 +188,11 @@ function graph(t: Record<string, number | null>, failedCalls: number) {
       tone: "live", status: "live", detail: `${n(v("live"))} live · ${n(v("links"))} links`, lastAt: t.last_claim_at,
     },
     { id: "outcomes", x: COL[4], y: ROW[3], title: "Outcomes", icon: ICON.trend, job: "Price move after each claim, vs a benchmark", tone: "live", status: "live", detail: `${n(v("moved"))} claims moved`, lastAt: null },
-    { id: "identity", x: COL[0], y: ROW[3], title: "Identity memory", icon: ICON.id, job: "Voiceprints and aliases across streams", ...planned("phase 4") },
+    {
+      id: "identity", x: COL[0], y: ROW[3], title: "Identity memory", icon: ICON.id, job: "Voiceprints and aliases across streams",
+      tone: "live", status: v("identity_edits") ? `${n(v("identity_edits"))} edits` : "live",
+      detail: `${n(v("voiceprints"))} voiceprints · ${n(v("aliases"))} aliases`, lastAt: t.last_identity_at,
+    },
     {
       id: "review", x: COL[1], y: ROW[3], title: "Review agent", icon: ICON.shield, job: "Scores filed claims on five checks; eval runs gate prompt promotion",
       tone: v("review_errors") ? "warn" : "live", status: v("review_errors") ? `${n(v("review_errors"))} failed reviews` : "live",
@@ -213,7 +217,7 @@ function graph(t: Record<string, number | null>, failedCalls: number) {
     live("resolve", "publish", "r", "t", `${n(v("merged"))} merged`),
     live("merge", "publish", "r", "l", `${n(v("filed"))} filed`),
     live("publish", "outcomes", "b", "t", `${n(v("moves"))} moves`),
-    plan("identity", "publish", "t", "bl", "phase 4"),
+    live("identity", "publish", "t", "bl", `${n(v("voice_matched"))} by voice · ${n(v("voice_asked"))} asked`),
     live("review", "publish", "t", "bl", `${n(v("reviewed"))} reviewed`),
     plan("clean", "publish", "t", "bl"),
     plan("lessons", "publish", "t", "bl"),
