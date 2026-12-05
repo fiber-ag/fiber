@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { makePool, type Db } from '../src/db/pool.ts';
 import { migrate } from '../src/db/migrate.ts';
 import type { RunClaude } from '../src/llm.ts';
-import { checkEvents, checkPair, pendingPairs, resolveOnce, undoMerge, type ClaimCard } from '../src/pipeline/resolve.ts';
+import { transaction } from '../src/db/pool.ts';
+import { checkEvents, checkPair, loadCard, mergePair, pendingPairs, resolveOnce, undoMerge, unmerge, type ClaimCard } from '../src/pipeline/resolve.ts';
 
 async function withDb(name: string, fn: (db: Db) => Promise<void>) {
   const url = new URL(process.env.TEST_DATABASE_URL ?? 'postgres://localhost:5432/fiber_test');
@@ -288,5 +289,38 @@ test('the events pass offers events created earlier in the same pass, by date as
     } finally {
       console.log = log;
     }
+  });
+});
+
+const mergeCall = (db: Db) => db.query(`insert into llm_calls (step, prompt_version, model, input, subject_kind, subject_id) values ('clean', 'v1', 'test', '', 'claim', '1') returning id::text`).then((r) => r.rows[0].id as string);
+
+test('mergePair returns the edges it added', async () => {
+  await withDb('resolve_merge_ids', async (db) => {
+    await seedClaim(db, { id: 1, call: 101, day: 0, statement: 'a', voice: 'p:musk' });
+    await seedClaim(db, { id: 2, call: 102, day: 0, statement: 'b', voice: 'p:x' });
+    const x = await mergeCall(db);
+    const ids = await transaction(db, async (tx) => mergePair(tx, x, (await loadCard(tx, '1'))!, (await loadCard(tx, '2'))!, 'same'));
+    const active = (await db.query(`select id::text from edges where call_id = $1 and retracted_at is null order by id`, [x])).rows.map((r) => r.id);
+    assert.ok(ids.length >= 3);
+    assert.deepEqual([...ids].sort(), [...active].sort());
+  });
+});
+
+test('unmerge undoes one merge of a call that made two', async () => {
+  await withDb('resolve_unmerge', async (db) => {
+    for (const [id, call] of [[1, 101], [2, 102], [3, 103], [4, 104]]) await seedClaim(db, { id, call, day: 0, statement: `s${id}` });
+    const x = await mergeCall(db);
+    await transaction(db, async (tx) => {
+      await mergePair(tx, x, (await loadCard(tx, '1'))!, (await loadCard(tx, '2'))!, 'same');
+      await mergePair(tx, x, (await loadCard(tx, '3'))!, (await loadCard(tx, '4'))!, 'same');
+    });
+    const edge = (await db.query(`select id::text from edges where rel = 'same_as' and src_id = '2'`)).rows[0].id;
+    assert.equal(await transaction(db, (tx) => unmerge(tx, edge)), '2');
+    const status = async (id: string) => (await db.query('select status from claims where id = $1', [id])).rows[0].status;
+    assert.equal(await status('2'), 'live');
+    assert.equal(await status('4'), 'merged');
+    assert.equal((await db.query(`select count(*)::int n from edges where meta->>'merged_from' = '2' and retracted_at is null`)).rows[0].n, 0);
+    assert.ok((await db.query(`select count(*)::int n from edges where meta->>'merged_from' = '4' and retracted_at is null`)).rows[0].n > 0);
+    assert.equal(await transaction(db, (tx) => unmerge(tx, edge)), null, 'already undone');
   });
 });

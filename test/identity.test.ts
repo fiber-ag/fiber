@@ -57,6 +57,13 @@ test('addAlias moves a misspelled speaker to the right person, and retractAlias 
   assert.equal(await retractAlias(db, 'p:parmi-olson', human), false, 'nothing left to retract');
 }));
 
+test('revisions carry their edit', () => withSchema('identity_edit_kind', async (db) => {
+  await seed(db);
+  await addAlias(db, 'p:parmi-olson', 'p:parmy-olson', { ...human, name: 'Parmy Olson' });
+  await retractAlias(db, 'p:parmi-olson', human);
+  assert.deepEqual((await db.query(`select edit from revisions order by id`)).rows.map((r) => r.edit), ['add_alias', 'retract_alias']);
+}));
+
 test('retractAlias drops the voiceprint the alias built for the target', () => withSchema('identity_alias_print', async (db) => {
   await seed(db);
   await addAlias(db, 'p:parmi-olson', 'p:parmy-olson', { ...human, name: 'Parmy Olson' });

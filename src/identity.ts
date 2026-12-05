@@ -6,10 +6,10 @@ import { canonical } from './registry.ts';
 // own actor and call id. Each edit writes one `revisions` row in the same transaction as the change.
 export type Actor = { actor: string; reason: string; call_id?: string | null };
 
-const revise = (tx: pg.PoolClient, a: Actor, table: string, id: string, before: unknown, after: unknown) =>
+export const revise = (tx: pg.PoolClient, a: Actor, edit: string, table: string, id: string, before: unknown, after: unknown) =>
   tx.query(
-    `insert into revisions (target_table, target_id, before, after, actor, call_id, reason) values ($1, $2, $3, $4, $5, $6, $7) returning id`,
-    [table, id, JSON.stringify(before), JSON.stringify(after), a.actor, a.call_id ?? null, a.reason],
+    `insert into revisions (edit, target_table, target_id, before, after, actor, call_id, reason) values ($1, $2, $3, $4, $5, $6, $7, $8) returning id`,
+    [edit, table, id, JSON.stringify(before), JSON.stringify(after), a.actor, a.call_id ?? null, a.reason],
   ).then((r) => String(r.rows[0].id));
 
 const ids = (r: pg.QueryResult) => r.rows.map((row) => String(row.id));
@@ -44,7 +44,7 @@ export async function addAlias(db: Db, from: string, to: string, a: Actor & { na
        from edges where ${moving}
        on conflict (src_kind, src_id, rel, dst_kind, dst_id) where retracted_at is null do nothing returning id`, [from, target]));
     const retracted = ids(await tx.query(`update edges set retracted_at = now() where ${moving} returning id`, [from]));
-    const revisionId = await revise(tx, a, 'edges', edgeId, { spans, speakers, edges: retracted }, { edges: added });
+    const revisionId = await revise(tx, a, 'add_alias', 'edges', edgeId, { spans, speakers, edges: retracted }, { edges: added });
     return { edgeId, revisionId, moved: { spans: spans.length, speakers: speakers.length, edges: retracted.length } };
   });
 }
@@ -74,7 +74,7 @@ export async function retractAlias(db: Db, from: string, a: Actor): Promise<bool
       }
       await tx.query('update revisions set undone_at = now() where id = $1', [rev.id]);
     }
-    await revise(tx, a, 'edges', String(edge.id), { alias_of: [from, edge.dst_id], revision: rev?.id ?? null }, null);
+    await revise(tx, a, 'retract_alias', 'edges', String(edge.id), { alias_of: [from, edge.dst_id], revision: rev?.id ?? null }, null);
     return true;
   });
 }
@@ -122,7 +122,7 @@ export async function retractSpeaker(db: Db, session: string, label: string, a: 
     const prints = (await tx.query(
       `delete from voiceprints where session = $2 and (person_id = $1 or person_id in (select id from entity_canonical where canonical = $1)) returning *`,
       [old, session])).rows;
-    await revise(tx, a, 'stream_speakers', `${session}:${label}`,
+    await revise(tx, a, 'retract_speaker', 'stream_speakers', `${session}:${label}`,
       { row, spans, edges: retracted, voiceprints: prints },
       { entity_id: to, name, retracted: !to, edges: added, reextract: claims });
     return { spans: spans.length, voices: retracted.length, claims: claims.length };

@@ -109,12 +109,12 @@ export function checkPair(v: Verdict, a: ClaimCard, b: ClaimCard): string[] {
 const COPIED = ['about', 'evidenced_by', 'refers_to', 'supports', 'attacks'];
 
 /**
- * Joins `loser` into `survivor`. Every edge written here carries `callId`, and each copy keeps the `merged_from` of the claim it
- * first came from, so undoMerge can also retract what a later merge carried further up a chain.
+ * Joins `loser` into `survivor` and returns the ids of every edge it added. Every edge written here carries `callId`, and each
+ * copy keeps the `merged_from` of the claim it first came from, so unmerge can also retract what a later merge carried further up a chain.
  */
-export async function mergePair(tx: pg.PoolClient, callId: string, survivor: ClaimCard, loser: ClaimCard, kind: 'same' | 're_report'): Promise<void> {
+export async function mergePair(tx: pg.PoolClient, callId: string | null, survivor: ClaimCard, loser: ClaimCard, kind: 'same' | 're_report'): Promise<string[]> {
   const rels = kind === 'same' ? [...COPIED, 'voices'] : COPIED;
-  await tx.query(
+  const copied = await tx.query(
     `insert into edges (src_kind, src_id, rel, dst_kind, dst_id, confidence, meta, call_id)
      select src_kind, case when src_kind = 'claim' and src_id = $1 then $2 else src_id end,
             rel, dst_kind, case when dst_kind = 'claim' and dst_id = $1 then $2 else dst_id end,
@@ -124,33 +124,52 @@ export async function mergePair(tx: pg.PoolClient, callId: string, survivor: Cla
      where ${ACTIVE} and (rel = any($4) or (rel = 'voices' and meta ? 'merged_from'))
        and ((src_kind = 'claim' and src_id = $1) or (dst_kind = 'claim' and dst_id = $1))
        and not (src_kind = 'claim' and dst_kind = 'claim' and src_id in ($1, $2) and dst_id in ($1, $2))
-     on conflict (src_kind, src_id, rel, dst_kind, dst_id) where retracted_at is null do nothing`,
+     on conflict (src_kind, src_id, rel, dst_kind, dst_id) where retracted_at is null do nothing returning id`,
     [loser.id, survivor.id, callId, rels]);
-  await addEdge(tx, { src_kind: 'claim', src_id: loser.id, rel: 'same_as', dst_kind: 'claim', dst_id: survivor.id, call_id: callId });
+  const added = copied.rows.map((r) => String(r.id));
+  const push = (id: string | null) => { if (id) added.push(id); };
+  push(await addEdge(tx, { src_kind: 'claim', src_id: loser.id, rel: 'same_as', dst_kind: 'claim', dst_id: survivor.id, call_id: callId }));
   if (kind === 're_report' && survivor.evidence.length) {
     const first = survivor.evidence[0].span_id;
     for (const e of loser.evidence) {
-      if (e.span_id !== first && !e.merged_from) await addEdge(tx, { src_kind: 'span', src_id: e.span_id, rel: 're_report_of', dst_kind: 'span', dst_id: first, call_id: callId });
+      if (e.span_id !== first && !e.merged_from) push(await addEdge(tx, { src_kind: 'span', src_id: e.span_id, rel: 're_report_of', dst_kind: 'span', dst_id: first, call_id: callId }));
     }
   }
   await tx.query(`update claims set status = 'merged' where id = $1`, [loser.id]);
+  return added;
 }
 
-/** Undoes one resolve call's merge: retracts every edge it wrote, and every copy of the loser's edges, and puts the loser back live. */
+/**
+ * Undoes one merge, named by its active same_as edge: retracts that edge, every copy of the loser's edges (also those a later
+ * merge carried further up a chain), and the re_report_of edges the same call drew from the loser's spans. Returns the loser,
+ * or null when the edge is not an active same_as. Per merge, not per call: one clean call can make several merges.
+ */
+export async function unmerge(tx: pg.PoolClient, sameAsEdgeId: string): Promise<string | null> {
+  const edge = (await tx.query(`select src_id, call_id from edges where id = $1 and rel = 'same_as' and ${ACTIVE}`, [sameAsEdgeId])).rows[0];
+  if (!edge) return null;
+  const loser: string = edge.src_id;
+  await tx.query(`update edges set retracted_at = now() where (id = $1 or meta->>'merged_from' = $2) and ${ACTIVE}`, [sameAsEdgeId, loser]);
+  if (edge.call_id !== null) {
+    await tx.query(
+      `update edges set retracted_at = now() where rel = 're_report_of' and call_id = $1 and ${ACTIVE}
+       and src_id in (select dst_id from edges where rel = 'evidenced_by' and src_kind = 'claim' and src_id = $2)`, [edge.call_id, loser]);
+  }
+  // The loser goes back live only while its own call is still the latest answer for its subject; a newer call
+  // (a re-read under a new prompt) already replaced it, so it is retracted like the rest of that call's claims.
+  await tx.query(
+    `update claims k set status = case when exists (
+       select 1 from llm_calls mine join llm_calls newer on newer.step = mine.step and newer.subject_kind = mine.subject_kind
+         and newer.subject_id = mine.subject_id and newer.error is null and newer.id > mine.id
+       where mine.id = k.call_id) then 'retracted' else 'live' end
+     where k.id = $1 and k.status = 'merged'`, [loser]);
+  return loser;
+}
+
+/** Undoes one resolve call's merge. */
 export async function undoMerge(db: Db, callId: string): Promise<boolean> {
   return transaction(db, async (tx) => {
-    const { rows } = await tx.query(`select src_id from edges where call_id = $1 and rel = 'same_as' and ${ACTIVE}`, [callId]);
-    if (!rows.length) return false;
-    await tx.query(`update edges set retracted_at = now() where (call_id = $1 or meta->>'merged_from' = $2) and ${ACTIVE}`, [callId, rows[0].src_id]);
-    // The loser goes back live only while its own call is still the latest answer for its subject; a newer call
-    // (a re-read under a new prompt) already replaced it, so it is retracted like the rest of that call's claims.
-    await tx.query(
-      `update claims k set status = case when exists (
-         select 1 from llm_calls mine join llm_calls newer on newer.step = mine.step and newer.subject_kind = mine.subject_kind
-           and newer.subject_id = mine.subject_id and newer.error is null and newer.id > mine.id
-         where mine.id = k.call_id) then 'retracted' else 'live' end
-       where k.id = $1 and k.status = 'merged'`, [rows[0].src_id]);
-    return true;
+    const { rows } = await tx.query(`select id::text from edges where call_id = $1 and rel = 'same_as' and ${ACTIVE}`, [callId]);
+    return rows.length > 0 && (await unmerge(tx, rows[0].id)) !== null;
   });
 }
 
@@ -310,10 +329,11 @@ export async function resolveOnce(
   const sum: ResolveSummary = { pairs: 0, merged: 0, re_reports: 0, events: 0, refers: 0, calls: 0, errors: 0, dropped: 0, cost_usd: 0 };
   // A survivor retracted since (its article re-read under a new prompt) would strand what merged into it: put those back live to resolve again.
   const stranded = await db.query(
-    `select e.call_id::text from edges e join claims c on c.id::text = e.dst_id
-     where e.rel = 'same_as' and e.dst_kind = 'claim' and e.${ACTIVE} and e.call_id is not null and c.status = 'retracted' order by e.id`);
-  for (const { call_id } of stranded.rows) {
-    if (await undoMerge(db, call_id)) console.log(`resolve: undid merge ${call_id}, its survivor was retracted`);
+    `select e.id::text from edges e join claims c on c.id::text = e.dst_id
+     where e.rel = 'same_as' and e.dst_kind = 'claim' and e.${ACTIVE} and c.status = 'retracted' order by e.id`);
+  for (const { id } of stranded.rows) {
+    const loser = await transaction(db, (tx) => unmerge(tx, id));
+    if (loser) console.log(`resolve: undid merge of ${loser} (edge ${id}), its survivor was retracted`);
   }
   const pairs = await pendingPairs(db, version, limit);
   sum.pairs = pairs.length;
