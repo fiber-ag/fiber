@@ -34,6 +34,9 @@ const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
 const ISO = `'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'`;
 
+const ISO_AT = /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/;
+const ID = /^\d{1,18}$/;
+
 type Row = Record<string, any>;
 
 function push<K, V>(m: Map<K, V[]>, k: K, v: V) {
@@ -137,7 +140,7 @@ export async function listClaims(q: { cursor?: string | null; limit?: number; db
   if (q.cursor) {
     const cut = q.cursor.lastIndexOf("|");
     const at = q.cursor.slice(0, cut), id = q.cursor.slice(cut + 1);
-    if (cut > 0 && !Number.isNaN(Date.parse(at)) && /^\d+$/.test(id)) {
+    if (cut > 0 && ISO_AT.test(at) && ID.test(id)) {
       params.push(at, id);
       after = "and (c.first_said_at, c.id) < ($2::timestamptz, $3::bigint)";
     }
@@ -155,7 +158,7 @@ export async function listClaims(q: { cursor?: string | null; limit?: number; db
 
 /** One claim; a merged claim resolves through its same_as edge to the live one, which carries merged_into. */
 export async function getClaim(id: string, db: pg.Pool = pool) {
-  if (!/^\d+$/.test(id)) return null;
+  if (!ID.test(id)) return null;
   let currentId = id;
   const hops = new Set([id]);
   for (;;) {

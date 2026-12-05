@@ -54,6 +54,9 @@ test("listClaims shapes claims with evidence, speakers and links; getClaim follo
     assert.equal(merged!.claim.id, "1");
     assert.equal(merged!.claim.merged_into, "1");
     assert.equal(await getClaim("999999", db), null);
+    assert.equal(await getClaim("99999999999999999999", db), null, "an id beyond bigint is not found");
+    assert.deepEqual((await listClaims({ db, cursor: "1|1" })).claims.map((c) => c.id), ["1", "3"], "a malformed cursor gives the first page");
+    assert.equal((await listClaims({ db, cursor: "2025-01-01T00:00:00Z|99999999999999999999" })).claims.length, 2);
   } finally {
     await db.end();
     await admin.query(`drop schema ${schema} cascade`);

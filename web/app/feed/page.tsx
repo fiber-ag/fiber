@@ -4,6 +4,7 @@ export const dynamic = "force-dynamic";
 
 const pct = (n: number) => `${n >= 0 ? "+" : ""}${n.toFixed(1)}%`;
 const tone = (n: number) => (n > 0 ? "text-bull" : n < 0 ? "text-bear" : "text-ink-soft");
+const BENCHMARK: Record<string, string> = { bitcoin: "BTC", ethereum: "ETH", solana: "SOL" };
 const STANCE = { bullish: "text-bull", bearish: "text-bear", neutral: "text-ink-soft" } as Record<string, string>;
 
 function Claim({ claim }: { claim: ClaimView }) {
@@ -36,8 +37,8 @@ function Claim({ claim }: { claim: ClaimView }) {
         <div className="space-y-0.5 text-[12px]">
           {claim.moves.map((m) => (
             <div key={`${m.target}-${m.window}`} className="font-mono">
-              {names.get(m.target) ?? m.target} <span className={tone(m.pct_move)}>{pct(m.pct_move)}</span> vs {m.benchmark}{" "}
-              <span className={tone(m.benchmark_pct)}>{pct(m.benchmark_pct)}</span> · {m.window} after
+              {names.get(m.target) ?? m.target} <span className={tone(m.pct_move)}>{pct(m.pct_move)}</span> vs {BENCHMARK[m.benchmark] ?? m.benchmark}{" "}
+              <span className={tone(m.benchmark_pct)}>{pct(m.benchmark_pct)}</span> · {m.window} after{m.via ? ` · via ${m.via}` : ""}
             </div>
           ))}
           <div className="text-[11px] text-ink-faint">Price data: CoinGecko</div>
