@@ -93,3 +93,23 @@ test('voiceprints come only from evidenced links, and follow aliases', () => wit
   assert.deepEqual((await db.query(`select person_id, embedding, label, n from voiceprints`)).rows,
     [{ person_id: 'p:guy-johnson', embedding: [0.9, 0.1, 0], label: 'S1', n: 9 }]);
 }));
+
+test('two labels of one session linked to one person store one voiceprint', () => withSchema('vp_dup', async (db) => {
+  await seed(db);
+  await voice(db, 'S1', [1, 0, 0], 4);
+  await voice(db, 'S4', [0.9, 0.1, 0], 7);
+  await db.query(`insert into stream_speakers (session_id, label, name, entity_id, evidence, method, confidence) values
+    ('${B}', 'S1', 'Guy Johnson', 'p:guy-johnson', 'I am Guy Johnson', 'transcript', 0.7),
+    ('${B}', 'S4', 'Guy Johnson', 'p:guy-johnson', 'Guy Johnson again', 'transcript', 0.7)`);
+  assert.deepEqual(await storeVoiceprints(db), { stored: 1 });
+  assert.deepEqual((await db.query(`select label, n from voiceprints`)).rows, [{ label: 'S4', n: 7 }], 'the longer-heard voice wins');
+}));
+
+test('a name the transcript gave is never replaced by a voiceprint guess', () => withSchema('vp_keep_name', async (db) => {
+  await seed(db);
+  await print(db, 'p:guy-johnson', [1, 0, 0]);
+  await voice(db, 'S2', [1, 0, 0]);
+  await db.query(`insert into stream_speakers (session_id, label, name, evidence, method) values ('${B}', 'S2', 'Dana', 'Thanks, Dana', 'transcript')`);
+  assert.deepEqual(await matchVoices(db), { matched: 0, weak: 0 });
+  assert.deepEqual((await db.query(`select name, method from stream_speakers`)).rows, [{ name: 'Dana', method: 'transcript' }]);
+}));

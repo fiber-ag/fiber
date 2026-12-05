@@ -100,7 +100,7 @@ export async function pendingWindows(db: Db, limit: number | null): Promise<(Epi
       `select sp.id::text, sp.ord, sp.text, sp.char_start, sp.char_end, sp.said_at, sp.voice_label, sp.person_id,
               case when ss.name is null then null when ss.role is null then ss.name else ss.name || ', ' || ss.role end as speaker
        from spans sp join episodes e on e.id = sp.episode_id
-       left join stream_speakers ss on ss.session_id::text = e.stream_session_id and ss.label = sp.voice_label
+       left join stream_speakers ss on ss.session_id::text = e.stream_session_id and ss.label = sp.voice_label and ss.retracted_at is null
        where sp.episode_id = $1 and floor(sp.t0 / $2) = $3 and sp.noise = 'conversation'
        order by sp.ord`, [w.id, WINDOW_S, w.bucket])).rows;
     const candidates = (await db.query(

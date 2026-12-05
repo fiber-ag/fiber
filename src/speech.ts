@@ -88,7 +88,8 @@ async function pullVoices(db: Db, speech: Speech, s: Local): Promise<number> {
   for (const v of voices) {
     await db.query(
       `insert into session_voices (session_id, label, embedding, n) values ($1, $2, $3, $4)
-       on conflict (session_id, label) do update set embedding = excluded.embedding, n = excluded.n, updated_at = now()`,
+       on conflict (session_id, label) do update set embedding = excluded.embedding, n = excluded.n, updated_at = now()
+         where session_voices.n is distinct from excluded.n or session_voices.embedding is distinct from excluded.embedding`,
       [s.id, v.speaker, v.embedding, v.n]);
   }
   return voices.length;

@@ -46,9 +46,11 @@ export async function speakerAgent(prompt?: Prompt): Promise<Agent<SpeakerInput,
         else if (kept.has(p.label)) dropped.push(`label ${p.label}: named twice`);
         else if (input.locked.includes(p.label)) dropped.push(`label ${p.label}: set by a person`);
         else if (candidate) {
-          // A voiceprint candidate the transcript fits: the evidence must be transcript words, but need not name them.
-          if (!normalize(p.evidence) || !normalize(input.transcript).includes(normalize(p.evidence))) {
-            dropped.push(`label ${p.label}: evidence not in the transcript`);
+          // A voiceprint candidate the transcript fits: the evidence must be words of one transcript line, but need not name them.
+          const evidence = normalize(p.evidence);
+          const lines = input.transcript.split('\n').map((l) => normalize(l.replace(/^\[[^\]]*\]\s*/, '')));
+          if (evidence.split(' ').length < 3 || !lines.some((l) => l.includes(evidence))) {
+            dropped.push(`label ${p.label}: evidence is not three words of one transcript line`);
             continue;
           }
           kept.add(p.label);
@@ -110,7 +112,9 @@ export async function nameStreamSpeakers(db: Db, { run, prompt, limit = null }: 
       `select coalesce(string_agg(text, ' ' order by t0, seq), '') as text from stream_segments where session_id = $1 and seq > $2 and seq <= $3`,
       [s.session_id, s.named_seq, s.last_seq])).rows[0].text;
     const voices = (await db.query(
-      `select label, candidates, asked_call_id from session_voices where session_id = $1 and candidates is not null and label = any($2)`,
+      `select v.label, v.candidates, v.asked_call_id from session_voices v
+       where v.session_id = $1 and v.candidates is not null and v.label = any($2)
+         and not exists (select 1 from stream_speakers ss where ss.session_id = v.session_id and ss.label = v.label and ss.entity_id is not null)`,
       [s.session_id, labels])).rows;
     const candidates: Record<string, Candidate[]> = Object.fromEntries(voices.map((v) => [v.label, v.candidates]));
     const unasked = voices.filter((v) => v.asked_call_id === null).map((v) => v.label);

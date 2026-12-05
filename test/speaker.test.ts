@@ -119,3 +119,28 @@ test('a weak voice is sent once with its candidates, and the agent can confirm o
   await db.query(`insert into stream_segments (session_id, seq, t0, t1, text, speaker) values ('${session}', 3, 7, 9, 'Quiet indeed.', 'S3')`);
   assert.equal((await nameStreamSpeakers(db, { run })).calls, 0, 'a voice already asked about is not asked again');
 }));
+
+test('voiceprint candidates need real evidence, and a linked voice gets none', () => withSchema('speaker_weak_evidence_test', async (db) => {
+  const session = '00000000-0000-0000-0000-00000000000a';
+  await db.query(`
+    insert into sources (id, kind, url, tier) values ('bb', 'stream', 'u', 1);
+    insert into stream_sessions (id, source_id, video_id, started_at, status) values ('${session}', 'bb', 'v', '2026-12-01T10:00:00Z', 'live');
+    insert into entities (id, type, name) values ('p:guy-johnson', 'person', 'Guy Johnson'), ('p:lisa-mateo', 'person', 'Lisa Mateo');
+    insert into stream_segments (session_id, seq, t0, t1, text, speaker) values
+      ('${session}', 1, 0, 2, 'Over to you in London.', 'S3'), ('${session}', 2, 3, 6, 'Markets are quiet today.', 'S1');
+    insert into episodes (id, source_id, kind, url, title, stream_session_id) values (1, 'bb', 'stream', 'u', 't', '${session}');
+    insert into session_voices (session_id, label, embedding, n, candidates) values
+      ('${session}', 'S3', '{1,0}', 5, '[{"person_id":"p:guy-johnson","name":"Guy Johnson","similarity":0.62}]'),
+      ('${session}', 'S1', '{0,1}', 5, '[{"person_id":"p:guy-johnson","name":"Guy Johnson","similarity":0.6}]');
+    insert into stream_speakers (session_id, label, name, entity_id, evidence, method, confidence) values
+      ('${session}', 'S1', 'Lisa Mateo', 'p:lisa-mateo', 'I''m Lisa Mateo', 'transcript', 0.7);
+  `);
+  const requests: ClaudeRequest[] = [];
+  const run: RunClaude = async (req) => {
+    requests.push(req);
+    return { output: { speakers: [{ label: 'S3', name: 'Guy Johnson', role: null, evidence: 'S3]' }] }, meta: meta() };
+  };
+  await nameStreamSpeakers(db, { run });
+  assert.doesNotMatch(requests[0].user, /- S1: Guy Johnson/, 'a linked voice is not offered candidates');
+  assert.deepEqual((await db.query(`select dropped from llm_calls`)).rows, [{ dropped: ['label S3: evidence is not three words of one transcript line'] }]);
+}));

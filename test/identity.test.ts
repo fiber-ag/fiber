@@ -57,6 +57,14 @@ test('addAlias moves a misspelled speaker to the right person, and retractAlias 
   assert.equal(await retractAlias(db, 'p:parmi-olson', human), false, 'nothing left to retract');
 }));
 
+test('retractAlias drops the voiceprint the alias built for the target', () => withSchema('identity_alias_print', async (db) => {
+  await seed(db);
+  await addAlias(db, 'p:parmi-olson', 'p:parmy-olson', { ...human, name: 'Parmy Olson' });
+  await db.query(`insert into voiceprints (person_id, embedding, session, label, n) values ('p:parmy-olson', '{1,0}', '${S}', 'S1', 9)`);
+  await retractAlias(db, 'p:parmi-olson', human);
+  assert.deepEqual((await db.query(`select person_id from voiceprints order by person_id`)).rows, [{ person_id: 'p:parmi-olson' }]);
+}));
+
 test('alias chains join the end of the chain; cycles, second aliases and type changes are refused', () => withSchema('identity_chain', async (db) => {
   await db.query(`insert into entities (id, type, name) values ('p:a', 'person', 'A'), ('p:b', 'person', 'B'), ('p:c', 'person', 'C'),
     ('p:x', 'person', 'X'), ('cg:bitcoin', 'asset', 'Bitcoin')`);
@@ -72,6 +80,10 @@ test('alias chains join the end of the chain; cycles, second aliases and type ch
 
 test('retractSpeaker moves spans and voices, marks claims, and later passes keep it', () => withSchema('identity_speaker', async (db) => {
   await seed(db, 'p:guy-johnson', 'Guy Johnson');
+  // A print stored under a name later aliased to Guy is read as Guy's, so it must go with the link.
+  await db.query(`insert into entities (id, type, name) values ('p:guy-jonson', 'person', 'Guy Jonson');
+    insert into voiceprints (person_id, embedding, session, label, n) values ('p:guy-jonson', '{1,0}', '${S}', 'S1', 3);
+    insert into edges (src_kind, src_id, rel, dst_kind, dst_id) values ('entity', 'p:guy-jonson', 'alias_of', 'entity', 'p:guy-johnson')`);
   const r = await retractSpeaker(db, S, 'S1', { actor: 'human:test', reason: 'misheard', to: 'p:lisa-mateo' });
   assert.deepEqual(r, { spans: 2, voices: 1, claims: 1 });
   assert.deepEqual((await db.query(`select person_id, person_confidence, person_evidence from spans order by id`)).rows, [
@@ -81,7 +93,7 @@ test('retractSpeaker moves spans and voices, marks claims, and later passes keep
   assert.deepEqual(await voicesOf(db, '1'), ['p:lisa-mateo']);
   assert.deepEqual((await db.query(`select id, reextract from claims order by id`)).rows,
     [{ id: '1', reextract: 'speaker S1 of 00000000-0000-0000-0000-00000000000a retracted from p:guy-johnson: misheard' }, { id: '2', reextract: null }]);
-  assert.equal((await db.query(`select count(*)::int n from voiceprints where person_id = 'p:guy-johnson'`)).rows[0].n, 0);
+  assert.equal((await db.query(`select count(*)::int n from voiceprints`)).rows[0].n, 0, 'the alias print of the old person goes too');
   assert.deepEqual((await db.query(`select target_table, target_id from revisions`)).rows, [{ target_table: 'stream_speakers', target_id: `${S}:S1` }]);
 
   // Nothing in the pipeline puts the old link back.
@@ -99,6 +111,8 @@ test('retracting a speaker with no replacement clears its spans for good', () =>
   await seed(db, 'p:guy-johnson', 'Guy Johnson');
   assert.deepEqual(await retractSpeaker(db, S, 'S1', { actor: 'human:test', reason: 'not him' }), { spans: 2, voices: 1, claims: 1 });
   assert.deepEqual(await voicesOf(db, '1'), []);
+  assert.deepEqual((await db.query(`select name, entity_id from stream_speakers`)).rows, [{ name: 'Guy Johnson', entity_id: null }],
+    'no reader can show the retracted person');
   await assignSpeakers(db);
   await matchVoices(db);
   assert.deepEqual((await db.query(`select distinct person_id from spans`)).rows, [{ person_id: null }]);

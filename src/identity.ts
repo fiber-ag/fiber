@@ -69,6 +69,8 @@ export async function retractAlias(db: Db, from: string, a: Actor): Promise<bool
       await tx.query('update spans set person_id = $1 where id = any($2) and person_id = $3', [from, spans, edge.dst_id]);
       for (const [session, label] of speakers) {
         await tx.query('update stream_speakers set entity_id = $1 where session_id = $2 and label = $3 and entity_id = $4', [from, session, label, edge.dst_id]);
+        // A print the target got from this voice while the alias stood is not the target's voice; storeVoiceprints rebuilds the right one.
+        await tx.query('delete from voiceprints where person_id = $1 and session = $2 and label = $3', [edge.dst_id, session, label]);
       }
       await tx.query('update revisions set undone_at = now() where id = $1', [rev.id]);
     }
@@ -95,7 +97,7 @@ export async function retractSpeaker(db: Db, session: string, label: string, a: 
         `update stream_speakers set entity_id = $3, name = $4, role = null, method = 'human', confidence = 1, evidence = $5, call_id = $6, updated_at = now()
          where session_id = $1 and label = $2`, [session, label, to, name, a.reason, a.call_id ?? null]);
     } else {
-      await tx.query('update stream_speakers set retracted_at = now(), updated_at = now() where session_id = $1 and label = $2', [session, label]);
+      await tx.query('update stream_speakers set entity_id = null, retracted_at = now(), updated_at = now() where session_id = $1 and label = $2', [session, label]);
     }
     const spans = ids(await tx.query(
       `update spans sp set person_id = $4, person_confidence = case when $4::text is null then null else 1 end,
@@ -116,7 +118,10 @@ export async function retractSpeaker(db: Db, session: string, label: string, a: 
        on conflict (src_kind, src_id, rel, dst_kind, dst_id) where retracted_at is null do nothing returning id`,
       [to, old, a.call_id ?? null, claims])) : [];
     await tx.query(`update claims set reextract = $2 where id::text = any($1)`, [claims, `speaker ${label} of ${session} retracted from ${old}: ${a.reason}`]);
-    const prints = (await tx.query('delete from voiceprints where person_id = $1 and session = $2 returning *', [old, session])).rows;
+    // Prints stored under an alias of the old person are read as theirs, so they go too.
+    const prints = (await tx.query(
+      `delete from voiceprints where session = $2 and (person_id = $1 or person_id in (select id from entity_canonical where canonical = $1)) returning *`,
+      [old, session])).rows;
     await revise(tx, a, 'stream_speakers', `${session}:${label}`,
       { row, spans, edges: retracted, voiceprints: prints },
       { entity_id: to, name, retracted: !to, edges: added, reextract: claims });

@@ -213,9 +213,11 @@ export async function nameSpeakers(db: Db, sessionId: string, run: RunClaude = r
     await client.query('begin');
     for (const s of named) {
       await client.query(
-        `insert into stream_speakers (session_id, label, name, role, entity_id, evidence, call_id) values ($1, $2, $3, $4, $5, $6, $7)
+        `insert into stream_speakers (session_id, label, name, role, entity_id, evidence, call_id, method, confidence)
+         values ($1, $2, $3, $4, $5, $6, $7, 'transcript', case when $5::text is null then null else 0.9 end)
          on conflict (session_id, label) do update set name = excluded.name, role = excluded.role, entity_id = excluded.entity_id,
-           evidence = excluded.evidence, call_id = excluded.call_id, updated_at = now()`,
+           evidence = excluded.evidence, call_id = excluded.call_id, method = excluded.method, confidence = excluded.confidence, updated_at = now()
+         where stream_speakers.method is distinct from 'human' and stream_speakers.retracted_at is null`,
         [sessionId, s.label, s.name, s.role, s.entity_id, s.evidence, callId],
       );
     }

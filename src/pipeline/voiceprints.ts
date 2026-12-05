@@ -29,13 +29,13 @@ export function rankPeople(voice: number[], prints: { person_id: string; name: s
   return [...best.values()].sort((a, b) => b.similarity - a.similarity);
 }
 
-// Code only. Each unlinked voice heard long enough is compared with the voiceprints of other sessions. A clear best
+// Code only. Each unnamed voice heard long enough is compared with the voiceprints of other sessions. A clear best
 // match names the voice with no model call; a weak one leaves its top candidates for the speaker agent.
 export async function matchVoices(db: Db): Promise<{ matched: number; weak: number }> {
   const voices = (await db.query(
     `select v.session_id, v.label, v.embedding, v.n from session_voices v
      where v.n >= $1 and not exists (select 1 from stream_speakers ss where ss.session_id = v.session_id and ss.label = v.label
-       and (ss.entity_id is not null or ss.retracted_at is not null or ss.method = 'human'))`, [MIN_N])).rows;
+       and (ss.entity_id is not null or ss.retracted_at is not null or ss.method in ('human', 'transcript')))`, [MIN_N])).rows;
   if (voices.length === 0) return { matched: 0, weak: 0 };
   const prints = (await db.query(
     `select vp.session, coalesce(c.canonical, vp.person_id) as person_id, e.name, vp.embedding
@@ -68,10 +68,12 @@ export async function matchVoices(db: Db): Promise<{ matched: number; weak: numb
 export async function storeVoiceprints(db: Db): Promise<{ stored: number }> {
   const r = await db.query(
     `insert into voiceprints (person_id, embedding, session, label, n)
-     select coalesce(c.canonical, ss.entity_id), v.embedding, v.session_id, v.label, v.n
+     -- Two labels of one session can be one person (a diarizer split); the longer-heard voice is the print.
+     select distinct on (coalesce(c.canonical, ss.entity_id), v.session_id) coalesce(c.canonical, ss.entity_id), v.embedding, v.session_id, v.label, v.n
      from stream_speakers ss join session_voices v on v.session_id = ss.session_id and v.label = ss.label
      left join entity_canonical c on c.id = ss.entity_id
      where ss.entity_id is not null and ss.method in ('transcript', 'human') and ss.retracted_at is null and v.n >= $1
+     order by coalesce(c.canonical, ss.entity_id), v.session_id, v.n desc, v.label
      on conflict (person_id, session) do update set embedding = excluded.embedding, label = excluded.label, n = excluded.n
        where voiceprints.n is distinct from excluded.n or voiceprints.embedding is distinct from excluded.embedding`, [MIN_N]);
   return { stored: r.rowCount ?? 0 };
