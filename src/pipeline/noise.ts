@@ -92,14 +92,19 @@ export type NoiseSummary = { calls: number; errors: number; labelled: number; dr
 export async function noiseOnce(db: Db, { run, limit = null, prompt }: { run?: RunClaude; limit?: number | null; prompt?: Prompt } = {}): Promise<NoiseSummary> {
   const sum: NoiseSummary = { calls: 0, errors: 0, labelled: 0, dropped: 0, cost_usd: 0 };
   const agent = await noiseAgent(prompt);
-  for (const input of await pendingNoise(db, limit)) {
-    const r = await runAgent(db, agent, { kind: 'span', id: input.spans[0].id }, input, run);
-    sum.calls++;
-    sum.cost_usd += r.meta.cost_usd ?? 0;
-    if (r.error) sum.errors++;
-    sum.labelled += r.result?.labelled ?? 0;
-    sum.dropped += r.result?.dropped.length ?? 0;
-    console.log(`noise episode ${input.episodeId} spans ${input.spans[0].ord}-${input.spans.at(-1)!.ord} -> ${r.error ? `ERROR ${r.error}` : `${r.result!.labelled} labelled`}`);
+  // Rounds repeat while they label something, so a backlog drains in one pass; a round with no progress ends it.
+  for (let progress = true; progress && (limit === null || sum.calls < limit);) {
+    progress = false;
+    for (const input of await pendingNoise(db, limit === null ? null : limit - sum.calls)) {
+      const r = await runAgent(db, agent, { kind: 'span', id: input.spans[0].id }, input, run);
+      sum.calls++;
+      sum.cost_usd += r.meta.cost_usd ?? 0;
+      if (r.error) sum.errors++;
+      sum.labelled += r.result?.labelled ?? 0;
+      sum.dropped += r.result?.dropped.length ?? 0;
+      if (r.result?.labelled) progress = true;
+      console.log(`noise episode ${input.episodeId} spans ${input.spans[0].ord}-${input.spans.at(-1)!.ord} -> ${r.error ? `ERROR ${r.error}` : `${r.result!.labelled} labelled`}`);
+    }
   }
   return sum;
 }

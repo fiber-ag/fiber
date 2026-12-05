@@ -28,16 +28,16 @@ test('noiseOnce labels spans, stores drops and call id, and caps a span that nev
     return { output: { labels: [{ ord: 0, noise: 'conversation' }] }, meta: meta() };
   };
   const s1 = await noiseOnce(db, { run });
-  assert.deepEqual([s1.calls, s1.labelled, s1.dropped, s1.errors], [1, 1, 1, 0]);
+  assert.deepEqual([s1.calls, s1.labelled, s1.dropped, s1.errors], [2, 1, 3, 0], 'a second round runs after progress, and stops when it labels nothing');
   assert.match(seen[0], /\[0\] \(S1\) Rates will fall next year\n\[1\] \(S2\) Subscribers/);
   assert.doesNotMatch(seen[0], /article span/, 'article spans are not stream noise work');
   assert.deepEqual((await db.query(`select ord, noise, noise_call_id is not null as traced from spans where episode_id = 1 order by ord`)).rows,
     [{ ord: 0, noise: 'conversation', traced: true }, { ord: 1, noise: null, traced: false }]);
-  assert.deepEqual((await db.query(`select step, subject_kind, dropped from llm_calls`)).rows, [{ step: 'noise', subject_kind: 'span', dropped: ['span 1: no label'] }]);
+  assert.deepEqual((await db.query(`select step, subject_kind, dropped from llm_calls order by id`)).rows.map((r) => r.dropped),
+    [['span 1: no label'], ['span 0 not in batch', 'span 1: no label']]);
 
   const failing: RunClaude = async () => ({ output: null, meta: meta('rate limited') });
   assert.equal((await noiseOnce(db, { run: failing })).errors, 1, 'a failed call counts toward the cap');
-  assert.equal((await noiseOnce(db, { run })).calls, 1);
   assert.equal((await noiseOnce(db, { run })).calls, 1);
   assert.equal((await noiseOnce(db, { run })).calls, 0, 'span 1 gave up after 3 calls');
 }));
