@@ -42,6 +42,9 @@ alter table stream_speakers
   add column confidence   real check (confidence between 0 and 1),
   add column method       text check (method in ('transcript', 'voiceprint', 'agent+voiceprint', 'human')),
   add column retracted_at timestamptz;
+-- Links made before this migration were named from the transcript, at phase 2's fixed confidences.
+update stream_speakers ss set method = 'transcript', confidence = case when e.meta->>'origin' = 'speaker' then 0.7 else 0.9 end
+from entities e where e.id = ss.entity_id;
 
 -- Why a claim's extraction is stale (its speaker link was retracted); null when it is not.
 alter table claims add column reextract text;

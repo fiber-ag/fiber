@@ -7,6 +7,7 @@ import { buildArticleEpisodes } from './episodes.ts';
 import { insertClaim, mergeArguments } from './merge.ts';
 import { noiseOnce, type NoiseSummary } from './noise.ts';
 import { assignSpeakers, nameStreamSpeakers, type SpeakerSummary } from './speaker.ts';
+import { matchVoices, storeVoiceprints } from './voiceprints.ts';
 import { FINAL_SQL, buildStreamEpisodes } from './streams.ts';
 
 type Filed = { filed: number; links: number; dropped: string[] };
@@ -113,7 +114,9 @@ export async function pendingWindows(db: Db, limit: number | null): Promise<(Epi
   return out;
 }
 
-export type StreamSummary = { spans: number; noise: NoiseSummary; speaker: SpeakerSummary; assigned: number; windows: number };
+export type StreamSummary = {
+  spans: number; noise: NoiseSummary; voices: { matched: number; weak: number; stored: number }; speaker: SpeakerSummary; assigned: number; windows: number;
+};
 // calls, errors, filed and dropped count the arguments agent (articles and stream windows); cost_usd counts every stage.
 export type PipelineSummary = { episodes: number; calls: number; errors: number; filed: number; dropped: number; cost_usd: number; streams?: StreamSummary };
 
@@ -143,13 +146,15 @@ export async function pipelineOnce(
     const built = await buildStreamEpisodes(db);
     sum.episodes += built.episodes;
     const noise = await noiseOnce(db, { run, limit });
+    const voices = await matchVoices(db);
     const speaker = await nameStreamSpeakers(db, { run, limit });
     const { assigned } = await assignSpeakers(db);
+    const { stored } = await storeVoiceprints(db);
     sum.cost_usd += noise.cost_usd + speaker.cost_usd;
     const windows = await pendingWindows(db, limit);
     const agent = await argumentsAgent(STREAM_PROMPT);
     for (const w of windows) await argue(agent, { kind: 'window', id: w.windowId }, w);
-    sum.streams = { spans: built.spans, noise, speaker, assigned, windows: windows.length };
+    sum.streams = { spans: built.spans, noise, voices: { ...voices, stored }, speaker, assigned, windows: windows.length };
   }
   return sum;
 }

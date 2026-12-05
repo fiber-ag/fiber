@@ -362,6 +362,7 @@ try {
           const st = s.streams;
           if (st) {
             console.log(`  streams: ${st.spans} spans, noise ${st.noise.labelled} labelled in ${st.noise.calls} calls (${st.noise.errors} errors, ${st.noise.dropped} dropped), `
+              + `voices ${st.voices.matched} matched by voiceprint, ${st.voices.weak} weak, ${st.voices.stored} voiceprints stored, `
               + `speaker ${st.speaker.named} named in ${st.speaker.calls} calls (${st.speaker.errors} errors), ${st.assigned} turns attributed, ${st.windows} windows`);
           }
           const r = await resolveOnce(db, { limit });

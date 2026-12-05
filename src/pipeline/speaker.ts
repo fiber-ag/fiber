@@ -9,7 +9,7 @@ import { buildMatcher } from '../triage.ts';
 export const SPEAKER_PROMPT = 'v1';
 const RECENT_S = 600;
 
-// ponytail: fixed confidences until phase 4 voiceprints give a similarity score.
+// A name the transcript evidenced: fixed confidences. Voiceprint links carry their similarity instead.
 const REGISTRY_CONFIDENCE = 0.9;
 const CREATED_CONFIDENCE = 0.7;
 
@@ -120,19 +120,20 @@ export async function speakerEntity(db: Db, name: string, session: string, evide
 // the confidence of the link and the transcript words that named the voice. A voice renamed later moves its turns.
 export async function assignSpeakers(db: Db): Promise<{ linked: number; assigned: number }> {
   const unlinked = (await db.query(
-    `select session_id, label, name, evidence from stream_speakers where entity_id is null and name like '% %'`)).rows;
+    `select session_id, label, name, evidence from stream_speakers where entity_id is null and retracted_at is null and name like '% %'`)).rows;
   let linked = 0;
   for (const u of unlinked) {
     const e = await speakerEntity(db, u.name, u.session_id, u.evidence);
     if (!e) continue;
-    await db.query('update stream_speakers set entity_id = $3 where session_id = $1 and label = $2', [u.session_id, u.label, e.id]);
+    await db.query(`update stream_speakers set entity_id = $3, confidence = $4, method = 'transcript' where session_id = $1 and label = $2`,
+      [u.session_id, u.label, e.id, e.confidence]);
     linked++;
   }
   const r = await db.query(
-    `update spans sp set person_id = ss.entity_id, person_evidence = ss.evidence, person_call_id = ss.call_id,
-       person_confidence = case when ent.meta->>'origin' = 'speaker' then ${CREATED_CONFIDENCE} else ${REGISTRY_CONFIDENCE} end
-     from episodes e, stream_speakers ss, entities ent
+    `update spans sp set person_id = ss.entity_id, person_evidence = ss.evidence, person_call_id = ss.call_id, person_confidence = ss.confidence
+     from episodes e, stream_speakers ss
      where sp.episode_id = e.id and e.kind = 'stream' and ss.session_id::text = e.stream_session_id and ss.label = sp.voice_label
-       and ent.id = ss.entity_id and sp.person_id is distinct from ss.entity_id and sp.noise = 'conversation'`);
+       and ss.entity_id is not null and ss.retracted_at is null and sp.noise = 'conversation'
+       and (sp.person_id is distinct from ss.entity_id or sp.person_confidence is distinct from ss.confidence)`);
   return { linked, assigned: r.rowCount ?? 0 };
 }

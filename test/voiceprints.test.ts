@@ -1,0 +1,95 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { Db } from '../src/db/pool.ts';
+import { assignSpeakers } from '../src/pipeline/speaker.ts';
+import { cosine, matchVoices, rankPeople, storeVoiceprints } from '../src/pipeline/voiceprints.ts';
+import { withSchema } from './schema.ts';
+
+const A = '00000000-0000-0000-0000-00000000000a';
+const B = '00000000-0000-0000-0000-00000000000b';
+
+// Session A is an earlier broadcast; session B is the one being identified, with one conversation turn by S2.
+async function seed(db: Db) {
+  await db.query(`
+    insert into sources (id, kind, url, tier) values ('bb', 'stream', 'u', 1);
+    insert into stream_sessions (id, source_id, video_id, status) values ('${A}', 'bb', 'v', 'stopped'), ('${B}', 'bb', 'v', 'live');
+    insert into entities (id, type, name) values ('p:guy-johnson', 'person', 'Guy Johnson'), ('p:lisa-mateo', 'person', 'Lisa Mateo');
+    insert into episodes (id, source_id, kind, url, title, stream_session_id) values (1, 'bb', 'stream', 'u', 't', '${B}');
+    insert into spans (episode_id, ord, text, char_start, char_end, said_at, voice_label, noise) values
+      (1, 0, 'Rates will fall.', 0, 1, now(), 'S2', 'conversation');
+  `);
+}
+const print = (db: Db, person: string, embedding: number[], session = A) =>
+  db.query(`insert into voiceprints (person_id, embedding, session, label, n) values ($1, $2, $3, 'S1', 5)`, [person, embedding, session]);
+const voice = (db: Db, label: string, embedding: number[], n = 5, session = B) =>
+  db.query(`insert into session_voices (session_id, label, embedding, n) values ($1, $2, $3, $4)`, [session, label, embedding, n]);
+const candidates = async (db: Db, label: string) =>
+  (await db.query(`select candidates from session_voices where session_id = $1 and label = $2`, [B, label])).rows[0].candidates;
+
+test('cosine and rankPeople', () => {
+  assert.equal(cosine([1, 0], [1, 0]), 1);
+  assert.equal(cosine([0, 0], [1, 0]), 0);
+  const ranked = rankPeople([1, 0], [
+    { person_id: 'p:a', name: 'A', embedding: [0, 1] }, { person_id: 'p:a', name: 'A', embedding: [1, 1] },
+    { person_id: 'p:b', name: 'B', embedding: [1, 0.1] },
+  ]);
+  assert.deepEqual(ranked, [{ person_id: 'p:b', name: 'B', similarity: 0.995 }, { person_id: 'p:a', name: 'A', similarity: 0.707 }]);
+});
+
+test('a confident voice is named with no call, and its spans get the similarity as confidence', () => withSchema('vp_match', async (db) => {
+  await seed(db);
+  await print(db, 'p:guy-johnson', [1, 0, 0]);
+  await voice(db, 'S2', [0.95, 0.1, 0]);
+  assert.deepEqual(await matchVoices(db), { matched: 1, weak: 0 });
+  await assignSpeakers(db);
+  const sim = Math.round(cosine([1, 0, 0], [0.95, 0.1, 0]) * 1000) / 1000;
+  const span = (await db.query(`select person_id, person_confidence, person_evidence from spans`)).rows[0];
+  assert.equal(span.person_id, 'p:guy-johnson');
+  assert.ok(Math.abs(span.person_confidence - sim) < 1e-6);
+  assert.match(span.person_evidence, /^voiceprint 0\.99\d to p:guy-johnson/);
+  assert.deepEqual((await db.query(`select method, name from stream_speakers`)).rows, [{ method: 'voiceprint', name: 'Guy Johnson' }]);
+  assert.equal((await db.query(`select count(*)::int n from llm_calls`)).rows[0].n, 0);
+  assert.deepEqual(await matchVoices(db), { matched: 0, weak: 0 }, 'a named voice is not matched again');
+}));
+
+test('weak and ambiguous voices get candidates, not names', () => withSchema('vp_weak', async (db) => {
+  await seed(db);
+  await print(db, 'p:guy-johnson', [1, 0, 0]);
+  await print(db, 'p:lisa-mateo', [0.97, 0.25, 0]);
+  await voice(db, 'S2', [0.99, 0.12, 0]); // close to both
+  await voice(db, 'S3', [0.6, -0.3, 0.74]); // 0.6 to Guy, under WEAK to Lisa
+  await voice(db, 'S4', [0, 0, 1]);
+  assert.deepEqual(await matchVoices(db), { matched: 0, weak: 2 });
+  assert.equal((await db.query(`select count(*)::int n from stream_speakers`)).rows[0].n, 0);
+  assert.deepEqual((await candidates(db, 'S2')).map((c: any) => c.person_id).sort(), ['p:guy-johnson', 'p:lisa-mateo']);
+  assert.deepEqual((await candidates(db, 'S3')).map((c: any) => [c.person_id, c.similarity]), [['p:guy-johnson', 0.601]]);
+  assert.equal(await candidates(db, 'S4'), null);
+}));
+
+test('short voices and same-session prints are ignored', () => withSchema('vp_ignore', async (db) => {
+  await seed(db);
+  await print(db, 'p:guy-johnson', [1, 0, 0], B);
+  await voice(db, 'S2', [1, 0, 0]);
+  await voice(db, 'S3', [1, 0, 0], 2);
+  await print(db, 'p:lisa-mateo', [0, 1, 0]);
+  await voice(db, 'S5', [0, 1, 0], 2);
+  assert.deepEqual(await matchVoices(db), { matched: 0, weak: 0 });
+  assert.equal(await candidates(db, 'S2'), null);
+  assert.equal(await candidates(db, 'S5'), null);
+}));
+
+test('voiceprints come only from evidenced links, and follow aliases', () => withSchema('vp_store', async (db) => {
+  await seed(db);
+  await voice(db, 'S1', [1, 0, 0]);
+  await voice(db, 'S2', [0, 1, 0]);
+  await voice(db, 'S3', [0, 0, 1], 2);
+  await db.query(`insert into stream_speakers (session_id, label, name, entity_id, evidence, method, confidence) values
+    ('${B}', 'S1', 'Guy Johnson', 'p:guy-johnson', 'I am Guy Johnson', 'transcript', 0.7),
+    ('${B}', 'S2', 'Lisa Mateo', 'p:lisa-mateo', 'voiceprint 0.9 to p:lisa-mateo', 'voiceprint', 0.9),
+    ('${B}', 'S3', 'Lisa Mateo', 'p:lisa-mateo', 'Lisa here', 'transcript', 0.7)`);
+  assert.deepEqual(await storeVoiceprints(db), { stored: 1 });
+  await db.query(`update session_voices set embedding = '{0.9,0.1,0}', n = 9 where label = 'S1'`);
+  await storeVoiceprints(db);
+  assert.deepEqual((await db.query(`select person_id, embedding, label, n from voiceprints`)).rows,
+    [{ person_id: 'p:guy-johnson', embedding: [0.9, 0.1, 0], label: 'S1', n: 9 }]);
+}));
