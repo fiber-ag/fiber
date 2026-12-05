@@ -221,6 +221,26 @@ test('a merge into a claim that is later retracted is undone so its sources reso
   });
 });
 
+test('an undone merge does not revive a claim whose own source was re-read since', async () => {
+  await withDb('resolve_superseded', async (db) => {
+    const log = console.log;
+    console.log = () => {};
+    try {
+      await seedClaim(db, { id: 1, call: 401, day: 0, source: 's-a', statement: 'Elon Musk says Bitcoin remains safe for now amid quantum concerns' });
+      await seedClaim(db, { id: 2, call: 402, day: 1, source: 's-b', statement: "Elon Musk says bitcoin holders' coins are safe for now amid the quantum concerns" });
+      await resolveOnce(db, { run: fake });
+      // Claim 2's article is re-read under a new prompt that files nothing, then claim 1's article is too.
+      await db.query(`insert into llm_calls (id, step, prompt_version, model, input, subject_kind, subject_id) values (902, 'arguments', 'v4', 'test', '', 'episode', '402')`);
+      await db.query(`update claims set status = 'retracted' where id = 1`);
+      await resolveOnce(db, { run: fake });
+      assert.equal((await db.query(`select status from claims where id = 2`)).rows[0].status, 'retracted');
+      assert.equal((await db.query(`select 1 from edges where rel = 'same_as' and retracted_at is null`)).rowCount, 0);
+    } finally {
+      console.log = log;
+    }
+  });
+});
+
 test('a chain of merges keeps independent voices, marks only relayed spans, and undoes cleanly', async () => {
   await withDb('resolve_chain', async (db) => {
     const log = console.log;
