@@ -29,14 +29,15 @@ export async function argumentsAgent(version: string = ARGUMENTS_PROMPT): Promis
 
 const MAX_ATTEMPTS = 3;
 
-async function pendingEpisodes(db: Db, version: string): Promise<EpisodeInput[]> {
+async function pendingEpisodes(db: Db, version: string, limit: number | null): Promise<EpisodeInput[]> {
   const { rows } = await db.query(
     `select e.id, e.source_id, e.kind, e.title, e.url, coalesce(e.published_at, e.created_at) as published_at
      from episodes e
      where e.kind = 'article' and exists (select 1 from spans s where s.episode_id = e.id)
        and not exists (select 1 from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text and c.prompt_version = $1 and c.error is null)
        and (select count(*) from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text and c.prompt_version = $1) < $2
-     order by e.id`, [version, MAX_ATTEMPTS]);
+     order by e.id
+     limit $3`, [version, MAX_ATTEMPTS, limit]);
   const out: EpisodeInput[] = [];
   for (const episode of rows) {
     const spans = (await db.query('select id::text, ord, text, char_start, char_end, said_at from spans where episode_id = $1 order by ord', [episode.id])).rows;
@@ -59,7 +60,7 @@ export async function pipelineOnce(
   const built = await buildArticleEpisodes(db, { limit });
   const sum: PipelineSummary = { episodes: built.episodes, calls: 0, errors: 0, filed: 0, dropped: 0, cost_usd: 0 };
   const agent = await argumentsAgent(version);
-  for (const input of await pendingEpisodes(db, version)) {
+  for (const input of await pendingEpisodes(db, version, limit)) {
     const r = await runAgent(db, agent, { kind: 'episode', id: input.episode.id }, input, run);
     sum.calls++;
     sum.cost_usd += r.meta.cost_usd ?? 0;

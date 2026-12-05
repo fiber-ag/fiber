@@ -38,6 +38,7 @@ test('pipelineOnce builds episodes, files claims with edges, and is idempotent',
         ('p:powell', 'Powell', 'word_ci'), ('t:rates', 'rate cut', 'word_ci'), ('cg:solana', 'SOL', 'word_ci');
     `);
     console.log = () => {};
+    assert.equal((await pipelineOnce(db, { run, limit: 0 })).calls, 0, 'limit 0 makes no model call');
     assert.deepEqual(await pipelineOnce(db, { run }), { episodes: 1, calls: 1, errors: 0, filed: 2, dropped: 0, cost_usd: 0.01 });
     assert.deepEqual(await pipelineOnce(db, { run }), { episodes: 0, calls: 0, errors: 0, filed: 0, dropped: 0, cost_usd: 0 });
     console.log = log;
