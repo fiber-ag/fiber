@@ -55,6 +55,22 @@ select
   (select extract(epoch from max(created_at)) * 1000 from llm_calls where subject_kind is not null)::float8 as last_call_at,
   (select extract(epoch from max(created_at)) * 1000 from claims)::float8 as last_claim_at,
   (select count(*) from claims, d where created_at > since)::int as filed_day,
+  (select count(*) from stream_sessions)::int as sessions,
+  (select count(*) from stream_sessions s where s.status in ('starting', 'live')
+     and exists (select 1 from stream_segments g where g.session_id = s.id and g.created_at > now() - interval '10 minutes'))::int as live_sessions,
+  (select count(*) from stream_segments)::int as segments,
+  (select extract(epoch from max(created_at)) * 1000 from stream_segments)::float8 as last_segment_at,
+  (select count(*) from spans s join episodes e on e.id = s.episode_id where e.kind = 'stream')::int as stream_spans,
+  (select count(*) from spans s join episodes e on e.id = s.episode_id where e.kind = 'stream' and s.noise is not null)::int as noise_labelled,
+  (select count(*) from spans s join episodes e on e.id = s.episode_id where e.kind = 'stream' and s.noise is null
+     and (select count(*) from llm_calls c where c.step = 'noise' and c.subject_kind = 'span' and c.subject_id = s.id::text) < 3)::int as noise_pending,
+  (select count(*) from spans where noise = 'conversation')::int as conversation,
+  (select count(*) from spans where noise = 'conversation' and voice_label is not null)::int as voiced,
+  (select count(*) from spans where noise = 'conversation' and person_id is not null)::int as attributed,
+  (select extract(epoch from max(created_at)) * 1000 from llm_calls where step = 'noise')::float8 as last_noise_at,
+  (select extract(epoch from max(created_at)) * 1000 from llm_calls where step = 'speaker')::float8 as last_speaker_at,
+  (select count(*) from llm_calls, d where step = 'noise' and error is not null and created_at > since)::int as noise_errors_day,
+  (select count(*) from llm_calls, d where step = 'speaker' and error is not null and created_at > since)::int as speaker_errors_day,
   (select count(*) from episodes e where e.kind = 'article' and not exists (select 1 from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text and c.error is null)
      and (select count(*) from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text) < 3)::int as pending,
   (select count(*) from episodes e where e.kind = 'article' and not exists (select 1 from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text and c.error is null)
