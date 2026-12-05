@@ -52,7 +52,11 @@ export async function addAlias(db: Db, from: string, to: string, a: Actor & { na
 // Undoes addAlias: retracts the alias and the edges it added, brings back the edges it retracted, and points the spans
 // and speaker rows it moved back at `from` where nothing has moved them since.
 export async function retractAlias(db: Db, from: string, a: Actor): Promise<boolean> {
-  return transaction(db, async (tx) => {
+  return transaction(db, (tx) => retractAliasTx(tx, from, a));
+}
+
+export async function retractAliasTx(tx: pg.PoolClient, from: string, a: Actor): Promise<boolean> {
+  {
     const edge = (await tx.query(`select id, dst_id from edges where rel = 'alias_of' and src_id = $1 and retracted_at is null`, [from])).rows[0];
     if (!edge) return false;
     const rev = (await tx.query(
@@ -76,7 +80,7 @@ export async function retractAlias(db: Db, from: string, a: Actor): Promise<bool
     }
     await revise(tx, a, 'retract_alias', 'edges', String(edge.id), { alias_of: [from, edge.dst_id], revision: rev?.id ?? null }, null);
     return true;
-  });
+  }
 }
 
 // A voice was linked to the wrong person. Its turns move to `to` (or to nobody), the voices edges of the claims it
@@ -99,32 +103,54 @@ export async function retractSpeaker(db: Db, session: string, label: string, a: 
     } else {
       await tx.query('update stream_speakers set entity_id = null, retracted_at = now(), updated_at = now() where session_id = $1 and label = $2', [session, label]);
     }
-    const spans = ids(await tx.query(
+    const spans = (await tx.query(
       `update spans sp set person_id = $4, person_confidence = case when $4::text is null then null else 1 end,
          person_evidence = case when $4::text is null then null else $5 end, person_call_id = $6
-       from episodes e where e.id = sp.episode_id and e.kind = 'stream' and e.stream_session_id = $1 and sp.voice_label = $2 and sp.person_id = $3
-       returning sp.id`, [session, label, old, to, a.reason, a.call_id ?? null]));
-    // ponytail: only live claims; a claim merged into another keeps the old voice on the survivor's copied edge.
-    const claims: string[] = (await tx.query(
-      `select distinct ev.src_id from edges ev join claims c on c.id::text = ev.src_id
-       where ev.rel = 'evidenced_by' and ev.dst_kind = 'span' and ev.dst_id = any($1) and ev.meta->>'attribution' = 'primary'
-         and ev.retracted_at is null and c.status = 'live'`, [spans])).rows.map((r) => r.src_id);
-    const retracted = ids(await tx.query(
-      `update edges set retracted_at = now() where rel = 'voices' and src_kind = 'entity' and src_id = $1 and dst_kind = 'claim'
-         and dst_id = any($2) and retracted_at is null returning id`, [old, claims]));
-    const added = to ? ids(await tx.query(
-      `insert into edges (src_kind, src_id, rel, dst_kind, dst_id, confidence, meta, call_id)
-       select 'entity', $1, 'voices', 'claim', c, 1, jsonb_build_object('reassigned_from', $2::text), $3 from unnest($4::text[]) c
-       on conflict (src_kind, src_id, rel, dst_kind, dst_id) where retracted_at is null do nothing returning id`,
-      [to, old, a.call_id ?? null, claims])) : [];
-    await tx.query(`update claims set reextract = $2 where id::text = any($1)`, [claims, `speaker ${label} of ${session} retracted from ${old}: ${a.reason}`]);
+       from episodes e, spans was where was.id = sp.id and e.id = sp.episode_id and e.kind = 'stream' and e.stream_session_id = $1 and sp.voice_label = $2 and sp.person_id = $3
+       returning sp.id::text as id, was.person_confidence, was.person_evidence, was.person_call_id::text`, [session, label, old, to, a.reason, a.call_id ?? null])).rows;
+    const why = `speaker ${label} of ${session} retracted from ${old}: ${a.reason}`;
+    const moved = await moveSpanVoices(tx, spans.map((sp) => sp.id), old, to, why, a);
     // Prints stored under an alias of the old person are read as theirs, so they go too.
     const prints = (await tx.query(
       `delete from voiceprints where session = $2 and (person_id = $1 or person_id in (select id from entity_canonical where canonical = $1)) returning *`,
       [old, session])).rows;
     await revise(tx, a, 'retract_speaker', 'stream_speakers', `${session}:${label}`,
-      { row, spans, edges: retracted, voiceprints: prints },
-      { entity_id: to, name, retracted: !to, edges: added, reextract: claims });
-    return { spans: spans.length, voices: retracted.length, claims: claims.length };
+      { row, spans: spans.map((sp) => sp.id), span_rows: spans, edges: moved.retracted, voiceprints: prints },
+      { entity_id: to, name, retracted: !to, edges: moved.added, reextract: moved.claims, reextract_reason: why });
+    return { spans: spans.length, voices: moved.retracted.length, claims: moved.claims.length };
   });
+}
+
+// Spans in `spans` now speak for `to` instead of `old`. Every claim (live or merged) citing one of them as primary evidence
+// loses old's voice, unless old still speaks another primary span of it, and gains to's. A voice on a claim that cites the
+// span only through a merge copy carries that copy's merged_from, so undoing the merge takes it away too. Live claims are
+// marked for re-extraction with `why`; `claims` lists them.
+export async function moveSpanVoices(tx: pg.PoolClient, spans: string[], old: string, to: string | null, why: string, a: Actor) {
+  const cited = (await tx.query(
+    `select ev.src_id as claim, c.status, bool_and(ev.meta ? 'merged_from') as copied, min(ev.meta->>'merged_from') as merged_from
+     from edges ev join claims c on c.id::text = ev.src_id
+     where ev.rel = 'evidenced_by' and ev.src_kind = 'claim' and ev.dst_kind = 'span' and ev.dst_id = any($1)
+       and ev.meta->>'attribution' = 'primary' and ev.retracted_at is null
+     group by 1, 2 order by 1`, [spans])).rows;
+  const all = cited.map((r) => r.claim);
+  const retracted = ids(await tx.query(
+    `update edges v set retracted_at = now() where v.rel = 'voices' and v.src_kind = 'entity' and v.src_id = $1 and v.dst_kind = 'claim'
+       and v.dst_id = any($2) and v.retracted_at is null
+       and not exists (select 1 from edges ev join spans s on s.id::text = ev.dst_id
+                       where ev.rel = 'evidenced_by' and ev.src_kind = 'claim' and ev.src_id = v.dst_id and ev.dst_kind = 'span'
+                         and ev.meta->>'attribution' = 'primary' and ev.retracted_at is null and s.person_id = $1)
+     returning id`, [old, all]));
+  const added: string[] = [];
+  if (to) {
+    for (const r of cited) {
+      const meta = { reassigned_from: old, ...(r.copied ? { merged_from: r.merged_from } : {}) };
+      added.push(...ids(await tx.query(
+        `insert into edges (src_kind, src_id, rel, dst_kind, dst_id, confidence, meta, call_id) values ('entity', $1, 'voices', 'claim', $2, 1, $3, $4)
+         on conflict (src_kind, src_id, rel, dst_kind, dst_id) where retracted_at is null do nothing returning id`,
+        [to, r.claim, JSON.stringify(meta), a.call_id ?? null])));
+    }
+  }
+  const claims = cited.filter((r) => r.status === 'live').map((r) => r.claim);
+  await tx.query('update claims set reextract = $2 where id::text = any($1)', [claims, why]);
+  return { claims, retracted, added };
 }
