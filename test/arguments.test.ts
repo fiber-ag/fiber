@@ -23,6 +23,8 @@ test('argumentsSchema closes targets and relations; parseArguments rejects missi
   const s = argumentsSchema() as any;
   assert.deepEqual(s.properties.links.items.properties.rel.enum, ['supports', 'attacks']);
   assert.deepEqual(s.properties.claims.items.properties.target.anyOf[0].enum, [...TARGETS]);
+  assert.equal(s.properties.claims.items.properties.about.minItems, 1);
+  assert.equal(s.properties.claims.items.properties.evidence.minItems, 1);
   assert.throws(() => parseArguments({ claims: [] }), /no links array/);
   assert.throws(() => parseArguments({ links: [] }), /no claims array/);
   assert.deepEqual(parseArguments({ claims: [], links: [] }), { claims: [], links: [] });

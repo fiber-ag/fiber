@@ -82,9 +82,10 @@ export function argumentsSchema(): object {
                 },
               ],
             }),
-            about: { type: 'array', items: { type: 'string' } },
+            about: { type: 'array', minItems: 1, items: { type: 'string' } },
             evidence: {
               type: 'array',
+              minItems: 1,
               items: {
                 type: 'object',
                 additionalProperties: false,
