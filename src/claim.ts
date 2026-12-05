@@ -1,4 +1,4 @@
-export const TARGETS = ['price', 'market-cap', 'volume', 'flows', 'supply', 'tvl', 'earnings', 'revenue', 'valuation', 'rates', 'inflation', 'growth', 'employment', 'policy', 'regulation', 'deal', 'launch', 'listing', 'hack', 'adoption'] as const;
+export const TARGETS = ['price', 'market-cap', 'volume', 'flows', 'supply', 'tvl', 'earnings', 'revenue', 'valuation', 'rates', 'inflation', 'growth', 'employment', 'policy', 'regulation', 'deal', 'launch', 'listing', 'hack', 'security', 'legal', 'adoption'] as const;
 export const ATTRIBUTIONS = ['primary', 'reported'] as const;
 export const STANCES = ['bullish', 'bearish', 'neutral'] as const;
 export const CERTAINTIES = ['certain', 'likely', 'possible'] as const;

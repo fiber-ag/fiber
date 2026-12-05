@@ -90,7 +90,6 @@ export function checkPair(v: Verdict, a: ClaimCard, b: ClaimCard): string[] {
   const out: string[] = [];
   const pa = a.prediction, pb = b.prediction;
   if (a.stance !== b.stance) out.push('stance differs');
-  if (a.target && b.target && a.target !== b.target) out.push('target differs');
   if (!pa !== !pb) out.push('only one has a prediction');
   else if (pa && pb) {
     if (pa.type !== pb.type) out.push('prediction type differs');

@@ -100,8 +100,7 @@ test('checkPair drops merges that break the same-claim rule', () => {
   assert.deepEqual(reasons({}), []);
   assert.deepEqual(checkPair({ verdict: 'different', reason: 'r' }, a, card({ id: '2', stance: 'bearish' })), []);
   assert.deepEqual(reasons({ stance: 'bearish' }), ['pair 1:2: stance differs']);
-  assert.deepEqual(reasons({ target: 'price' }, { target: 'earnings' }), ['pair 1:2: target differs']);
-  assert.deepEqual(reasons({ target: 'price' }), [], 'a null target is not a difference');
+  assert.deepEqual(reasons({ target: 'price' }, { target: 'adoption' }), [], 'target is a label the arguments agent guesses; it does not block a merge');
   assert.deepEqual(reasons({ prediction: price('up', 100000, null) }), ['pair 1:2: only one has a prediction']);
   assert.deepEqual(reasons({ prediction: { type: 'event', resolves_if: 'x', threshold: null, target_time: null } }, { prediction: price('up', null, null) }),
     ['pair 1:2: prediction type differs']);
