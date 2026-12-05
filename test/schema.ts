@@ -7,7 +7,8 @@ export async function withSchema(name: string, fn: (db: Db) => Promise<void>): P
   const admin = makePool(url.href);
   const schema = `${name}_${process.pid}`;
   await admin.query(`create schema ${schema}`);
-  url.searchParams.set('options', `-csearch_path=${schema}`);
+  // public holds pg_trgm's similarity(), which resolution and cleaning call; the schema's own tables come first.
+  url.searchParams.set('options', `-csearch_path=${schema},public`);
   const db = makePool(url.href);
   const log = console.log;
   try {

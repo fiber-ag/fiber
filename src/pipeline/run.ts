@@ -48,7 +48,9 @@ export async function loadEpisodeInput(db: Db, episodeId: string): Promise<Episo
   const { rows: [episode] } = await db.query(
     `select e.id::text, e.source_id, e.kind, e.title, e.url, coalesce(e.published_at, e.created_at) as published_at from episodes e where e.id = $1`, [episodeId]);
   if (!episode) throw new Error(`episode ${episodeId} not found`);
-  const spans = (await db.query('select id::text, ord, text, char_start, char_end, said_at from spans where episode_id = $1 order by ord', [episodeId])).rows;
+  // A span marked as noise (by a person or the clean agent) is left out of what is argued.
+  const spans = (await db.query(
+    `select id::text, ord, text, char_start, char_end, said_at from spans where episode_id = $1 and (noise is null or noise = 'conversation') order by ord`, [episodeId])).rows;
   const candidates = (await db.query(
     `select e.id, e.name, e.type from entities e where e.id in (
        select m.entity_id from span_mentions m join spans s on s.id = m.span_id where s.episode_id = $1
@@ -97,30 +99,83 @@ export async function pendingWindows(db: Db, limit: number | null): Promise<(Epi
      order by e.id, b.bucket
      limit $4`, [WINDOW_S, STREAM_PROMPT, MAX_ATTEMPTS, limit]);
   const out: (EpisodeInput & { windowId: string })[] = [];
-  for (const w of rows) {
-    const spans = (await db.query(
-      `select sp.id::text, sp.ord, sp.text, sp.char_start, sp.char_end, sp.said_at, sp.voice_label, sp.person_id,
-              case when ss.name is null then null when ss.role is null then ss.name else ss.name || ', ' || ss.role end as speaker
-       from spans sp join episodes e on e.id = sp.episode_id
-       left join stream_speakers ss on ss.session_id::text = e.stream_session_id and ss.label = sp.voice_label and ss.retracted_at is null
-       where sp.episode_id = $1 and floor(sp.t0 / $2) = $3 and sp.noise = 'conversation'
-       order by sp.ord`, [w.id, WINDOW_S, w.bucket])).rows;
-    const candidates = (await db.query(
-      `select e.id, e.name, e.type from entities e where e.id in (
-         select m.entity_id from span_mentions m where m.span_id = any($1::bigint[])
-         union
-         select sp.person_id from spans sp where sp.id = any($1::bigint[]) and sp.person_id is not null)
-       order by e.id`, [spans.map((sp) => sp.id)])).rows;
-    out.push({ episode: { ...w, id: String(w.id), published_at: spans[0].said_at }, spans, candidates, windowId: w.window_id });
-  }
+  for (const w of rows) out.push(await loadWindowInput(db, String(w.id), w.bucket));
   return out;
+}
+
+// The conversation turns of one stream window, with their speakers and the entities they mention.
+export async function loadWindowInput(db: Db, episodeId: string, bucket: number): Promise<EpisodeInput & { windowId: string }> {
+  const { rows: [w] } = await db.query('select id::text, source_id, kind, title, url from episodes where id = $1', [episodeId]);
+  if (!w) throw new Error(`episode ${episodeId} not found`);
+  const spans = (await db.query(
+    `select sp.id::text, sp.ord, sp.text, sp.char_start, sp.char_end, sp.said_at, sp.voice_label, sp.person_id,
+            case when ss.name is null then null when ss.role is null then ss.name else ss.name || ', ' || ss.role end as speaker
+     from spans sp join episodes e on e.id = sp.episode_id
+     left join stream_speakers ss on ss.session_id::text = e.stream_session_id and ss.label = sp.voice_label and ss.retracted_at is null
+     where sp.episode_id = $1 and floor(sp.t0 / $2) = $3 and sp.noise = 'conversation'
+     order by sp.ord`, [episodeId, WINDOW_S, bucket])).rows;
+  if (!spans.length) throw new Error(`window ${episodeId}:${bucket} has no conversation turns`);
+  const candidates = (await db.query(
+    `select e.id, e.name, e.type from entities e where e.id in (
+       select m.entity_id from span_mentions m where m.span_id = any($1::bigint[])
+       union
+       select sp.person_id from spans sp where sp.id = any($1::bigint[]) and sp.person_id is not null)
+     order by e.id`, [spans.map((sp) => sp.id)])).rows;
+  return { episode: { ...w, published_at: spans[0].said_at }, spans, candidates, windowId: `${episodeId}:${bucket}` };
+}
+
+type Argued = { error: string | null; filed: number; dropped: string[]; cost_usd: number };
+
+// One arguments call on one subject, with working-memory context assembled just before it, so it sees what earlier calls in this run filed.
+async function argue(db: Db, agent: Agent<EpisodeInput, ArgumentsDraft, Filed>, subject: { kind: 'episode' | 'window'; id: string }, input: EpisodeInput,
+  run: RunClaude | undefined, context: boolean): Promise<Argued> {
+  if (context) input.context = await assembleContext(db, input);
+  const r = await runAgent(db, agent, subject, input, run);
+  const outcome = r.error ? `ERROR ${r.error}` : `${r.result!.filed} filed${r.result!.dropped.length ? `, dropped: ${r.result!.dropped.join('; ')}` : ''}`;
+  console.log(`pipeline ${input.episode.source_id} ${subject.kind === 'window' ? `window ${subject.id}` : input.episode.title.slice(0, 70)} -> ${outcome}`);
+  return { error: r.error, filed: r.result?.filed ?? 0, dropped: r.result?.dropped ?? [], cost_usd: r.meta.cost_usd ?? 0 };
+}
+
+export type ReextractSummary = { subjects: number; calls: number; errors: number; retracted: number; filed: number; cost_usd: number };
+
+// Claims marked `reextract` (a speaker or noise edit changed their source, or the clean agent or a person asked) send their
+// subject back to the arguments agent at today's default version. Its store retracts every live claim of earlier calls on
+// that subject. A subject stops after MAX_ATTEMPTS errored calls since its newest flagged claim's call.
+export async function reextractOnce(
+  db: Db, { limit = null, run, context = MEMORY_CONTEXT }: { limit?: number | null; run?: RunClaude; context?: boolean } = {},
+): Promise<ReextractSummary> {
+  const sum: ReextractSummary = { subjects: 0, calls: 0, errors: 0, retracted: 0, filed: 0, cost_usd: 0 };
+  const { rows } = await db.query(
+    `select l.subject_kind, l.subject_id, array_agg(c.id::text) as flagged
+     from claims c join llm_calls l on l.id = c.call_id
+     where c.status = 'live' and c.reextract is not null and l.step = 'arguments' and l.subject_kind in ('episode', 'window')
+     group by 1, 2
+     having (select count(*) from llm_calls e where e.step = 'arguments' and e.subject_kind = l.subject_kind and e.subject_id = l.subject_id
+             and e.id > max(l.id) and e.error is not null) < $1
+     order by max(l.id) limit $2`, [MAX_ATTEMPTS, limit]);
+  sum.subjects = rows.length;
+  if (!rows.length) return sum;
+  const agents = { episode: await argumentsAgent(ARGUMENTS_PROMPT), window: await argumentsAgent(STREAM_PROMPT) };
+  for (const r of rows) {
+    const kind = r.subject_kind as 'episode' | 'window';
+    const [ep, bucket] = String(r.subject_id).split(':');
+    const input = kind === 'episode' ? await loadEpisodeInput(db, ep) : await loadWindowInput(db, ep, Number(bucket));
+    const a = await argue(db, agents[kind], { kind, id: r.subject_id }, input, run, context);
+    sum.calls++;
+    sum.cost_usd += a.cost_usd;
+    if (a.error) sum.errors++;
+    sum.filed += a.filed;
+    sum.retracted += (await db.query(`select count(*)::int n from claims where id::text = any($1) and status <> 'live'`, [r.flagged])).rows[0].n;
+  }
+  return sum;
 }
 
 export type StreamSummary = {
   spans: number; noise: NoiseSummary; voices: { matched: number; weak: number; stored: number }; speaker: SpeakerSummary; assigned: number; windows: number;
 };
 // calls, errors, filed and dropped count the arguments agent (articles and stream windows); cost_usd counts every stage.
-export type PipelineSummary = { episodes: number; calls: number; errors: number; filed: number; dropped: number; cost_usd: number; streams?: StreamSummary };
+// reextract is set only when a subject was re-read.
+export type PipelineSummary = { episodes: number; calls: number; errors: number; filed: number; dropped: number; cost_usd: number; streams?: StreamSummary; reextract?: ReextractSummary };
 
 export async function pipelineOnce(
   db: Db,
@@ -128,23 +183,19 @@ export async function pipelineOnce(
     { limit?: number | null; run?: RunClaude; version?: string; prompt?: Prompt; streams?: boolean | 'only'; context?: boolean } = {},
 ): Promise<PipelineSummary> {
   const sum: PipelineSummary = { episodes: 0, calls: 0, errors: 0, filed: 0, dropped: 0, cost_usd: 0 };
-  const argue = async (agent: Agent<EpisodeInput, ArgumentsDraft, Filed>, subject: { kind: 'episode' | 'window'; id: string }, input: EpisodeInput) => {
-    // Assembled just before the call, so it sees what earlier calls in this run filed.
-    if (context) input.context = await assembleContext(db, input);
-    const r = await runAgent(db, agent, subject, input, run);
+  const argueAndCount = async (agent: Agent<EpisodeInput, ArgumentsDraft, Filed>, subject: { kind: 'episode' | 'window'; id: string }, input: EpisodeInput) => {
+    const a = await argue(db, agent, subject, input, run, context);
     sum.calls++;
-    sum.cost_usd += r.meta.cost_usd ?? 0;
-    if (r.error) sum.errors++;
-    sum.filed += r.result?.filed ?? 0;
-    sum.dropped += r.result?.dropped.length ?? 0;
-    const outcome = r.error ? `ERROR ${r.error}` : `${r.result!.filed} filed${r.result!.dropped.length ? `, dropped: ${r.result!.dropped.join('; ')}` : ''}`;
-    console.log(`pipeline ${input.episode.source_id} ${subject.kind === 'window' ? `window ${subject.id}` : input.episode.title.slice(0, 70)} -> ${outcome}`);
+    sum.cost_usd += a.cost_usd;
+    if (a.error) sum.errors++;
+    sum.filed += a.filed;
+    sum.dropped += a.dropped.length;
   };
 
   if (streams !== 'only') {
     sum.episodes += (await buildArticleEpisodes(db, { limit })).episodes;
     const agent = await argumentsAgent(version, prompt);
-    for (const input of await pendingEpisodes(db, version, limit)) await argue(agent, { kind: 'episode', id: input.episode.id }, input);
+    for (const input of await pendingEpisodes(db, version, limit)) await argueAndCount(agent, { kind: 'episode', id: input.episode.id }, input);
   }
   if (streams) {
     const built = await buildStreamEpisodes(db);
@@ -157,8 +208,13 @@ export async function pipelineOnce(
     sum.cost_usd += noise.cost_usd + speaker.cost_usd;
     const windows = await pendingWindows(db, limit);
     const agent = await argumentsAgent(STREAM_PROMPT);
-    for (const w of windows) await argue(agent, { kind: 'window', id: w.windowId }, w);
+    for (const w of windows) await argueAndCount(agent, { kind: 'window', id: w.windowId }, w);
     sum.streams = { spans: built.spans, noise, voices: { ...voices, stored }, speaker, assigned, windows: windows.length };
+  }
+  const reextract = await reextractOnce(db, { limit, run, context });
+  if (reextract.subjects) {
+    sum.reextract = reextract;
+    sum.cost_usd += reextract.cost_usd;
   }
   return sum;
 }

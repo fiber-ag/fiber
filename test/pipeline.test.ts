@@ -3,8 +3,10 @@ import { test } from 'node:test';
 import { makePool } from '../src/db/pool.ts';
 import { migrate } from '../src/db/migrate.ts';
 import type { RunClaude } from '../src/llm.ts';
-import { pipelineOnce } from '../src/pipeline/run.ts';
-import { withSchema } from './schema.ts';
+import { pipelineOnce, reextractOnce } from '../src/pipeline/run.ts';
+import { resolveOnce } from '../src/pipeline/resolve.ts';
+import { markNoise, markReextract, mergeClaims } from '../src/edits.ts';
+import { ARTICLE_SQL, GOOD_DRAFT, draftClaim, meta, withSchema } from './schema.ts';
 import type { ClaudeRequest } from '../src/llm.ts';
 
 const speaker = (entity_id: string | null) => ({ entity_id, name: null, role: null });
@@ -126,4 +128,77 @@ test('a stream session reaches claims: spans, noise, speakers, windows, and is i
   assert.deepEqual([late.streams!.spans, late.calls, late.filed], [1, 1, 1]);
   assert.deepEqual((await db.query(`select status, count(*)::int n from claims group by 1 order by 1`)).rows, [{ status: 'live', n: 2 }, { status: 'retracted', n: 1 }]);
   assert.equal((await pipelineOnce(db, { run, streams: 'only' })).calls, 0);
+}));
+
+// Re-extraction: claims marked reextract send their subject back to the arguments agent.
+const answer = (output: object, error: string | null = null): RunClaude => async () => ({ output, meta: { ...meta(), error } });
+
+test('reextractOnce re-reads a flagged article and replaces its claims', () => withSchema('reextract_article', async (db) => {
+  await db.query(ARTICLE_SQL);
+  await pipelineOnce(db, { run: answer(GOOD_DRAFT), streams: false });
+  const [c1] = (await db.query(`select id::text from claims where statement = 'c1'`)).rows.map((r) => r.id);
+  await markReextract(db, c1, { actor: 'human:test', reason: 'speaker misheard' });
+  const r = await reextractOnce(db, { run: answer({ claims: [draftClaim('n1', 'cg:solana', 2, 'SOL rallied', null)], links: [] }) });
+  assert.deepEqual({ subjects: r.subjects, calls: r.calls, errors: r.errors, retracted: r.retracted, filed: r.filed }, { subjects: 1, calls: 1, errors: 0, retracted: 1, filed: 1 });
+  assert.deepEqual((await db.query(`select statement, status, reextract from claims order by id`)).rows, [
+    { statement: 'c1', status: 'retracted', reextract: 'speaker misheard' },
+    { statement: 'c2', status: 'retracted', reextract: null },
+    { statement: 'n1', status: 'live', reextract: null },
+  ]);
+  assert.deepEqual((await db.query(`select subject_kind, subject_id from llm_calls order by id`)).rows.map((c) => c.subject_kind), ['episode', 'episode']);
+  assert.equal((await reextractOnce(db, { run: answer(GOOD_DRAFT) })).calls, 0, 'nothing is flagged any more');
+}));
+
+test('three failed re-reads stop', () => withSchema('reextract_errors', async (db) => {
+  await db.query(ARTICLE_SQL);
+  await pipelineOnce(db, { run: answer(GOOD_DRAFT), streams: false });
+  await markReextract(db, (await db.query(`select id::text from claims where statement = 'c1'`)).rows[0].id, { actor: 'human:test', reason: 'x' });
+  let calls = 0;
+  for (let i = 0; i < 4; i++) calls += (await reextractOnce(db, { run: answer({}, 'boom') })).calls;
+  assert.equal(calls, 3);
+}));
+
+test('reextractOnce re-reads a stream window without the span marked noise', () => withSchema('reextract_window', async (db) => {
+  await db.query(`
+    insert into sources (id, kind, url, tier) values ('bb', 'stream', 'u', 1);
+    insert into entities (id, type, name) values ('cg:bitcoin', 'asset', 'Bitcoin');
+    insert into stream_sessions (id, source_id, video_id, status) values ('${SESSION}', 'bb', 'v', 'stopped');
+    insert into episodes (id, source_id, kind, url, title, stream_session_id) values (1, 'bb', 'stream', 'u', 'live', '${SESSION}');
+    insert into spans (id, episode_id, ord, text, char_start, char_end, t0, t1, said_at, noise) values
+      (1, 1, 0, 'Bitcoin goes to the moon this week.', 0, 1, 5, 9, '2026-12-01T10:00:05Z', 'conversation'),
+      (2, 1, 1, 'Buy our Bitcoin course today, link below.', 0, 1, 10, 14, '2026-12-01T10:00:10Z', 'conversation');
+    insert into span_mentions (span_id, entity_id, alias) values (1, 'cg:bitcoin', 'Bitcoin'), (2, 'cg:bitcoin', 'Bitcoin');
+    insert into llm_calls (id, step, prompt_version, model, input, subject_kind, subject_id) values (7, 'arguments', 'stream-v3', 't', '', 'window', '1:0');
+    insert into claims (id, statement, stance, certainty, first_said_at, call_id) values (1, 'Buy the course', 'bullish', 'likely', '2026-12-01T10:00:10Z', 7);
+    insert into edges (src_kind, src_id, rel, dst_kind, dst_id, meta) values ('claim', '1', 'evidenced_by', 'span', '2', '{"attribution":"primary"}'), ('claim', '1', 'about', 'entity', 'cg:bitcoin', '{}');
+  `);
+  await markNoise(db, '2', 'promo', { actor: 'human:test', reason: 'an ad' });
+  let user = '';
+  const run: RunClaude = async (req: ClaudeRequest) => { user = req.user; return { output: { claims: [], links: [] }, meta: meta() }; };
+  const r = await reextractOnce(db, { run });
+  assert.equal(r.calls, 1);
+  assert.match(user, /goes to the moon/);
+  assert.doesNotMatch(user, /course/);
+  assert.deepEqual((await db.query(`select status from claims`)).rows, [{ status: 'retracted' }]);
+  assert.deepEqual((await db.query(`select subject_id, prompt_version from llm_calls where id <> 7`)).rows, [{ subject_id: '1:0', prompt_version: 'stream-v3' }]);
+}));
+
+test('a re-extracted merge survivor gives its loser back', () => withSchema('reextract_survivor', async (db) => {
+  await db.query(ARTICLE_SQL);
+  await pipelineOnce(db, { run: answer(GOOD_DRAFT), streams: false });
+  // A second article saying c2 again, merged into the first one's c2.
+  await db.query(`
+    insert into episodes (id, source_id, kind, url, title, published_at) values (99, 's-rss', 'article', 'u2', 'b', '2026-12-01T11:00:00Z');
+    insert into spans (id, episode_id, ord, text, char_start, char_end, said_at) values (99, 99, 0, 'SOL rallied again.', 0, 1, '2026-12-01T11:00:00Z');
+    insert into llm_calls (id, step, prompt_version, model, input, subject_kind, subject_id) values (900, 'arguments', 'v4', 't', '', 'episode', '99');
+    insert into claims (id, statement, stance, certainty, first_said_at, call_id) values (900, 'c2', 'neutral', 'likely', '2026-12-01T11:00:00Z', 900);
+    insert into edges (src_kind, src_id, rel, dst_kind, dst_id, meta) values ('claim', '900', 'evidenced_by', 'span', '99', '{"attribution":"reported"}'), ('claim', '900', 'about', 'entity', 'cg:solana', '{}');
+  `);
+  const survivor = (await db.query(`select id::text from claims where statement = 'c2' and id <> 900`)).rows[0].id;
+  await mergeClaims(db, survivor, '900', { actor: 'human:test', reason: 'same' });
+  await markReextract(db, survivor, { actor: 'human:test', reason: 'x' });
+  await reextractOnce(db, { run: answer({ claims: [], links: [] }) });
+  assert.equal((await db.query(`select status from claims where id = 900`)).rows[0].status, 'merged');
+  await resolveOnce(db, { run: answer({ verdict: 'different', reason: 'x', events: [] }) });
+  assert.equal((await db.query(`select status from claims where id = 900`)).rows[0].status, 'live');
 }));
