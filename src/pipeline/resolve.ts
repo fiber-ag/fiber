@@ -180,11 +180,115 @@ export async function resolveAgent(version: string = RESOLVE_PROMPT, prompt?: Pr
   };
 }
 
+export const EVENTS_PROMPT = 'v1';
+// An existing event is offered to the events agent when its name is this close to a part of the statement.
+const MIN_EVENT_SIM = 0.4;
+const KINDS = ['scheduled', 'happened'] as const;
+
+export type EventRef = { event_id: string | null; name: string; occurs_on: string | null; kind: (typeof KINDS)[number] };
+type EventCandidate = { id: string; name: string; occurs_on: string; kind: string };
+export type EventsInput = { claim: ClaimCard; candidates: EventCandidate[] };
+
+const validDate = (d: string) => /^\d{4}-\d{2}-\d{2}$/.test(d) && !Number.isNaN(Date.parse(d)) && new Date(Date.parse(d)).toISOString().slice(0, 10) === d;
+
+export function checkEvents(refs: EventRef[], candidates: string[]): { ok: EventRef[]; dropped: string[] } {
+  const ok: EventRef[] = [], dropped: string[] = [];
+  for (const r of refs) {
+    if (r.event_id !== null) {
+      if (candidates.includes(r.event_id)) ok.push(r);
+      else dropped.push(`event ${r.event_id} not a candidate`);
+    } else if (!r.occurs_on) dropped.push(`event ${r.name}: no date`);
+    else if (!validDate(r.occurs_on)) dropped.push(`event ${r.name}: bad date ${r.occurs_on}`);
+    else ok.push(r);
+  }
+  return { ok, dropped };
+}
+
+async function pendingEventClaims(db: Db, version: string, limit: number | null): Promise<EventsInput[]> {
+  const { rows } = await db.query(
+    `select c.id::text from claims c
+     where c.status = 'live'
+       and not exists (select 1 from llm_calls l where l.step = 'events' and l.subject_kind = 'claim' and l.subject_id = c.id::text and l.prompt_version = $1 and l.error is null)
+       and (select count(*) from llm_calls l where l.step = 'events' and l.subject_kind = 'claim' and l.subject_id = c.id::text and l.prompt_version = $1) < $2
+     order by c.id limit $3`, [version, MAX_ATTEMPTS, limit]);
+  const out: EventsInput[] = [];
+  for (const { id } of rows) {
+    const claim = (await loadCard(db, id))!;
+    const candidates = (await db.query(
+      `select id::text, name, occurs_on::text, kind from events where word_similarity(name, $1) >= $2
+       order by word_similarity(name, $1) desc, id limit 10`, [claim.statement, MIN_EVENT_SIM])).rows;
+    out.push({ claim, candidates });
+  }
+  return out;
+}
+
+type Linked = { refers: number; created: number; dropped: string[] };
+
+export async function eventsAgent(version: string = EVENTS_PROMPT, prompt?: Prompt): Promise<Agent<EventsInput, EventRef[], Linked>> {
+  return {
+    id: 'events',
+    model: 'haiku',
+    prompt: prompt ?? await loadPrompt('events', version),
+    schema: () => ({
+      type: 'object', additionalProperties: false, required: ['events'],
+      properties: {
+        events: {
+          type: 'array', maxItems: 3,
+          items: {
+            type: 'object', additionalProperties: false, required: ['event_id', 'name', 'occurs_on', 'kind'],
+            properties: {
+              event_id: { anyOf: [{ type: 'string' }, { type: 'null' }] },
+              name: { type: 'string', minLength: 1, maxLength: 80 },
+              occurs_on: { anyOf: [{ type: 'string', format: 'date' }, { type: 'null' }] },
+              kind: { type: 'string', enum: KINDS },
+            },
+          },
+        },
+      },
+    }),
+    message: ({ claim: c, candidates }) => [
+      `Claim ${c.id}, first said ${c.first_said_at.toISOString()}`,
+      `Statement: ${c.statement}`,
+      `Condition: ${c.condition ?? 'none'}`,
+      `Prediction: ${c.prediction ? JSON.stringify(c.prediction) : 'none'}`,
+      `Entities: ${c.entities.join(', ')}`,
+      'Known events:',
+      ...(candidates.length ? candidates.map((e) => `- ${e.id} | ${e.name} | ${e.occurs_on} | ${e.kind}`) : ['(none)']),
+    ].join('\n'),
+    parse: (output) => {
+      const o = output as { events?: unknown } | null;
+      if (!Array.isArray(o?.events)) throw new Error('no events array');
+      return o.events as EventRef[];
+    },
+    store: async (tx, callId, { claim, candidates }, refs) => {
+      const { ok, dropped } = checkEvents(refs, candidates.map((c) => c.id));
+      await tx.query('update llm_calls set dropped = $1 where id = $2', [dropped, callId]);
+      let created = 0;
+      for (const r of ok) {
+        let id = r.event_id;
+        if (id === null) {
+          // The unique key folds the same event named twice in different case into one row.
+          const row = (await tx.query(
+            `insert into events (name, occurs_on, kind, call_id) values ($1, $2, $3, $4)
+             on conflict ((lower(name)), occurs_on) do update set name = events.name returning id::text, (xmax = 0) as inserted`,
+            [r.name, r.occurs_on, r.kind, callId])).rows[0];
+          id = row.id as string;
+          if (row.inserted) created++;
+        }
+        await addEdge(tx, { src_kind: 'claim', src_id: claim.id, rel: 'refers_to', dst_kind: 'event', dst_id: id, call_id: callId });
+      }
+      return { refers: ok.length, created, dropped };
+    },
+  };
+}
+
 export type ResolveSummary = { pairs: number; merged: number; re_reports: number; events: number; refers: number; calls: number; errors: number; dropped: number; cost_usd: number };
 
-/** Stage 6: resolve candidate pairs into one claim. Pairs are re-checked live before each call, so a chain in one pass costs no call. */
+/** Stage 6: resolve candidate pairs into one claim, then link live claims to events. Pairs are re-checked live before each call, so a chain in one pass costs no call. */
 export async function resolveOnce(
-  db: Db, { limit = null, run, version = RESOLVE_PROMPT, prompt }: { limit?: number | null; run?: RunClaude; version?: string; prompt?: Prompt } = {},
+  db: Db,
+  { limit = null, run, version = RESOLVE_PROMPT, prompt, eventsVersion = EVENTS_PROMPT, eventsPrompt }:
+    { limit?: number | null; run?: RunClaude; version?: string; prompt?: Prompt; eventsVersion?: string; eventsPrompt?: Prompt } = {},
 ): Promise<ResolveSummary> {
   const sum: ResolveSummary = { pairs: 0, merged: 0, re_reports: 0, events: 0, refers: 0, calls: 0, errors: 0, dropped: 0, cost_usd: 0 };
   const pairs = await pendingPairs(db, version, limit);
@@ -204,6 +308,20 @@ export async function resolveOnce(
     sum.dropped += r.result?.dropped.length ?? 0;
     const outcome = r.error ? `ERROR ${r.error}` : `${r.result!.verdict}${r.result!.merged ? `, ${b.id} merged into ${a.id}` : ''}${r.result!.dropped.length ? `, dropped: ${r.result!.dropped.join('; ')}` : ''}`;
     console.log(`resolve ${lo}:${hi} -> ${outcome}`);
+  }
+
+  const claims = await pendingEventClaims(db, eventsVersion, limit);
+  const events = claims.length ? await eventsAgent(eventsVersion, eventsPrompt) : null;
+  for (const input of claims) {
+    const r = await runAgent(db, events!, { kind: 'claim', id: input.claim.id }, input, run);
+    sum.calls++;
+    sum.cost_usd += r.meta.cost_usd ?? 0;
+    if (r.error) sum.errors++;
+    sum.refers += r.result?.refers ?? 0;
+    sum.events += r.result?.created ?? 0;
+    sum.dropped += r.result?.dropped.length ?? 0;
+    const outcome = r.error ? `ERROR ${r.error}` : `${r.result!.refers} refers${r.result!.dropped.length ? `, dropped: ${r.result!.dropped.join('; ')}` : ''}`;
+    console.log(`events claim ${input.claim.id} -> ${outcome}`);
   }
   return sum;
 }

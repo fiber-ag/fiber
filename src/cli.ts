@@ -12,6 +12,7 @@ import { backfillTreasury } from './treasury.ts';
 import { backfillSpeakerLabels, nameSpeakers, sessionSpeakers } from './speakers.ts';
 import { classifyOnce } from './classify.ts';
 import { fetchImages } from './images.ts';
+import { resolveOnce, undoMerge } from './pipeline/resolve.ts';
 import { pipelineOnce } from './pipeline/run.ts';
 
 const C: Record<string, string> = {
@@ -356,12 +357,19 @@ try {
         try {
           const s = await pipelineOnce(db, { limit, version });
           console.log(`${C.bold}pipeline${C.reset}: ${s.episodes} episodes, ${s.calls} calls, ${s.filed} filed, ${s.dropped} dropped, ${s.errors} errors, cost_usd ${s.cost_usd.toFixed(4)}`);
+          const r = await resolveOnce(db, { limit });
+          console.log(`${C.bold}resolve${C.reset}: ${r.pairs} pairs, ${r.merged} merged, ${r.re_reports} re-reports, ${r.refers} refers (${r.events} new events), ${r.dropped} dropped, ${r.errors} errors, cost_usd ${r.cost_usd.toFixed(4)}`);
         } catch (err) {
           if (args.includes('--once')) throw err;
           console.error(`pipeline: ${(err as Error).message}`);
         }
         if (!args.includes('--once')) await new Promise((r) => setTimeout(r, 30_000));
       } while (!args.includes('--once'));
+      break;
+    }
+    case 'unmerge': {
+      if (!args[0]) throw new Error('usage: fiber unmerge CALL_ID');
+      console.log((await undoMerge(db, args[0])) ? 'unmerged' : 'nothing to undo');
       break;
     }
     case 'tail':
@@ -414,7 +422,7 @@ try {
       break;
     }
     default:
-      console.log('usage: fiber <migrate | seed | images [--limit N] | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | pipeline [--once] [--limit N] [--prompt vN] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | stream <start URL | stop ID | status> | treasury backfill [ID...] | eval <set | v2 | report> [--n N]>');
+      console.log('usage: fiber <migrate | seed | images [--limit N] | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | pipeline [--once] [--limit N] [--prompt vN] | unmerge CALL_ID | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | stream <start URL | stop ID | status> | treasury backfill [ID...] | eval <set | v2 | report> [--n N]>');
       process.exitCode = cmd ? 1 : 0;
   }
 } finally {

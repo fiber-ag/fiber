@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { makePool, type Db } from '../src/db/pool.ts';
 import { migrate } from '../src/db/migrate.ts';
 import type { RunClaude } from '../src/llm.ts';
-import { checkPair, pendingPairs, resolveOnce, undoMerge, type ClaimCard } from '../src/pipeline/resolve.ts';
+import { checkEvents, checkPair, pendingPairs, resolveOnce, undoMerge, type ClaimCard } from '../src/pipeline/resolve.ts';
 
 async function withDb(name: string, fn: (db: Db) => Promise<void>) {
   const url = new URL(process.env.TEST_DATABASE_URL ?? 'postgres://localhost:5432/fiber_test');
@@ -159,6 +159,42 @@ test('resolveOnce merges re-reports and independent voices, skips chains, and un
       await resolveOnce(db, { run: fake });
       assert.equal((await db.query(`select status from claims where id = 4`)).rows[0].status, 'live');
       assert.deepEqual((await db.query(`select dropped from llm_calls where step = 'resolve' and subject_id = '1:4'`)).rows[0].dropped, ['pair 1:4: stance differs']);
+    } finally {
+      console.log = log;
+    }
+  });
+});
+
+test('checkEvents drops unknown ids and bad dates', () => {
+  const ref = (o: object) => ({ event_id: null, name: 'FOMC meeting', occurs_on: '2026-12-17', kind: 'scheduled' as const, ...o });
+  const out = checkEvents([ref({}), ref({ event_id: '7' }), ref({ event_id: '999' }), ref({ occurs_on: null }), ref({ occurs_on: '2026-02-30' })], ['7']);
+  assert.deepEqual(out.ok.map((r) => r.event_id ?? r.occurs_on), ['2026-12-17', '7']);
+  assert.deepEqual(out.dropped, ['event 999 not a candidate', 'event FOMC meeting: no date', 'event FOMC meeting: bad date 2026-02-30']);
+});
+
+test('the events pass links claims to one shared event', async () => {
+  await withDb('resolve_events', async (db) => {
+    const log = console.log;
+    console.log = () => {};
+    try {
+      await seedClaim(db, { id: 1, call: 301, day: 0, statement: 'Powell says the Fed will cut rates at the December FOMC meeting' });
+      await seedClaim(db, { id: 2, call: 302, day: 0, about: ['cg:solana'], statement: 'Traders expect a quarter-point cut at the fomc meeting next week' });
+      await seedClaim(db, { id: 3, call: 303, day: 0, about: ['p:musk'], statement: 'Musk says SpaceX will list in June' });
+      const byClaim: Record<string, object[]> = {
+        1: [{ event_id: null, name: 'FOMC meeting', occurs_on: '2026-12-17', kind: 'scheduled' }],
+        2: [{ event_id: null, name: 'fomc meeting', occurs_on: '2026-12-17', kind: 'scheduled' }],
+        3: [{ event_id: '999', name: 'SpaceX listing', occurs_on: null, kind: 'scheduled' }],
+      };
+      const run: RunClaude = async ({ user }) => ({
+        output: { events: byClaim[/Claim (\d+)/.exec(user)![1]] },
+        meta: { model: 'test', duration_ms: 1, usage: null, cost_usd: 0.001, error: null },
+      });
+      const sum = await resolveOnce(db, { run });
+      assert.deepEqual({ refers: sum.refers, events: sum.events, calls: sum.calls, errors: sum.errors }, { refers: 2, events: 1, calls: 3, errors: 0 });
+      assert.deepEqual((await db.query(`select name, occurs_on::text, kind from events`)).rows, [{ name: 'FOMC meeting', occurs_on: '2026-12-17', kind: 'scheduled' }]);
+      assert.deepEqual((await db.query(`select src_id from edges where rel = 'refers_to' and dst_kind = 'event' order by src_id`)).rows.map((r) => r.src_id), ['1', '2']);
+      assert.deepEqual((await db.query(`select dropped from llm_calls where step = 'events' and subject_id = '3'`)).rows[0].dropped, ['event 999 not a candidate']);
+      assert.equal((await resolveOnce(db, { run })).calls, 0, 'each claim is read once');
     } finally {
       console.log = log;
     }
