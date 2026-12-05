@@ -67,6 +67,16 @@ test('moves save linked assets and classifier proxies with benchmarks, once per 
       { target: 'coin:solana', start_price: 50, end_price: 110, pct_move: 120, benchmark: 'bitcoin', benchmark_pct: 10, data_source: 'coins' },
     ]);
     assert.equal((await computeMoves(db, now)).saved, 0, 'once per window');
+
+    await db.query(`delete from claim_moves where claim_id = 1`);
+    const racing = { query: async (sql: string, params?: unknown[]) => {
+      if (sql.includes('insert into claim_moves')) {
+        await db.query(`update edges set retracted_at = now() where src_id = '1' and rel = 'about'`);
+      }
+      return db.query(sql, params);
+    } } as unknown as typeof db;
+    assert.equal((await computeMoves(racing, now)).saved, 0, 'edge retracted while prices loaded');
+    assert.equal((await db.query(`select 1 from claim_moves where claim_id = 1`)).rowCount, 0);
   } finally {
     await db.end();
     try {

@@ -129,13 +129,15 @@ export async function computeMoves(db: Db, now = Date.now(), backfill = false) {
         const { rowCount } = await db.query(
           `insert into claim_moves (claim_id, target, "window", start_price, end_price, pct_move, benchmark, benchmark_pct, data_source, via)
            select $1::bigint, $2, $3, $4, $5, $6, $7, $8, $9, $10
-           where $11 or exists (
+           where exists (
              select 1 from edges a join entities e on e.id = a.dst_id
              where a.src_kind = 'claim' and a.src_id = $1::bigint::text and a.rel = 'about' and a.dst_kind = 'entity'
-               and a.retracted_at is null and e.type = 'topic' and e.meta->>'market' = any($12::text[]))
+               and a.retracted_at is null and (
+                 (e.type = 'asset' and 'coin:' || (e.meta->>'coingecko_id') = $2)
+                 or (e.type = 'topic' and e.meta->>'market' = any($11::text[]))))
            on conflict (claim_id, target, "window") do nothing`,
           [claim.id, target, name, move.startPrice, move.endPrice, move.pct, benchmarkId, benchmark.pct,
-            pool && mint ? `onchain:${pool}` : 'coins', direct ? null : origin.macro.join(', '), origin.linked, origin.tags],
+            pool && mint ? `onchain:${pool}` : 'coins', direct ? null : origin.macro.join(', '), origin.tags],
         );
         saved += rowCount ?? 0;
       }
