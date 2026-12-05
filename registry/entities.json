@@ -1066,5 +1066,135 @@
         "Dunamu"
       ]
     }
+  },
+  {
+    "id": "t:rates",
+    "type": "topic",
+    "name": "Interest rates",
+    "meta": {
+      "market": "rates"
+    },
+    "aliases": {
+      "word_ci": [
+        "interest rates",
+        "rate cut",
+        "rate hike",
+        "Fed funds rate",
+        "Treasury yields"
+      ]
+    }
+  },
+  {
+    "id": "t:inflation",
+    "type": "topic",
+    "name": "Inflation",
+    "meta": {
+      "market": "inflation"
+    },
+    "aliases": {
+      "word_ci": [
+        "inflation rate",
+        "consumer price index",
+        "CPI report",
+        "core PCE"
+      ]
+    }
+  },
+  {
+    "id": "t:equities",
+    "type": "topic",
+    "name": "Equities",
+    "meta": {
+      "market": "equities"
+    },
+    "aliases": {
+      "word_ci": [
+        "stock market",
+        "S&P 500",
+        "Nasdaq Composite",
+        "Nasdaq 100",
+        "Dow Jones"
+      ]
+    }
+  },
+  {
+    "id": "t:credit",
+    "type": "topic",
+    "name": "Credit",
+    "meta": {
+      "market": "credit"
+    },
+    "aliases": {
+      "word_ci": [
+        "credit spreads",
+        "credit markets",
+        "corporate bonds",
+        "junk bonds"
+      ]
+    }
+  },
+  {
+    "id": "t:usd",
+    "type": "topic",
+    "name": "US Dollar",
+    "meta": {
+      "market": "usd"
+    },
+    "aliases": {
+      "word_ci": [
+        "US dollar",
+        "dollar index",
+        "DXY",
+        "strong dollar"
+      ]
+    }
+  },
+  {
+    "id": "t:oil",
+    "type": "topic",
+    "name": "Oil",
+    "meta": {
+      "market": "oil"
+    },
+    "aliases": {
+      "word_ci": [
+        "crude oil",
+        "oil prices",
+        "Brent crude",
+        "OPEC+"
+      ]
+    }
+  },
+  {
+    "id": "t:labor",
+    "type": "topic",
+    "name": "Labor",
+    "meta": {
+      "market": "labor"
+    },
+    "aliases": {
+      "word_ci": [
+        "jobs report",
+        "payrolls",
+        "unemployment rate",
+        "jobless claims"
+      ]
+    }
+  },
+  {
+    "id": "t:liquidity",
+    "type": "topic",
+    "name": "Liquidity",
+    "meta": {
+      "market": "liquidity"
+    },
+    "aliases": {
+      "word_ci": [
+        "market liquidity",
+        "quantitative easing",
+        "quantitative tightening",
+        "reverse repo"
+      ]
+    }
   }
 ]

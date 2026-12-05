@@ -1,0 +1,74 @@
+import type pg from 'pg';
+import { TARGETS, checkPrediction } from '../claim.ts';
+import type { Certainty, EntityId, EntityType, Prediction, Stance, Target } from '../claim.ts';
+import { isGrounded } from '../extract.ts';
+import { addEdge } from '../graph.ts';
+import type { ArgumentsDraft, EpisodeInput, EvidenceDraft, LinkDraft } from './arguments.ts';
+
+export type ReadyClaim = {
+  key: string;
+  statement: string;
+  stance: Stance;
+  certainty: Certainty;
+  condition: string | null;
+  target: Target | null;
+  prediction: Prediction | null;
+  first_said_at: Date;
+  about: EntityId[];
+  evidence: (EvidenceDraft & { span_id: string })[];
+};
+
+// The boundary between the model's answer and the graph: each broken part is dropped with a reason, never repaired.
+export function mergeArguments(draft: ArgumentsDraft, input: EpisodeInput): { claims: ReadyClaim[]; links: LinkDraft[]; dropped: string[] } {
+  const dropped: string[] = [];
+  const spans = new Map(input.spans.map((s) => [s.ord, s]));
+  const types = new Map<EntityId, EntityType>(input.candidates.map((c) => [c.id, c.type]));
+  const claims: ReadyClaim[] = [];
+
+  for (const c of draft.claims) {
+    const evidence: ReadyClaim['evidence'] = [];
+    for (const ev of c.evidence) {
+      const span = spans.get(ev.span);
+      const speaker = ev.speaker.entity_id as EntityId | null;
+      if (!span) dropped.push(`span ${ev.span} not in episode`);
+      else if (!isGrounded(ev.quote, '', span.text)) dropped.push(`quote not in span ${ev.span}`);
+      else if (speaker !== null && !['person', 'org'].includes(types.get(speaker) ?? '')) dropped.push(`speaker ${speaker} is not a candidate person or org`);
+      else evidence.push({ ...ev, span_id: span.id });
+    }
+    const about = c.about.filter((id) => types.has(id));
+    if (about.length === 0) { dropped.push(`claim ${c.key}: no entity`); continue; }
+    if (evidence.length === 0) { dropped.push(`claim ${c.key}: no evidence`); continue; }
+    if (c.target !== null && !(TARGETS as readonly string[]).includes(c.target)) { dropped.push(`claim ${c.key}: target ${c.target} not allowed`); continue; }
+    const first_said_at = new Date(Math.min(...evidence.map((e) => spans.get(e.span)!.said_at.getTime())));
+    const bad = checkPrediction(c.prediction, first_said_at.toISOString(), types);
+    if (bad) { dropped.push(`claim ${c.key}: ${bad}`); continue; }
+    claims.push({ key: c.key, statement: c.statement, stance: c.stance, certainty: c.certainty, condition: c.condition, target: c.target, prediction: c.prediction, first_said_at, about, evidence });
+  }
+
+  const kept = new Set(claims.map((c) => c.key));
+  const links = draft.links.filter((l) => {
+    const ok = kept.has(l.from) && kept.has(l.to) && l.from !== l.to;
+    if (!ok) dropped.push(`link ${l.from}->${l.to} dropped`);
+    return ok;
+  });
+  return { claims, links, dropped };
+}
+
+export async function insertClaim(tx: pg.PoolClient, c: ReadyClaim, callId: string): Promise<string> {
+  const { rows } = await tx.query(
+    `insert into claims (statement, stance, certainty, condition, target, prediction, target_time, first_said_at, call_id)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id`,
+    [c.statement, c.stance, c.certainty, c.condition, c.target, c.prediction && JSON.stringify(c.prediction), c.prediction?.target_time ?? null, c.first_said_at, callId]);
+  const id = String(rows[0].id);
+  for (const entity of c.about) await addEdge(tx, { src_kind: 'claim', src_id: id, rel: 'about', dst_kind: 'entity', dst_id: entity, call_id: callId });
+  for (const e of c.evidence) {
+    await addEdge(tx, {
+      src_kind: 'claim', src_id: id, rel: 'evidenced_by', dst_kind: 'span', dst_id: e.span_id, call_id: callId,
+      meta: { quote: e.quote, attribution: e.attribution, speaker_name: e.speaker.name, speaker_role: e.speaker.role },
+    });
+  }
+  for (const speaker of new Set(c.evidence.map((e) => e.speaker.entity_id).filter((s): s is string => s !== null))) {
+    await addEdge(tx, { src_kind: 'entity', src_id: speaker, rel: 'voices', dst_kind: 'claim', dst_id: id, call_id: callId });
+  }
+  return id;
+}

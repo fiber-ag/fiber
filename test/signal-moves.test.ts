@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { benchmarkFor, claimTime, elapsedWindows, moveTargets, priceMove, RETENTION_DAYS } from '../src/move-math.ts';
+import { benchmarkFor, claimStart, elapsedWindows, moveTargets, priceMove, RETENTION_DAYS } from '../src/move-math.ts';
 import { parseCandles, parseCoinPrices } from '../src/move-prices.ts';
 import { readFileSync } from 'node:fs';
 import { selectSolanaPool, SOL_MINT, USDC_MINT } from '../src/solana-registry.ts';
@@ -9,36 +9,20 @@ const fixture = (name: string): unknown => JSON.parse(readFileSync(new URL('./fi
 const minute = 60_000;
 const time = new Date('2026-12-03T12:00:00Z');
 
-test('feeds use publication and streams require a unique timestamp for the quote start', () => {
-  assert.equal(claimTime({ kind: 'rss', published_at: time, body: '', quote: '' }), +time);
-  assert.equal(claimTime({ kind: 'rss', published_at: null, body: '', quote: '' }), null);
-  assert.equal(claimTime({ kind: 'rss', published_at: new Date('2026-12-03T00:00:00Z'), body: '', quote: '' }), null);
-  assert.equal(claimTime({ kind: 'treasury', published_at: time, body: '', quote: '' }), null);
-  const stream = { kind: 'stream', published_at: time, body: '[00:00 S1] Good morning.\n[00:07 S2] Solana fees are down.\n[00:15 S1] Compared with last month.' };
-  assert.equal(claimTime({ ...stream, quote: 'Solana fees are down. Compared with last month.' }), +time + 7000);
-  assert.equal(claimTime({ ...stream, quote: 'fees are down' }), null);
-  assert.equal(claimTime({ ...stream, quote: 'no match' }), null);
-  assert.equal(claimTime({ ...stream, body: stream.body + '\n[00:20] Solana fees are down.', quote: 'Solana fees are down.' }), null);
-});
-
-test('stream quotes can start in a timed segment inside a merged speaker turn', () => {
-  const stream = {
-    kind: 'stream',
-    published_at: time,
-    body: '[00:00 S1] Good morning. Solana fees are down.',
-    quote: 'Solana fees are down.',
-    segments: [{ at: +time, text: 'Good morning.' }, { at: +time + 2345, text: 'Solana fees are down.' }],
-  };
-  assert.equal(claimTime(stream), +time + 2345);
-  assert.equal(claimTime({ ...stream, segments: stream.segments.slice(1) }), null);
+test('claims start at first said time, except date-only written times', () => {
+  assert.equal(claimStart('article', time), +time);
+  assert.equal(claimStart('post', new Date('2026-12-03T00:00:00Z')), null);
+  assert.equal(claimStart('article', new Date('2026-12-03T00:00:00Z')), null);
+  assert.equal(claimStart('stream', new Date('2026-12-03T00:00:00Z')), +new Date('2026-12-03T00:00:00Z'));
+  assert.equal(claimStart('article', new Date(NaN)), null);
 });
 
 test('windows are source-specific and only complete at or after the end', () => {
   assert.deepEqual(elapsedWindows('stream', +time, +time + 22.5 * minute - 1), []);
   assert.deepEqual(elapsedWindows('stream', +time, +time + 75 * minute).map(x => x.name), ['15m', '1h']);
-  assert.deepEqual(elapsedWindows('rss', +time, +time + 7 * 1440 * minute + 65 * minute).map(x => x.name), ['1h', '24h', '7d']);
+  assert.deepEqual(elapsedWindows('article', +time, +time + 7 * 1440 * minute + 65 * minute).map(x => x.name), ['1h', '24h', '7d']);
   // The 7d window must settle while the claim and its starting prices are still retained.
-  assert.deepEqual(elapsedWindows('rss', +time, +time + RETENTION_DAYS * 1440 * minute - 6 * 60 * minute).map(x => x.name), ['1h', '24h', '7d']);
+  assert.deepEqual(elapsedWindows('article', +time, +time + RETENTION_DAYS * 1440 * minute - 6 * 60 * minute).map(x => x.name), ['1h', '24h', '7d']);
   assert.deepEqual(elapsedWindows('stream', null, +time + 1440 * minute), []);
 });
 

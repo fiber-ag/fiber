@@ -1,11 +1,13 @@
 import type { Db } from './db/pool.ts';
 import { CoinGeckoError } from './market-data.ts';
-import { benchmarkFor, claimTime, elapsedWindows, moveTargets, RETENTION_DAYS, type MoveWindow } from './move-math.ts';
+import { benchmarkFor, claimStart, elapsedWindows, type ClaimKind, moveTargets, RETENTION_DAYS, type MoveWindow } from './move-math.ts';
 import { captureCategories, categoryMove, coinMove, poolMove } from './move-prices.ts';
 import { SOL_MINT } from './solana-registry.ts';
 
-type Signal = Parameters<typeof claimTime>[0] & {
+type Claim = {
   id: string;
+  kind: ClaimKind;
+  start: number | null;
   linked: string[];
   tags: string[];
   saved: { target: string; window: MoveWindow }[];
@@ -30,38 +32,39 @@ function origins({ linked, tags }: { linked: string[]; tags: string[] }): Map<st
   return out;
 }
 
-// Only signals young enough to have a window still open, unless backfilling.
-async function loadSignals(db: Db, now: number, backfill: boolean) {
-  const { rows } = await db.query<Signal>(
-    `select s.id::text, s.quote, i.body, i.published_at, src.kind,
+// Only claims young enough to have a window still open, unless backfilling.
+async function loadClaims(db: Db, now: number, backfill: boolean) {
+  const { rows } = await db.query<Omit<Claim, 'start'> & { first_said_at: Date; timed: boolean }>(
+    `select c.id::text, c.first_said_at, first.kind, first.published_at is not null as timed,
             array(
               select 'coin:' || (e.meta->>'coingecko_id')
-              from signal_entities se join entities e on e.id = se.entity_id
-              where se.signal_id = s.id and e.type = 'asset' and e.meta->>'coingecko_id' is not null
+              from edges a join entities e on e.id = a.dst_id
+              where a.src_kind = 'claim' and a.src_id = c.id::text and a.rel = 'about' and a.dst_kind = 'entity'
+                and a.retracted_at is null and e.type = 'asset' and e.meta->>'coingecko_id' is not null
             ) as linked,
-            array(select sm.target from signal_markets sm where sm.signal_id = s.id) as tags,
-            case when src.kind = 'stream' and ss.started_at is not null then (
-              select jsonb_agg(jsonb_build_object(
-                'at', round(extract(epoch from ss.started_at) * 1000 + g.t0 * 1000), 'text', g.text
-              ) order by g.t0, g.seq, g.id)
-              from stream_segments g
-              where g.session_id = ss.id and g.windowed
-                and g.t0 >= extract(epoch from i.published_at - ss.started_at) - 0.001
-                and g.t0 < coalesce((
-                  select extract(epoch from min(next.published_at) - ss.started_at) - 0.001
-                  from items next where next.stream_session_id = ss.id and next.published_at > i.published_at
-                ), 'Infinity'::float8)
-            ) end as segments,
+            array(
+              select e.meta->>'market'
+              from edges a join entities e on e.id = a.dst_id
+              where a.src_kind = 'claim' and a.src_id = c.id::text and a.rel = 'about' and a.dst_kind = 'entity'
+                and a.retracted_at is null and e.type = 'topic' and e.meta->>'market' is not null
+            ) as tags,
             coalesce((select jsonb_agg(jsonb_build_object('target', m.target, 'window', m."window"))
-                      from signal_moves m where m.signal_id = s.id), '[]') as saved
-     from signals s join items i on i.id = s.item_id join sources src on src.id = i.source_id
-     left join stream_sessions ss on ss.id = i.stream_session_id
-     where s.status = 'ok' and i.published_at is not null and src.kind <> 'treasury'
-       and ($1 or i.published_at > $2::timestamptz - interval '1 day' * ${RETENTION_DAYS})
-     order by i.published_at desc, s.id desc`,
+                      from claim_moves m where m.claim_id = c.id), '[]') as saved
+     from claims c
+     left join lateral (
+       select ep.kind, ep.published_at
+       from edges ev join spans sp on ev.dst_id = sp.id::text
+         join episodes ep on ep.id = sp.episode_id
+       where ev.src_kind = 'claim' and ev.src_id = c.id::text and ev.rel = 'evidenced_by' and ev.dst_kind = 'span'
+         and ev.retracted_at is null
+       order by sp.said_at, sp.id limit 1) first on true
+     where c.status = 'live' and ($1 or c.first_said_at > $2::timestamptz - interval '1 day' * ${RETENTION_DAYS})
+     order by c.first_said_at desc, c.id desc`,
     [backfill, new Date(now)],
   );
-  return rows;
+  // An article with no publish time is dated by when Fiber saw it, which says nothing about the market at the time.
+  return rows.flatMap(({ first_said_at, timed, ...claim }) =>
+    claim.kind ? [{ ...claim, start: timed ? claimStart(claim.kind, first_said_at) : null }] : []);
 }
 
 export async function computeMoves(db: Db, now = Date.now(), backfill = false) {
@@ -72,7 +75,7 @@ export async function computeMoves(db: Db, now = Date.now(), backfill = false) {
      from entities where type = 'asset' and meta->>'coingecko_id' is not null`,
   );
   const assets = new Map(rows.map((asset) => [asset.coin, asset]));
-  const signals = (await loadSignals(db, now, backfill)).map((signal) => ({ ...signal, origins: origins(signal) }));
+  const claims = (await loadClaims(db, now, backfill)).map((claim) => ({ ...claim, origins: origins(claim) }));
   // Snapshot sectors on every pass, claim or not, so a later claim has a "before" to measure from.
   await captureCategories(db, now).catch((error) => console.error(`moves: categories: ${(error as Error).message}`));
 
@@ -90,13 +93,13 @@ export async function computeMoves(db: Db, now = Date.now(), backfill = false) {
     }
   }
 
-  for (const signal of signals) {
-    const start = claimTime(signal);
-    if (start === null || !signal.origins.size) continue;
-    for (const { name, end } of elapsedWindows(signal.kind, start, now)) {
+  for (const claim of claims) {
+    const { start } = claim;
+    if (start === null || !claim.origins.size) continue;
+    for (const { name, end } of elapsedWindows(claim.kind, start, now)) {
       const benchmarks = new Map<string, PriceMove | null>();
-      for (const [target, origin] of signal.origins) {
-        if (signal.saved.some((move) => move.target === target && move.window === name)) continue;
+      for (const [target, origin] of claim.origins) {
+        if (claim.saved.some((move) => move.target === target && move.window === name)) continue;
         const category = target.startsWith('cat:');
         const id = target.slice(target.indexOf(':') + 1);
         const asset = assets.get(id);
@@ -124,19 +127,24 @@ export async function computeMoves(db: Db, now = Date.now(), backfill = false) {
         const benchmark = benchmarks.get(benchmarkId);
         if (!benchmark) continue;
 
-        // Classification may have replaced the tags while prices loaded; write only if an origin still stands.
+        // The pipeline may have retracted the edges while prices loaded; write only if an origin still stands.
         const direct = origin.linked || origin.tags.length > origin.macro.length;
         const { rowCount } = await db.query(
-          `insert into signal_moves (signal_id, target, "window", start_price, end_price, pct_move, benchmark, benchmark_pct, data_source, via)
-           select $1, $2, $3, $4, $5, $6, $7, $8, $9, $10
-           where $11 or exists (select 1 from signal_markets where signal_id = $1 and target = any($12::text[]))
-           on conflict (signal_id, target, "window") do nothing`,
-          [signal.id, target, name, move.startPrice, move.endPrice, move.pct, benchmarkId, benchmark.pct,
-            pool && mint ? `onchain:${pool}` : 'coins', direct ? null : origin.macro.join(', '), origin.linked, origin.tags],
+          `insert into claim_moves (claim_id, target, "window", start_price, end_price, pct_move, benchmark, benchmark_pct, data_source, via)
+           select $1::bigint, $2, $3, $4, $5, $6, $7, $8, $9, $10
+           where exists (
+             select 1 from edges a join entities e on e.id = a.dst_id
+             where a.src_kind = 'claim' and a.src_id = $1::bigint::text and a.rel = 'about' and a.dst_kind = 'entity'
+               and a.retracted_at is null and (
+                 (e.type = 'asset' and 'coin:' || (e.meta->>'coingecko_id') = $2)
+                 or (e.type = 'topic' and e.meta->>'market' = any($11::text[]))))
+           on conflict (claim_id, target, "window") do nothing`,
+          [claim.id, target, name, move.startPrice, move.endPrice, move.pct, benchmarkId, benchmark.pct,
+            pool && mint ? `onchain:${pool}` : 'coins', direct ? null : origin.macro.join(', '), origin.tags],
         );
         saved += rowCount ?? 0;
       }
     }
   }
-  return { signals: signals.filter(({ origins }) => origins.size).length, saved };
+  return { claims: claims.filter(({ origins }) => origins.size).length, saved };
 }
