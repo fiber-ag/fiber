@@ -2,8 +2,8 @@ import { loadPrompt, runAgent, type Agent, type Prompt } from '../agent.ts';
 import type { Db } from '../db/pool.ts';
 import type { RunClaude } from '../llm.ts';
 import { turnLines, type Segment } from '../poll.ts';
-import { loadAliases } from '../registry.ts';
-import { buildSchema, isEvidenced, namerDecision, personNames, sessionSpeakers, userMessage, type Named, type Speaker } from '../speakers.ts';
+import { canonical, loadAliases } from '../registry.ts';
+import { buildSchema, isEvidenced, namerDecision, personNames, sessionSpeakers, stripTitles, userMessage, type Named, type Speaker } from '../speakers.ts';
 import { buildMatcher } from '../triage.ts';
 
 export const SPEAKER_PROMPT = 'v1';
@@ -103,13 +103,13 @@ const slug = (name: string) => name.toLowerCase().normalize('NFKD').replace(/[̀
 // for that name before (from any session), else a new one. A new entity gets no alias, so triage never matches it in
 // text. A first name alone is not enough to name a person.
 export async function speakerEntity(db: Db, name: string, session: string, evidence: string): Promise<{ id: string; confidence: number } | null> {
-  const clean = name.trim().replace(/\s+/g, ' ');
+  const clean = stripTitles(name);
   if (clean.split(' ').length < 2 || !slug(clean)) return null;
   const id = `p:${slug(clean)}`;
   const found = (await db.query(
     `select id, meta->>'origin' as origin from entities where type = 'person' and (lower(name) = lower($1) or id = $2)
      order by (meta->>'origin' = 'speaker') nulls first, id limit 1`, [clean, id])).rows[0];
-  if (found) return { id: found.id, confidence: found.origin === 'speaker' ? CREATED_CONFIDENCE : REGISTRY_CONFIDENCE };
+  if (found) return { id: await canonical(db, found.id), confidence: found.origin === 'speaker' ? CREATED_CONFIDENCE : REGISTRY_CONFIDENCE };
   await db.query(
     `insert into entities (id, type, name, meta) values ($1, 'person', $2, $3) on conflict (id) do nothing`,
     [id, clean, { origin: 'speaker', session, evidence }]);

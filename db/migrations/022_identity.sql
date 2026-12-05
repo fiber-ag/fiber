@@ -47,3 +47,14 @@ alter table stream_speakers
 alter table claims add column reextract text;
 
 create index edges_alias on edges (src_id) where rel = 'alias_of' and retracted_at is null;
+
+-- Each aliased entity to the end of its alias_of chain (at most 10 hops; addAlias refuses cycles).
+create view entity_canonical as
+with recursive chain (id, canonical, depth) as (
+  select src_id, dst_id, 1 from edges where rel = 'alias_of' and src_kind = 'entity' and retracted_at is null
+  union all
+  select c.id, e.dst_id, c.depth + 1 from chain c
+  join edges e on e.src_id = c.canonical and e.rel = 'alias_of' and e.src_kind = 'entity' and e.retracted_at is null
+  where c.depth < 10
+)
+select distinct on (id) id, canonical from chain order by id, depth desc;

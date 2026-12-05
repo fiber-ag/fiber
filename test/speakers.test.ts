@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { makePool } from '../src/db/pool.ts';
 import { migrate } from '../src/db/migrate.ts';
 import type { ClaudeRequest, ClaudeResult } from '../src/llm.ts';
-import { isEvidenced, linkEntity, nameSpeakers, namerDecision, personNames, relabel, speakerFromQuote } from '../src/speakers.ts';
+import { isEvidenced, linkEntity, nameSpeakers, namerDecision, personNames, relabel, speakerFromQuote, stripTitles } from '../src/speakers.ts';
 import { buildMatcher } from '../src/triage.ts';
 
 const transcript = [
@@ -151,4 +151,12 @@ test('naming upserts grounded speakers, advances named_seq, and keeps a name an 
   } finally {
     await db.end();
   }
+});
+
+test('stripTitles drops leading titles but never the last word', () => {
+  assert.equal(stripTitles('Dr. Lisa Cook'), 'Lisa Cook');
+  assert.equal(stripTitles('Vice President Kamala Harris'), 'Kamala Harris');
+  assert.equal(stripTitles('  Mr  Wong '), 'Wong');
+  assert.equal(stripTitles('Prime'), 'Prime');
+  assert.equal(stripTitles('Lisa Cook'), 'Lisa Cook');
 });

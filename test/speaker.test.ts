@@ -19,6 +19,19 @@ test('speakerEntity links registry people by full name, reuses one entity per fu
   assert.deepEqual(made, [{ name: 'Moritz Kramer', type: 'person', meta: { origin: 'speaker', session: 'sA', evidence: "LBBW's chief economist, Moritz Kramer" } }]);
   assert.equal((await db.query(`select count(*)::int n from entity_aliases where entity_id = 'p:moritz-kramer'`)).rows[0].n, 0, 'no alias, so triage never matches it');
   assert.equal(await speakerEntity(db, 'Olivia', 'sA', 'Olivia, thanks'), null);
+  assert.equal(await speakerEntity(db, 'Dr. Olivia', 'sA', 'Dr. Olivia, thanks'), null, 'a title is not a first name');
+}));
+
+test('speakerEntity strips titles and follows alias_of', () => withSchema('speaker_entity_alias_test', async (db) => {
+  await db.query(`
+    insert into entities (id, type, name) values ('p:lisa-cook', 'person', 'Lisa Cook'), ('p:parmy-olson', 'person', 'Parmy Olson');
+    insert into entities (id, type, name, meta) values ('p:parmi-olson', 'person', 'Parmi Olson', '{"origin":"speaker"}');
+    insert into edges (src_kind, src_id, rel, dst_kind, dst_id) values ('entity', 'p:parmi-olson', 'alias_of', 'entity', 'p:parmy-olson');
+  `);
+  assert.deepEqual(await speakerEntity(db, 'Dr. Lisa Cook', 'sA', 'Dr. Lisa Cook joins us'), { id: 'p:lisa-cook', confidence: 0.9 });
+  assert.deepEqual(await speakerEntity(db, 'Governor Lisa Cook', 'sA', 'Governor Lisa Cook'), { id: 'p:lisa-cook', confidence: 0.9 });
+  assert.deepEqual(await speakerEntity(db, 'Parmi Olson', 'sB', 'Parmi Olson, thanks'), { id: 'p:parmy-olson', confidence: 0.7 });
+  assert.equal((await db.query(`select count(*)::int n from entities`)).rows[0].n, 3, 'no new entity');
 }));
 
 test('nameStreamSpeakers names voices through runAgent, drops unevidenced names, and assignSpeakers sets person_id on conversation spans', () => withSchema('speaker_test', async (db) => {

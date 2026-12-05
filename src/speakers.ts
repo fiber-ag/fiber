@@ -111,6 +111,13 @@ export function userMessage(transcript: string, known: Speaker[]): string {
 const TITLES = new Set(['mr', 'mrs', 'ms', 'dr', 'sir', 'madam', 'president', 'vice', 'senator', 'minister', 'premier', 'chairman',
   'secretary', 'governor', 'chancellor', 'prime', 'defence', 'defense', 'finance', 'foreign', 'congressman', 'congresswoman']);
 
+// "Dr. Lisa Cook" is Lisa Cook. Only leading titles go, and never the last word.
+export function stripTitles(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  while (parts.length > 1 && TITLES.has(parts[0].replace(/\.$/, '').toLowerCase())) parts.shift();
+  return parts.join(' ');
+}
+
 const words = (name: string) => name.toLowerCase().split(' ').filter(Boolean);
 const within = (name: string, other: string) => words(name).every((w) => words(other).includes(w));
 
