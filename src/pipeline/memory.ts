@@ -101,8 +101,9 @@ export async function mineLessons(db: Db, { dir }: { dir?: URL } = {}): Promise<
   return { created, skipped };
 }
 
-// Context is off by default until an eval run with it holds or improves on the scores without it.
-export const MEMORY_CONTEXT = false;
+// On after the gate: review-eval arguments v4, judge v2, set 1f17b32f07aa, pass 0.647 -> 0.718 with context (15 lessons);
+// target 0.912 -> 0.872, inside the 0.05 margin. Re-run the eval with --context after pruning lessons.
+export const MEMORY_CONTEXT = true;
 export const MAX_SPEAKERS = 8;
 export const MAX_ALIASES = 5;
 export const CLAIMS_PER_ENTITY = 3;

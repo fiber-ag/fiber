@@ -92,7 +92,7 @@ const SECOND_ITEM = `insert into items (id, source_id, url, title, body, publish
 
 async function twoEpisodes(db: any): Promise<{ A: string; B: string }> {
   await db.query(ARTICLE_SQL);
-  await pipelineOnce(db, { run: argsRun, streams: false });
+  await pipelineOnce(db, { run: argsRun, streams: false, context: false });
   await db.query(SECOND_ITEM);
   await buildArticleEpisodes(db);
   const ids = (await db.query(`select e.id::text from episodes e join episode_items ei on ei.episode_id = e.id order by ei.item_id`)).rows.map((r: any) => r.id);
