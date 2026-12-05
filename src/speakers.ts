@@ -92,17 +92,18 @@ export function speakerFromQuote(body: string, quote: string): { speaker: string
 
 export async function sessionSpeakers(db: Db, sessionId: string): Promise<Speaker[]> {
   return (await db.query(
-    `select label, name, role, evidence, entity_id from stream_speakers where session_id = $1
+    `select label, name, role, evidence, entity_id from stream_speakers where session_id = $1 and retracted_at is null
      order by length(label), label`,
     [sessionId],
   )).rows;
 }
 
-export function userMessage(transcript: string, known: Speaker[]): string {
+export function userMessage(transcript: string, known: Speaker[], extra: string[] = []): string {
   return [
     'Names already given:',
     ...(known.length ? known.map((s) => `- ${s.label} = ${describe(s)}`) : ['- none']),
     '',
+    ...(extra.length ? [...extra, ''] : []),
     'Transcript:',
     transcript,
   ].join('\n');

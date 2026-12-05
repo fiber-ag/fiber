@@ -5,22 +5,33 @@ import { turnLines, type Segment } from '../poll.ts';
 import { canonical, loadAliases } from '../registry.ts';
 import { buildSchema, isEvidenced, namerDecision, personNames, sessionSpeakers, stripTitles, userMessage, type Named, type Speaker } from '../speakers.ts';
 import { buildMatcher } from '../triage.ts';
+import { normalize } from '../extract.ts';
+import type { Candidate } from './voiceprints.ts';
 
-export const SPEAKER_PROMPT = 'v1';
+export const SPEAKER_PROMPT = 'v2';
 const RECENT_S = 600;
 
 // A name the transcript evidenced: fixed confidences. Voiceprint links carry their similarity instead.
 const REGISTRY_CONFIDENCE = 0.9;
 const CREATED_CONFIDENCE = 0.7;
 
-type SpeakerInput = { episodeId: string; sessionId: string; lastSeq: string; labels: string[]; transcript: string; known: Speaker[] };
+type SpeakerInput = {
+  episodeId: string; sessionId: string; lastSeq: string; labels: string[]; transcript: string; known: Speaker[];
+  // Weak voiceprint matches per label, from matchVoices; labels a person set or retracted are never renamed.
+  candidates: Record<string, Candidate[]>; locked: string[];
+};
+
+const candidateLines = (candidates: Record<string, Candidate[]>) => Object.keys(candidates).length
+  ? ['Voiceprint candidates (similarity from code):',
+     ...Object.entries(candidates).map(([label, cs]) => `- ${label}: ${cs.map((c) => `${c.name} ${c.similarity}`).join(', ')}`)]
+  : [];
 
 export async function speakerAgent(prompt?: Prompt): Promise<Agent<SpeakerInput, Named[], { named: number; dropped: string[] }>> {
   return {
     id: 'speaker',
     prompt: prompt ?? await loadPrompt('speaker', SPEAKER_PROMPT),
     schema: (input) => buildSchema(input.labels),
-    message: (input) => userMessage(input.transcript, input.known),
+    message: (input) => userMessage(input.transcript, input.known, candidateLines(input.candidates)),
     parse: (output) => {
       const o = output as { speakers?: unknown } | null;
       if (!Array.isArray(o?.speakers)) throw new Error('no speakers array');
@@ -30,19 +41,38 @@ export async function speakerAgent(prompt?: Prompt): Promise<Agent<SpeakerInput,
       const dropped: string[] = [];
       const kept = new Set<string>();
       for (const p of proposed) {
+        const candidate = input.candidates[p.label]?.find((c) => c.name.toLowerCase() === stripTitles(p.name).toLowerCase());
         if (!input.labels.includes(p.label)) dropped.push(`label ${p.label}: not a voice in the transcript`);
         else if (kept.has(p.label)) dropped.push(`label ${p.label}: named twice`);
-        else if (!isEvidenced(p, input.transcript)) dropped.push(`label ${p.label}: evidence does not name ${p.name} in the transcript`);
+        else if (input.locked.includes(p.label)) dropped.push(`label ${p.label}: set by a person`);
+        else if (candidate) {
+          // A voiceprint candidate the transcript fits: the evidence must be transcript words, but need not name them.
+          if (!normalize(p.evidence) || !normalize(input.transcript).includes(normalize(p.evidence))) {
+            dropped.push(`label ${p.label}: evidence not in the transcript`);
+            continue;
+          }
+          kept.add(p.label);
+          await tx.query(
+            `insert into stream_speakers (session_id, label, name, role, entity_id, evidence, call_id, confidence, method)
+             values ($1, $2, $3, $4, $5, $6, $7, $8, 'agent+voiceprint')
+             on conflict (session_id, label) do update set name = excluded.name, role = excluded.role, entity_id = excluded.entity_id,
+               evidence = excluded.evidence, call_id = excluded.call_id, confidence = excluded.confidence, method = excluded.method, updated_at = now()`,
+            [input.sessionId, p.label, candidate.name, p.role?.trim() || null, candidate.person_id, `voiceprint ${candidate.similarity}; ${p.evidence}`, callId, candidate.similarity]);
+        } else if (!isEvidenced(p, input.transcript)) dropped.push(`label ${p.label}: evidence does not name ${p.name} in the transcript`);
         else {
           kept.add(p.label);
-          // entity_id is cleared on a rename; assignSpeakers links it again in code.
+          // The link is cleared unless the same name was already linked from the transcript; assignSpeakers links it again in code.
           await tx.query(
-            `insert into stream_speakers (session_id, label, name, role, entity_id, evidence, call_id) values ($1, $2, $3, $4, null, $5, $6)
+            `insert into stream_speakers (session_id, label, name, role, entity_id, evidence, call_id, method) values ($1, $2, $3, $4, null, $5, $6, 'transcript')
              on conflict (session_id, label) do update set name = excluded.name, role = excluded.role,
-               entity_id = case when stream_speakers.name = excluded.name then stream_speakers.entity_id end,
-               evidence = excluded.evidence, call_id = excluded.call_id, updated_at = now()`,
+               entity_id = case when stream_speakers.name = excluded.name and stream_speakers.method = 'transcript' then stream_speakers.entity_id end,
+               confidence = case when stream_speakers.name = excluded.name and stream_speakers.method = 'transcript' then stream_speakers.confidence end,
+               method = excluded.method, evidence = excluded.evidence, call_id = excluded.call_id, updated_at = now()`,
             [input.sessionId, p.label, p.name.trim(), p.role?.trim() || null, p.evidence, callId]);
         }
+      }
+      if (Object.keys(input.candidates).length) {
+        await tx.query('update session_voices set asked_call_id = $3 where session_id = $1 and label = any($2)', [input.sessionId, Object.keys(input.candidates), callId]);
       }
       await tx.query('update llm_calls set dropped = $1 where id = $2', [dropped, callId]);
       return { named: kept.size, dropped };
@@ -79,12 +109,20 @@ export async function nameStreamSpeakers(db: Db, { run, prompt, limit = null }: 
     const fresh: string = (await db.query(
       `select coalesce(string_agg(text, ' ' order by t0, seq), '') as text from stream_segments where session_id = $1 and seq > $2 and seq <= $3`,
       [s.session_id, s.named_seq, s.last_seq])).rows[0].text;
-    const decision = labels.length ? namerDecision(personNames(fresh, match, persons), known.map((k) => k.name)) : { call: false, reason: 'skip (no voices)' };
+    const voices = (await db.query(
+      `select label, candidates, asked_call_id from session_voices where session_id = $1 and candidates is not null and label = any($2)`,
+      [s.session_id, labels])).rows;
+    const candidates: Record<string, Candidate[]> = Object.fromEntries(voices.map((v) => [v.label, v.candidates]));
+    const unasked = voices.filter((v) => v.asked_call_id === null).map((v) => v.label);
+    const named = labels.length ? namerDecision(personNames(fresh, match, persons), known.map((k) => k.name)) : { call: false, reason: 'skip (no voices)' };
+    const decision = !named.call && unasked.length ? { call: true, reason: `call (voiceprint candidates: ${unasked.join(', ')})` } : named;
     if (!decision.call) {
       await advance();
       continue;
     }
-    const input: SpeakerInput = { episodeId: s.episode_id, sessionId: s.session_id, lastSeq: s.last_seq, labels, transcript: turnLines({ t0: 0, t1: 0, segments }), known };
+    const locked: string[] = (await db.query(
+      `select label from stream_speakers where session_id = $1 and (method = 'human' or retracted_at is not null)`, [s.session_id])).rows.map((r) => r.label);
+    const input: SpeakerInput = { episodeId: s.episode_id, sessionId: s.session_id, lastSeq: s.last_seq, labels, transcript: turnLines({ t0: 0, t1: 0, segments }), known, candidates, locked };
     const r = await runAgent(db, agent, { kind: 'episode', id: s.episode_id }, input, run);
     await advance();
     sum.calls++;
