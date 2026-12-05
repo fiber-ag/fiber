@@ -19,7 +19,9 @@ test("listClaims shapes claims with evidence, speakers and links; getClaim follo
         ('p:powell', 'person', 'Jerome Powell');
       insert into entities (id, type, name, meta) values ('cg:solana', 'asset', 'Solana', '{"coingecko_id":"solana"}');
       insert into episodes (id, source_id, kind, url, title) values (1, 'web-test', 'article', 'https://example.com/a1', 'A1');
-      insert into spans (id, episode_id, ord, text, char_start, char_end, said_at) values (1, 1, 0, 'x', 0, 1, '2025-01-02T10:00:00Z');
+      insert into episodes (id, source_id, kind, url, title) values (2, 'web-test', 'article', 'https://example.com/a2', 'A2');
+      insert into spans (id, episode_id, ord, text, char_start, char_end, said_at) values (1, 1, 0, 'x', 0, 1, '2025-01-02T10:00:00Z'), (2, 2, 0, 'y', 0, 1, '2025-01-02T11:00:00Z');
+      insert into events (id, name, occurs_on, kind) values (1, 'FOMC meeting', '2026-12-17', 'scheduled');
       insert into claims (id, statement, stance, certainty, first_said_at, status) values
         (1, 'live claim', 'bullish', 'likely', '2025-01-02T10:00:00Z', 'live'),
         (2, 'merged claim', 'bullish', 'likely', '2025-01-02T10:05:00Z', 'merged'),
@@ -32,7 +34,10 @@ test("listClaims shapes claims with evidence, speakers and links; getClaim follo
         ('claim', '1', 'supports', 'claim', '3', '{}', null),
         ('claim', '3', 'attacks', 'claim', '1', '{}', null),
         ('claim', '2', 'supports', 'claim', '1', '{}', null),
-        ('claim', '2', 'same_as', 'claim', '1', '{}', null);
+        ('claim', '2', 'same_as', 'claim', '1', '{}', null),
+        ('claim', '1', 'evidenced_by', 'span', '2', '{"quote":"Solana up, Powell says","attribution":"reported","merged_from":"2"}', null),
+        ('span', '2', 're_report_of', 'span', '1', '{}', null),
+        ('claim', '1', 'refers_to', 'event', '1', '{}', null);
       insert into claim_moves (claim_id, target, "window", start_price, end_price, pct_move, benchmark, benchmark_pct, data_source)
         values (1, 'coin:solana', '1h', 100, 101.2, 1.2, 'bitcoin', 0.4, 'coins'),
                (1, 'cat:solana-ecosystem', '24h', 1000, 1100, 10, 'solana', 2, 'coins');
@@ -45,6 +50,9 @@ test("listClaims shapes claims with evidence, speakers and links; getClaim follo
     assert.deepEqual(page.claims[0].entities, [{ id: "cg:solana", name: "Solana", type: "asset" }]);
     assert.equal(page.claims[0].evidence[0].episode.url, "https://example.com/a1");
     assert.equal(page.claims[0].evidence[0].quote, "Solana is going up");
+    assert.deepEqual(page.claims[0].evidence.map((e) => [e.span_id, e.re_report_of]), [["1", null], ["2", "1"]], "a re-report points at the span it relays");
+    assert.deepEqual(page.claims[0].merged_from, ["2"]);
+    assert.deepEqual(page.claims[0].events, [{ id: "1", name: "FOMC meeting", occurs_on: "2026-12-17", kind: "scheduled" }]);
     assert.deepEqual(page.claims[0].supports, ["3"]);
     assert.deepEqual(page.claims[0].attacked_by, ["3"], "claim 3 attacks claim 1");
     assert.deepEqual(page.claims[0].supported_by, [], "a merged premise is not counted");

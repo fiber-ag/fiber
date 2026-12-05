@@ -24,7 +24,13 @@ export type ClaimView = {
     attribution: string;
     said_at: string;
     episode: { id: string; kind: string; source_id: string; title: string; url: string };
+    /** The span this one relays, when the resolve stage found it to be a re-report. */
+    re_report_of: string | null;
   }[];
+  /** Claims resolved into this one (their same_as edges point here). */
+  merged_from: string[];
+  /** Events the claim refers to, on the global clock. */
+  events: { id: string; name: string; occurs_on: string; kind: string }[];
   /** Links are stored premise -> claim: these are the claims this one is a premise for. */
   supports: string[];
   attacks: string[];
@@ -59,7 +65,7 @@ function push<K, V>(m: Map<K, V[]>, k: K, v: V) {
 async function shape(db: pg.Pool, rows: Row[]): Promise<ClaimView[]> {
   if (!rows.length) return [];
   const ids = rows.map((r) => String(r.id));
-  const [voices, about, evidence, links, incoming, moves] = await Promise.all([
+  const [voices, about, evidence, links, incoming, moves, mergedFrom, events] = await Promise.all([
     db.query(
       `select e.dst_id as claim_id, en.id, en.name from edges e join entities en on en.id = e.src_id
        where e.rel = 'voices' and e.src_kind = 'entity' and e.dst_kind = 'claim' and e.dst_id = any($1) and e.retracted_at is null
@@ -70,7 +76,9 @@ async function shape(db: pg.Pool, rows: Row[]): Promise<ClaimView[]> {
        order by e.id`, [ids]),
     db.query(
       `select e.src_id as claim_id, e.meta, s.id as span_id, to_char(s.said_at at time zone 'UTC', ${ISO}) as said_at,
-              ep.id as episode_id, ep.kind, ep.source_id, ep.title, ep.url
+              ep.id as episode_id, ep.kind, ep.source_id, ep.title, ep.url,
+              (select r.dst_id from edges r where r.rel = 're_report_of' and r.src_kind = 'span' and r.src_id = e.dst_id
+                 and r.retracted_at is null order by r.id limit 1) as re_report_of
        from edges e join spans s on s.id::text = e.dst_id join episodes ep on ep.id = s.episode_id
        where e.rel = 'evidenced_by' and e.src_kind = 'claim' and e.dst_kind = 'span' and e.src_id = any($1) and e.retracted_at is null
        order by s.said_at, s.id`, [ids]),
@@ -90,6 +98,15 @@ async function shape(db: pg.Pool, rows: Row[]): Promise<ClaimView[]> {
        from claim_moves m
        where m.claim_id::text = any($1)
        order by array_position(array['15m', '1h', '24h', '7d'], m."window"), m.target`, [ids]),
+    db.query(
+      `select dst_id as claim_id, src_id from edges
+       where rel = 'same_as' and src_kind = 'claim' and dst_kind = 'claim' and dst_id = any($1) and retracted_at is null
+       order by src_id::bigint`, [ids]),
+    db.query(
+      `select e.src_id as claim_id, ev.id::text as id, ev.name, ev.occurs_on::text as occurs_on, ev.kind
+       from edges e join events ev on ev.id::text = e.dst_id
+       where e.rel = 'refers_to' and e.src_kind = 'claim' and e.dst_kind = 'event' and e.src_id = any($1) and e.retracted_at is null
+       order by ev.occurs_on, ev.id`, [ids]),
   ]);
 
   const by = (res: pg.QueryResult) => {
@@ -98,6 +115,7 @@ async function shape(db: pg.Pool, rows: Row[]): Promise<ClaimView[]> {
     return m;
   };
   const voiceBy = by(voices), aboutBy = by(about), evidenceBy = by(evidence), linkBy = by(links), incomingBy = by(incoming), moveBy = by(moves);
+  const mergedBy = by(mergedFrom), eventBy = by(events);
 
   return rows.map((r) => {
     const id = String(r.id);
@@ -107,6 +125,7 @@ async function shape(db: pg.Pool, rows: Row[]): Promise<ClaimView[]> {
       attribution: String(e.meta?.attribution ?? ""),
       said_at: e.said_at as string,
       episode: { id: String(e.episode_id), kind: e.kind, source_id: e.source_id, title: e.title, url: e.url },
+      re_report_of: (e.re_report_of as string | null) ?? null,
       speaker_name: e.meta?.speaker_name as string | undefined,
     }));
     const speakers: ClaimView["speakers"] = [];
@@ -141,6 +160,8 @@ async function shape(db: pg.Pool, rows: Row[]): Promise<ClaimView[]> {
       attacks: rel(linkBy, "attacks"),
       supported_by: rel(incomingBy, "supports"),
       attacked_by: rel(incomingBy, "attacks"),
+      merged_from: (mergedBy.get(id) ?? []).map((m) => String(m.src_id)),
+      events: (eventBy.get(id) ?? []).map((ev) => ({ id: ev.id, name: ev.name, occurs_on: ev.occurs_on, kind: ev.kind })),
       moves: (moveBy.get(id) ?? []).map((m) => ({
         target: m.target, entity_id: m.entity_id ?? null, window: m.window, pct_move: m.pct_move, benchmark: m.benchmark, benchmark_pct: m.benchmark_pct, via: m.via,
       })),
