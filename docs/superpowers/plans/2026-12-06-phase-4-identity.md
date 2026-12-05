@@ -326,3 +326,30 @@ The v2 prompt adds this rule: "When a label has voiceprint candidates, name it a
 
   Then add the follow-ups. Check by eye that `/api/claims` shows Parmy Olson on the claim that said Parmi Olson.
 - [ ] **Step 6: Commit** with `docs(plan): phase 4 run numbers`.
+
+## Run 2026-12-06
+
+Run against the dev database `fiber`, with no other pipeline loop running: `node src/cli.ts migrate` (applied `022_identity.sql`), five `alias add` commands, then `node src/cli.ts identity`. No model calls, so no cost. The speech service was not redeployed (Decision 6), so no session has embeddings yet.
+
+| What | Result |
+|---|---|
+| Speaker links backfilled | 21 links got `method 'transcript'` and confidence 0.7 from the migration |
+| Aliases added | 5: Parmi Olson → Parmy Olson, Dani Berg → Dani Burger, Subrat Patniak → Subrat Patnaik, Winnie Sue → Winnie Hsu, Emily Nicole → Emily Nicolle (spellings confirmed by a person) |
+| Duplicates merged | 5 misspelled speaker entities. Moved 16 spans, 5 speaker links and 7 edges (`voices` and `about`), with revisions 1–5 |
+| Voices matched by voiceprint | 0: no session has embeddings |
+| Voices sent to the agent with candidates | 0 |
+| Voiceprints stored | 0 |
+| Speaker links retracted | 0: none was found wrong |
+
+`/api/claims` shows Parmy Olson, Subrat Patnaik and Emily Nicolle on the claims they voice, and the misspelled names no longer appear. `/monitor` shows the identity node live: "0 voiceprints · 5 aliases".
+
+Tests: `pnpm test` passed 156 of 156. The speech suite passed 24 of 24.
+
+### Follow-ups
+
+- **Voiceprints have not met real audio yet.** Deploy `speech/` to the GPU host and let one live session run. Then read the similarities in `session_voices.candidates` and in the `voiceprint` evidence, and set `MATCH`, `MARGIN`, `WEAK` and `MIN_N` from them.
+- **Five speaker names are still unverified:** Ali El-Khafarani, Catherine Ogundia, Yuri Ritsinkov, James Thierry and Olivia Levier. Alias them once someone knows the right spellings.
+- **`stream_speakers.name` keeps the transcript spelling** after an alias ("Parmi Olson"), so the speaker agent's "names already given" list shows the misspelling. The person link is right. Show the canonical name in that list if the agent starts to repeat the misspelling.
+- **`claims.reextract` is set but nothing reads it yet.** The cleaning agent (phase 6), or a re-extraction pass, should pick these claims up.
+- **`retractSpeaker` moves `voices` only on live claims.** A claim merged into another keeps the old voice on the survivor's copied edge.
+- **`addAlias` does not move `span_mentions` or `voiceprints`.** Their readers (`loadAliases`, `matchVoices`) already go through `entity_canonical`. Old windows keep their old mention rows, which affects nothing after the window has been argued.
