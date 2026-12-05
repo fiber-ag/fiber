@@ -210,6 +210,21 @@ export async function listSignals(f: Filter, scope: Scope = {}, cursor: string |
   return withMarkets(rows.map(toView));
 }
 
+/**
+ * The claims of the last `hours` of activity, newest first: the window ends at the newest claim, not the clock,
+ * so trends still read when ingestion has paused. Capped, since it feeds counts rather than a reader.
+ */
+export async function signalsInWindow(hours = 24, cap = 1000): Promise<SignalView[]> {
+  const { rows } = await pool.query<SignalRow>(
+    `with ${VISIBLE} select ${SIGNAL_COLUMNS}
+     where v.status = 'ok' and v.at > (select max(at) from visible) - make_interval(hours => $1)
+     order by v.at desc, v.id desc
+     limit $2`,
+    [hours, cap],
+  );
+  return withMarkets(rows.map(toView));
+}
+
 export async function signalsAfter(afterId: number, f: Filter, scope: Scope = {}): Promise<SignalView[]> {
   const params: unknown[] = [];
   const where = await signalWhere(f, scope, params);

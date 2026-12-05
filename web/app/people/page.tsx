@@ -1,16 +1,74 @@
-import { Directory, EntityRow } from "@/components/EntityRow";
-import { listEntities } from "@/lib/queries";
+import Link from "next/link";
+import { Avatar } from "@/components/Avatar";
+import { Column, ColumnTitle, Tabs } from "@/components/Column";
+import { PageRail } from "@/components/Rail";
+import { marketBoard } from "@/lib/coingecko";
+import { entityHref, formatAgo } from "@/lib/format";
+import { listEntities, signalsInWindow } from "@/lib/queries";
+import type { EntitySummary } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
-export default async function PeoplePage() {
-  const people = await listEntities(["person"]);
+/** Speaking: people who made claims, most claims first. In the news: people only named in others' claims. */
+const TABS = {
+  speaking: { label: "Speaking", pick: (e: EntitySummary) => e.said > 0, rank: (e: EntitySummary) => e.said },
+  news: { label: "In the news", pick: (e: EntitySummary) => e.said === 0, rank: (e: EntitySummary) => e.about },
+} as const;
+type TabId = keyof typeof TABS;
+
+function VoiceRow({ person: e, tab }: { person: EntitySummary; tab: TabId }) {
+  const role = e.roles[0];
+  const subtitle = role ? `${role.title}${role.org ? ` · ${role.org}` : ""}` : e.headline;
+  const n = TABS[tab].rank(e);
   return (
-    <Directory title="People" intro={`${people.length} people who made or were named in claims, most recent first.`}>
-      {people.length === 0 && <li className="py-12 text-center text-ink-soft">No person has a claim yet.</li>}
-      {people.map((e) => (
-        <EntityRow key={e.id} entity={e} />
-      ))}
-    </Directory>
+    <li>
+      <Link href={entityHref(e)} className="flex gap-3 px-4 py-3 transition-colors hover:bg-surface">
+        <Avatar name={e.name} image={e.image} className="size-12 text-[15px]" />
+        <div className="min-w-0 flex-1">
+          <p className="truncate text-[15px] leading-5 font-bold text-ink">{e.name}</p>
+          {subtitle && <p className="truncate text-[14px] text-ink-faint">{subtitle}</p>}
+          <p className="mt-1 line-clamp-2 text-[15px] leading-snug text-ink">{e.latest}</p>
+          <p className="mt-1 text-[13px] text-ink-faint" suppressHydrationWarning>
+            {n} claim{n === 1 ? "" : "s"} {tab === "speaking" ? "made" : "about them"} · {formatAgo(e.lastAt, Date.now())}
+          </p>
+        </div>
+      </Link>
+    </li>
+  );
+}
+
+/** Who is talking: everyone who made a claim, ranked by how much they say, like X's "Who to follow". */
+export default async function VoicesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const raw = (await searchParams).tab;
+  const tab: TabId = raw === "news" ? "news" : "speaking";
+  const [people, day, board] = await Promise.all([listEntities(["person"]), signalsInWindow(), marketBoard().catch(() => [])]);
+  const { pick, rank } = TABS[tab];
+  const shown = people.filter(pick).sort((a, b) => rank(b) - rank(a) || Date.parse(b.lastAt) - Date.parse(a.lastAt));
+  const tabs = (Object.keys(TABS) as TabId[]).map((id) => ({
+    href: id === "speaking" ? "/people" : `/people?tab=${id}`,
+    label: `${TABS[id].label} ${people.filter(TABS[id].pick).length}`,
+    on: id === tab,
+  }));
+
+  return (
+    <Column
+      header={
+        <>
+          <ColumnTitle>Voices</ColumnTitle>
+          <Tabs tabs={tabs} label="Voices" />
+        </>
+      }
+      rail={<PageRail day={day} board={board} />}
+    >
+      {shown.length === 0 ? (
+        <p className="py-16 text-center text-ink-soft">No one here yet.</p>
+      ) : (
+        <ul className="divide-y divide-line">
+          {shown.map((e) => (
+            <VoiceRow key={e.id} person={e} tab={tab} />
+          ))}
+        </ul>
+      )}
+    </Column>
   );
 }

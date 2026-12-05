@@ -38,7 +38,7 @@
   --color-bear: var(--bear);
   --color-live: var(--live);
   --color-warn: var(--warn);
-  --font-sans: var(--font-geist-mono), ui-monospace, monospace;
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
   --font-display: var(--font-unbounded), sans-serif;
 }

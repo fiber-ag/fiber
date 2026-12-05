@@ -1,58 +1,54 @@
-import { LatestRail } from "@/components/LatestRail";
-import { LeadStory, MarketStrip, Section, SideStory } from "@/components/FrontPage";
+import Link from "next/link";
+import { Column, RailCards, Tabs } from "@/components/Column";
+import { LiveFeed } from "@/components/LiveFeed";
+import { Markets, SearchBox, TodaysNews, WhatsHappening } from "@/components/Rail";
 import { marketBoard } from "@/lib/coingecko";
-import { parseFilter } from "@/lib/filters";
-import { frontLayout, stripCoins } from "@/lib/front";
-import { listSignals, maxSignalId } from "@/lib/queries";
+import { filterParams, parseFilter } from "@/lib/filters";
+import { stripCoins, topStories, trending } from "@/lib/front";
+import { PAGE_SIZE, listSignals, maxSignalId, signalsInWindow } from "@/lib/queries";
 import { SOURCE_GROUPS, SOURCE_GROUP_LABEL } from "@/lib/sources";
 
 export const dynamic = "force-dynamic";
 
-const SECTION_SIZE = 4;
-
-/** The front page: markets up top, the day's top stories, a live rail of the newest claims, then one column per source. */
-export default async function FrontPage() {
-  const filter = parseFilter({});
+/** The home timeline: every claim anyone made, newest first and endless, with the day's news and trends beside it. */
+export default async function Home({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const filter = parseFilter(await searchParams);
   // Read the high-water mark first so a claim landing between the queries is streamed, not lost.
   const afterId = await maxSignalId();
-  const [recent, board, ...bySource] = await Promise.all([
-    listSignals(filter),
-    marketBoard().catch(() => []),
-    ...SOURCE_GROUPS.map((source) => listSignals({ ...filter, source })),
-  ]);
-  const boardBySymbol = new Map(board.map((t) => [t.symbol, t]));
-  const { lead, side } = frontLayout(recent, 4);
-  const onTop = new Set([lead, ...side].flatMap((s) => (s ? [s.id] : [])));
+  const [feed, day, board] = await Promise.all([listSignals(filter), signalsInWindow(), marketBoard().catch(() => [])]);
+  const query = filterParams(filter).toString();
+  const tabs = [null, ...SOURCE_GROUPS].map((source) => {
+    const q = filterParams({ ...filter, source }).toString();
+    return { href: q ? `/?${q}` : "/", label: source ? SOURCE_GROUP_LABEL[source] : "For you", on: filter.source === source };
+  });
 
   return (
-    <div className="space-y-8">
-      <MarketStrip tickers={stripCoins(board, 12)} />
-
-      {lead ? (
-        <div className="grid gap-8 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_300px]">
-          <LeadStory signal={lead} board={boardBySymbol} />
-          <div className="divide-y divide-line">
-            {side.map((s) => (
-              <SideStory key={s.id} signal={s} board={boardBySymbol} />
-            ))}
-          </div>
-          <LatestRail initial={recent} afterId={afterId} />
-        </div>
-      ) : (
-        <p className="py-16 text-center text-ink-soft">No claims yet.</p>
-      )}
-
-      <div className="grid gap-8 sm:grid-cols-2 lg:grid-cols-4">
-        {SOURCE_GROUPS.map((source, i) => (
-          <Section
-            key={source}
-            title={SOURCE_GROUP_LABEL[source]}
-            href={`/claims?source=${source}`}
-            claims={bySource[i].filter((s) => !onTop.has(s.id)).slice(0, SECTION_SIZE)}
-            board={boardBySymbol}
-          />
-        ))}
-      </div>
-    </div>
+    <Column
+      header={
+        <>
+          <Tabs tabs={tabs} label="Feeds" />
+          {filter.q && (
+            <p className="flex items-center gap-2 border-t border-line px-4 py-2 text-[14px] text-ink-soft">
+              Results for <span className="font-semibold text-ink">“{filter.q}”</span>
+              <Link href={filter.source ? `/?source=${filter.source}` : "/"} className="ml-auto text-accent hover:underline">
+                Clear
+              </Link>
+            </p>
+          )}
+        </>
+      }
+      rail={
+        <>
+          <SearchBox q={filter.q} />
+          <RailCards>
+            <TodaysNews stories={topStories(day, 3)} />
+            <WhatsHappening trends={trending(day, 5)} />
+            <Markets tickers={stripCoins(board, 5)} />
+          </RailCards>
+        </>
+      }
+    >
+      <LiveFeed key={query} initial={feed} query={query} pageSize={PAGE_SIZE} afterId={afterId} />
+    </Column>
   );
 }
