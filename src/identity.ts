@@ -1,0 +1,125 @@
+import type pg from 'pg';
+import { transaction, type Db } from './db/pool.ts';
+import { canonical } from './registry.ts';
+
+// Typed identity edits. A person runs them from the CLI; phase 6's cleaning agent calls the same functions with its
+// own actor and call id. Each edit writes one `revisions` row in the same transaction as the change.
+export type Actor = { actor: string; reason: string; call_id?: string | null };
+
+const revise = (tx: pg.PoolClient, a: Actor, table: string, id: string, before: unknown, after: unknown) =>
+  tx.query(
+    `insert into revisions (target_table, target_id, before, after, actor, call_id, reason) values ($1, $2, $3, $4, $5, $6, $7) returning id`,
+    [table, id, JSON.stringify(before), JSON.stringify(after), a.actor, a.call_id ?? null, a.reason],
+  ).then((r) => String(r.rows[0].id));
+
+const ids = (r: pg.QueryResult) => r.rows.map((row) => String(row.id));
+
+// Joins `from` to the entity it is the same as. Readers already follow alias_of, but what people see (who voices a
+// claim, who speaks a turn) is moved too, so `from` is left with nothing; retractAlias moves exactly that back.
+export async function addAlias(db: Db, from: string, to: string, a: Actor & { name?: string }) {
+  return transaction(db, async (tx) => {
+    const target = await canonical(tx, to);
+    const found = new Map((await tx.query('select id, type from entities where id = any($1)', [[from, target]])).rows.map((r) => [r.id, r.type]));
+    if (!found.has(from)) throw new Error(`no entity ${from}`);
+    if (!found.has(target)) {
+      if (!a.name) throw new Error(`no entity ${target}: pass --name to create it`);
+      await tx.query(`insert into entities (id, type, name, meta) values ($1, $2, $3, '{"origin":"human"}')`, [target, found.get(from), a.name]);
+    } else if (found.get(target) !== found.get(from)) throw new Error(`type: ${from} is ${found.get(from)}, ${target} is ${found.get(target)}`);
+    if (target === from) throw new Error(`cycle: ${to} is already ${from}`);
+    const existing = (await tx.query(`select dst_id from edges where rel = 'alias_of' and src_id = $1 and retracted_at is null`, [from])).rows[0];
+    if (existing) throw new Error(`${from} is already an alias of ${existing.dst_id}`);
+
+    const edgeId = String((await tx.query(
+      `insert into edges (src_kind, src_id, rel, dst_kind, dst_id, confidence, meta, call_id)
+       values ('entity', $1, 'alias_of', 'entity', $2, 1, $3, $4) returning id`,
+      [from, target, JSON.stringify({ reason: a.reason, actor: a.actor }), a.call_id ?? null])).rows[0].id);
+    const spans = ids(await tx.query('update spans set person_id = $2 where person_id = $1 returning id', [from, target]));
+    const speakers = (await tx.query('update stream_speakers set entity_id = $2 where entity_id = $1 returning session_id, label', [from, target]))
+      .rows.map((r) => [r.session_id, r.label]);
+    const moving = `rel in ('voices', 'about') and retracted_at is null and ((src_kind = 'entity' and src_id = $1) or (dst_kind = 'entity' and dst_id = $1))`;
+    const added = ids(await tx.query(
+      `insert into edges (src_kind, src_id, rel, dst_kind, dst_id, confidence, meta, call_id)
+       select src_kind, case when src_kind = 'entity' and src_id = $1 then $2 else src_id end, rel,
+              dst_kind, case when dst_kind = 'entity' and dst_id = $1 then $2 else dst_id end, confidence, meta || jsonb_build_object('alias_from', $1::text), call_id
+       from edges where ${moving}
+       on conflict (src_kind, src_id, rel, dst_kind, dst_id) where retracted_at is null do nothing returning id`, [from, target]));
+    const retracted = ids(await tx.query(`update edges set retracted_at = now() where ${moving} returning id`, [from]));
+    const revisionId = await revise(tx, a, 'edges', edgeId, { spans, speakers, edges: retracted }, { edges: added });
+    return { edgeId, revisionId, moved: { spans: spans.length, speakers: speakers.length, edges: retracted.length } };
+  });
+}
+
+// Undoes addAlias: retracts the alias and the edges it added, brings back the edges it retracted, and points the spans
+// and speaker rows it moved back at `from` where nothing has moved them since.
+export async function retractAlias(db: Db, from: string, a: Actor): Promise<boolean> {
+  return transaction(db, async (tx) => {
+    const edge = (await tx.query(`select id, dst_id from edges where rel = 'alias_of' and src_id = $1 and retracted_at is null`, [from])).rows[0];
+    if (!edge) return false;
+    const rev = (await tx.query(
+      `select id, before, after from revisions where target_table = 'edges' and target_id = $1 and undone_at is null order by id desc limit 1`,
+      [String(edge.id)])).rows[0];
+    await tx.query('update edges set retracted_at = now() where id = $1', [edge.id]);
+    if (rev) {
+      const { spans, speakers, edges } = rev.before as { spans: string[]; speakers: [string, string][]; edges: string[] };
+      await tx.query('update edges set retracted_at = now() where id = any($1) and retracted_at is null', [rev.after.edges]);
+      await tx.query(
+        `insert into edges (src_kind, src_id, rel, dst_kind, dst_id, confidence, meta, call_id)
+         select src_kind, src_id, rel, dst_kind, dst_id, confidence, meta, call_id from edges where id = any($1)
+         on conflict (src_kind, src_id, rel, dst_kind, dst_id) where retracted_at is null do nothing`, [edges]);
+      await tx.query('update spans set person_id = $1 where id = any($2) and person_id = $3', [from, spans, edge.dst_id]);
+      for (const [session, label] of speakers) {
+        await tx.query('update stream_speakers set entity_id = $1 where session_id = $2 and label = $3 and entity_id = $4', [from, session, label, edge.dst_id]);
+      }
+      await tx.query('update revisions set undone_at = now() where id = $1', [rev.id]);
+    }
+    await revise(tx, a, 'edges', String(edge.id), { alias_of: [from, edge.dst_id], revision: rev?.id ?? null }, null);
+    return true;
+  });
+}
+
+// A voice was linked to the wrong person. Its turns move to `to` (or to nobody), the voices edges of the claims it
+// spoke move with them, and those claims are marked for re-extraction; nothing is re-run. The row is locked: method
+// 'human', or retracted, so no later pass links the voice again.
+export async function retractSpeaker(db: Db, session: string, label: string, a: Actor & { to?: string | null }) {
+  return transaction(db, async (tx) => {
+    const row = (await tx.query('select * from stream_speakers where session_id = $1 and label = $2 for update', [session, label])).rows[0];
+    if (!row?.entity_id || row.retracted_at) throw new Error(`no linked speaker ${label} in session ${session}`);
+    const old: string = row.entity_id;
+    let to: string | null = null;
+    let name: string | null = null;
+    if (a.to) {
+      to = await canonical(tx, a.to);
+      name = (await tx.query(`select name from entities where id = $1 and type = 'person'`, [to])).rows[0]?.name;
+      if (!name) throw new Error(`no person ${to}`);
+      await tx.query(
+        `update stream_speakers set entity_id = $3, name = $4, role = null, method = 'human', confidence = 1, evidence = $5, call_id = $6, updated_at = now()
+         where session_id = $1 and label = $2`, [session, label, to, name, a.reason, a.call_id ?? null]);
+    } else {
+      await tx.query('update stream_speakers set retracted_at = now(), updated_at = now() where session_id = $1 and label = $2', [session, label]);
+    }
+    const spans = ids(await tx.query(
+      `update spans sp set person_id = $4, person_confidence = case when $4::text is null then null else 1 end,
+         person_evidence = case when $4::text is null then null else $5 end, person_call_id = $6
+       from episodes e where e.id = sp.episode_id and e.kind = 'stream' and e.stream_session_id = $1 and sp.voice_label = $2 and sp.person_id = $3
+       returning sp.id`, [session, label, old, to, a.reason, a.call_id ?? null]));
+    // ponytail: only live claims; a claim merged into another keeps the old voice on the survivor's copied edge.
+    const claims: string[] = (await tx.query(
+      `select distinct ev.src_id from edges ev join claims c on c.id::text = ev.src_id
+       where ev.rel = 'evidenced_by' and ev.dst_kind = 'span' and ev.dst_id = any($1) and ev.meta->>'attribution' = 'primary'
+         and ev.retracted_at is null and c.status = 'live'`, [spans])).rows.map((r) => r.src_id);
+    const retracted = ids(await tx.query(
+      `update edges set retracted_at = now() where rel = 'voices' and src_kind = 'entity' and src_id = $1 and dst_kind = 'claim'
+         and dst_id = any($2) and retracted_at is null returning id`, [old, claims]));
+    const added = to ? ids(await tx.query(
+      `insert into edges (src_kind, src_id, rel, dst_kind, dst_id, confidence, meta, call_id)
+       select 'entity', $1, 'voices', 'claim', c, 1, jsonb_build_object('reassigned_from', $2::text), $3 from unnest($4::text[]) c
+       on conflict (src_kind, src_id, rel, dst_kind, dst_id) where retracted_at is null do nothing returning id`,
+      [to, old, a.call_id ?? null, claims])) : [];
+    await tx.query(`update claims set reextract = $2 where id::text = any($1)`, [claims, `speaker ${label} of ${session} retracted from ${old}: ${a.reason}`]);
+    const prints = (await tx.query('delete from voiceprints where person_id = $1 and session = $2 returning *', [old, session])).rows;
+    await revise(tx, a, 'stream_speakers', `${session}:${label}`,
+      { row, spans, edges: retracted, voiceprints: prints },
+      { entity_id: to, name, retracted: !to, edges: added, reextract: claims });
+    return { spans: spans.length, voices: retracted.length, claims: claims.length };
+  });
+}
