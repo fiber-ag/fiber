@@ -14,3 +14,4 @@ create unique index events_key on events (lower(name), occurs_on);
 create index events_name_trgm on events using gin (name gin_trgm_ops);
 create index claims_statement_trgm on claims using gin (statement gin_trgm_ops);
 create index spans_text_trgm on spans using gin (text gin_trgm_ops);
+create index claims_live_said on claims (first_said_at) where status = 'live';

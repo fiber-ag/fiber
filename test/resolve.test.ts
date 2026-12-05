@@ -110,6 +110,8 @@ test('checkPair drops merges that break the same-claim rule', () => {
   assert.deepEqual(reasons({ prediction: price('up', 100000, '2027-06-30') }, { prediction: price('up', 100000, '2027-12-31') }), ['pair 1:2: target_time differs']);
   assert.deepEqual(reasons({ prediction: price('up', 100000, '2027-12-31') }, { prediction: price('up', 100000, '2027-12-31') }), []);
   assert.deepEqual(reasons({ condition: 'if the Fed cuts' }), ['pair 1:2: only one has a condition']);
+  assert.deepEqual(reasons({ condition: 'if the Fed cuts' }, { condition: 'if the ETF is approved' }), ['pair 1:2: condition differs']);
+  assert.deepEqual(reasons({ condition: 'If the Fed cuts.' }, { condition: 'if the fed cuts' }), [], 'case and punctuation are not a difference');
 });
 
 // The fake resolve agent: a claim B from outlet B is a re-report, any other pair is the same claim.
@@ -195,6 +197,75 @@ test('the events pass links claims to one shared event', async () => {
       assert.deepEqual((await db.query(`select src_id from edges where rel = 'refers_to' and dst_kind = 'event' order by src_id`)).rows.map((r) => r.src_id), ['1', '2']);
       assert.deepEqual((await db.query(`select dropped from llm_calls where step = 'events' and subject_id = '3'`)).rows[0].dropped, ['event 999 not a candidate']);
       assert.equal((await resolveOnce(db, { run })).calls, 0, 'each claim is read once');
+    } finally {
+      console.log = log;
+    }
+  });
+});
+
+test('a merge into a claim that is later retracted is undone so its sources resolve again', async () => {
+  await withDb('resolve_stranded', async (db) => {
+    const log = console.log;
+    console.log = () => {};
+    try {
+      await seedClaim(db, { id: 1, call: 401, day: 0, source: 's-a', statement: 'Elon Musk says Bitcoin remains safe for now amid quantum concerns' });
+      await seedClaim(db, { id: 2, call: 402, day: 1, source: 's-b', statement: "Elon Musk says bitcoin holders' coins are safe for now amid the quantum concerns" });
+      await resolveOnce(db, { run: fake });
+      assert.equal((await db.query(`select status from claims where id = 2`)).rows[0].status, 'merged');
+      await db.query(`update claims set status = 'retracted' where id = 1`);
+      await resolveOnce(db, { run: fake });
+      assert.equal((await db.query(`select status from claims where id = 2`)).rows[0].status, 'live');
+      assert.equal((await db.query(`select 1 from edges where rel = 'same_as' and retracted_at is null`)).rowCount, 0);
+    } finally {
+      console.log = log;
+    }
+  });
+});
+
+test('a chain of merges keeps independent voices, marks only relayed spans, and undoes cleanly', async () => {
+  await withDb('resolve_chain', async (db) => {
+    const log = console.log;
+    console.log = () => {};
+    try {
+      // 3 is first (survivor), 1 relays it from outlet B, 2 is an independent analyst who first merges into 1.
+      const sS = await seedClaim(db, { id: 3, call: 503, day: 0, source: 's-a', voice: 'p:musk', statement: 'Elon Musk says Bitcoin remains safe for now amid quantum concerns' });
+      const sL = await seedClaim(db, { id: 1, call: 501, day: 1, source: 's-b', statement: "Elon Musk says bitcoin holders' coins are safe for now amid the quantum concerns" });
+      await seedClaim(db, { id: 2, call: 502, day: 2, source: 's-c', voice: 'p:x', statement: 'Analyst X says Bitcoin remains safe for now amid quantum concerns' });
+      await resolveOnce(db, { run: fake });
+      assert.deepEqual((await db.query(`select id::text, status from claims order by id`)).rows,
+        [{ id: '1', status: 'merged' }, { id: '2', status: 'merged' }, { id: '3', status: 'live' }]);
+      assert.deepEqual((await db.query(`select src_id from edges where rel = 'voices' and dst_id = '3' and retracted_at is null order by src_id`)).rows.map((r) => r.src_id),
+        ['p:musk', 'p:x'], 'the analyst voice survives a re-report merge further up the chain');
+      assert.deepEqual((await db.query(`select src_id, dst_id from edges where rel = 're_report_of' and retracted_at is null`)).rows, [{ src_id: sL, dst_id: sS }],
+        "only the relaying claim's own span is a re-report");
+      const first = (await db.query(`select id from llm_calls where step = 'resolve' and subject_id = '1:2'`)).rows[0].id;
+      assert.equal(await undoMerge(db, String(first)), true);
+      assert.equal((await db.query(`select status from claims where id = 2`)).rows[0].status, 'live');
+      assert.equal((await db.query(`select 1 from edges where src_kind = 'claim' and src_id = '3' and meta->>'merged_from' = '2' and retracted_at is null`)).rowCount, 0,
+        'undo also retracts what a later merge carried on');
+      assert.equal((await db.query(`select 1 from edges where rel = 'voices' and src_id = 'p:x' and dst_id = '3' and retracted_at is null`)).rowCount, 0);
+    } finally {
+      console.log = log;
+    }
+  });
+});
+
+test('the events pass offers events created earlier in the same pass, by date as well as name', async () => {
+  await withDb('resolve_events_words', async (db) => {
+    const log = console.log;
+    console.log = () => {};
+    try {
+      await seedClaim(db, { id: 1, call: 601, day: 0, statement: 'Powell says the Fed will cut rates at the December FOMC meeting' });
+      await seedClaim(db, { id: 2, call: 602, day: 0, about: ['cg:solana'], statement: "Traders price a quarter-point cut at Powell's December decision" });
+      const run: RunClaude = async ({ user }) => {
+        const known = /^- (\d+) \|/m.exec(user);
+        const ref = known ? { event_id: known[1], name: 'x', occurs_on: null, kind: 'scheduled' }
+          : { event_id: null, name: user.includes('Claim 1') ? 'FOMC meeting' : 'Fed rate decision', occurs_on: '2026-12-17', kind: 'scheduled' };
+        return { output: { events: [ref] }, meta: { model: 'test', duration_ms: 1, usage: null, cost_usd: 0, error: null } };
+      };
+      await resolveOnce(db, { run });
+      assert.equal((await db.query(`select 1 from events`)).rowCount, 1);
+      assert.equal((await db.query(`select 1 from edges where rel = 'refers_to' and retracted_at is null`)).rowCount, 2);
     } finally {
       console.log = log;
     }

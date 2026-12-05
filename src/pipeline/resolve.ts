@@ -19,12 +19,12 @@ const spansOf = (claim: string) =>
 
 /** Live claim pairs worth asking the resolve agent about, as [lo, hi] ids. */
 export async function pendingPairs(db: Db, version: string, limit: number | null): Promise<[string, string][]> {
-  // ponytail: self-join grows with claims per week; switch to the `%` operator on the gin index when it is slow.
+  // ponytail: nested loop over live claims, each probing a 14-day range of claims_live_said; add a statement `%` prefilter when weeks get dense.
   const { rows } = await db.query(
     `select b.id::text as lo, a.id::text as hi from claims a join claims b on b.id < a.id
      where a.status = 'live' and b.status = 'live'
        and a.call_id is distinct from b.call_id
-       and abs(extract(epoch from a.first_said_at - b.first_said_at)) <= $3 * 86400
+       and b.first_said_at between a.first_said_at - make_interval(days => $3) and a.first_said_at + make_interval(days => $3)
        and exists (select 1 from edges x join edges y on y.dst_kind = 'entity' and y.dst_id = x.dst_id
                    where x.rel = 'about' and x.src_kind = 'claim' and x.src_id = a.id::text and x.${ACTIVE}
                      and y.rel = 'about' and y.src_kind = 'claim' and y.src_id = b.id::text and y.${ACTIVE})
@@ -56,7 +56,7 @@ export type ClaimCard = {
   first_said_at: Date;
   status: string;
   entities: string[];
-  evidence: { span_id: string; source_id: string; title: string; said_at: Date; quote: string; speaker_name: string | null; attribution: string }[];
+  evidence: { span_id: string; source_id: string; title: string; said_at: Date; quote: string; speaker_name: string | null; attribution: string; merged_from?: string | null }[];
 };
 
 export type Verdict = { verdict: 'same' | 're_report' | 'different'; reason: string };
@@ -79,6 +79,7 @@ export async function loadCard(db: Db | pg.PoolClient, id: string): Promise<Clai
     evidence: evidence.rows.map((r) => ({
       span_id: r.span_id, source_id: r.source_id, title: r.title, said_at: r.said_at,
       quote: r.meta?.quote ?? '', speaker_name: r.meta?.speaker_name ?? null, attribution: r.meta?.attribution ?? '',
+      merged_from: r.meta?.merged_from ?? null,
     })),
   };
 }
@@ -100,22 +101,28 @@ export function checkPair(v: Verdict, a: ClaimCard, b: ClaimCard): string[] {
       if ((pa.target_time ?? null) !== (pb.target_time ?? null)) out.push('target_time differs');
     }
   }
+  const norm = (c: string) => c.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   if (!a.condition !== !b.condition) out.push('only one has a condition');
+  else if (a.condition && b.condition && norm(a.condition) !== norm(b.condition)) out.push('condition differs');
   return out.map((r) => `pair ${a.id}:${b.id}: ${r}`);
 }
 
 const COPIED = ['about', 'evidenced_by', 'refers_to', 'supports', 'attacks'];
 
-/** Joins `loser` into `survivor`. Every edge written here carries `callId`, which is what undoMerge retracts. */
+/**
+ * Joins `loser` into `survivor`. Every edge written here carries `callId`, and each copy keeps the `merged_from` of the claim it
+ * first came from, so undoMerge can also retract what a later merge carried further up a chain.
+ */
 export async function mergePair(tx: pg.PoolClient, callId: string, survivor: ClaimCard, loser: ClaimCard, kind: 'same' | 're_report'): Promise<void> {
   const rels = kind === 'same' ? [...COPIED, 'voices'] : COPIED;
   await tx.query(
     `insert into edges (src_kind, src_id, rel, dst_kind, dst_id, confidence, meta, call_id)
      select src_kind, case when src_kind = 'claim' and src_id = $1 then $2 else src_id end,
             rel, dst_kind, case when dst_kind = 'claim' and dst_id = $1 then $2 else dst_id end,
-            confidence, meta || jsonb_build_object('merged_from', $1::text), $3
+            confidence, jsonb_build_object('merged_from', $1::text) || meta, $3
      from edges
-     where ${ACTIVE} and rel = any($4)
+     -- Voices that reached the loser through an earlier merge are independent speakers, so they travel even on a re-report.
+     where ${ACTIVE} and (rel = any($4) or (rel = 'voices' and meta ? 'merged_from'))
        and ((src_kind = 'claim' and src_id = $1) or (dst_kind = 'claim' and dst_id = $1))
        and not (src_kind = 'claim' and dst_kind = 'claim' and src_id in ($1, $2) and dst_id in ($1, $2))
      on conflict (src_kind, src_id, rel, dst_kind, dst_id) where retracted_at is null do nothing`,
@@ -124,18 +131,18 @@ export async function mergePair(tx: pg.PoolClient, callId: string, survivor: Cla
   if (kind === 're_report' && survivor.evidence.length) {
     const first = survivor.evidence[0].span_id;
     for (const e of loser.evidence) {
-      if (e.span_id !== first) await addEdge(tx, { src_kind: 'span', src_id: e.span_id, rel: 're_report_of', dst_kind: 'span', dst_id: first, call_id: callId });
+      if (e.span_id !== first && !e.merged_from) await addEdge(tx, { src_kind: 'span', src_id: e.span_id, rel: 're_report_of', dst_kind: 'span', dst_id: first, call_id: callId });
     }
   }
   await tx.query(`update claims set status = 'merged' where id = $1`, [loser.id]);
 }
 
-/** Undoes one resolve call's merge: retracts every edge it wrote and puts the merged claim back live. */
+/** Undoes one resolve call's merge: retracts every edge it wrote, and every copy of the loser's edges, and puts the loser back live. */
 export async function undoMerge(db: Db, callId: string): Promise<boolean> {
   return transaction(db, async (tx) => {
     const { rows } = await tx.query(`select src_id from edges where call_id = $1 and rel = 'same_as' and ${ACTIVE}`, [callId]);
     if (!rows.length) return false;
-    await tx.query(`update edges set retracted_at = now() where call_id = $1 and ${ACTIVE}`, [callId]);
+    await tx.query(`update edges set retracted_at = now() where (call_id = $1 or meta->>'merged_from' = $2) and ${ACTIVE}`, [callId, rows[0].src_id]);
     await tx.query(`update claims set status = 'live' where id = $1 and status = 'merged'`, [rows[0].src_id]);
     return true;
   });
@@ -183,6 +190,7 @@ export async function resolveAgent(version: string = RESOLVE_PROMPT, prompt?: Pr
 export const EVENTS_PROMPT = 'v1';
 // An existing event is offered to the events agent when its name is this close to a part of the statement.
 const MIN_EVENT_SIM = 0.4;
+const EVENT_HORIZON_DAYS = 90;
 const KINDS = ['scheduled', 'happened'] as const;
 
 export type EventRef = { event_id: string | null; name: string; occurs_on: string | null; kind: (typeof KINDS)[number] };
@@ -204,22 +212,25 @@ export function checkEvents(refs: EventRef[], candidates: string[]): { ok: Event
   return { ok, dropped };
 }
 
-async function pendingEventClaims(db: Db, version: string, limit: number | null): Promise<EventsInput[]> {
+async function pendingEventClaims(db: Db, version: string, limit: number | null): Promise<string[]> {
   const { rows } = await db.query(
     `select c.id::text from claims c
      where c.status = 'live'
        and not exists (select 1 from llm_calls l where l.step = 'events' and l.subject_kind = 'claim' and l.subject_id = c.id::text and l.prompt_version = $1 and l.error is null)
        and (select count(*) from llm_calls l where l.step = 'events' and l.subject_kind = 'claim' and l.subject_id = c.id::text and l.prompt_version = $1) < $2
      order by c.id limit $3`, [version, MAX_ATTEMPTS, limit]);
-  const out: EventsInput[] = [];
-  for (const { id } of rows) {
-    const claim = (await loadCard(db, id))!;
-    const candidates = (await db.query(
-      `select id::text, name, occurs_on::text, kind from events where word_similarity(name, $1) >= $2
-       order by word_similarity(name, $1) desc, id limit 10`, [claim.statement, MIN_EVENT_SIM])).rows;
-    out.push({ claim, candidates });
-  }
-  return out;
+  return rows.map((r) => r.id);
+}
+
+// Read per claim, just before its call, so an event filed earlier in the same pass is offered. Same-day events named in other words
+// are found by date: anything from a week before the claim to EVENT_HORIZON_DAYS after it.
+async function eventsInput(db: Db, id: string): Promise<EventsInput> {
+  const claim = (await loadCard(db, id))!;
+  const candidates = (await db.query(
+    `select id::text, name, occurs_on::text, kind from events
+     where word_similarity(name, $1) >= $2 or occurs_on between $3::date - 7 and $3::date + $4::int
+     order by word_similarity(name, $1) desc, occurs_on, id limit 10`, [claim.statement, MIN_EVENT_SIM, claim.first_said_at, EVENT_HORIZON_DAYS])).rows;
+  return { claim, candidates };
 }
 
 type Linked = { refers: number; created: number; dropped: string[] };
@@ -291,6 +302,13 @@ export async function resolveOnce(
     { limit?: number | null; run?: RunClaude; version?: string; prompt?: Prompt; eventsVersion?: string; eventsPrompt?: Prompt } = {},
 ): Promise<ResolveSummary> {
   const sum: ResolveSummary = { pairs: 0, merged: 0, re_reports: 0, events: 0, refers: 0, calls: 0, errors: 0, dropped: 0, cost_usd: 0 };
+  // A survivor retracted since (its article re-read under a new prompt) would strand what merged into it: put those back live to resolve again.
+  const stranded = await db.query(
+    `select e.call_id::text from edges e join claims c on c.id::text = e.dst_id
+     where e.rel = 'same_as' and e.dst_kind = 'claim' and e.${ACTIVE} and e.call_id is not null and c.status = 'retracted' order by e.id`);
+  for (const { call_id } of stranded.rows) {
+    if (await undoMerge(db, call_id)) console.log(`resolve: undid merge ${call_id}, its survivor was retracted`);
+  }
   const pairs = await pendingPairs(db, version, limit);
   sum.pairs = pairs.length;
   const agent = pairs.length ? await resolveAgent(version, prompt) : null;
@@ -312,7 +330,8 @@ export async function resolveOnce(
 
   const claims = await pendingEventClaims(db, eventsVersion, limit);
   const events = claims.length ? await eventsAgent(eventsVersion, eventsPrompt) : null;
-  for (const input of claims) {
+  for (const id of claims) {
+    const input = await eventsInput(db, id);
     const r = await runAgent(db, events!, { kind: 'claim', id: input.claim.id }, input, run);
     sum.calls++;
     sum.cost_usd += r.meta.cost_usd ?? 0;
