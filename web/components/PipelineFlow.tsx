@@ -195,7 +195,11 @@ function graph(t: Record<string, number | null>, failedCalls: number) {
       detail: `${n(v("reviewed"))} reviewed · ${v("reviewed") ? Math.round((100 * v("review_pass")) / v("reviewed")) : 0}% pass`, lastAt: t.last_review_at,
     },
     { id: "clean", x: COL[2], y: ROW[3], title: "Cleaning agent", icon: ICON.brush, job: "Dedup and fix names in any entry", ...planned("phase 6") },
-    { id: "lessons", x: COL[3], y: ROW[3], title: "Working memory", icon: ICON.book, job: "Lessons and context for each agent", ...planned("phase 7") },
+    {
+      id: "lessons", x: COL[3], y: ROW[3], title: "Working memory", icon: ICON.book, job: "Lessons from review and graph context for each agent",
+      tone: "live", status: `${n(v("lessons_active"))} active`,
+      detail: `${n(v("lessons_retired"))} retired · ${n(v("lessons_promoted"))} promoted · ${n(v("context_calls"))} calls with context`, lastAt: t.last_lesson_at,
+    },
   ];
   const live = (from: string, to: string, out: Side, inn: Side, label: string): Link => ({ from, to, out, in: inn, label, live: true });
   const plan = (from: string, to: string, out: Side, inn: Side, label = ""): Link => ({ from, to, out, in: inn, label, live: false });
@@ -216,7 +220,7 @@ function graph(t: Record<string, number | null>, failedCalls: number) {
     plan("identity", "publish", "t", "bl", "phase 4"),
     live("review", "publish", "t", "bl", `${n(v("reviewed"))} reviewed`),
     plan("clean", "publish", "t", "bl"),
-    plan("lessons", "publish", "t", "bl"),
+    live("lessons", "arguments", "t", "b", `${n(v("lessons_active"))} active`),
   ];
   return { specs, links };
 }
