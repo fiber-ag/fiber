@@ -397,7 +397,7 @@ try {
       const version = flag(args, '--prompt');
       do {
         try {
-          const s = await pipelineOnce(db, { limit, version, streams: args.includes('--streams') ? 'only' : true });
+          const s = await pipelineOnce(db, { limit, version, streams: args.includes('--streams') ? 'only' : true, ...(args.includes('--context') ? { context: true } : {}) });
           console.log(`${C.bold}pipeline${C.reset}: ${s.episodes} episodes, ${s.calls} calls, ${s.filed} filed, ${s.dropped} dropped, ${s.errors} errors, cost_usd ${s.cost_usd.toFixed(4)}`);
           const st = s.streams;
           if (st) {
@@ -505,7 +505,7 @@ try {
       break;
     }
     default:
-      console.log('usage: fiber <migrate | seed | images [--limit N] | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | pipeline [--once] [--streams] [--limit N] [--prompt vN] | unmerge CALL_ID | lessons <list [--agent A] [--status S] | add --agent A --scope SCOPE --body TEXT | retire ID --reason TEXT | promote ID --to TEXT | mine> | review [--limit N] [--prompt vN] | review-set arguments [--n N] | review-eval <arguments | review> --prompt vN [--judge vN] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | stream <start URL | stop ID | status> | treasury backfill [ID...] | eval <set | v2 | report> [--n N]>');
+      console.log('usage: fiber <migrate | seed | images [--limit N] | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | pipeline [--once] [--streams] [--limit N] [--prompt vN] [--context] | unmerge CALL_ID | lessons <list [--agent A] [--status S] | add --agent A --scope SCOPE --body TEXT | retire ID --reason TEXT | promote ID --to TEXT | mine> | review [--limit N] [--prompt vN] | review-set arguments [--n N] | review-eval <arguments | review> --prompt vN [--judge vN] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | stream <start URL | stop ID | status> | treasury backfill [ID...] | eval <set | v2 | report> [--n N]>');
       process.exitCode = cmd ? 1 : 0;
   }
 } finally {

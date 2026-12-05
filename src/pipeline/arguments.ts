@@ -1,6 +1,7 @@
 import { ATTRIBUTIONS, CERTAINTIES, DIRECTIONS, STANCES, TARGETS, UNITS } from '../claim.ts';
 import type { Certainty, EntityId, EntityType, Prediction, Stance, Target } from '../claim.ts';
 import type { SpanText } from './episodes.ts';
+import { contextBlock, type Context } from './memory.ts';
 
 export const ARGUMENTS_PROMPT = 'v4';
 // Stream windows use their own instructions: a transcript of speaker turns, not an article.
@@ -13,6 +14,8 @@ export type EpisodeInput = {
   // Stream turns carry their voice: the diarizer label, the person identified for it, and how the session named it.
   spans: (SpanText & { id: string; said_at: Date; voice_label?: string | null; person_id?: string | null; speaker?: string | null })[];
   candidates: Candidate[];
+  // Working memory assembled before the call (see memory.ts); rendered at the end of the message when present.
+  context?: Context;
 };
 
 export type EvidenceDraft = {
@@ -124,6 +127,7 @@ export function argumentsSchema(): object {
 
 export function argumentsMessage(input: EpisodeInput): string {
   const { episode, spans, candidates } = input;
+  const block = input.context ? contextBlock(input.context) : '';
   const voice = (s: EpisodeInput['spans'][number]) => {
     if (!s.voice_label) return '';
     const who = [s.speaker ? `${s.voice_label} = ${s.speaker}` : s.voice_label, s.person_id].filter(Boolean).join('; ');
@@ -138,6 +142,7 @@ export function argumentsMessage(input: EpisodeInput): string {
     '',
     'Candidate entities:',
     ...candidates.map((c) => `- ${c.id} | ${c.name} | ${c.type}`),
+    ...(block ? ['', block] : []),
   ].join('\n');
 }
 

@@ -6,9 +6,11 @@ import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { RunClaude } from '../src/llm.ts';
 import { writeSet } from '../src/pipeline/evals.ts';
-import { addLesson, listLessons, mineLessons, parseScope, setLessonStatus } from '../src/pipeline/memory.ts';
+import { argumentsMessage } from '../src/pipeline/arguments.ts';
+import { buildArticleEpisodes } from '../src/pipeline/episodes.ts';
+import { addLesson, assembleContext, contextBlock, contextTrace, listLessons, mineLessons, parseScope, setLessonStatus } from '../src/pipeline/memory.ts';
 import { reviewOnce } from '../src/pipeline/review.ts';
-import { pipelineOnce } from '../src/pipeline/run.ts';
+import { loadEpisodeInput, pipelineOnce } from '../src/pipeline/run.ts';
 import { ARTICLE_SQL, GOOD_DRAFT, meta, withSchema } from './schema.ts';
 
 test('parseScope reads the four kinds and rejects the rest', () => {
@@ -82,4 +84,68 @@ test('mineLessons skips reviews of eval-set episodes and uses the criteria when 
   assert.deepEqual(await mineLessons(db, { dir: await setDir([ep]) }), { created: 0, skipped: 1 });
   assert.deepEqual(await mineLessons(db, { dir: await setDir() }), { created: 1, skipped: 0 });
   assert.equal((await listLessons(db))[0].body, 'On "c2": fails no_outlet');
+}));
+
+// A second article from the same source two days later, mentioning the same entities.
+const SECOND_ITEM = `insert into items (id, source_id, url, title, body, published_at, triage) values
+  ('a2', 's-rss', 'https://example.com/a2', 'Markets later', E'Powell hinted at another rate cut.\\n\\nSOL rallied again.', '2026-12-03T10:00:00Z', 'in')`;
+
+async function twoEpisodes(db: any): Promise<{ A: string; B: string }> {
+  await db.query(ARTICLE_SQL);
+  await pipelineOnce(db, { run: argsRun, streams: false });
+  await db.query(SECOND_ITEM);
+  await buildArticleEpisodes(db);
+  const ids = (await db.query(`select e.id::text from episodes e join episode_items ei on ei.episode_id = e.id order by ei.item_id`)).rows.map((r: any) => r.id);
+  const [A, B] = ids;
+  await addLesson(db, { agent: 'arguments', scope: parseScope('global'), body: 'global one' });
+  await addLesson(db, { agent: 'arguments', scope: parseScope(`episode:${A}`), body: 'about A only' });
+  const retired = await addLesson(db, { agent: 'arguments', scope: parseScope('entity:cg:solana'), body: 'retired one' });
+  await setLessonStatus(db, retired, 'retired', 'wrong');
+  await addLesson(db, { agent: 'noise', scope: parseScope('global'), body: 'another agent' });
+  for (let i = 0; i < 13; i++) await addLesson(db, { agent: 'arguments', scope: parseScope('entity:t:rates'), body: `rates ${i}` });
+  await addLesson(db, { agent: 'arguments', scope: parseScope('entity:cg:solana'), body: 'solana one' });
+  return { A, B };
+}
+
+test('context for a later episode lists earlier claims, speakers, aliases and capped scoped lessons', () => withSchema('memory_ctx', async (db) => {
+  const { A, B } = await twoEpisodes(db);
+  const ctx = await assembleContext(db, await loadEpisodeInput(db, B));
+  assert.deepEqual(ctx.claims.map((c) => c.statement).sort(), ['c1', 'c2']);
+  assert.deepEqual(ctx.speakers.map((s) => [s.id, s.claims]), [['p:powell', 1]]);
+  assert.deepEqual(ctx.aliases.find((a) => a.id === 'cg:solana')!.aliases, ['SOL']);
+  assert.ok(!ctx.aliases.some((a) => a.id === 'p:powell'), 'an alias equal to the name adds nothing');
+  assert.equal(ctx.lessons.length, 12);
+  assert.equal(ctx.lessons[0].body, 'solana one', 'newest entity lesson first');
+  assert.equal(ctx.lessons.at(-1)!.scope, 'entity:t:rates', 'entity lessons fill the cap before global');
+  for (const body of ['about A only', 'retired one', 'another agent', 'global one']) assert.ok(!ctx.lessons.some((l) => l.body === body), body);
+  const block = contextBlock(ctx);
+  assert.match(block, /^Context from earlier work\. It is not evidence/);
+  assert.match(block, /- p:powell \| Powell \(1 claim\)/);
+  assert.match(block, /- cg:solana: SOL/);
+  assert.match(block, /- \[2026-12-01\] cg:solana · no target · c2/);
+  assert.match(block, /- \(entity:cg:solana\) solana one/);
+  assert.deepEqual(contextTrace(ctx).speakers, ['p:powell']);
+  assert.ok(A);
+}));
+
+test('context never shows an episode its own claims or later ones', () => withSchema('memory_leak', async (db) => {
+  const { A } = await twoEpisodes(db);
+  const ctx = await assembleContext(db, await loadEpisodeInput(db, A));
+  assert.deepEqual(ctx.claims, []);
+  assert.deepEqual(ctx.speakers, []);
+  assert.equal(ctx.lessons[0].scope, `episode:${A}`, 'its own episode lesson ranks first');
+  assert.equal(contextBlock({ speakers: [], aliases: [], claims: [], lessons: [] }), '');
+}));
+
+test('a call with context renders the block and records what went in; without context the message is unchanged', () => withSchema('memory_call', async (db) => {
+  const { B } = await twoEpisodes(db);
+  const input = await loadEpisodeInput(db, B);
+  assert.equal(argumentsMessage({ ...input, context: { speakers: [], aliases: [], claims: [], lessons: [] } }), argumentsMessage(input));
+  await pipelineOnce(db, { run: argsRun, version: 'v9-test', prompt: { version: 'v9-test', body: 't' }, streams: false, context: true });
+  const row = (await db.query(`select input, context from llm_calls where step = 'arguments' and subject_id = $1 and prompt_version = 'v9-test'`, [B])).rows[0];
+  assert.match(row.input, /\n\nContext from earlier work\. It is not evidence/);
+  assert.equal(row.context.claims.length, 2);
+  assert.equal(row.context.lessons.length, 12);
+  const off = (await db.query(`select context from llm_calls where step = 'arguments' and prompt_version = 'v4'`)).rows;
+  assert.deepEqual(off.map((r) => r.context), [null], 'context off records nothing');
 }));

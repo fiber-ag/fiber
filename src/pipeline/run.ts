@@ -5,6 +5,7 @@ import type { RunClaude } from '../llm.ts';
 import { ARGUMENTS_PROMPT, STREAM_PROMPT, argumentsMessage, argumentsSchema, parseArguments, type ArgumentsDraft, type EpisodeInput } from './arguments.ts';
 import { buildArticleEpisodes } from './episodes.ts';
 import { insertClaim, mergeArguments } from './merge.ts';
+import { MEMORY_CONTEXT, assembleContext, contextTrace } from './memory.ts';
 import { noiseOnce, type NoiseSummary } from './noise.ts';
 import { assignSpeakers, nameStreamSpeakers, type SpeakerSummary } from './speaker.ts';
 import { FINAL_SQL, buildStreamEpisodes } from './streams.ts';
@@ -18,6 +19,7 @@ export async function argumentsAgent(version: string = ARGUMENTS_PROMPT, prompt?
     schema: argumentsSchema,
     message: argumentsMessage,
     parse: parseArguments,
+    trace: (input) => (input.context ? contextTrace(input.context) : null),
     store: async (tx, callId, input, draft) => {
       const { claims, links, dropped } = mergeArguments(draft, input);
       // A new prompt version re-reads the subject (an article episode or a stream window); its claims replace the
@@ -119,11 +121,13 @@ export type PipelineSummary = { episodes: number; calls: number; errors: number;
 
 export async function pipelineOnce(
   db: Db,
-  { limit = null, run, version = ARGUMENTS_PROMPT, prompt, streams = true }:
-    { limit?: number | null; run?: RunClaude; version?: string; prompt?: Prompt; streams?: boolean | 'only' } = {},
+  { limit = null, run, version = ARGUMENTS_PROMPT, prompt, streams = true, context = MEMORY_CONTEXT }:
+    { limit?: number | null; run?: RunClaude; version?: string; prompt?: Prompt; streams?: boolean | 'only'; context?: boolean } = {},
 ): Promise<PipelineSummary> {
   const sum: PipelineSummary = { episodes: 0, calls: 0, errors: 0, filed: 0, dropped: 0, cost_usd: 0 };
   const argue = async (agent: Agent<EpisodeInput, ArgumentsDraft, Filed>, subject: { kind: 'episode' | 'window'; id: string }, input: EpisodeInput) => {
+    // Assembled just before the call, so it sees what earlier calls in this run filed.
+    if (context) input.context = await assembleContext(db, input);
     const r = await runAgent(db, agent, subject, input, run);
     sum.calls++;
     sum.cost_usd += r.meta.cost_usd ?? 0;
