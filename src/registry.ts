@@ -7,7 +7,7 @@ export type Mode = 'word_ci' | 'exact_cs';
 export type AliasRow = { entity_id: string; alias: string; mode: Mode };
 export type Entity = {
   id: string;
-  type: 'asset' | 'person' | 'org';
+  type: 'asset' | 'person' | 'org' | 'topic';
   name: string;
   meta: Record<string, unknown>;
   aliases: { alias: string; mode: Mode }[];
