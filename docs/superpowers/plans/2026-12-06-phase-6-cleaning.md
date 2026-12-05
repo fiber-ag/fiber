@@ -395,10 +395,24 @@ The agent proposed nothing that a code check dropped. Its answers stayed inside 
 
 **Found in the run, and fixed.** A re-filed claim that fails review again would be flagged again, so one source could loop through the arguments agent without limit. The fix is `ClaimCase.reread`: `checkEdit` now drops `reextract_claim` when the claim's source was already re-read once, and the message tells the agent so. In run 2, the 4 re-read claims that failed again got `retract_edge` or no edit.
 
-Tests: `pnpm test` passed 187 of 187.
+Tests: `pnpm test` passed 192 of 192, including regression tests for the review fixes below.
+
+**Branch review.** A fresh review of the whole branch found 1 critical and 3 important issues. All are fixed, together with 2 minor issues that were re-graded by their effect:
+
+- **A stream window whose every turn was marked noise made `reextractOnce` throw on every pass.** This stopped `fiber pipeline` before resolution, and `fiber clean` failed every time. Such a window's claims are now retracted with no call, and each subject is read in its own try/catch.
+- **Undoing a merge left behind what the loser had absorbed from an earlier merge.** `unmerge` now retracts copies from the loser's whole merge chain.
+- **`reassignSpan` on a turn with no speaker added no voice and flagged no claim.** It now does both.
+- **Undo after re-extraction, and overwritten flags.** The undo of a noise or speaker edit is refused once its flagged claims were re-extracted. A flag that an earlier edit set is no longer overwritten or cleared.
+- **Unrelated articles were re-read** (re-graded). A merge survivor that cites a span only through a merge copy is no longer flagged, so a noise or speaker edit no longer re-reads an unrelated article.
+- **Flagged claims still went to the agent** (re-graded). Claims already flagged for re-extraction are no longer cases.
 
 ### Follow-ups
 
 - **The judge still fails 4 re-filed claims, on `entities` and `prediction`.** They can't be re-read again. The 2 that failed on `entities` are left for `retract_edge` in a later run. The ones that failed on `prediction` need a person, or a promoted arguments prompt.
 - **No `entities` case has met real data yet.** The first new speaker-made misspelling will test `add_alias` and its approval path.
 - **No labeled set exists for edits.** Seed one from the 16 applied proposals above.
+- **Deferred review minors:**
+  - Undo replays stored `voices` edge ids rather than recomputing them.
+  - A proposal is stored as `applied` before its edit runs.
+  - No per-subject lock exists between `fiber clean` and a `fiber pipeline` loop.
+  - Undoing a `retract_edge` of a merge copy, after that merge was undone, brings the copy back.
