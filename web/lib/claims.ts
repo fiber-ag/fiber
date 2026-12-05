@@ -39,7 +39,7 @@ const ISO_AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/;
 /** Date.parse rolls impossible dates over (Feb 30 becomes Mar 2), so the date part must survive a round trip. */
 function validCursorTime(at: string) {
   const ms = Date.parse(at);
-  return ISO_AT.test(at) && !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === at.slice(0, 10);
+  return ISO_AT.test(at) && !at.startsWith("0000") && !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === at.slice(0, 10);
 }
 const ID = /^\d{1,18}$/;
 
