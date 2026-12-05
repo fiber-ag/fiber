@@ -117,7 +117,7 @@ export async function speakerEntity(db: Db, name: string, session: string, evide
 }
 
 // Code only: links named voices to people, then gives each conversation turn by a linked voice its person, with
-// the confidence of the link and the transcript words that named the voice.
+// the confidence of the link and the transcript words that named the voice. A voice renamed later moves its turns.
 export async function assignSpeakers(db: Db): Promise<{ linked: number; assigned: number }> {
   const unlinked = (await db.query(
     `select session_id, label, name, evidence from stream_speakers where entity_id is null and name like '% %'`)).rows;
@@ -133,6 +133,6 @@ export async function assignSpeakers(db: Db): Promise<{ linked: number; assigned
        person_confidence = case when ent.meta->>'origin' = 'speaker' then ${CREATED_CONFIDENCE} else ${REGISTRY_CONFIDENCE} end
      from episodes e, stream_speakers ss, entities ent
      where sp.episode_id = e.id and e.kind = 'stream' and ss.session_id::text = e.stream_session_id and ss.label = sp.voice_label
-       and ent.id = ss.entity_id and sp.person_id is null and sp.noise = 'conversation'`);
+       and ent.id = ss.entity_id and sp.person_id is distinct from ss.entity_id and sp.noise = 'conversation'`);
   return { linked, assigned: r.rowCount ?? 0 };
 }

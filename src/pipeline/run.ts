@@ -73,14 +73,19 @@ export async function pendingWindows(db: Db, limit: number | null): Promise<(Epi
   const { rows } = await db.query(
     `select e.id, e.source_id, e.kind, e.title, e.url, b.bucket, e.id || ':' || b.bucket as window_id
      from episodes e join stream_sessions s on s.id::text = e.stream_session_id
-     cross join lateral (select distinct floor(sp.t0 / $1)::int as bucket from spans sp where sp.episode_id = e.id and sp.noise = 'conversation') b
+     -- labelled_at: when the window's newest conversation turn got its label. A turn that lands in a window after the
+     -- window was argued (a speech backlog pulled late) makes it pending again; the new call retracts the old claims.
+     cross join lateral (
+       select floor(sp.t0 / $1)::int as bucket, max(n.created_at) as labelled_at
+       from spans sp join llm_calls n on n.id = sp.noise_call_id
+       where sp.episode_id = e.id and sp.noise = 'conversation' group by 1) b
      where e.kind = 'stream'
        and not exists (
          select 1 from spans sp where sp.episode_id = e.id and floor(sp.t0 / $1) = b.bucket and sp.noise is null
            and (select count(*) from llm_calls c where c.step = 'noise' and c.subject_kind = 'span' and c.subject_id = sp.id::text) < $3)
        and (exists (select 1 from spans sp where sp.episode_id = e.id and sp.t0 >= (b.bucket + 1) * $1) or ${FINAL_SQL})
-       and not exists (select 1 from llm_calls c where c.step = 'arguments' and c.subject_kind = 'window' and c.subject_id = e.id || ':' || b.bucket and c.prompt_version = $2 and c.error is null)
-       and (select count(*) from llm_calls c where c.step = 'arguments' and c.subject_kind = 'window' and c.subject_id = e.id || ':' || b.bucket and c.prompt_version = $2) < $3
+       and not exists (select 1 from llm_calls c where c.step = 'arguments' and c.subject_kind = 'window' and c.subject_id = e.id || ':' || b.bucket and c.prompt_version = $2 and c.error is null and c.created_at >= b.labelled_at)
+       and (select count(*) from llm_calls c where c.step = 'arguments' and c.subject_kind = 'window' and c.subject_id = e.id || ':' || b.bucket and c.prompt_version = $2 and c.created_at >= b.labelled_at) < $3
      order by e.id, b.bucket
      limit $4`, [WINDOW_S, STREAM_PROMPT, MAX_ATTEMPTS, limit]);
   const out: (EpisodeInput & { windowId: string })[] = [];

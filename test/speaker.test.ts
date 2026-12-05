@@ -61,6 +61,10 @@ test('nameStreamSpeakers names voices through runAgent, drops unevidenced names,
     [{ voice_label: 'S1', person_id: 'p:guy-johnson', person_confidence: 0.7, person_evidence: "I'm Guy Johnson.", traced: true }]);
   assert.deepEqual(await assignSpeakers(db), { linked: 0, assigned: 0 });
 
+  await db.query(`update stream_speakers set name = 'Tom Mackenzie', entity_id = null where label = 'S1'`);
+  assert.deepEqual(await assignSpeakers(db), { linked: 1, assigned: 1 }, 'a renamed voice moves its turns to the new person');
+  assert.deepEqual((await db.query(`select person_id from spans where voice_label = 'S1' and noise = 'conversation'`)).rows, [{ person_id: 'p:tom-mackenzie' }]);
+
   await db.query(`insert into stream_segments (session_id, seq, t0, t1, text, speaker) values ('${session}', 5, 13, 15, 'Thanks Anna Edwards.', 'S2')`);
   const failing: RunClaude = async () => ({ output: null, meta: meta('rate limited') });
   assert.deepEqual([(await nameStreamSpeakers(db, { run: failing })).errors, (await nameStreamSpeakers(db, { run: failing })).calls], [1, 0], 'a failed call still advances the cursor');

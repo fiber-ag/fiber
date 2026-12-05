@@ -118,4 +118,12 @@ test('a stream session reaches claims: spans, noise, speakers, windows, and is i
 
   const again = await pipelineOnce(db, { run, streams: 'only' });
   assert.deepEqual([again.calls, again.filed, again.streams!.spans, again.streams!.noise.calls, again.streams!.speaker.calls], [0, 0, 0, 0, 0]);
+
+  // A speech backlog pulled late lands a new turn in a window already argued: the window is argued again and the
+  // new call's claims replace the old ones.
+  await db.query(`insert into stream_segments (session_id, seq, t0, t1, text, speaker) values ('${PLAIN}', 2, 20, 22, 'And it keeps falling.', 'S9')`);
+  const late = await pipelineOnce(db, { run, streams: 'only' });
+  assert.deepEqual([late.streams!.spans, late.calls, late.filed], [1, 1, 1]);
+  assert.deepEqual((await db.query(`select status, count(*)::int n from claims group by 1 order by 1`)).rows, [{ status: 'live', n: 2 }, { status: 'retracted', n: 1 }]);
+  assert.equal((await pipelineOnce(db, { run, streams: 'only' })).calls, 0);
 }));

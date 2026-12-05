@@ -43,6 +43,12 @@ export async function buildStreamEpisodes(db: Db): Promise<{ episodes: number; s
        and exists (select 1 from stream_segments g where g.session_id = s.id and g.span_id is null)
      order by s.started_at`)).rows;
 
+  // Window items poll writes after a session's last span still belong to its episode.
+  await db.query(
+    `insert into episode_items (episode_id, item_id)
+     select e.id, i.id from items i join episodes e on e.kind = 'stream' and e.stream_session_id = i.stream_session_id::text
+     where not exists (select 1 from episode_items ei where ei.item_id = i.id)
+     on conflict (item_id) do nothing`);
   let episodes = 0;
   let spanCount = 0;
   for (const s of sessions) {
