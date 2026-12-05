@@ -16,7 +16,8 @@ create table memories (
   updated_at     timestamptz not null default now(),
   check ((scope_kind = 'global') = (scope_id is null))
 );
-create unique index memories_mined on memories (origin_call_id, (example->>'key')) where origin = 'review';
+-- One mined lesson per claim of a reviewed call, whichever review prompt version found it.
+create unique index memories_mined on memories ((example->>'call_id'), (example->>'key')) where origin = 'review';
 create index memories_active on memories (agent_id, scope_kind, scope_id) where status = 'active';
 
 -- What went into a call besides its prompt: lesson, claim and speaker ids from context assembly.

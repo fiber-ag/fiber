@@ -64,18 +64,19 @@ const EPISODE_CRITERIA: readonly Criterion[] = ['grounded', 'faithful'];
 
 // Turns each failing verdict of a production review into one lesson for the agent it reviewed. Reviews of eval work, and
 // of episodes in the eval set, never become lessons, so the eval never grades an agent on notes about its own answers.
-// Idempotent: one lesson per (review call, claim key).
+// Idempotent: one lesson per (reviewed call, claim key).
 export async function mineLessons(db: Db, { dir }: { dir?: URL } = {}): Promise<{ created: number; skipped: number }> {
   const evalKeys = await readSet<{ key: string }>('arguments', dir).then((r) => new Set(r.set.examples.map((e) => e.key)), (err) => {
     if (err.code !== 'ENOENT') throw err;
     return new Set<string>();
   });
+  // The newest successful review of each reviewed call: a new review prompt version does not mine the same claim twice.
   const { rows } = await db.query(
-    `select r.id::text as review_id, r.output as review, a.id::text as call_id, a.step, a.output as draft, e.id::text as episode_id, e.source_id
+    `select distinct on (a.id) r.id::text as review_id, r.output as review, a.id::text as call_id, a.step, a.output as draft, e.id::text as episode_id, e.source_id
      from llm_calls r join llm_calls a on a.id::text = r.subject_id
      join episodes e on e.id::text = split_part(a.subject_id, ':', 1)
      where r.step = 'review' and r.subject_kind = 'call' and r.error is null and a.subject_kind in ('episode', 'window')
-     order by r.id`);
+     order by a.id, r.id desc`);
   let created = 0;
   let skipped = 0;
   for (const row of rows) {
@@ -93,7 +94,7 @@ export async function mineLessons(db: Db, { dir }: { dir?: URL } = {}): Promise<
       const example = { call_id: row.call_id, key: v.key, statement: claim.statement, failed, note: v.note, episode_id: row.episode_id, source_id: row.source_id };
       const r = await db.query(
         `insert into memories (agent_id, scope_kind, scope_id, body, example, origin, origin_call_id) values ($1, $2, $3, $4, $5, 'review', $6)
-         on conflict (origin_call_id, (example->>'key')) where origin = 'review' do nothing`,
+         on conflict ((example->>'call_id'), (example->>'key')) where origin = 'review' do nothing`,
         [row.step, scope.kind, scope.id, `On "${claim.statement}": ${v.note || `fails ${failed.join(', ')}`}`, example, row.review_id]);
       created += r.rowCount ?? 0;
     }
@@ -101,8 +102,8 @@ export async function mineLessons(db: Db, { dir }: { dir?: URL } = {}): Promise<
   return { created, skipped };
 }
 
-// On after the gate: review-eval arguments v4, judge v2, set 1f17b32f07aa, pass 0.647 -> 0.718 with context (15 lessons);
-// target 0.912 -> 0.872, inside the 0.05 margin. Re-run the eval with --context after pruning lessons.
+// On after the gate: review-eval arguments v4, judge v2, set 1f17b32f07aa: pass 0.647 -> 0.706 with context (15 lessons),
+// target 0.912 -> 0.941, entities 0.853 -> 0.882, no criterion lower. Re-run the eval with --context after pruning lessons.
 export const MEMORY_CONTEXT = true;
 export const MAX_SPEAKERS = 8;
 export const MAX_ALIASES = 5;
@@ -155,8 +156,11 @@ export async function assembleContext(db: Db, input: EpisodeInput, agent = 'argu
     `select id::text, scope_kind, scope_id, body from memories
      where status = 'active' and agent_id = $1
        and (scope_kind = 'global' or (scope_kind = 'source' and scope_id = $2) or (scope_kind = 'entity' and scope_id = any($3)) or (scope_kind = 'episode' and scope_id = $4))
+       -- No look-ahead: a mined lesson shows only for its own episode or for input published after the episode it came from.
+       and (origin <> 'review' or example->>'episode_id' = $4 or exists (
+             select 1 from episodes e where e.id::text = memories.example->>'episode_id' and coalesce(e.published_at, e.created_at) < $6))
      order by array_position(array['episode', 'entity', 'source', 'global'], scope_kind), memories.id desc limit $5`,
-    [agent, episode.source_id, ids, episode.id, MAX_LESSONS])).rows.map((l) => ({ id: l.id, scope: scopeLabel(l.scope_kind, l.scope_id), body: l.body }));
+    [agent, episode.source_id, ids, episode.id, MAX_LESSONS, episode.published_at])).rows.map((l) => ({ id: l.id, scope: scopeLabel(l.scope_kind, l.scope_id), body: l.body }));
   return { speakers, aliases, claims, lessons };
 }
 

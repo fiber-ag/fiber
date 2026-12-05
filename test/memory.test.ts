@@ -69,6 +69,10 @@ test('mineLessons turns failing production verdicts into scoped lessons once', (
     ['arguments', 'episode', ep, 'review', 'On "c1": Span 1 does not say March.', ['grounded']],
   ]);
   assert.deepEqual(await mineLessons(db, { dir }), { created: 0, skipped: 0 }, 'idempotent');
+  // A newer review prompt reviewing the same call does not mine the same claim again.
+  await db.query(`insert into llm_calls (step, subject_kind, subject_id, prompt_version, model, input, output)
+    select 'review', 'call', subject_id, 'v9', model, input, output from llm_calls where step = 'review'`);
+  assert.deepEqual(await mineLessons(db, { dir }), { created: 0, skipped: 0 }, 'one lesson per claim, whatever the review version');
   // An eval review of the same draft never mines.
   await db.query(`insert into llm_calls (step, subject_kind, subject_id, prompt_version, model, input, output)
     select 'review', 'eval', 'arguments-call:' || subject_id, prompt_version, model, input, output from llm_calls where step = 'review'`);
@@ -90,13 +94,19 @@ test('mineLessons skips reviews of eval-set episodes and uses the criteria when 
 const SECOND_ITEM = `insert into items (id, source_id, url, title, body, published_at, triage) values
   ('a2', 's-rss', 'https://example.com/a2', 'Markets later', E'Powell hinted at another rate cut.\\n\\nSOL rallied again.', '2026-12-03T10:00:00Z', 'in')`;
 
+// B files one claim of its own, so A's context can be checked for look-ahead.
+const B_DRAFT = { claims: [{ ...GOOD_DRAFT.claims[1], key: 'b1', statement: 'b1', evidence: [{ ...GOOD_DRAFT.claims[1].evidence[0], quote: 'SOL rallied again' }] }], links: [] };
+const twoRun: RunClaude = async (req) => ({ output: req.user.includes('Title: Markets later') ? B_DRAFT : GOOD_DRAFT, meta: meta() });
+
 async function twoEpisodes(db: any): Promise<{ A: string; B: string }> {
   await db.query(ARTICLE_SQL);
   await pipelineOnce(db, { run: argsRun, streams: false, context: false });
   await db.query(SECOND_ITEM);
-  await buildArticleEpisodes(db);
+  await pipelineOnce(db, { run: twoRun, streams: false, context: false });
   const ids = (await db.query(`select e.id::text from episodes e join episode_items ei on ei.episode_id = e.id order by ei.item_id`)).rows.map((r: any) => r.id);
   const [A, B] = ids;
+  // A lesson mined from a review of B: about the future, as far as A is concerned.
+  await addLesson(db, { agent: 'arguments', scope: parseScope('entity:cg:solana'), body: 'mined from B', origin: 'review', example: { key: 'b1', episode_id: B } });
   await addLesson(db, { agent: 'arguments', scope: parseScope('global'), body: 'global one' });
   await addLesson(db, { agent: 'arguments', scope: parseScope(`episode:${A}`), body: 'about A only' });
   const retired = await addLesson(db, { agent: 'arguments', scope: parseScope('entity:cg:solana'), body: 'retired one' });
@@ -129,10 +139,15 @@ test('context for a later episode lists earlier claims, speakers, aliases and ca
 }));
 
 test('context never shows an episode its own claims or later ones', () => withSchema('memory_leak', async (db) => {
-  const { A } = await twoEpisodes(db);
+  const { A, B } = await twoEpisodes(db);
+  assert.equal((await db.query(`select 1 from claims where statement = 'b1' and status = 'live'`)).rowCount, 1, 'B filed a later claim');
+  await db.query(`update memories set status = 'retired', reason = 'room under the cap' where body like 'rates %'`);
   const ctx = await assembleContext(db, await loadEpisodeInput(db, A));
   assert.deepEqual(ctx.claims, []);
   assert.deepEqual(ctx.speakers, []);
+  assert.ok(!ctx.lessons.some((l) => l.body === 'mined from B'), 'a lesson mined from a later episode stays out');
+  const ctxB = await assembleContext(db, await loadEpisodeInput(db, B));
+  assert.ok(ctxB.lessons.some((l) => l.body === 'mined from B'), 'its own episode\'s mined lesson is shown on a re-run');
   assert.equal(ctx.lessons[0].scope, `episode:${A}`, 'its own episode lesson ranks first');
   assert.equal(contextBlock({ speakers: [], aliases: [], claims: [], lessons: [] }), '');
 }));
@@ -147,5 +162,5 @@ test('a call with context renders the block and records what went in; without co
   assert.equal(row.context.claims.length, 2);
   assert.equal(row.context.lessons.length, 12);
   const off = (await db.query(`select context from llm_calls where step = 'arguments' and prompt_version = 'v4'`)).rows;
-  assert.deepEqual(off.map((r) => r.context), [null], 'context off records nothing');
+  assert.deepEqual(off.map((r) => r.context), [null, null], 'context off records nothing');
 }));
