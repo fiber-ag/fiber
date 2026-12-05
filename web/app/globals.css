@@ -4,6 +4,7 @@
   /* Light only: white pages, fiber.ag's signal blue, and ink with a navy cast so the brand carries without the dark field. */
   color-scheme: light;
   --bg: #ffffff;
+  --canvas: #f3f5fa;
   --surface: #f7f8fc;
   --sunk: #eef1f8;
   --line: #e2e6f0;
@@ -26,6 +27,7 @@
 
 @theme inline {
   --color-bg: var(--bg);
+  --color-canvas: var(--canvas);
   --color-surface: var(--surface);
   --color-sunk: var(--sunk);
   --color-line: var(--line);
@@ -44,7 +46,7 @@
 }
 
 html {
-  background: var(--bg);
+  background: var(--canvas);
 }
 
 /* Themed scrollbars: a thin navy thumb that lights on hover, no track. The standard properties cover Chrome,
@@ -77,7 +79,7 @@ html {
 }
 
 body {
-  background: var(--bg);
+  background: var(--canvas);
   color: var(--ink);
   font-size: 15px;
   -webkit-font-smoothing: antialiased;

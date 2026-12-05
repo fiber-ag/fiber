@@ -2,21 +2,20 @@ import Link from "next/link";
 
 export type Tab = { href: string; label: string; on: boolean };
 
-/** X-style tabs: equal-width, the active one bold with a short accent bar under its label. */
+/** Topic chips: a row of pills that scrolls sideways on phones, the current one filled with ink. */
 export function Tabs({ tabs, label }: { tabs: Tab[]; label: string }) {
   return (
-    <nav className="flex overflow-x-auto [scrollbar-width:none]" aria-label={label}>
+    <nav className="flex gap-2 overflow-x-auto [scrollbar-width:none]" aria-label={label}>
       {tabs.map((t) => (
         <Link
           key={t.label}
           href={t.href}
           aria-current={t.on ? "page" : undefined}
-          className="flex min-w-fit flex-1 justify-center px-4 transition-colors hover:bg-sunk/70"
+          className={`shrink-0 rounded-full border px-3.5 py-1.5 text-[14px] transition-colors ${
+            t.on ? "border-ink bg-ink font-semibold text-white" : "border-line bg-bg font-medium text-ink-soft hover:border-ink-faint hover:text-ink"
+          }`}
         >
-          <span className={`relative py-4 text-[15px] ${t.on ? "font-bold text-ink" : "font-medium text-ink-faint"}`}>
-            {t.label}
-            {t.on && <span className="absolute inset-x-0 bottom-0 h-1 rounded-full bg-accent" />}
-          </span>
+          {t.label}
         </Link>
       ))}
     </nav>
@@ -24,34 +23,39 @@ export function Tabs({ tabs, label }: { tabs: Tab[]; label: string }) {
 }
 
 /**
- * The timeline frame every reading page shares: a 600px column with a sticky header (title, tabs) and,
- * on wide screens, a sticky sidebar beside it.
+ * The two-column frame every reading page shares: the feed with a sticky chip header on the canvas, and on wide
+ * screens a sticky sidebar of cards beside it.
  */
 export function Column({ header, rail, children }: { header: React.ReactNode; rail: React.ReactNode; children: React.ReactNode }) {
   return (
-    <div data-bleed className="flex justify-center gap-8 lg:justify-start">
-      <div className="min-h-dvh w-full max-w-[600px] border-line sm:border-x">
-        <div className="sticky top-[53px] z-20 border-b border-line bg-bg/85 backdrop-blur lg:top-0">{header}</div>
-        {children}
+    <div data-bleed className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="min-w-0">
+        <div className="sticky top-14 z-20 -mx-4 space-y-3 bg-canvas/90 px-4 pt-4 pb-3 backdrop-blur lg:mx-0 lg:px-0">{header}</div>
+        <div className="pb-10">{children}</div>
       </div>
-      <aside className="hidden w-[350px] shrink-0 lg:block">
-        <div className="sticky top-0 flex max-h-dvh flex-col gap-4 py-2">{rail}</div>
+      <aside className="hidden lg:block">
+        <div className="sticky top-14 flex max-h-[calc(100dvh-56px)] flex-col gap-3 pt-4">{rail}</div>
       </aside>
     </div>
   );
 }
 
-/** A column header's title line, as X heads Explore and Follow. */
+/** A page's title above its chips. */
 export function ColumnTitle({ children }: { children: React.ReactNode }) {
-  return <h1 className="px-4 pt-3 text-[20px] font-extrabold tracking-tight text-ink">{children}</h1>;
+  return <h1 className="text-[24px] font-semibold tracking-tight text-ink">{children}</h1>;
+}
+
+/** A white card on the canvas holding a list of rows. */
+export function Panel({ children, className = "" }: { children: React.ReactNode; className?: string }) {
+  return <div className={`overflow-hidden rounded-2xl border border-line bg-bg ${className}`}>{children}</div>;
 }
 
 /** The scrolling part of the sidebar, closed by the CoinGecko credit. */
 export function RailCards({ children }: { children: React.ReactNode }) {
   return (
-    <div className="min-h-0 space-y-4 overflow-y-auto pb-6 [scrollbar-width:none]">
+    <div className="min-h-0 space-y-3 overflow-y-auto pb-6 [scrollbar-width:none]">
       {children}
-      <p className="px-4 text-[13px] leading-relaxed text-ink-faint">
+      <p className="px-2 text-[12px] leading-relaxed text-ink-faint">
         Prices by{" "}
         <a href="https://www.coingecko.com/" className="hover:underline">
           CoinGecko

@@ -136,7 +136,7 @@ export default async function SignalPage({ params }: { params: Promise<{ id: str
             <Heading>
               {siblings.length} more claim{siblings.length === 1 ? "" : "s"} from this {stream ? "broadcast" : "article"}
             </Heading>
-            <div className="divide-y divide-line">
+            <div className="space-y-3">
               {siblings.map((x) => (
                 <ClaimItem key={x.id} signal={x} />
               ))}

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 const icon = (d: string) => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" className="size-[26px] shrink-0" aria-hidden>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" className="size-5 shrink-0" aria-hidden>
     <path d={d} />
   </svg>
 );
@@ -17,11 +17,11 @@ const LINKS = [
   { href: "/status", label: "Status", icon: icon("M3 12h4l3-8 4 16 3-8h4") },
 ];
 
-/** X-style navigation: a vertical icon rail on wide screens, a row of icons on narrow ones. */
+/** The top bar's sections: icon pills on phones, icon and label from tablet up, the current one filled. */
 export function Nav() {
   const path = usePathname();
   return (
-    <nav className="flex gap-1 lg:flex-col">
+    <nav className="flex gap-1">
       {LINKS.map(({ href, label, icon }) => {
         const active = href === "/" ? path === "/" : path.startsWith(href);
         return (
@@ -30,12 +30,12 @@ export function Nav() {
             href={href}
             aria-current={active ? "page" : undefined}
             title={label}
-            className={`flex w-fit items-center gap-4 rounded-full p-2.5 text-[19px] transition-colors hover:bg-sunk xl:pr-6 ${
-              active ? "font-bold text-ink" : "text-ink"
+            className={`flex items-center gap-2 rounded-full px-2.5 py-2 text-[14px] transition-colors md:px-3.5 ${
+              active ? "bg-ink font-semibold text-white" : "font-medium text-ink-soft hover:bg-sunk hover:text-ink"
             }`}
           >
             {icon}
-            <span className="hidden xl:inline">{label}</span>
+            <span className="hidden md:inline">{label}</span>
           </Link>
         );
       })}
