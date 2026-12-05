@@ -1,0 +1,180 @@
+import type pg from "pg";
+import { pool } from "./db.ts";
+
+export const SCHEMA_VERSION = 1;
+
+export type ClaimView = {
+  id: string;
+  statement: string;
+  stance: string;
+  certainty: string;
+  condition: string | null;
+  target: string | null;
+  prediction: unknown;
+  target_time: string | null;
+  first_said_at: string;
+  status: "live" | "merged" | "retracted";
+  merged_into: string | null;
+  speakers: { entity_id: string | null; name: string }[];
+  voices: number;
+  entities: { id: string; name: string; type: string }[];
+  evidence: {
+    span_id: string;
+    quote: string;
+    attribution: string;
+    said_at: string;
+    episode: { id: string; kind: string; source_id: string; title: string; url: string };
+  }[];
+  supports: string[];
+  attacks: string[];
+  moves: { target: string; window: string; pct_move: number; benchmark: string; benchmark_pct: number; via: string | null }[];
+};
+
+const DEFAULT_LIMIT = 50;
+const MAX_LIMIT = 200;
+const ISO = `'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'`;
+
+type Row = Record<string, any>;
+
+function push<K, V>(m: Map<K, V[]>, k: K, v: V) {
+  const list = m.get(k);
+  if (list) list.push(v);
+  else m.set(k, [v]);
+}
+
+/** Shapes claim rows with their graph around them in one query per relation, counting only active edges. */
+async function shape(db: pg.Pool, rows: Row[]): Promise<ClaimView[]> {
+  if (!rows.length) return [];
+  const ids = rows.map((r) => String(r.id));
+  const [voices, about, evidence, links, moves] = await Promise.all([
+    db.query(
+      `select e.dst_id as claim_id, en.id, en.name from edges e join entities en on en.id = e.src_id
+       where e.rel = 'voices' and e.src_kind = 'entity' and e.dst_kind = 'claim' and e.dst_id = any($1) and e.retracted_at is null
+       order by e.id`, [ids]),
+    db.query(
+      `select e.src_id as claim_id, en.id, en.name, en.type from edges e join entities en on en.id = e.dst_id
+       where e.rel = 'about' and e.src_kind = 'claim' and e.dst_kind = 'entity' and e.src_id = any($1) and e.retracted_at is null
+       order by e.id`, [ids]),
+    db.query(
+      `select e.src_id as claim_id, e.meta, s.id as span_id, to_char(s.said_at at time zone 'UTC', ${ISO}) as said_at,
+              ep.id as episode_id, ep.kind, ep.source_id, ep.title, ep.url
+       from edges e join spans s on s.id::text = e.dst_id join episodes ep on ep.id = s.episode_id
+       where e.rel = 'evidenced_by' and e.src_kind = 'claim' and e.dst_kind = 'span' and e.src_id = any($1) and e.retracted_at is null
+       order by s.said_at, s.id`, [ids]),
+    db.query(
+      `select src_id as claim_id, rel, dst_id from edges
+       where rel in ('supports', 'attacks') and src_kind = 'claim' and dst_kind = 'claim' and src_id = any($1) and retracted_at is null
+       order by id`, [ids]),
+    db.query(
+      `select claim_id::text as claim_id, target, "window", pct_move, benchmark, benchmark_pct, via from claim_moves
+       where claim_id::text = any($1)
+       order by array_position(array['15m', '1h', '24h', '7d'], "window"), target`, [ids]),
+  ]);
+
+  const by = (res: pg.QueryResult) => {
+    const m = new Map<string, Row[]>();
+    for (const r of res.rows) push(m, r.claim_id, r);
+    return m;
+  };
+  const voiceBy = by(voices), aboutBy = by(about), evidenceBy = by(evidence), linkBy = by(links), moveBy = by(moves);
+
+  return rows.map((r) => {
+    const id = String(r.id);
+    const ev = (evidenceBy.get(id) ?? []).map((e) => ({
+      span_id: String(e.span_id),
+      quote: String(e.meta?.quote ?? ""),
+      attribution: String(e.meta?.attribution ?? ""),
+      said_at: e.said_at as string,
+      episode: { id: String(e.episode_id), kind: e.kind, source_id: e.source_id, title: e.title, url: e.url },
+      speaker_name: e.meta?.speaker_name as string | undefined,
+    }));
+    const speakers: ClaimView["speakers"] = [];
+    const seen = new Set<string>();
+    for (const v of voiceBy.get(id) ?? []) {
+      if (!seen.has(v.id)) { seen.add(v.id); speakers.push({ entity_id: v.id, name: v.name }); }
+    }
+    if (!speakers.length) {
+      for (const e of ev) {
+        const name = e.speaker_name?.trim();
+        if (name && !seen.has(name)) { seen.add(name); speakers.push({ entity_id: null, name }); }
+      }
+    }
+    const rel = (kind: string) => (linkBy.get(id) ?? []).filter((l) => l.rel === kind).map((l) => String(l.dst_id));
+    return {
+      id,
+      statement: r.statement,
+      stance: r.stance,
+      certainty: r.certainty,
+      condition: r.condition,
+      target: r.target,
+      prediction: r.prediction,
+      target_time: r.target_time,
+      first_said_at: r.first_said_at,
+      status: r.status,
+      merged_into: null,
+      speakers,
+      voices: speakers.length,
+      entities: (aboutBy.get(id) ?? []).map((a) => ({ id: a.id, name: a.name, type: a.type })),
+      evidence: ev.map(({ speaker_name: _s, ...rest }) => rest),
+      supports: rel("supports"),
+      attacks: rel("attacks"),
+      moves: (moveBy.get(id) ?? []).map((m) => ({
+        target: m.target, window: m.window, pct_move: m.pct_move, benchmark: m.benchmark, benchmark_pct: m.benchmark_pct, via: m.via,
+      })),
+    };
+  });
+}
+
+const CLAIM_COLS = `c.id, c.statement, c.stance, c.certainty, c."condition", c.target, c.prediction, c.target_time::text as target_time,
+  to_char(c.first_said_at at time zone 'UTC', ${ISO}) as first_said_at, c.status`;
+
+/** Live claims, newest first. The cursor is "<iso>|<id>" of the last claim on the previous page. */
+export async function listClaims(q: { cursor?: string | null; limit?: number; db?: pg.Pool } = {}) {
+  const db = q.db ?? pool;
+  const limit = Math.min(Math.max(Math.trunc(q.limit ?? DEFAULT_LIMIT) || DEFAULT_LIMIT, 1), MAX_LIMIT);
+  const params: unknown[] = [limit + 1];
+  let after = "";
+  if (q.cursor) {
+    const cut = q.cursor.lastIndexOf("|");
+    const at = q.cursor.slice(0, cut), id = q.cursor.slice(cut + 1);
+    if (cut > 0 && !Number.isNaN(Date.parse(at)) && /^\d+$/.test(id)) {
+      params.push(at, id);
+      after = "and (c.first_said_at, c.id) < ($2::timestamptz, $3::bigint)";
+    }
+  }
+  const { rows } = await db.query(
+    `select ${CLAIM_COLS} from claims c where c.status = 'live' ${after} order by c.first_said_at desc, c.id desc limit $1`, params);
+  const page = rows.slice(0, limit);
+  const last = page[page.length - 1];
+  return {
+    schema_version: SCHEMA_VERSION as 1,
+    claims: await shape(db, page),
+    next_cursor: rows.length > limit && last ? `${last.first_said_at}|${last.id}` : null,
+  };
+}
+
+/** One claim; a merged claim resolves through its same_as edge to the live one, which carries merged_into. */
+export async function getClaim(id: string, db: pg.Pool = pool) {
+  if (!/^\d+$/.test(id)) return null;
+  let currentId = id;
+  const hops = new Set([id]);
+  for (;;) {
+    const { rows } = await db.query(`select ${CLAIM_COLS} from claims c where c.id = $1`, [currentId]);
+    if (!rows.length) return null;
+    if (rows[0].status !== "merged") {
+      const [claim] = await shape(db, rows);
+      if (currentId !== id) claim.merged_into = currentId;
+      return { schema_version: SCHEMA_VERSION as 1, claim };
+    }
+    const next = await db.query(
+      `select dst_id from edges where rel = 'same_as' and src_kind = 'claim' and dst_kind = 'claim' and src_id = $1 and retracted_at is null
+       order by id desc limit 1`, [currentId]);
+    const to = next.rows[0]?.dst_id as string | undefined;
+    if (!to || hops.has(to)) {
+      const [claim] = await shape(db, rows);
+      return { schema_version: SCHEMA_VERSION as 1, claim };
+    }
+    hops.add(to);
+    currentId = to;
+  }
+}

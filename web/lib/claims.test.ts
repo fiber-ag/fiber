@@ -1,0 +1,62 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { makePool } from "../../src/db/pool.ts";
+import { migrate } from "../../src/db/migrate.ts";
+import { getClaim, listClaims } from "./claims.ts";
+
+test("listClaims shapes claims with evidence, speakers and links; getClaim follows merges", async () => {
+  const url = new URL(process.env.TEST_DATABASE_URL ?? "postgres://localhost:5432/fiber_test");
+  const admin = makePool(url.href);
+  const schema = "claims_web_test_" + process.pid;
+  await admin.query(`create schema ${schema}`);
+  url.searchParams.set("options", `-csearch_path=${schema}`);
+  const db = makePool(url.href);
+  try {
+    await migrate(db);
+    await db.query(`
+      insert into sources (id, kind, url, tier) values ('web-test', 'rss', 'https://example.com/feed', 1);
+      insert into entities (id, type, name) values
+        ('p:powell', 'person', 'Jerome Powell'), ('cg:solana', 'asset', 'Solana');
+      insert into episodes (id, source_id, kind, url, title) values (1, 'web-test', 'article', 'https://example.com/a1', 'A1');
+      insert into spans (id, episode_id, ord, text, char_start, char_end, said_at) values (1, 1, 0, 'x', 0, 1, '2025-01-02T10:00:00Z');
+      insert into claims (id, statement, stance, certainty, first_said_at, status) values
+        (1, 'live claim', 'bullish', 'likely', '2025-01-02T10:00:00Z', 'live'),
+        (2, 'merged claim', 'bullish', 'likely', '2025-01-02T10:05:00Z', 'merged'),
+        (3, 'other claim', 'neutral', 'possible', '2025-01-01T10:00:00Z', 'live');
+      insert into edges (src_kind, src_id, rel, dst_kind, dst_id, meta, retracted_at) values
+        ('claim', '1', 'about', 'entity', 'cg:solana', '{}', null),
+        ('claim', '1', 'about', 'entity', 'p:powell', '{}', now()),
+        ('claim', '1', 'evidenced_by', 'span', '1', '{"quote":"Solana is going up","attribution":"direct","speaker_name":"Jerome Powell"}', null),
+        ('entity', 'p:powell', 'voices', 'claim', '1', '{}', null),
+        ('claim', '1', 'supports', 'claim', '3', '{}', null),
+        ('claim', '3', 'attacks', 'claim', '1', '{}', null),
+        ('claim', '2', 'same_as', 'claim', '1', '{}', null);
+      insert into claim_moves (claim_id, target, "window", start_price, end_price, pct_move, benchmark, benchmark_pct, data_source)
+        values (1, 'cg:solana', '1h', 100, 101.2, 1.2, 'coin:bitcoin', 0.4, 'coins');
+    `);
+    const page = await listClaims({ db, limit: 1 });
+    assert.equal(page.schema_version, 1);
+    assert.equal(page.claims.length, 1);
+    assert.deepEqual(page.claims[0].speakers, [{ entity_id: "p:powell", name: "Jerome Powell" }]);
+    assert.equal(page.claims[0].voices, 1);
+    assert.deepEqual(page.claims[0].entities, [{ id: "cg:solana", name: "Solana", type: "asset" }]);
+    assert.equal(page.claims[0].evidence[0].episode.url, "https://example.com/a1");
+    assert.equal(page.claims[0].evidence[0].quote, "Solana is going up");
+    assert.deepEqual(page.claims[0].supports, ["3"]);
+    assert.equal(page.claims[0].moves[0].pct_move, 1.2);
+    assert.equal(page.claims[0].moves[0].window, "1h");
+    assert.notEqual(page.next_cursor, null, "claim 3 is still to come");
+    const next = await listClaims({ db, limit: 1, cursor: page.next_cursor });
+    assert.deepEqual(next.claims.map((c) => c.id), ["3"]);
+    assert.deepEqual(next.claims[0].attacks, ["1"]);
+    assert.equal(next.next_cursor, null, "the merged claim is not listed");
+    const merged = await getClaim("2", db);
+    assert.equal(merged!.claim.id, "1");
+    assert.equal(merged!.claim.merged_into, "1");
+    assert.equal(await getClaim("999999", db), null);
+  } finally {
+    await db.end();
+    await admin.query(`drop schema ${schema} cascade`);
+    await admin.end();
+  }
+});
