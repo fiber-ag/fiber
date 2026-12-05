@@ -198,7 +198,7 @@ function graph(t: Record<string, number | null>, failedCalls: number) {
     {
       id: "lessons", x: COL[3], y: ROW[3], title: "Working memory", icon: ICON.book, job: "Lessons from review and graph context for each agent",
       tone: "live", status: `${n(v("lessons_active"))} active`,
-      detail: `${n(v("lessons_retired"))} retired · ${n(v("lessons_promoted"))} promoted · ${n(v("context_calls"))} calls with context`, lastAt: t.last_lesson_at,
+      detail: `${n(v("context_calls"))} calls · ${n(v("lessons_retired"))} retired · ${n(v("lessons_promoted"))} promoted`, lastAt: t.last_lesson_at,
     },
   ];
   const live = (from: string, to: string, out: Side, inn: Side, label: string): Link => ({ from, to, out, in: inn, label, live: true });
