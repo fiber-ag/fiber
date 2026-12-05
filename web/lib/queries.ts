@@ -57,7 +57,7 @@ from extracted v
 join items i on i.id = v.item_id
 join sources src on src.id = i.source_id
 left join entities sp on sp.id = v.speaker_entity_id
-left join stream_speakers ss on ss.session_id = i.stream_session_id and ss.label = v.speaker_label
+left join stream_speakers ss on ss.session_id = i.stream_session_id and ss.label = v.speaker_label and ss.retracted_at is null
 left join labels l on l.signal_id = v.id`;
 
 /** `voice` is a named stream voice with no registry person, matched by name. */
@@ -371,7 +371,7 @@ async function streamMoment(sessionId: string, start: number): Promise<SignalDet
       `select speaker, t0, text from stream_segments where session_id = $1 and t0 between $2 and $3 order by t0, id`,
       [sessionId, start - MOMENT_BEFORE, start + MOMENT_AFTER],
     ),
-    pool.query<{ label: string; name: string }>(`select label, name from stream_speakers where session_id = $1`, [sessionId]),
+    pool.query<{ label: string; name: string }>(`select label, name from stream_speakers where session_id = $1 and retracted_at is null`, [sessionId]),
   ]);
   const videoId = session.rows[0]?.video_id;
   if (!videoId) return null;
