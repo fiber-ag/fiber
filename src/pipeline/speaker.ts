@@ -1,0 +1,138 @@
+import { loadPrompt, runAgent, type Agent, type Prompt } from '../agent.ts';
+import type { Db } from '../db/pool.ts';
+import type { RunClaude } from '../llm.ts';
+import { turnLines, type Segment } from '../poll.ts';
+import { loadAliases } from '../registry.ts';
+import { buildSchema, isEvidenced, namerDecision, personNames, sessionSpeakers, userMessage, type Named, type Speaker } from '../speakers.ts';
+import { buildMatcher } from '../triage.ts';
+
+export const SPEAKER_PROMPT = 'v1';
+const RECENT_S = 600;
+
+// ponytail: fixed confidences until phase 4 voiceprints give a similarity score.
+const REGISTRY_CONFIDENCE = 0.9;
+const CREATED_CONFIDENCE = 0.7;
+
+type SpeakerInput = { episodeId: string; sessionId: string; lastSeq: string; labels: string[]; transcript: string; known: Speaker[] };
+
+export async function speakerAgent(prompt?: Prompt): Promise<Agent<SpeakerInput, Named[], { named: number; dropped: string[] }>> {
+  return {
+    id: 'speaker',
+    prompt: prompt ?? await loadPrompt('speaker', SPEAKER_PROMPT),
+    schema: (input) => buildSchema(input.labels),
+    message: (input) => userMessage(input.transcript, input.known),
+    parse: (output) => {
+      const o = output as { speakers?: unknown } | null;
+      if (!Array.isArray(o?.speakers)) throw new Error('no speakers array');
+      return o.speakers as Named[];
+    },
+    store: async (tx, callId, input, proposed) => {
+      const dropped: string[] = [];
+      const kept = new Set<string>();
+      for (const p of proposed) {
+        if (!input.labels.includes(p.label)) dropped.push(`label ${p.label}: not a voice in the transcript`);
+        else if (kept.has(p.label)) dropped.push(`label ${p.label}: named twice`);
+        else if (!isEvidenced(p, input.transcript)) dropped.push(`label ${p.label}: evidence does not name ${p.name} in the transcript`);
+        else {
+          kept.add(p.label);
+          // entity_id is cleared on a rename; assignSpeakers links it again in code.
+          await tx.query(
+            `insert into stream_speakers (session_id, label, name, role, entity_id, evidence, call_id) values ($1, $2, $3, $4, null, $5, $6)
+             on conflict (session_id, label) do update set name = excluded.name, role = excluded.role,
+               entity_id = case when stream_speakers.name = excluded.name then stream_speakers.entity_id end,
+               evidence = excluded.evidence, call_id = excluded.call_id, updated_at = now()`,
+            [input.sessionId, p.label, p.name.trim(), p.role?.trim() || null, p.evidence, callId]);
+        }
+      }
+      await tx.query('update llm_calls set dropped = $1 where id = $2', [dropped, callId]);
+      return { named: kept.size, dropped };
+    },
+  };
+}
+
+export type SpeakerSummary = { calls: number; errors: number; named: number; dropped: number; cost_usd: number };
+
+// Names the voices of each stream session from its last ten minutes, once per batch of new segments, and only when
+// the new text names someone the session has not named yet. The cursor advances even after a failed call: the next
+// call re-reads the last ten minutes, so nothing is lost and a failing session is not retried every pass.
+export async function nameStreamSpeakers(db: Db, { run, prompt }: { run?: RunClaude; prompt?: Prompt } = {}): Promise<SpeakerSummary> {
+  const sum: SpeakerSummary = { calls: 0, errors: 0, named: 0, dropped: 0, cost_usd: 0 };
+  const sessions = (await db.query(
+    `select e.id::text as episode_id, s.id as session_id, s.named_seq, x.last_seq
+     from episodes e join stream_sessions s on s.id::text = e.stream_session_id
+     cross join lateral (select max(seq) as last_seq from stream_segments g where g.session_id = s.id) x
+     where e.kind = 'stream' and x.last_seq > s.named_seq order by e.id`)).rows;
+  if (sessions.length === 0) return sum;
+  const match = buildMatcher(await loadAliases(db));
+  const persons = new Set<string>((await db.query(`select id from entities where type = 'person'`)).rows.map((r) => r.id));
+  const agent = await speakerAgent(prompt);
+
+  for (const s of sessions) {
+    const advance = () => db.query('update stream_sessions set named_seq = greatest(named_seq, $2) where id = $1', [s.session_id, s.last_seq]);
+    const segments: Segment[] = (await db.query(
+      `select id, t0, t1, text, speaker from stream_segments
+       where session_id = $1 and seq <= $2
+         and t1 >= (select max(t1) from stream_segments where session_id = $1 and seq <= $2) - $3
+       order by t0, seq`, [s.session_id, s.last_seq, RECENT_S])).rows;
+    const labels = [...new Set(segments.map((g) => g.speaker).filter((l): l is string => l !== null))].sort();
+    const known = await sessionSpeakers(db, s.session_id);
+    const fresh: string = (await db.query(
+      `select coalesce(string_agg(text, ' ' order by t0, seq), '') as text from stream_segments where session_id = $1 and seq > $2 and seq <= $3`,
+      [s.session_id, s.named_seq, s.last_seq])).rows[0].text;
+    const decision = labels.length ? namerDecision(personNames(fresh, match, persons), known.map((k) => k.name)) : { call: false, reason: 'skip (no voices)' };
+    if (!decision.call) {
+      await advance();
+      continue;
+    }
+    const input: SpeakerInput = { episodeId: s.episode_id, sessionId: s.session_id, lastSeq: s.last_seq, labels, transcript: turnLines({ t0: 0, t1: 0, segments }), known };
+    const r = await runAgent(db, agent, { kind: 'episode', id: s.episode_id }, input, run);
+    await advance();
+    sum.calls++;
+    sum.cost_usd += r.meta.cost_usd ?? 0;
+    if (r.error) sum.errors++;
+    sum.named += r.result?.named ?? 0;
+    sum.dropped += r.result?.dropped.length ?? 0;
+    console.log(`speaker episode ${s.episode_id} ${decision.reason} -> ${r.error ? `ERROR ${r.error}` : `${r.result!.named} named`}`);
+  }
+  return sum;
+}
+
+const slug = (name: string) => name.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+// A speaker's name to a person entity: the registry person with that exact full name, else the person entity made
+// for that name before (from any session), else a new one. A new entity gets no alias, so triage never matches it in
+// text. A first name alone is not enough to name a person.
+export async function speakerEntity(db: Db, name: string, session: string, evidence: string): Promise<{ id: string; confidence: number } | null> {
+  const clean = name.trim().replace(/\s+/g, ' ');
+  if (clean.split(' ').length < 2 || !slug(clean)) return null;
+  const id = `p:${slug(clean)}`;
+  const found = (await db.query(
+    `select id, meta->>'origin' as origin from entities where type = 'person' and (lower(name) = lower($1) or id = $2)
+     order by (meta->>'origin' = 'speaker') nulls first, id limit 1`, [clean, id])).rows[0];
+  if (found) return { id: found.id, confidence: found.origin === 'speaker' ? CREATED_CONFIDENCE : REGISTRY_CONFIDENCE };
+  await db.query(
+    `insert into entities (id, type, name, meta) values ($1, 'person', $2, $3) on conflict (id) do nothing`,
+    [id, clean, { origin: 'speaker', session, evidence }]);
+  return { id, confidence: CREATED_CONFIDENCE };
+}
+
+// Code only: links named voices to people, then gives each conversation turn by a linked voice its person, with
+// the confidence of the link and the transcript words that named the voice.
+export async function assignSpeakers(db: Db): Promise<{ linked: number; assigned: number }> {
+  const unlinked = (await db.query(
+    `select session_id, label, name, evidence from stream_speakers where entity_id is null and name like '% %'`)).rows;
+  let linked = 0;
+  for (const u of unlinked) {
+    const e = await speakerEntity(db, u.name, u.session_id, u.evidence);
+    if (!e) continue;
+    await db.query('update stream_speakers set entity_id = $3 where session_id = $1 and label = $2', [u.session_id, u.label, e.id]);
+    linked++;
+  }
+  const r = await db.query(
+    `update spans sp set person_id = ss.entity_id, person_evidence = ss.evidence, person_call_id = ss.call_id,
+       person_confidence = case when ent.meta->>'origin' = 'speaker' then ${CREATED_CONFIDENCE} else ${REGISTRY_CONFIDENCE} end
+     from episodes e, stream_speakers ss, entities ent
+     where sp.episode_id = e.id and e.kind = 'stream' and ss.session_id::text = e.stream_session_id and ss.label = sp.voice_label
+       and ent.id = ss.entity_id and sp.person_id is null and sp.noise = 'conversation'`);
+  return { linked, assigned: r.rowCount ?? 0 };
+}
