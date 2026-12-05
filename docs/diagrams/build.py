@@ -17,19 +17,20 @@ TREAT = {
     "backend": ("#ffffff", INK, ""),
     "store": ("rgba(45,49,66,0.05)", MUTED, ""),
     "external": ("rgba(45,49,66,0.03)", "rgba(45,49,66,0.30)", ""),
+    "planned": ("#ffffff", MUTED, ' stroke-dasharray="4,3"'),
 }
-TAG_STROKE = {"focal": ACCENT, "backend": INK, "store": MUTED, "external": INK}
+TAG_STROKE = {"focal": ACCENT, "backend": INK, "store": MUTED, "external": INK, "planned": MUTED}
 MARK = {MUTED: "arrow", ACCENT: "arrow-accent", LINK: "arrow-link"}
 
 
 def node(x, y, w, h, kind, tag, name, sub):
-    fill, stroke, _ = TREAT[kind]
+    fill, stroke, dash = TREAT[kind]
     cx = x + w / 2
     tw = max(28, len(tag) * 5 + 10)
     ts = TAG_STROKE[kind]
     return f"""
   <rect x="{x}" y="{y}" width="{w}" height="{h}" rx="6" fill="{PAPER}"/>
-  <rect x="{x}" y="{y}" width="{w}" height="{h}" rx="6" fill="{fill}" stroke="{stroke}" stroke-width="1"/>
+  <rect x="{x}" y="{y}" width="{w}" height="{h}" rx="6" fill="{fill}" stroke="{stroke}" stroke-width="1"{dash}/>
   <rect x="{x + 8}" y="{y + 6}" width="{tw}" height="12" rx="2" fill="none" stroke="{ts}" stroke-opacity="0.4" stroke-width="0.8"/>
   <text x="{x + 8 + tw / 2}" y="{y + 15}" fill="{ts}" fill-opacity="0.8" font-size="7" font-family="{MONO}" text-anchor="middle" letter-spacing="0.08em">{tag}</text>
   <text x="{cx}" y="{y + h / 2 + 6}" fill="{INK}" font-size="12" font-weight="600" font-family="{SANS}" text-anchor="middle">{name}</text>
@@ -98,8 +99,8 @@ def legend(y, width, items):
         elif kind == "oval":
             out += f'\n  <rect x="{x}" y="{y + 3}" width="24" height="12" rx="6" fill="#ffffff" stroke="{INK}" stroke-width="1"/>'
         else:
-            fill, stroke, _ = TREAT[kind]
-            out += f'\n  <rect x="{x}" y="{y + 3}" width="24" height="12" rx="3" fill="{fill}" stroke="{stroke}" stroke-width="1"/>'
+            fill, stroke, dash = TREAT[kind]
+            out += f'\n  <rect x="{x}" y="{y + 3}" width="24" height="12" rx="3" fill="{fill}" stroke="{stroke}" stroke-width="1"{dash}/>'
         out += f'\n  <text x="{x + 32}" y="{y + 12}" fill="{INK}" font-size="9" font-family="{MONO}">{text}</text>'
         x += 40 + round(len(text) * 9 * 0.62) + 24
     return out
@@ -231,7 +232,45 @@ def live_path():
                 960, 464, b)
 
 
+def callout(x, y, lines):
+    return "".join(
+        f'\n  <text x="{x}" y="{y + 16 * i}" fill="{MUTED}" font-size="13" font-style="italic" font-family="{SERIF}">{t}</text>'
+        for i, t in enumerate(lines))
+
+
+def agent_pipeline():
+    b = ""
+    b += arrow("M152,220 H200")
+    b += arrow("M336,206 H344 Q352,206 352,198 V132 Q352,124 360,124 H416")
+    b += arrow("M336,220 H416", dashed=True) + label(388, 200, "ROUTED")
+    b += arrow("M336,234 H344 Q352,234 352,242 V308 Q352,316 360,316 H416", dashed=True)
+    b += arrow("M584,124 H632 Q640,124 640,132 V198 Q640,206 648,206 H656")
+    b += arrow("M584,220 H656", dashed=True) + label(604, 200, "DRAFTS")
+    b += arrow("M584,316 H632 Q640,316 640,308 V242 Q640,234 648,234 H656", dashed=True)
+    b += arrow("M800,220 H856", ACCENT) + label(828, 200, "FILED")
+    b += arrow("M900,248 V452 Q900,460 892,460 H800") + label(908, 334, "DUE", anchor="start")
+    b += arrow("M800,444 H868 Q876,444 876,436 V248") + label(844, 334, "VERDICTS")
+    b += arrow("M568,460 H656", LINK) + label(612, 440, "PRICES")
+    b += node(32, 192, 120, 56, "external", "EXT", "Sources", "feeds · streams")
+    b += node(200, 192, 136, 56, "backend", "LOOP", "Poll, triage", "items · entities")
+    b += node(416, 96, 168, 56, "backend", "AGENT", "Crypto desk", "desk:crypto")
+    b += node(416, 192, 168, 56, "planned", "AGENT", "Macro desk", "desk:macro")
+    b += node(416, 288, 168, 56, "planned", "AGENT", "Tech desk", "desk:tech")
+    b += node(656, 192, 144, 56, "focal", "CODE", "checkDraft", "grounded · known")
+    b += node(856, 192, 152, 56, "focal", "DB", "claims", "+ claim_resolutions")
+    b += node(656, 432, 144, 56, "planned", "AGENT", "Resolver", "price in code")
+    b += node(400, 432, 168, 56, "external", "API", "CoinGecko", "market_chart")
+    b += callout(32, 104, ["A desk is a row in DESKS:", "its beat, the entities it owns,", "the targets it may name."])
+    b += callout(672, 140, ["A draft that fails is dropped,", "never repaired."])
+    b += legend(528, 1040, [("focal", "boundary, store"), ("backend", "built"), ("planned", "planned"),
+                            ("external", "external"), ("line:" + LINK, "API response")])
+    return page("agent-pipeline", "Data flow", "Desks of agents file claims; a resolver checks them",
+                "Fiber agent pipeline",
+                "Triaged items route to every desk agent that owns one of their entities; each desk's drafts pass a code check into the claims table, and a resolver agent later writes verdicts for claims whose target time has passed.",
+                1040, 580, b)
+
+
 out = Path(__file__).parent
-for name, fn in [("system-overview", overview), ("claim-outcomes", claim_outcomes), ("live-path", live_path)]:
+for name, fn in [("system-overview", overview), ("claim-outcomes", claim_outcomes), ("live-path", live_path), ("agent-pipeline", agent_pipeline)]:
     (out / f"{name}.html").write_text(fn())
     print(f"wrote {name}.html")

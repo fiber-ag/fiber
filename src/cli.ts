@@ -12,6 +12,7 @@ import { backfillTreasury } from './treasury.ts';
 import { backfillSpeakerLabels, nameSpeakers, sessionSpeakers } from './speakers.ts';
 import { classifyOnce } from './classify.ts';
 import { fetchImages } from './images.ts';
+import { desksOnce } from './desks.ts';
 
 const C: Record<string, string> = {
   reset: '\x1b[0m', dim: '\x1b[2m', bold: '\x1b[1m', asset: '\x1b[33m', person: '\x1b[35m', org: '\x1b[36m',
@@ -338,6 +339,17 @@ try {
       else await extractForever(db, { limit, version });
       break;
     }
+    case 'desk': {
+      const limit = flag(args, '--limit') ? Number(flag(args, '--limit')) : null;
+      const opts = { only: flag(args, '--desk') ?? null, limit, version: flag(args, '--prompt') };
+      for (;;) {
+        for (const [id, s] of Object.entries(await desksOnce(db, opts)))
+          console.log(`${C.bold}desk:${id}${C.reset}: ${s.calls} calls, ${s.errors} errors, ${s.filed} claims filed, ${s.dropped} dropped, cost_usd ${s.cost_usd.toFixed(4)}`);
+        if (args.includes('--once')) break;
+        await new Promise((r) => setTimeout(r, 30_000));
+      }
+      break;
+    }
     case 'classify': {
       const limit = flag(args, '--limit') ? Number(flag(args, '--limit')) : null;
       const version = flag(args, '--prompt');
@@ -398,7 +410,7 @@ try {
       break;
     }
     default:
-      console.log('usage: fiber <migrate | seed | images [--limit N] | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | stream <start URL | stop ID | status> | treasury backfill [ID...] | eval <set | v2 | report> [--n N]>');
+      console.log('usage: fiber <migrate | seed | images [--limit N] | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | desk [--once] [--desk ID] [--limit N] [--prompt vN] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | stream <start URL | stop ID | status> | treasury backfill [ID...] | eval <set | v2 | report> [--n N]>');
       process.exitCode = cmd ? 1 : 0;
   }
 } finally {
