@@ -19,6 +19,8 @@ import { addAlias, retractAlias, retractSpeaker } from './identity.ts';
 import { assignSpeakers } from './pipeline/speaker.ts';
 import { matchVoices, storeVoiceprints } from './pipeline/voiceprints.ts';
 import { reviewOnce } from './pipeline/review.ts';
+import { cleanOnce, decideProposal } from './pipeline/clean.ts';
+import { markNoise, markReextract, mergeClaims, reassignSpan, renameEntity, retractEdge, undoRevision, type NoiseLabel } from './edits.ts';
 import { seedArgumentsSet, STAGE_EVALS } from './pipeline/evals.ts';
 import { addLesson, listLessons, mineLessons, parseScope, scopeLabel, setLessonStatus, type Lesson } from './pipeline/memory.ts';
 
@@ -354,9 +356,56 @@ function positional(args: string[]): string[] {
 
 function human(args: string[]) {
   const reason = flag(args, '--reason');
-  if (!reason) throw new Error('--reason is required: every identity edit is a revision that says why');
+  if (!reason) throw new Error('--reason is required: every edit is a revision that says why');
   const who = spawnSync('git', ['config', 'user.name'], { encoding: 'utf8' }).stdout?.trim();
   return { actor: who ? `human:${who}` : 'human', reason };
+}
+
+const CLEAN_USAGE = 'usage: fiber clean [--limit N] [--prompt vN] | clean pending | clean <approve | reject> ID --reason TEXT';
+const EDIT_USAGE = 'usage: fiber edit <merge CLAIM CLAIM | retract-edge EDGE | rename ENTITY NAME | span-speaker SPAN PERSON|none | noise SPAN LABEL | reextract CLAIM> --reason TEXT';
+
+const reextractLine = (r: { subjects: number; calls: number; errors: number; retracted: number; filed: number }) =>
+  `reextract: ${r.subjects} subjects, ${r.calls} calls (${r.errors} errors), ${r.retracted} flagged claims retracted, ${r.filed} filed`;
+
+async function clean(db: Db, args: string[]) {
+  const [sub, id] = positional(args);
+  if (sub === undefined) {
+    const s = await cleanOnce(db, { limit: flag(args, '--limit') ? Number(flag(args, '--limit')) : undefined, version: flag(args, '--prompt') });
+    console.log(`${C.bold}clean${C.reset}: ${s.cases} cases, ${s.calls} calls, ${s.proposed} proposed, ${s.applied} applied, ${s.pending} pending, ${s.dropped} dropped, ${s.errors} errors, cost_usd ${s.cost_usd.toFixed(4)}`);
+    console.log(`  ${reextractLine(s.reextract)}`);
+  } else if (sub === 'pending') {
+    const rows = (await db.query(`select id, edit, args, reason, created_at from proposals where status = 'pending' order by id`)).rows;
+    for (const r of rows) console.log(`${String(r.id).padStart(5)} ${r.edit.padEnd(22)} ${JSON.stringify(Object.fromEntries(Object.entries(r.args).filter(([, v]) => v !== null)))}  ${C.dim}${r.reason}${C.reset}`);
+    console.log(`${rows.length} pending`);
+  } else if ((sub === 'approve' || sub === 'reject') && id) {
+    const r = await decideProposal(db, id, sub, human(args));
+    console.log(`proposal ${id}: ${r.status}${r.reasons.length ? ` (${r.reasons.join('; ')})` : ''}`);
+  } else throw new Error(CLEAN_USAGE);
+}
+
+async function edit(db: Db, args: string[]) {
+  const [sub, x, y] = positional(args);
+  const a = human(args);
+  const r = sub === 'merge' && x && y ? await mergeClaims(db, x, y, a)
+    : sub === 'retract-edge' && x ? await retractEdge(db, x, a)
+    : sub === 'rename' && x && y ? await renameEntity(db, x, y, a)
+    : sub === 'span-speaker' && x && y ? await reassignSpan(db, x, y === 'none' ? null : y, a)
+    : sub === 'noise' && x && y ? await markNoise(db, x, y as NoiseLabel, a)
+    : sub === 'reextract' && x ? await markReextract(db, x, a)
+    : null;
+  if (!r) throw new Error(EDIT_USAGE);
+  console.log(`${sub}: revision ${r.revisionId}`);
+}
+
+async function revisions(db: Db, args: string[]) {
+  const rows = (await db.query(
+    `select id, created_at, actor, edit, target_table, target_id, reason, undone_at from revisions
+     where $1::text is null or actor = $1 or actor like $1 || ':%' order by id desc limit $2`,
+    [flag(args, '--actor') ?? null, Number(flag(args, '--limit') ?? 30)])).rows;
+  for (const r of rows) {
+    const line = `${String(r.id).padStart(5)} ${r.created_at.toISOString().slice(0, 16)} ${r.actor.padEnd(18)} ${r.edit.padEnd(16)} ${r.target_table}:${r.target_id}  ${r.reason}`;
+    console.log(r.undone_at ? `${C.dim}${line}  (undone)${C.reset}` : line);
+  }
 }
 
 const ALIAS_USAGE = 'usage: fiber alias <add FROM TO --reason TEXT [--name NAME] | retract FROM --reason TEXT | list>';
@@ -424,6 +473,7 @@ try {
               + `voices ${st.voices.matched} matched by voiceprint, ${st.voices.weak} weak, ${st.voices.stored} voiceprints stored, `
               + `speaker ${st.speaker.named} named in ${st.speaker.calls} calls (${st.speaker.errors} errors), ${st.assigned} turns attributed, ${st.windows} windows`);
           }
+          if (s.reextract) console.log(`  ${reextractLine(s.reextract)}`);
           const r = await resolveOnce(db, { limit });
           console.log(`${C.bold}resolve${C.reset}: ${r.pairs} pairs, ${r.merged} merged, ${r.re_reports} re-reports, ${r.refers} refers (${r.events} new events), ${r.dropped} dropped, ${r.errors} errors, cost_usd ${r.cost_usd.toFixed(4)}`);
         } catch (err) {
@@ -520,6 +570,21 @@ try {
       console.log(`speaker ${label} of ${session}: spans ${r.spans}, voices ${r.voices}, claims marked ${r.claims}`);
       break;
     }
+    case 'clean':
+      await clean(db, args);
+      break;
+    case 'edit':
+      await edit(db, args);
+      break;
+    case 'revisions':
+      await revisions(db, args);
+      break;
+    case 'undo': {
+      const [id] = positional(args);
+      if (!id) throw new Error('usage: fiber undo REVISION --reason TEXT');
+      console.log(`undid revision ${id} (revision ${(await undoRevision(db, id, human(args))).revisionId})`);
+      break;
+    }
     case 'identity': {
       // The code-only identity stages, with no model call: voiceprint matching, speaker links, voiceprints.
       const v = await matchVoices(db);
@@ -557,7 +622,7 @@ try {
       break;
     }
     default:
-      console.log('usage: fiber <migrate | seed | images [--limit N] | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | pipeline [--once] [--streams] [--limit N] [--prompt vN] [--context | --no-context] | unmerge CALL_ID | lessons <list [--agent A] [--status S] | add --agent A --scope SCOPE --body TEXT | retire ID --reason TEXT | promote ID --to TEXT | mine> | review [--limit N] [--prompt vN] | review-set arguments [--n N] | review-eval <arguments | review> --prompt vN [--judge vN] [--context] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | alias <add FROM TO --reason TEXT [--name NAME] | retract FROM --reason TEXT | list> | speaker retract SESSION LABEL --reason TEXT [--to PERSON] | identity | stream <start URL | stop ID | status> | treasury backfill [ID...] | eval <set | v2 | report> [--n N]>');
+      console.log('usage: fiber <migrate | seed | images [--limit N] | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | pipeline [--once] [--streams] [--limit N] [--prompt vN] [--context | --no-context] | unmerge CALL_ID | lessons <list [--agent A] [--status S] | add --agent A --scope SCOPE --body TEXT | retire ID --reason TEXT | promote ID --to TEXT | mine> | review [--limit N] [--prompt vN] | review-set arguments [--n N] | review-eval <arguments | review> --prompt vN [--judge vN] [--context] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | alias <add FROM TO --reason TEXT [--name NAME] | retract FROM --reason TEXT | list> | speaker retract SESSION LABEL --reason TEXT [--to PERSON] | clean [--limit N] [--prompt vN] | clean pending | clean <approve | reject> ID --reason TEXT | edit <merge CLAIM CLAIM | retract-edge EDGE | rename ENTITY NAME | span-speaker SPAN PERSON|none | noise SPAN LABEL | reextract CLAIM> --reason TEXT | revisions [--limit N] [--actor A] | undo REVISION --reason TEXT | identity | stream <start URL | stop ID | status> | treasury backfill [ID...] | eval <set | v2 | report> [--n N]>');
       process.exitCode = cmd ? 1 : 0;
   }
 } finally {
