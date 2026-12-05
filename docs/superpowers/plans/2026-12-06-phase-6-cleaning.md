@@ -360,3 +360,45 @@
 - **Merging two entity rows into one row.** `alias_of` already joins them for every reader.
 - **Agent cases built from `reextract` claims, or from unverified speaker spellings** (the 5 open names from phase 4). The graph has no evidence that the agent could check a spelling against, so a person gives it.
 - **Promoting the `clean` prompt from an eval.** There is no labeled set for edits yet. Precision is checked by hand in Task 7. Build the set from Task 7's applied and undone edits.
+
+## Run 2026-12-06
+
+These runs were against the dev database `fiber`, with no other pipeline loop running. `node src/cli.ts migrate` applied `024_cleaning.sql`.
+
+**Undo was checked on the dev graph first.** I made five human edits with the CLI: `retract-edge` on edge 555, `noise` on span 387 (`promo`), `merge` of claims 250 and 252, `reextract` on one claim, and `rename` of `p:dani-burger`. The graph digest changed. Undoing revisions 10 through 6, newest first, brought the digest back to its starting value, `0da71e7f30a63ba6b11bd99223d02ba9`.
+
+**Agent runs.** I ran `node src/cli.ts clean --limit 10` twice, and ran `fiber review` after each run to score the re-filed claims.
+
+| | Run 1 | Run 2 |
+|---|---|---|
+| Cases (all `claim`; 0 `entities` cases, since phase 4 aliased the misspellings) | 10 | 10 |
+| Edits proposed | 9 | 7 |
+| Applied | 9 (`reextract_claim` ×9) | 7 (`reextract_claim` ×5, `retract_edge` ×2) |
+| Pending for a person | 0 | 0 |
+| Dropped by code checks | 0 | 0 |
+| Cases with no edit | 1 | 3 |
+| Subjects re-extracted | 7 (9 flagged claims retracted, 9 filed) | 4 (5 retracted, 8 filed) |
+| Review of the re-filed claims | 5 of 9 pass (all 9 flagged claims had failed) | 6 of 8 pass (pass 0.75) |
+| Cost (clean, re-extraction and review) | $0.22 + $0.09 | $0.17 + $0.06 |
+
+The agent proposed nothing that a code check dropped. Its answers stayed inside the prompt's rules: every text failure (`grounded`, `faithful`, `target`, `prediction`) got `reextract_claim`, and only `entities` failures got `retract_edge`. Agent edits undone: 0, because no applied edit was found wrong. Revisions undone in all: 5, all from the undo check.
+
+**Checked by hand:**
+
+- **Claims 202, 198, 194 and 203 (re-extracted).** Each new claim drops exactly what the review flagged:
+  - 271 no longer says "dormant for 17 years";
+  - 269 says "$53,100, after hitting its lowest level since August 2024";
+  - 266 no longer gives the September date;
+  - 272 no longer says the weaknesses affect Bitcoin and Ethereum.
+- **Proposal 16 (`retract_edge` 561).** It removed `o:bitgo-holdings` from claim 183. The cited span never names BitGo: Gould "declined to discuss the specific case". This is correct.
+- **Proposal 10 (`retract_edge` 921).** It removed `cg:tether` from claim 273. USDT is only how Next Technology was paid. `o:next-technology-holding` and `cg:bitcoin` remain. This is correct.
+
+**Found in the run, and fixed.** A re-filed claim that fails review again would be flagged again, so one source could loop through the arguments agent without limit. The fix is `ClaimCase.reread`: `checkEdit` now drops `reextract_claim` when the claim's source was already re-read once, and the message tells the agent so. In run 2, the 4 re-read claims that failed again got `retract_edge` or no edit.
+
+Tests: `pnpm test` passed 187 of 187.
+
+### Follow-ups
+
+- **The judge still fails 4 re-filed claims, on `entities` and `prediction`.** They can't be re-read again. The 2 that failed on `entities` are left for `retract_edge` in a later run. The ones that failed on `prediction` need a person, or a promoted arguments prompt.
+- **No `entities` case has met real data yet.** The first new speaker-made misspelling will test `add_alias` and its approval path.
+- **No labeled set exists for edits.** Seed one from the 16 applied proposals above.
