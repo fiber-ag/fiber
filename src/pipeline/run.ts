@@ -1,4 +1,4 @@
-import { loadPrompt, runAgent, type Agent } from '../agent.ts';
+import { loadPrompt, runAgent, type Agent, type Prompt } from '../agent.ts';
 import type { Db } from '../db/pool.ts';
 import { addEdge } from '../graph.ts';
 import type { RunClaude } from '../llm.ts';
@@ -8,15 +8,21 @@ import { insertClaim, mergeArguments } from './merge.ts';
 
 type Filed = { filed: number; links: number; dropped: string[] };
 
-export async function argumentsAgent(version: string = ARGUMENTS_PROMPT): Promise<Agent<EpisodeInput, ArgumentsDraft, Filed>> {
+export async function argumentsAgent(version: string = ARGUMENTS_PROMPT, prompt?: Prompt): Promise<Agent<EpisodeInput, ArgumentsDraft, Filed>> {
   return {
     id: 'arguments',
-    prompt: await loadPrompt('arguments', version),
+    prompt: prompt ?? await loadPrompt('arguments', version),
     schema: argumentsSchema,
     message: argumentsMessage,
     parse: parseArguments,
     store: async (tx, callId, input, draft) => {
       const { claims, links, dropped } = mergeArguments(draft, input);
+      // A new prompt version re-reads the episode; its claims replace the earlier calls' (edges stay as history).
+      await tx.query(
+        `update claims set status = 'retracted'
+         where status = 'live' and call_id in (
+           select id from llm_calls where step = 'arguments' and subject_kind = 'episode' and subject_id = $1 and error is null and id <> $2)`,
+        [input.episode.id, callId]);
       const ids = new Map<string, string>();
       for (const c of claims) ids.set(c.key, await insertClaim(tx, c, callId));
       for (const l of links) {
@@ -55,11 +61,11 @@ async function pendingEpisodes(db: Db, version: string, limit: number | null): P
 export type PipelineSummary = { episodes: number; calls: number; errors: number; filed: number; dropped: number; cost_usd: number };
 
 export async function pipelineOnce(
-  db: Db, { limit = null, run, version = ARGUMENTS_PROMPT }: { limit?: number | null; run?: RunClaude; version?: string } = {},
+  db: Db, { limit = null, run, version = ARGUMENTS_PROMPT, prompt }: { limit?: number | null; run?: RunClaude; version?: string; prompt?: Prompt } = {},
 ): Promise<PipelineSummary> {
   const built = await buildArticleEpisodes(db, { limit });
   const sum: PipelineSummary = { episodes: built.episodes, calls: 0, errors: 0, filed: 0, dropped: 0, cost_usd: 0 };
-  const agent = await argumentsAgent(version);
+  const agent = await argumentsAgent(version, prompt);
   for (const input of await pendingEpisodes(db, version, limit)) {
     const r = await runAgent(db, agent, { kind: 'episode', id: input.episode.id }, input, run);
     sum.calls++;

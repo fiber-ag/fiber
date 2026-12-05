@@ -46,6 +46,17 @@ test('pipelineOnce builds episodes, files claims with edges, and is idempotent',
     assert.deepEqual(edges.map((e) => e.rel), ['about', 'about', 'evidenced_by', 'evidenced_by', 'supports', 'voices']);
     assert.equal(edges.find((e) => e.rel === 'voices').src_kind, 'entity');
     assert.deepEqual((await db.query(`select step, subject_kind, prompt_version from llm_calls`)).rows, [{ step: 'arguments', subject_kind: 'episode', prompt_version: 'v1' }]);
+
+    console.log = () => {};
+    assert.equal((await pipelineOnce(db, { run, version: 'v2', prompt: { version: 'v2', body: 'test' } })).filed, 2);
+    console.log = log;
+    const byVersion = (await db.query(
+      `select l.prompt_version, c.status, count(*)::int as n from claims c join llm_calls l on l.id = c.call_id group by 1, 2 order by 1, 2`)).rows;
+    assert.deepEqual(byVersion, [
+      { prompt_version: 'v1', status: 'retracted', n: 2 },
+      { prompt_version: 'v2', status: 'live', n: 2 },
+    ], 'a new prompt version retracts the earlier version\'s claims');
+    assert.equal((await db.query(`select 1 from edges where rel = 'supports'`)).rowCount, 2, 'edges are kept');
   } finally {
     console.log = log;
     await db.end();
