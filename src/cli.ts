@@ -16,7 +16,7 @@ import { resolveOnce, undoMerge } from './pipeline/resolve.ts';
 import { pipelineOnce } from './pipeline/run.ts';
 import { reviewOnce } from './pipeline/review.ts';
 import { seedArgumentsSet, STAGE_EVALS } from './pipeline/evals.ts';
-import { addLesson, listLessons, parseScope, scopeLabel, setLessonStatus, type Lesson } from './pipeline/memory.ts';
+import { addLesson, listLessons, mineLessons, parseScope, scopeLabel, setLessonStatus, type Lesson } from './pipeline/memory.ts';
 
 const C: Record<string, string> = {
   reset: '\x1b[0m', dim: '\x1b[2m', bold: '\x1b[1m', asset: '\x1b[33m', person: '\x1b[35m', org: '\x1b[36m',
@@ -304,7 +304,7 @@ function flag(args: string[], name: string): string | undefined {
   return i >= 0 ? args[i + 1] : undefined;
 }
 
-const LESSONS_USAGE = 'usage: fiber lessons <list [--agent A] [--status active|retired|promoted] | add --agent A --scope global|source:ID|entity:ID|episode:ID --body TEXT | retire ID --reason TEXT | promote ID --to TEXT>';
+const LESSONS_USAGE = 'usage: fiber lessons <list [--agent A] [--status active|retired|promoted] | add --agent A --scope global|source:ID|entity:ID|episode:ID --body TEXT | retire ID --reason TEXT | promote ID --to TEXT | mine>';
 
 async function lessons(db: Db, [sub, ...rest]: string[]): Promise<void> {
   switch (sub) {
@@ -320,6 +320,11 @@ async function lessons(db: Db, [sub, ...rest]: string[]): Promise<void> {
       const [agent, scope, body] = [flag(rest, '--agent'), flag(rest, '--scope'), flag(rest, '--body')];
       if (!agent || !scope || !body) throw new Error(LESSONS_USAGE);
       console.log(`lesson ${await addLesson(db, { agent, scope: parseScope(scope), body })} added`);
+      return;
+    }
+    case 'mine': {
+      const r = await mineLessons(db);
+      console.log(`${r.created} lessons created, ${r.skipped} skipped (eval set)`);
       return;
     }
     case 'retire':
@@ -411,7 +416,7 @@ try {
     }
     case 'review': {
       const s = await reviewOnce(db, { limit: flag(args, '--limit') ? Number(flag(args, '--limit')) : undefined, version: flag(args, '--prompt') });
-      console.log(`${C.bold}review${C.reset}: ${s.reviewed} claims reviewed, ${s.calls} calls, ${s.errors} errors, cost_usd ${s.cost_usd.toFixed(4)}`);
+      console.log(`${C.bold}review${C.reset}: ${s.reviewed} claims reviewed, ${s.calls} calls, ${s.errors} errors, ${s.lessons} lessons created, cost_usd ${s.cost_usd.toFixed(4)}`);
       console.log(`  scores: ${JSON.stringify(s.scores)}`);
       break;
     }
@@ -500,7 +505,7 @@ try {
       break;
     }
     default:
-      console.log('usage: fiber <migrate | seed | images [--limit N] | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | pipeline [--once] [--streams] [--limit N] [--prompt vN] | unmerge CALL_ID | lessons <list [--agent A] [--status S] | add --agent A --scope SCOPE --body TEXT | retire ID --reason TEXT | promote ID --to TEXT> | review [--limit N] [--prompt vN] | review-set arguments [--n N] | review-eval <arguments | review> --prompt vN [--judge vN] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | stream <start URL | stop ID | status> | treasury backfill [ID...] | eval <set | v2 | report> [--n N]>');
+      console.log('usage: fiber <migrate | seed | images [--limit N] | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | pipeline [--once] [--streams] [--limit N] [--prompt vN] | unmerge CALL_ID | lessons <list [--agent A] [--status S] | add --agent A --scope SCOPE --body TEXT | retire ID --reason TEXT | promote ID --to TEXT | mine> | review [--limit N] [--prompt vN] | review-set arguments [--n N] | review-eval <arguments | review> --prompt vN [--judge vN] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | stream <start URL | stop ID | status> | treasury backfill [ID...] | eval <set | v2 | report> [--n N]>');
       process.exitCode = cmd ? 1 : 0;
   }
 } finally {

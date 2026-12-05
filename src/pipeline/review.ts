@@ -3,6 +3,7 @@ import type { Db } from '../db/pool.ts';
 import type { RunClaude } from '../llm.ts';
 import { parseArguments, type ArgumentsDraft, type EpisodeInput } from './arguments.ts';
 import { mergeArguments, type ReadyClaim } from './merge.ts';
+import { mineLessons } from './memory.ts';
 import { loadEpisodeInput, MAX_ATTEMPTS } from './run.ts';
 
 export const REVIEW_PROMPT = 'v2';
@@ -137,10 +138,11 @@ export async function reviewClaims(db: Db, subject: Subject, input: EpisodeInput
   return { row: { ...row, verdicts: r.result, error: r.error !== null }, error: r.error, cost_usd: r.meta.cost_usd ?? 0, called: true };
 }
 
-export type ReviewSummary = { reviewed: number; calls: number; errors: number; scores: Scores; cost_usd: number };
+// lessons: how many lessons the failing verdicts created (see mineLessons).
+export type ReviewSummary = { reviewed: number; calls: number; errors: number; scores: Scores; cost_usd: number; lessons: number };
 
 // Samples the newest production arguments calls that filed claims and have no review at this version yet.
-export async function reviewOnce(db: Db, { limit = 10, ...opts }: ReviewOpts & { limit?: number } = {}): Promise<ReviewSummary> {
+export async function reviewOnce(db: Db, { limit = 10, dir, ...opts }: ReviewOpts & { limit?: number; dir?: URL } = {}): Promise<ReviewSummary> {
   const version = opts.prompt?.version ?? opts.version ?? REVIEW_PROMPT;
   const { rows } = await db.query(
     `select c.id::text, c.subject_id, c.output from llm_calls c
@@ -166,5 +168,6 @@ export async function reviewOnce(db: Db, { limit = 10, ...opts }: ReviewOpts & {
     errors: done.filter((r) => r.error).length,
     scores: scoreReviews(done.map((r) => r.row)),
     cost_usd: done.reduce((a, r) => a + r.cost_usd, 0),
+    lessons: (await mineLessons(db, { dir })).created,
   };
 }
