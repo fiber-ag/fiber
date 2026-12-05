@@ -34,7 +34,13 @@ const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
 const ISO = `'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'`;
 
-const ISO_AT = /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/;
+const ISO_AT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z$/;
+
+/** Date.parse rolls impossible dates over (Feb 30 becomes Mar 2), so the date part must survive a round trip. */
+function validCursorTime(at: string) {
+  const ms = Date.parse(at);
+  return ISO_AT.test(at) && !Number.isNaN(ms) && new Date(ms).toISOString().slice(0, 10) === at.slice(0, 10);
+}
 const ID = /^\d{1,18}$/;
 
 type Row = Record<string, any>;
@@ -140,7 +146,7 @@ export async function listClaims(q: { cursor?: string | null; limit?: number; db
   if (q.cursor) {
     const cut = q.cursor.lastIndexOf("|");
     const at = q.cursor.slice(0, cut), id = q.cursor.slice(cut + 1);
-    if (cut > 0 && ISO_AT.test(at) && ID.test(id)) {
+    if (cut > 0 && validCursorTime(at) && ID.test(id)) {
       params.push(at, id);
       after = "and (c.first_said_at, c.id) < ($2::timestamptz, $3::bigint)";
     }
