@@ -353,8 +353,13 @@ try {
       const limit = flag(args, '--limit') ? Number(flag(args, '--limit')) : null;
       const version = flag(args, '--prompt');
       do {
-        const s = await pipelineOnce(db, { limit, version });
-        console.log(`${C.bold}pipeline${C.reset}: ${s.episodes} episodes, ${s.calls} calls, ${s.filed} filed, ${s.dropped} dropped, ${s.errors} errors, cost_usd ${s.cost_usd.toFixed(4)}`);
+        try {
+          const s = await pipelineOnce(db, { limit, version });
+          console.log(`${C.bold}pipeline${C.reset}: ${s.episodes} episodes, ${s.calls} calls, ${s.filed} filed, ${s.dropped} dropped, ${s.errors} errors, cost_usd ${s.cost_usd.toFixed(4)}`);
+        } catch (err) {
+          if (args.includes('--once')) throw err;
+          console.error(`pipeline: ${(err as Error).message}`);
+        }
         if (!args.includes('--once')) await new Promise((r) => setTimeout(r, 30_000));
       } while (!args.includes('--once'));
       break;

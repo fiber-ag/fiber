@@ -49,25 +49,32 @@ export async function buildArticleEpisodes(db: Db, opts: { limit?: number | null
     order by i.ingested_at, i.id
     limit $1`, [opts.limit ?? null])).rows;
 
+  let built = 0;
   let spanCount = 0;
   for (const item of items) {
-    const spans = articleSpans(item.title, item.text);
-    await transaction(db, async (tx) => {
-      const { rows } = await tx.query(
-        `insert into episodes (source_id, kind, url, title, published_at) values ($1, 'article', $2, $3, $4) returning id`,
-        [item.source_id, item.url, item.title, item.published_at]);
-      const episodeId = rows[0].id;
-      await tx.query('insert into episode_items (episode_id, item_id) values ($1, $2)', [episodeId, item.id]);
-      for (const s of spans) {
-        const ins = await tx.query(
-          `insert into spans (episode_id, ord, text, char_start, char_end, said_at) values ($1, $2, $3, $4, $5, $6) returning id`,
-          [episodeId, s.ord, s.text, s.char_start, s.char_end, item.said_at]);
-        for (const m of match(s.text)) {
-          await tx.query('insert into span_mentions (span_id, entity_id, alias) values ($1, $2, $3)', [ins.rows[0].id, m.entity_id, m.alias]);
+    try {
+      const spans = articleSpans(item.title, item.text);
+      await transaction(db, async (tx) => {
+        const { rows } = await tx.query(
+          `insert into episodes (source_id, kind, url, title, published_at) values ($1, 'article', $2, $3, $4) returning id`,
+          [item.source_id, item.url, item.title, item.published_at]);
+        const episodeId = rows[0].id;
+        await tx.query('insert into episode_items (episode_id, item_id) values ($1, $2)', [episodeId, item.id]);
+        for (const s of spans) {
+          const ins = await tx.query(
+            `insert into spans (episode_id, ord, text, char_start, char_end, said_at) values ($1, $2, $3, $4, $5, $6) returning id`,
+            [episodeId, s.ord, s.text, s.char_start, s.char_end, item.said_at]);
+          for (const m of match(s.text)) {
+            await tx.query('insert into span_mentions (span_id, entity_id, alias) values ($1, $2, $3)', [ins.rows[0].id, m.entity_id, m.alias]);
+          }
         }
-      }
-    });
-    spanCount += spans.length;
+      });
+      spanCount += spans.length;
+      built++;
+    } catch (err) {
+      // One bad article must not stop the rest; it has no episode, so the next pass tries it again.
+      console.error(`episodes: ${item.id}: ${(err as Error).message}`);
+    }
   }
-  return { episodes: items.length, spans: spanCount };
+  return { episodes: built, spans: spanCount };
 }

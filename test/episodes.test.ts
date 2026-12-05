@@ -40,7 +40,25 @@ test('buildArticleEpisodes makes one episode per triaged-in article, is idempote
       insert into entity_aliases (entity_id, alias, mode) values
         ('p:powell', 'Powell', 'word_ci'), ('t:rates', 'rate cut', 'word_ci'), ('cg:solana', 'SOL', 'word_ci');
     `);
-    assert.deepEqual(await buildArticleEpisodes(db), { episodes: 1, spans: 3 });
+    await db.query(`
+      create function reject_poison() returns trigger language plpgsql as $$
+        begin if new.text like '%POISON%' then raise exception 'poisoned span'; end if; return new; end $$;
+      create trigger spans_poison before insert on spans for each row execute function reject_poison();
+      insert into items (id, source_id, url, title, body, triage, ingested_at) values
+        ('a0', 's-rss', 'https://example.com/a0', 'Broken', 'POISON', 'in', '2000-01-01');
+    `);
+    const errors: string[] = [];
+    const logError = console.error;
+    console.error = (msg: string) => { errors.push(msg); };
+    try {
+      assert.deepEqual(await buildArticleEpisodes(db), { episodes: 1, spans: 3 }, 'the failing article does not stop the next one');
+    } finally {
+      console.error = logError;
+    }
+    assert.deepEqual(errors, ['episodes: a0: poisoned span']);
+    assert.equal((await db.query(`select 1 from episode_items where item_id = 'a0'`)).rowCount, 0, 'the failed article left no partial episode');
+    assert.equal((await db.query('select 1 from episodes')).rowCount, 1);
+    await db.query(`drop trigger spans_poison on spans; delete from items where id = 'a0'`);
     assert.deepEqual(await buildArticleEpisodes(db), { episodes: 0, spans: 0 });
     const rows = (await db.query(`select s.ord, array_agg(m.entity_id order by m.entity_id) ids from spans s join span_mentions m on m.span_id = s.id group by s.ord order by s.ord`)).rows;
     assert.deepEqual(rows, [{ ord: 1, ids: ['p:powell', 't:rates'] }, { ord: 2, ids: ['cg:solana'] }]);
