@@ -55,13 +55,13 @@ export type SpeakerSummary = { calls: number; errors: number; named: number; dro
 // Names the voices of each stream session from its last ten minutes, once per batch of new segments, and only when
 // the new text names someone the session has not named yet. The cursor advances even after a failed call: the next
 // call re-reads the last ten minutes, so nothing is lost and a failing session is not retried every pass.
-export async function nameStreamSpeakers(db: Db, { run, prompt }: { run?: RunClaude; prompt?: Prompt } = {}): Promise<SpeakerSummary> {
+export async function nameStreamSpeakers(db: Db, { run, prompt, limit = null }: { run?: RunClaude; prompt?: Prompt; limit?: number | null } = {}): Promise<SpeakerSummary> {
   const sum: SpeakerSummary = { calls: 0, errors: 0, named: 0, dropped: 0, cost_usd: 0 };
   const sessions = (await db.query(
     `select e.id::text as episode_id, s.id as session_id, s.named_seq, x.last_seq
      from episodes e join stream_sessions s on s.id::text = e.stream_session_id
      cross join lateral (select max(seq) as last_seq from stream_segments g where g.session_id = s.id) x
-     where e.kind = 'stream' and x.last_seq > s.named_seq order by e.id`)).rows;
+     where e.kind = 'stream' and x.last_seq > s.named_seq order by e.id limit $1`, [limit])).rows;
   if (sessions.length === 0) return sum;
   const match = buildMatcher(await loadAliases(db));
   const persons = new Set<string>((await db.query(`select id from entities where type = 'person'`)).rows.map((r) => r.id));

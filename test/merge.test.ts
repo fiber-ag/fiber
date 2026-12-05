@@ -58,3 +58,16 @@ test('mergeArguments drops unknown spans, non-person speakers, bad targets and p
     'claim c: target moon not allowed', 'claim d: target_time not after said_at',
   ]);
 });
+
+test('mergeArguments drops primary evidence credited to someone other than the voice of the turn', () => {
+  const stream: EpisodeInput = {
+    ...fixture,
+    episode: { ...fixture.episode, kind: 'stream' },
+    spans: [{ ...fixture.spans[1], ord: 0, voice_label: 'S1', person_id: 'p:guy', speaker: 'Guy' }],
+    candidates: [...fixture.candidates, { id: id('p:guy'), name: 'Guy', type: 'person' }, { id: id('p:x'), name: 'X', type: 'person' }],
+  };
+  const primary = (who: string | null, attribution: 'primary' | 'reported' = 'primary') => claim(who ?? 'none', { about: [id('cg:solana')], evidence: [{ ...ev(0, 'SOL rallied', who), attribution }] });
+  const out = mergeArguments({ claims: [primary('p:x'), primary('p:guy'), primary(null), primary('p:x', 'reported')], links: [] }, stream);
+  assert.deepEqual(out.claims.map((c) => c.key), ['p:guy', 'none', 'p:x']);
+  assert.deepEqual(out.dropped, ['speaker p:x is not the voice of span 0', 'claim p:x: no evidence']);
+});
