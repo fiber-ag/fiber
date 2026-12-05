@@ -1111,7 +1111,8 @@
       "word_ci": [
         "stock market",
         "S&P 500",
-        "Nasdaq",
+        "Nasdaq Composite",
+        "Nasdaq 100",
         "Dow Jones"
       ]
     }
@@ -1160,7 +1161,7 @@
         "crude oil",
         "oil prices",
         "Brent crude",
-        "OPEC"
+        "OPEC+"
       ]
     }
   },
