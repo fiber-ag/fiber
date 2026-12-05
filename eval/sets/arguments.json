@@ -1,0 +1,2947 @@
+{
+ "stage": "arguments",
+ "created_at": "2026-12-05T16:07:51.330Z",
+ "examples": [
+  {
+   "key": "e20",
+   "input": {
+    "episode": {
+     "id": "20",
+     "source_id": "cointelegraph",
+     "kind": "article",
+     "title": "Metaplanet expands into US as Bitcoin treasury firms face growing pressure",
+     "url": "https://cointelegraph.com/news/metaplanet-expands-us-bitcoin-treasury-market-superplanet",
+     "published_at": "2026-12-02T19:54:42.000Z"
+    },
+    "spans": [
+     {
+      "id": "130",
+      "ord": 0,
+      "text": "Metaplanet expands into US as Bitcoin treasury firms face growing pressure",
+      "char_start": 0,
+      "char_end": 74,
+      "said_at": "2026-12-02T19:54:42.000Z"
+     },
+     {
+      "id": "131",
+      "ord": 1,
+      "text": "Metaplanet’s US subsidiary, Superplanet, will trade on Nasdaq under the ticker SUPA from Thursday, with approximately $130 million in Bitcoin holdings.",
+      "char_start": 76,
+      "char_end": 227,
+      "said_at": "2026-12-02T19:54:42.000Z"
+     }
+    ],
+    "candidates": [
+     {
+      "id": "cg:bitcoin",
+      "name": "Bitcoin",
+      "type": "asset"
+     },
+     {
+      "id": "o:metaplanet",
+      "name": "Metaplanet",
+      "type": "org"
+     }
+    ]
+   },
+   "reference": {
+    "claims": [
+     {
+      "key": "c1",
+      "about": [
+       "o:metaplanet",
+       "cg:bitcoin"
+      ],
+      "stance": "bullish",
+      "target": "listing",
+      "evidence": [
+       {
+        "span": 1,
+        "quote": "Metaplanet’s US subsidiary, Superplanet, will trade on Nasdaq under the ticker SUPA from Thursday, with approximately $130 million in Bitcoin holdings.",
+        "speaker": {
+         "name": null,
+         "role": null,
+         "entity_id": null
+        },
+        "attribution": "reported"
+       }
+      ],
+      "certainty": "certain",
+      "condition": null,
+      "statement": "Metaplanet's US subsidiary Superplanet will trade on Nasdaq under ticker SUPA from Thursday, holding about $130 million in Bitcoin.",
+      "prediction": {
+       "type": "event",
+       "threshold": null,
+       "resolves_if": "Superplanet, Metaplanet's US subsidiary, begins trading on Nasdaq under ticker SUPA on 2026-12-03.",
+       "target_time": "2026-12-03"
+      }
+     }
+    ],
+    "links": []
+   },
+   "ref_call_id": "4648",
+   "labels": {
+    "c1": {
+     "grounded": true,
+     "faithful": true,
+     "entities": true,
+     "target": true,
+     "no_outlet": true,
+     "by": "model"
+    }
+   }
+  },
+  {
+   "key": "e19",
+   "input": {
+    "episode": {
+     "id": "19",
+     "source_id": "theblock",
+     "kind": "article",
+     "title": "CryptoQuant warns of $50,000 bitcoin, OCC plans to examine World Liberty’s USD1, and more",
+     "url": "https://www.theblock.co/newsletters/the-daily/2026-12-03-cryptoquant-50000-bitcoin-occ-world-liberty-usd1-more-crypto-news-449566",
+     "published_at": "2026-12-03T05:40:00.000Z"
+    },
+    "spans": [
+     {
+      "id": "113",
+      "ord": 0,
+      "text": "CryptoQuant warns of $50,000 bitcoin, OCC plans to examine World Liberty’s USD1, and more",
+      "char_start": 0,
+      "char_end": 89,
+      "said_at": "2026-12-03T05:40:00.000Z"
+     },
+     {
+      "id": "114",
+      "ord": 1,
+      "text": "The following article is adapted from The Block's newsletter, The Daily , which comes out on weekday afternoons.",
+      "char_start": 91,
+      "char_end": 203,
+      "said_at": "2026-12-03T05:40:00.000Z"
+     },
+     {
+      "id": "115",
+      "ord": 2,
+      "text": "Happy Wednesday! Bitcoin is trading below $60,000, and CryptoQuant said it could fall toward $50,000 if demand stays weak. CoinShares, meanwhile, said bitcoin could trade between $60,000 and $90,000 in 2027.",
+      "char_start": 205,
+      "char_end": 412,
+      "said_at": "2026-12-03T05:40:00.000Z"
+     },
+     {
+      "id": "116",
+      "ord": 3,
+      "text": "Also in today's newsletter, the OCC will examine World Liberty Financial's USD1 stablecoin, AMC's CEO steps up his opposition to Robinhood's tokenized stocks, and more.",
+      "char_start": 414,
+      "char_end": 582,
+      "said_at": "2026-12-03T05:40:00.000Z"
+     },
+     {
+      "id": "117",
+      "ord": 4,
+      "text": "Meanwhile, the NSA urges a faster shift to post-quantum cryptography as the crypto industry weighs Anthropic's lattice research, and California's attorney general sues Kalshi, accusing the prediction market of putting \"a casino inside consumers' pockets.\"",
+      "char_start": 584,
+      "char_end": 839,
+      "said_at": "2026-12-03T05:40:00.000Z"
+     },
+     {
+      "id": "118",
+      "ord": 5,
+      "text": "P.S. Don't forget to check out The Latent , our sister website covering AI. Get The Latent Daily here and all other The Block newsletters here . Also, follow The Block on X for more updates.",
+      "char_start": 841,
+      "char_end": 1031,
+      "said_at": "2026-12-03T05:40:00.000Z"
+     },
+     {
+      "id": "119",
+      "ord": 6,
+      "text": "Bitcoin could fall toward $50,000 if demand stays weak, CryptoQuant said, putting its main support at $53,000, the average price at which coins last moved onchain.",
+      "char_start": 1033,
+      "char_end": 1196,
+      "said_at": "2026-12-03T05:40:00.000Z"
+     },
+     {
+      "id": "120",
+      "ord": 7,
+      "text": "U.S. Comptroller of the Currency Jonathan Gould said the OCC plans to look into the issuer of World Liberty Financial's USD1 stablecoin following its brief depeg over the weekend.",
+      "char_start": 1198,
+      "char_end": 1377,
+      "said_at": "2026-12-03T05:40:00.000Z"
+     },
+     {
+      "id": "121",
+      "ord": 8,
+      "text": "AMC Entertainment CEO Adam Aron submitted a four-page letter to the SEC recommending three changes to its innovation exemption for tokenized U.S. stocks.",
+      "char_start": 1379,
+      "char_end": 1532,
+      "said_at": "2026-12-03T05:40:00.000Z"
+     },
+     {
+      "id": "122",
+      "ord": 9,
+      "text": "FDIC Chairman Travis Hill said the agency's Deposit Insurance Fund should not cover the costs of resolving failed uninsured national banks that issue payment stablecoins.",
+      "char_start": 1534,
+      "char_end": 1704,
+      "said_at": "2026-12-03T05:40:00.000Z"
+     },
+     {
+      "id": "123",
+      "ord": 10,
+      "text": "Telegram has integrated TON's native liquid staking protocol into its wallet, allowing users to earn rewards on their Gram (formerly Toncoin) holdings directly in the app.",
+      "char_start": 1706,
+      "char_end": 1877,
+      "said_at": "2026-12-03T05:40:00.000Z"
+     },
+     {
+      "id": "124",
+      "ord": 11,
+      "text": "Never miss a beat with The Block's daily digest of the most influential events happening across the digital asset ecosystem.",
+      "char_start": 1879,
+      "char_end": 2003,
+      "said_at": "2026-12-03T05:40:00.000Z"
+     },
+     {
+      "id": "125",
+      "ord": 12,
+      "text": "Get 8 hours early access to each issue by joining the mailing list.",
+      "char_start": 2005,
+      "char_end": 2072,
+      "said_at": "2026-12-03T05:40:00.000Z"
+     },
+     {
+      "id": "126",
+      "ord": 13,
+      "text": "© 2026 The Block Crypto, Inc. All Rights Reserved. Newsletters are provided for informational purposes only. It is not offered or intended to be used as legal, tax, investment, financial, or other advice.",
+      "char_start": 2074,
+      "char_end": 2278,
+      "said_at": "2026-12-03T05:40:00.000Z"
+     },
+     {
+      "id": "127",
+      "ord": 14,
+      "text": "Data & Insights is a weekly newsletter series published every Monday morning, designed to distill complex on-chain metrics, market movements, and institutional trends into actionable visual intelligence.",
+      "char_start": 2280,
+      "char_end": 2483,
+      "said_at": "2026-12-03T05:40:00.000Z"
+     },
+     {
+      "id": "128",
+      "ord": 15,
+      "text": "The Funding newsletter covers crypto venture capital, M&A, and the broader institutional crypto market through original reporting and analysis of the trends shaping the industry.",
+      "char_start": 2485,
+      "char_end": 2663,
+      "said_at": "2026-12-03T05:40:00.000Z"
+     },
+     {
+      "id": "129",
+      "ord": 16,
+      "text": "Trillions of dollars of real-world assets are migrating onto blockchain rails. From tokenized treasuries and private credit to real estate and commodities, keep up to date with market insights and visual analyses on what matters.",
+      "char_start": 2665,
+      "char_end": 2894,
+      "said_at": "2026-12-03T05:40:00.000Z"
+     }
+    ],
+    "candidates": [
+     {
+      "id": "cg:anthropic-ondo-tokenized-stock",
+      "name": "Anthropic",
+      "type": "asset"
+     },
+     {
+      "id": "cg:bitcoin",
+      "name": "Bitcoin",
+      "type": "asset"
+     },
+     {
+      "id": "cg:the-open-network",
+      "name": "Gram",
+      "type": "asset"
+     },
+     {
+      "id": "cg:usd1-wlfi",
+      "name": "USD1",
+      "type": "asset"
+     },
+     {
+      "id": "cg:world-liberty-financial",
+      "name": "World Liberty Financial",
+      "type": "asset"
+     },
+     {
+      "id": "o:kalshi",
+      "name": "Kalshi",
+      "type": "org"
+     },
+     {
+      "id": "o:robinhood",
+      "name": "Robinhood",
+      "type": "org"
+     },
+     {
+      "id": "o:sec",
+      "name": "SEC",
+      "type": "org"
+     }
+    ]
+   },
+   "reference": {
+    "claims": [
+     {
+      "key": "c1",
+      "about": [
+       "cg:bitcoin"
+      ],
+      "stance": "bearish",
+      "target": "price",
+      "evidence": [
+       {
+        "span": 6,
+        "quote": "Bitcoin could fall toward $50,000 if demand stays weak, CryptoQuant said",
+        "speaker": {
+         "name": "CryptoQuant",
+         "role": null,
+         "entity_id": null
+        },
+        "attribution": "reported"
+       }
+      ],
+      "certainty": "possible",
+      "condition": "if demand stays weak",
+      "statement": "CryptoQuant says bitcoin could fall toward $50,000 if demand stays weak, with main support at $53,000",
+      "prediction": {
+       "type": "price",
+       "asset": "cg:bitcoin",
+       "threshold": {
+        "unit": "usd",
+        "value": 50000,
+        "direction": "down"
+       },
+       "target_time": null
+      }
+     },
+     {
+      "key": "c2",
+      "about": [
+       "cg:bitcoin"
+      ],
+      "stance": "neutral",
+      "target": "price",
+      "evidence": [
+       {
+        "span": 2,
+        "quote": "CoinShares, meanwhile, said bitcoin could trade between $60,000 and $90,000 in 2027.",
+        "speaker": {
+         "name": "CoinShares",
+         "role": null,
+         "entity_id": null
+        },
+        "attribution": "reported"
+       }
+      ],
+      "certainty": "possible",
+      "condition": null,
+      "statement": "CoinShares says bitcoin could trade between $60,000 and $90,000 in 2027",
+      "prediction": {
+       "type": "event",
+       "threshold": null,
+       "resolves_if": "Bitcoin trades between $60,000 and $90,000 during 2027",
+       "target_time": "2027-12-31"
+      }
+     },
+     {
+      "key": "c3",
+      "about": [
+       "cg:usd1-wlfi",
+       "cg:world-liberty-financial"
+      ],
+      "stance": "bearish",
+      "target": "regulation",
+      "evidence": [
+       {
+        "span": 7,
+        "quote": "the OCC plans to look into the issuer of World Liberty Financial's USD1 stablecoin following its brief depeg over the weekend",
+        "speaker": {
+         "name": "Jonathan Gould",
+         "role": "U.S. Comptroller of the Currency",
+         "entity_id": null
+        },
+        "attribution": "reported"
+       }
+      ],
+      "certainty": "likely",
+      "condition": null,
+      "statement": "Comptroller Jonathan Gould says the OCC plans to look into the issuer of World Liberty's USD1 stablecoin after its brief depeg",
+      "prediction": null
+     }
+    ],
+    "links": []
+   },
+   "ref_call_id": "4647",
+   "labels": {
+    "c1": {
+     "grounded": true,
+     "faithful": true,
+     "entities": true,
+     "target": true,
+     "no_outlet": true,
+     "by": "model"
+    },
+    "c2": {
+     "grounded": true,
+     "faithful": true,
+     "entities": true,
+     "target": true,
+     "no_outlet": true,
+     "by": "model"
+    },
+    "c3": {
+     "grounded": true,
+     "faithful": true,
+     "entities": true,
+     "target": true,
+     "no_outlet": true,
+     "by": "model"
+    }
+   }
+  },
+  {
+   "key": "e18",
+   "input": {
+    "episode": {
+     "id": "18",
+     "source_id": "theblock",
+     "kind": "article",
+     "title": "Trump Media borrowed $450 million from Coinbase and Blockchain.com to pay off $883.5 million in debt: filing",
+     "url": "https://www.theblock.co/news/business/2026-12-03-trump-media-borrowed-450-million-from-coinbase-and-blockchain-com-to-pay-off-883-5-million-in-debt-filing-449605",
+     "published_at": "2026-12-03T06:54:20.000Z"
+    },
+    "spans": [
+     {
+      "id": "98",
+      "ord": 0,
+      "text": "Trump Media borrowed $450 million from Coinbase and Blockchain.com to pay off $883.5 million in debt: filing",
+      "char_start": 0,
+      "char_end": 108,
+      "said_at": "2026-12-03T06:54:20.000Z"
+     },
+     {
+      "id": "99",
+      "ord": 1,
+      "text": "The loan comes ahead of a shareholder meeting on Dec. 14 to vote on Trump Media's proposed all-stock merger with fusion energy company TAE Technologies.",
+      "char_start": 110,
+      "char_end": 262,
+      "said_at": "2026-12-03T06:54:20.000Z"
+     },
+     {
+      "id": "100",
+      "ord": 2,
+      "text": "President Donald Trump's media company sourced $450 million from Coinbase Coinbase Global, Inc. (COIN) and Blockchain.com to help clear around $883.5 million in outstanding debt.",
+      "char_start": 264,
+      "char_end": 442,
+      "said_at": "2026-12-03T06:54:20.000Z"
+     },
+     {
+      "id": "101",
+      "ord": 3,
+      "text": "Trump Media & Technology Group (DJT) revealed the loans in a new 8-K filing with the Securities and Exchange Commission. On Nov. 29, the company entered into a master loan agreement with the companies — borrowing $250 million from Coinbase and $200 million from Blockchain.com.",
+      "char_start": 444,
+      "char_end": 721,
+      "said_at": "2026-12-03T06:54:20.000Z"
+     },
+     {
+      "id": "102",
+      "ord": 4,
+      "text": "The Coinbase loan has an interest rate of the federal funds target rate plus 1.50% per annum, payable monthly, and an initial loan-to-value ratio of 70%. The loan matures on Sept. 27, 2027.",
+      "char_start": 723,
+      "char_end": 912,
+      "said_at": "2026-12-03T06:54:20.000Z"
+     },
+     {
+      "id": "103",
+      "ord": 5,
+      "text": "The Blockchain.com loan, on the other hand, has an 8.15% annual interest rate, payable monthly, and a 74% initial loan-to-value ratio with no fixed maturity date. Both loans are secured by bitcoin Bitcoin (BTC) .",
+      "char_start": 914,
+      "char_end": 1126,
+      "said_at": "2026-12-03T06:54:20.000Z"
+     },
+     {
+      "id": "104",
+      "ord": 6,
+      "text": "On Nov. 30, Trump Media used the full $450 million loan and cash on hand to repurchase all of the firm's outstanding convertible debt . On the same day, Trump Media disclosed the $450 million loan without naming Coinbase and Blockchain.com.",
+      "char_start": 1128,
+      "char_end": 1368,
+      "said_at": "2026-12-03T06:54:20.000Z"
+     },
+     {
+      "id": "105",
+      "ord": 7,
+      "text": "The $883.5 million in notes were zero-coupon convertible senior secured notes due May 2028. Noteholders had the right to demand cash repayment on that date. Trump Media had issued roughly $1 billion of the notes in May 2025, primarily to fund bitcoin purchases, and had already repurchased $100 million in notes last month.",
+      "char_start": 1370,
+      "char_end": 1693,
+      "said_at": "2026-12-03T06:54:20.000Z"
+     },
+     {
+      "id": "106",
+      "ord": 8,
+      "text": "As of Sept. 30, Trump Media reported holding approximately 15,649 BTC. The company has said it intends to preserve as much of its bitcoin as possible while using unencumbered coins to help fund operations.",
+      "char_start": 1695,
+      "char_end": 1900,
+      "said_at": "2026-12-03T06:54:20.000Z"
+     },
+     {
+      "id": "107",
+      "ord": 9,
+      "text": "Trump Media operates Truth Social, a social media service that President Trump uses as his main online communication channel. Trump is the company's largest shareholder, while his son, Donald Trump Jr., is a board member.",
+      "char_start": 1902,
+      "char_end": 2123,
+      "said_at": "2026-12-03T06:54:20.000Z"
+     },
+     {
+      "id": "108",
+      "ord": 10,
+      "text": "The loan and debt clearing comes ahead of a shareholder meeting on Dec. 14 to vote on Trump Media's proposed all-stock merger with fusion energy company TAE Technologies, which the company aims to complete by the year-end.",
+      "char_start": 2125,
+      "char_end": 2347,
+      "said_at": "2026-12-03T06:54:20.000Z"
+     },
+     {
+      "id": "109",
+      "ord": 11,
+      "text": "\"We look forward to completing our planned merger with TAE Technologies next month, and will actively seek opportunities to convert unencumbered bitcoin to cash to fund combined business operations going forward,\" Trump Media interim CEO Kevin McGurn said in a Nov. 30 statement.",
+      "char_start": 2349,
+      "char_end": 2628,
+      "said_at": "2026-12-03T06:54:20.000Z"
+     },
+     {
+      "id": "110",
+      "ord": 12,
+      "text": "TAE Technologies is a privately held fusion energy developer based in California. Under the proposed all-stock deal, announced in December 2025 and valued at roughly $6 billion, existing shareholders of Trump Media and TAE would each own about 50% of the combined company. Trump Media has said the transaction would create one of the first publicly traded companies focused on commercial fusion energy.",
+      "char_start": 2630,
+      "char_end": 3032,
+      "said_at": "2026-12-03T06:54:20.000Z"
+     },
+     {
+      "id": "111",
+      "ord": 13,
+      "text": "Meanwhile, President Trump continues to face allegations of conflicts of interest tied to his involvement in Trump Media and other family-owned businesses, as well as their ties to the crypto industry.",
+      "char_start": 3034,
+      "char_end": 3235,
+      "said_at": "2026-12-03T06:54:20.000Z"
+     },
+     {
+      "id": "112",
+      "ord": 14,
+      "text": "Democratic Senator Elizabeth Warren has been among the most vocal critics, repeatedly flagging Trump-linked crypto ventures — including World Liberty Financial — as creating unprecedented conflicts while he holds office. She has pressed regulators on the implementation of the GENIUS Act , arguing that the current president's financial stake in a stablecoin project poses risks to the financial system.",
+      "char_start": 3237,
+      "char_end": 3640,
+      "said_at": "2026-12-03T06:54:20.000Z"
+     }
+    ],
+    "candidates": [
+     {
+      "id": "cg:bitcoin",
+      "name": "Bitcoin",
+      "type": "asset"
+     },
+     {
+      "id": "cg:genius-3",
+      "name": "Genius",
+      "type": "asset"
+     },
+     {
+      "id": "cg:world-liberty-financial",
+      "name": "World Liberty Financial",
+      "type": "asset"
+     },
+     {
+      "id": "o:coinbase",
+      "name": "Coinbase",
+      "type": "org"
+     },
+     {
+      "id": "o:sec",
+      "name": "SEC",
+      "type": "org"
+     },
+     {
+      "id": "o:trump-media",
+      "name": "Trump Media",
+      "type": "org"
+     },
+     {
+      "id": "p:donald-trump",
+      "name": "Donald Trump",
+      "type": "person"
+     }
+    ]
+   },
+   "reference": {
+    "claims": [
+     {
+      "key": "c1",
+      "about": [
+       "o:trump-media",
+       "o:coinbase",
+       "cg:bitcoin"
+      ],
+      "stance": "neutral",
+      "target": "deal",
+      "evidence": [
+       {
+        "span": 3,
+        "quote": "On Nov. 29, the company entered into a master loan agreement with the companies — borrowing $250 million from Coinbase and $200 million from Blockchain.com.",
+        "speaker": {
+         "name": null,
+         "role": null,
+         "entity_id": null
+        },
+        "attribution": "reported"
+       },
+       {
+        "span": 6,
+        "quote": "Trump Media used the full $450 million loan and cash on hand to repurchase all of the firm's outstanding convertible debt",
+        "speaker": {
+         "name": null,
+         "role": null,
+         "entity_id": null
+        },
+        "attribution": "reported"
+       }
+      ],
+      "certainty": "certain",
+      "condition": null,
+      "statement": "Trump Media borrowed $450 million from Coinbase and Blockchain.com, secured by bitcoin, to repurchase its $883.5 million of convertible notes, per an 8-K filing.",
+      "prediction": null
+     },
+     {
+      "key": "c2",
+      "about": [
+       "o:trump-media"
+      ],
+      "stance": "bullish",
+      "target": "deal",
+      "evidence": [
+       {
+        "span": 11,
+        "quote": "We look forward to completing our planned merger with TAE Technologies next month",
+        "speaker": {
+         "name": "Kevin McGurn",
+         "role": "interim CEO, Trump Media",
+         "entity_id": "o:trump-media"
+        },
+        "attribution": "primary"
+       }
+      ],
+      "certainty": "likely",
+      "condition": null,
+      "statement": "Trump Media interim CEO Kevin McGurn says the company expects to complete its merger with TAE Technologies in December 2026.",
+      "prediction": {
+       "type": "event",
+       "threshold": null,
+       "resolves_if": "Trump Media completes its merger with TAE Technologies by 2026-12-31",
+       "target_time": "2026-12-31"
+      }
+     }
+    ],
+    "links": []
+   },
+   "ref_call_id": "4646",
+   "labels": {
+    "c1": {
+     "grounded": true,
+     "faithful": true,
+     "entities": true,
+     "target": true,
+     "no_outlet": true,
+     "by": "model"
+    },
+    "c2": {
+     "grounded": true,
+     "faithful": true,
+     "entities": true,
+     "target": true,
+     "no_outlet": true,
+     "by": "model"
+    }
+   }
+  },
+  {
+   "key": "e17",
+   "input": {
+    "episode": {
+     "id": "17",
+     "source_id": "cointelegraph",
+     "kind": "article",
+     "title": "Why Coinbase took its stablecoin rewards case to the Fed",
+     "url": "https://cointelegraph.com/news/why-coinbase-stablecoin-rewards-case-fed",
+     "published_at": "2026-12-02T20:18:37.000Z"
+    },
+    "spans": [
+     {
+      "id": "96",
+      "ord": 0,
+      "text": "Why Coinbase took its stablecoin rewards case to the Fed",
+      "char_start": 0,
+      "char_end": 56,
+      "said_at": "2026-12-02T20:18:37.000Z"
+     },
+     {
+      "id": "97",
+      "ord": 1,
+      "text": "Coinbase spent $129 million on USDC rewards in Q3 as its share of circulation rose to 30%. Its Circle deal explains the stakes.",
+      "char_start": 58,
+      "char_end": 185,
+      "said_at": "2026-12-02T20:18:37.000Z"
+     }
+    ],
+    "candidates": [
+     {
+      "id": "cg:usd-coin",
+      "name": "USDC",
+      "type": "asset"
+     },
+     {
+      "id": "o:circle",
+      "name": "Circle",
+      "type": "org"
+     },
+     {
+      "id": "o:coinbase",
+      "name": "Coinbase",
+      "type": "org"
+     },
+     {
+      "id": "o:federal-reserve",
+      "name": "Federal Reserve",
+      "type": "org"
+     }
+    ]
+   },
+   "reference": {
+    "claims": [
+     {
+      "key": "c1",
+      "about": [
+       "o:coinbase",
+       "cg:usd-coin"
+      ],
+      "stance": "neutral",
+      "target": "adoption",
+      "evidence": [
+       {
+        "span": 1,
+        "quote": "Coinbase spent $129 million on USDC rewards in Q3 as its share of circulation rose to 30%.",
+        "speaker": {
+         "name": null,
+         "role": null,
+         "entity_id": null
+        },
+        "attribution": "reported"
+       }
+      ],
+      "certainty": "certain",
+      "condition": null,
+      "statement": "Cointelegraph reports Coinbase spent $129 million on USDC rewards in Q3 as its share of USDC circulation rose to 30%.",
+      "prediction": null
+     }
+    ],
+    "links": []
+   },
+   "ref_call_id": "4645",
+   "labels": {
+    "c1": {
+     "grounded": true,
+     "faithful": true,
+     "entities": true,
+     "target": true,
+     "no_outlet": false,
+     "note": "The statement opens with \"Cointelegraph reports\", which attributes the claim to the outlet.",
+     "by": "model"
+    }
+   }
+  },
+  {
+   "key": "e16",
+   "input": {
+    "episode": {
+     "id": "16",
+     "source_id": "theblock",
+     "kind": "article",
+     "title": "Bitcoin OG addresses wake up from decade-plus dormancy as analysts link activity to AI-quantum concerns",
+     "url": "https://www.theblock.co/news/defi/2026-12-03-bitcoin-og-miners-wake-up-from-17-year-dormancy-ai-quantum-449608",
+     "published_at": "2026-12-03T09:55:28.000Z"
+    },
+    "spans": [
+     {
+      "id": "82",
+      "ord": 0,
+      "text": "Bitcoin OG addresses wake up from decade-plus dormancy as analysts link activity to AI-quantum concerns",
+      "char_start": 0,
+      "char_end": 103,
+      "said_at": "2026-12-03T09:55:28.000Z"
+     },
+     {
+      "id": "83",
+      "ord": 1,
+      "text": "The transfers came amid renewed warnings about AI and quantum computing risks to cryptography, although the holders’ reasons for moving the coins remain unknown.",
+      "char_start": 105,
+      "char_end": 266,
+      "said_at": "2026-12-03T09:55:28.000Z"
+     },
+     {
+      "id": "84",
+      "ord": 2,
+      "text": "In recent hours, a wave of long-dormant bitcoin Bitcoin (BTC) from early miners and holders has moved, with onchain analysts linking the activity to growing discussion of AI and quantum computing risks to older cryptographic setups.",
+      "char_start": 268,
+      "char_end": 500,
+      "said_at": "2026-12-03T09:55:28.000Z"
+     },
+     {
+      "id": "85",
+      "ord": 3,
+      "text": "Earlier today, Kairos Research co-founder Ian Unsworth flagged transfers of 300 BTC (about $17 million) in previously unspent mining rewards from 2009 and early 2010 to new addresses after nearly 17 years of dormancy.",
+      "char_start": 502,
+      "char_end": 719,
+      "said_at": "2026-12-03T09:55:28.000Z"
+     },
+     {
+      "id": "86",
+      "ord": 4,
+      "text": "Unsworth said that six batches of 50 BTC rewards, mined between Dec. 17, 2009, and Jan. 9, 2010, were transferred within a window of less than two hours. Each reward was sent to a fresh address in identically constructed transactions.",
+      "char_start": 721,
+      "char_end": 955,
+      "said_at": "2026-12-03T09:55:28.000Z"
+     },
+     {
+      "id": "87",
+      "ord": 5,
+      "text": "\"Our onchain data makes them the longest-dormant bitcoin ever to move, since no coin, including those mined earlier in 2009, has ever gone longer between being created and being spent,\" Unsworth said in an X post.",
+      "char_start": 957,
+      "char_end": 1170,
+      "said_at": "2026-12-03T09:55:28.000Z"
+     },
+     {
+      "id": "88",
+      "ord": 6,
+      "text": "Unsworth noted that none of the bitcoin has been subsequently moved to a known exchange or trading desk, adding that the transaction appears to be a custody upgrade out of quantum-exposed pay-to-public-key (P2PK) coins, rather than a sale.",
+      "char_start": 1172,
+      "char_end": 1411,
+      "said_at": "2026-12-03T09:55:28.000Z"
+     },
+     {
+      "id": "89",
+      "ord": 7,
+      "text": "\"Our clustering of their mining sessions suggests they may still hold around 165 more untouched rewards (about 8,250 BTC), and we are watching all six addresses for any move toward an exchange or desk,\" Unsworth added.",
+      "char_start": 1413,
+      "char_end": 1631,
+      "said_at": "2026-12-03T09:55:28.000Z"
+     },
+     {
+      "id": "90",
+      "ord": 8,
+      "text": "Onchain analytics firm Lookonchain also flagged the six mining-reward transfers, alongside a bitcoin OG tagged as \"1L6Y7B\" on Arkham that moved 800 BTC ($45.6 million) after more than a decade of inactivity.",
+      "char_start": 1633,
+      "char_end": 1840,
+      "said_at": "2026-12-03T09:55:28.000Z"
+     },
+     {
+      "id": "91",
+      "ord": 9,
+      "text": "Lookonchain later flagged another wallet, identified as \"1KEBcw,\" that transferred its entire balance of approximately 555.556 BTC ($28.4 million) after more than 13 years of inactivity.",
+      "char_start": 1842,
+      "char_end": 2028,
+      "said_at": "2026-12-03T09:55:28.000Z"
+     },
+     {
+      "id": "92",
+      "ord": 10,
+      "text": "\"AI and quantum computing threats appear to be waking up long-dormant Bitcoin miners and OGs,\" Lookonchain said.",
+      "char_start": 2030,
+      "char_end": 2142,
+      "said_at": "2026-12-03T09:55:28.000Z"
+     },
+     {
+      "id": "93",
+      "ord": 11,
+      "text": "Today's transfers coincide with ongoing debates surrounding AI and quantum computing risks to current cryptographic systems, following Anthropic's Nov. 30 release of theoretical papers on an AI-discovered quantum algorithm against structured lattice problems underlying two of NIST's post-quantum standards.",
+      "char_start": 2144,
+      "char_end": 2451,
+      "said_at": "2026-12-03T09:55:28.000Z"
+     },
+     {
+      "id": "94",
+      "ord": 12,
+      "text": "Anthropic and the Cryptography Incident Review Group (CIRG) said the published findings pose no practical threat to currently deployed systems.",
+      "char_start": 2453,
+      "char_end": 2596,
+      "said_at": "2026-12-03T09:55:28.000Z"
+     },
+     {
+      "id": "95",
+      "ord": 13,
+      "text": "Separately, the NSA on Wednesday urged an accelerated transition to post-quantum cryptography, citing recent discoveries disclosed by frontier AI companies alongside quantum computing risks. Eight technology companies, including Anthropic, Google, and Cloudflare, backed that guidance in a joint statement the same day.",
+      "char_start": 2598,
+      "char_end": 2917,
+      "said_at": "2026-12-03T09:55:28.000Z"
+     }
+    ],
+    "candidates": [
+     {
+      "id": "cg:anthropic-ondo-tokenized-stock",
+      "name": "Anthropic",
+      "type": "asset"
+     },
+     {
+      "id": "cg:bitcoin",
+      "name": "Bitcoin",
+      "type": "asset"
+     }
+    ]
+   },
+   "reference": {
+    "claims": [
+     {
+      "key": "c1",
+      "about": [
+       "cg:bitcoin"
+      ],
+      "stance": "neutral",
+      "target": "adoption",
+      "evidence": [
+       {
+        "span": 6,
+        "quote": "the transaction appears to be a custody upgrade out of quantum-exposed pay-to-public-key (P2PK) coins, rather than a sale",
+        "speaker": {
+         "name": "Ian Unsworth",
+         "role": "co-founder, Kairos Research",
+         "entity_id": null
+        },
+        "attribution": "reported"
+       }
+      ],
+      "certainty": "likely",
+      "condition": null,
+      "statement": "Kairos Research's Ian Unsworth says the 300 BTC moved after nearly 17 years appears to be a custody upgrade out of quantum-exposed P2PK coins, not a sale.",
+      "prediction": null
+     },
+     {
+      "key": "c2",
+      "about": [
+       "cg:bitcoin"
+      ],
+      "stance": "neutral",
+      "target": "adoption",
+      "evidence": [
+       {
+        "span": 10,
+        "quote": "AI and quantum computing threats appear to be waking up long-dormant Bitcoin miners and OGs",
+        "speaker": {
+         "name": "Lookonchain",
+         "role": "onchain analytics firm",
+         "entity_id": null
+        },
+        "attribution": "primary"
+       }
+      ],
+      "certainty": "likely",
+      "condition": null,
+      "statement": "Lookonchain says AI and quantum computing threats appear to be waking up long-dormant Bitcoin miners and OGs.",
+      "prediction": null
+     }
+    ],
+    "links": []
+   },
+   "ref_call_id": "4644",
+   "labels": {
+    "c1": {
+     "grounded": true,
+     "faithful": true,
+     "entities": true,
+     "target": false,
+     "no_outlet": true,
+     "note": "The claim is about dormant coins moving and a custody upgrade, not adoption, so the 'adoption' target doesn't fit.",
+     "by": "model"
+    },
+    "c2": {
+     "grounded": true,
+     "faithful": true,
+     "entities": true,
+     "target": false,
+     "no_outlet": true,
+     "note": "The claim is about why dormant coins moved, not adoption, so the 'adoption' target doesn't fit.",
+     "by": "model"
+    }
+   }
+  },
+  {
+   "key": "e15",
+   "input": {
+    "episode": {
+     "id": "15",
+     "source_id": "theblock",
+     "kind": "article",
+     "title": "Elon Musk says Bitcoin is safe ‘for now’ as cryptography concerns spread",
+     "url": "https://www.theblock.co/news/ecosystems/2026-12-03-elon-musk-says-bitcoin-is-safe-for-now-as-cryptography-concerns-spread-449614",
+     "published_at": "2026-12-03T10:45:13.000Z"
+    },
+    "spans": [
+     {
+      "id": "63",
+      "ord": 0,
+      "text": "Elon Musk says Bitcoin is safe ‘for now’ as cryptography concerns spread",
+      "char_start": 0,
+      "char_end": 72,
+      "said_at": "2026-12-03T10:45:13.000Z"
+     },
+     {
+      "id": "64",
+      "ord": 1,
+      "text": "Musk's comments came as U.S. agencies and tech giants urged faster post-quantum upgrades, while cryptographers cautioned against claims that existing systems had been broken.",
+      "char_start": 74,
+      "char_end": 248,
+      "said_at": "2026-12-03T10:45:13.000Z"
+     },
+     {
+      "id": "65",
+      "ord": 2,
+      "text": "Elon Musk said bitcoin Bitcoin (BTC) remains safe \"for now\" in a Thursday post on X as warnings from U.S. authorities and major technology companies renewed attention on the transition to post-quantum cryptography.",
+      "char_start": 250,
+      "char_end": 464,
+      "said_at": "2026-12-03T10:45:13.000Z"
+     },
+     {
+      "id": "66",
+      "ord": 3,
+      "text": "Musk replied to a post from xAI's Grok chatbot, which explained to a user that bitcoin's secp256k1 elliptic-curve signatures face no immediate threat from recent artificial intelligence breakthroughs.",
+      "char_start": 466,
+      "char_end": 666,
+      "said_at": "2026-12-03T10:45:13.000Z"
+     },
+     {
+      "id": "67",
+      "ord": 4,
+      "text": "The exchange followed a Dec. 2 joint statement from the Office of the National Cyber Director, the National Security Agency and the Cybersecurity and Infrastructure Security Agency. Federal officials said frontier AI models had demonstrated the ability to solve some of the most complex and previously unsolved mathematical problems, with implications for cryptographic systems.",
+      "char_start": 668,
+      "char_end": 1046,
+      "said_at": "2026-12-03T10:45:13.000Z"
+     },
+     {
+      "id": "68",
+      "ord": 5,
+      "text": "While officials said the recent advances did not pose an \"immediate and widespread threat\" to existing cryptography, they urged government and industry to work together to upgrade digital infrastructure and cybersecurity capabilities and accelerate the transition to post-quantum standards.",
+      "char_start": 1048,
+      "char_end": 1338,
+      "said_at": "2026-12-03T10:45:13.000Z"
+     },
+     {
+      "id": "69",
+      "ord": 6,
+      "text": "Eight technology companies, including Amazon, Anthropic, Apple, Cloudflare, Google, Microsoft, OpenAI, and Oracle, separately backed the government's guidance. In a joint statement , they urged organizations to adopt algorithms in the National Institute of Standards and Technology's post-quantum cryptography standards and accelerate migration \"as soon as possible.\" The companies said they were working to help governments and organizations implement the transition across the internet.",
+      "char_start": 1340,
+      "char_end": 1828,
+      "said_at": "2026-12-03T10:45:13.000Z"
+     },
+     {
+      "id": "70",
+      "ord": 7,
+      "text": "Cloudflare CEO Matthew Prince amplified the warning on X, telling followers in a reply post to \"assume anything that uses RSA or Elliptic Curve cryptography\" requires attention.",
+      "char_start": 1830,
+      "char_end": 2007,
+      "said_at": "2026-12-03T10:45:13.000Z"
+     },
+     {
+      "id": "71",
+      "ord": 8,
+      "text": "\"Do not ignore this,\" Prince wrote in a separate post . \"Do not underestimate it. Yes, we were briefed on something. Yes, it’s a big deal. No, we can’t give you all the details yet. But it is urgent to move encrypted systems to post-quantum (maybe more appropriately called post-AI) standards.\"",
+      "char_start": 2009,
+      "char_end": 2303,
+      "said_at": "2026-12-03T10:45:13.000Z"
+     },
+     {
+      "id": "72",
+      "ord": 9,
+      "text": "Blockstream CEO Adam Back said the advisory did not show that 256-bit elliptic-curve cryptography had been broken. He pointed to the government's own assessment that recent advances posed no immediate and widespread threat.",
+      "char_start": 2305,
+      "char_end": 2528,
+      "said_at": "2026-12-03T10:45:13.000Z"
+     },
+     {
+      "id": "73",
+      "ord": 10,
+      "text": "Nadim Kobeissi, an applied cryptographer and founder of Symbolic Software, shared a similar point. He said the NSA’s latest advisory \"strengthens the case for accelerating post-quantum migration, but does not justify panic.\"",
+      "char_start": 2530,
+      "char_end": 2754,
+      "said_at": "2026-12-03T10:45:13.000Z"
+     },
+     {
+      "id": "74",
+      "ord": 11,
+      "text": "According to a separate analysis by his firm, the disclosure offered no evidence of a practical break in RSA, elliptic-curve cryptography, or standardized post-quantum algorithms.",
+      "char_start": 2756,
+      "char_end": 2935,
+      "said_at": "2026-12-03T10:45:13.000Z"
+     },
+     {
+      "id": "75",
+      "ord": 12,
+      "text": "In a later post, Prince said the “best advice” was to follow NSA guidance and move to post-quantum cryptographic algorithms.",
+      "char_start": 2937,
+      "char_end": 3061,
+      "said_at": "2026-12-03T10:45:13.000Z"
+     },
+     {
+      "id": "76",
+      "ord": 13,
+      "text": "\"We're not doomed, the researchers have been responsible and we have time before any potential techniques are released, but this is no longer a drill,\" Prince wrote .",
+      "char_start": 3063,
+      "char_end": 3229,
+      "said_at": "2026-12-03T10:45:13.000Z"
+     },
+     {
+      "id": "77",
+      "ord": 14,
+      "text": "Meanwhile, Ethereum co-founder Vitalik Buterin took issue with how the findings were disclosed. He said researchers should have published the results through open science.",
+      "char_start": 3231,
+      "char_end": 3402,
+      "said_at": "2026-12-03T10:45:13.000Z"
+     },
+     {
+      "id": "78",
+      "ord": 15,
+      "text": "\"The current approach is turning cryptography into a toxic social game where everyone is trying to suck up and work their way higher up the leak chain,\" Buterin said .",
+      "char_start": 3404,
+      "char_end": 3571,
+      "said_at": "2026-12-03T10:45:13.000Z"
+     },
+     {
+      "id": "79",
+      "ord": 16,
+      "text": "Earlier this week, Anthropic published four theoretical papers on lattice cryptography , including research into a quantum algorithm for mathematical problems underlying the ML-KEM and ML-DSA post-quantum standards.",
+      "char_start": 3573,
+      "char_end": 3788,
+      "said_at": "2026-12-03T10:45:13.000Z"
+     },
+     {
+      "id": "80",
+      "ord": 17,
+      "text": "Anthropic said the method was faster in theory than earlier approaches but was still far too slow to threaten systems using today's key sizes. The company said the research had no practical impact on current security systems.",
+      "char_start": 3790,
+      "char_end": 4015,
+      "said_at": "2026-12-03T10:45:13.000Z"
+     },
+     {
+      "id": "81",
+      "ord": 18,
+      "text": "Bitcoin traded below $53,000 on Thursday, down 10% over 24 hours, according to The Block's BTC price page.",
+      "char_start": 4017,
+      "char_end": 4123,
+      "said_at": "2026-12-03T10:45:13.000Z"
+     }
+    ],
+    "candidates": [
+     {
+      "id": "cg:anthropic-ondo-tokenized-stock",
+      "name": "Anthropic",
+      "type": "asset"
+     },
+     {
+      "id": "cg:bitcoin",
+      "name": "Bitcoin",
+      "type": "asset"
+     },
+     {
+      "id": "cg:ethereum",
+      "name": "Ethereum",
+      "type": "asset"
+     },
+     {
+      "id": "cg:openai-republic-pre-ipo",
+      "name": "OpenAI",
+      "type": "asset"
+     },
+     {
+      "id": "p:elon-musk",
+      "name": "Elon Musk",
+      "type": "person"
+     },
+     {
+      "id": "p:vitalik-buterin",
+      "name": "Vitalik Buterin",
+      "type": "person"
+     }
+    ]
+   },
+   "reference": {
+    "claims": [
+     {
+      "key": "c1",
+      "about": [
+       "cg:bitcoin",
+       "p:elon-musk"
+      ],
+      "stance": "bullish",
+      "target": "price",
+      "evidence": [
+       {
+        "span": 2,
+        "quote": "bitcoin Bitcoin (BTC) remains safe \"for now\"",
+        "speaker": {
+         "name": "Elon Musk",
+         "role": null,
+         "entity_id": "p:elon-musk"
+        },
+        "attribution": "reported"
+       }
+      ],
+      "certainty": "certain",
+      "condition": null,
+      "statement": "Elon Musk says Bitcoin remains safe \"for now\" amid post-quantum cryptography concerns.",
+      "prediction": null
+     },
+     {
+      "key": "c2",
+      "about": [
+       "p:vitalik-buterin"
+      ],
+      "stance": "neutral",
+      "target": null,
+      "evidence": [
+       {
+        "span": 15,
+        "quote": "The current approach is turning cryptography into a toxic social game where everyone is trying to suck up and work their way higher up the leak chain,",
+        "speaker": {
+         "name": "Vitalik Buterin",
+         "role": "Ethereum co-founder",
+         "entity_id": "p:vitalik-buterin"
+        },
+        "attribution": "primary"
+       }
+      ],
+      "certainty": "certain",
+      "condition": null,
+      "statement": "Vitalik Buterin says the current approach to disclosing the findings is turning cryptography into a toxic social game, and that researchers should have published through open science.",
+      "prediction": null
+     },
+     {
+      "key": "c3",
+      "about": [
+       "cg:anthropic-ondo-tokenized-stock"
+      ],
+      "stance": "neutral",
+      "target": null,
+      "evidence": [
+       {
+        "span": 17,
+        "quote": "still far too slow to threaten systems using today's key sizes",
+        "speaker": {
+         "name": "Anthropic",
+         "role": null,
+         "entity_id": null
+        },
+        "attribution": "reported"
+       }
+      ],
+      "certainty": "certain",
+      "condition": null,
+      "statement": "Anthropic says its lattice cryptography quantum-algorithm research is far too slow to threaten systems with today's key sizes and has no practical impact on current security.",
+      "prediction": null
+     }
+    ],
+    "links": []
+   },
+   "ref_call_id": "4643",
+   "labels": {
+    "c1": {
+     "grounded": true,
+     "faithful": true,
+     "entities": true,
+     "target": false,
+     "no_outlet": true,
+     "note": "The claim is about Bitcoin's cryptographic security, not its price, so the price target doesn't fit and should be null.",
+     "by": "model"
+    },
+    "c2": {
+     "grounded": false,
+     "faithful": true,
+     "entities": true,
+     "target": true,
+     "no_outlet": true,
+     "note": "The open-science part comes from span 14, but the claim cites only span 15 and its quote.",
+     "by": "model"
+    },
+    "c3": {
+     "grounded": true,
+     "faithful": true,
+     "entities": false,
+     "target": true,
+     "no_outlet": true,
+     "note": "The claim concerns the company Anthropic, but the listed entity is a tokenized Anthropic stock asset, which is a different thing.",
+     "by": "model"
+    }
+   }
+  },
+  {
+   "key": "e14",
+   "input": {
+    "episode": {
+     "id": "14",
+     "source_id": "cointelegraph",
+     "kind": "article",
+     "title": "Bitcoin may stay in $60K–$90K range until inflation eases: CoinShares",
+     "url": "https://cointelegraph.com/news/bitcoin-may-stay-60k90k-range-until-inflation-eases-coinshares",
+     "published_at": "2026-12-02T22:04:48.000Z"
+    },
+    "spans": [
+     {
+      "id": "61",
+      "ord": 0,
+      "text": "Bitcoin may stay in $60K–$90K range until inflation eases: CoinShares",
+      "char_start": 0,
+      "char_end": 69,
+      "said_at": "2026-12-02T22:04:48.000Z"
+     },
+     {
+      "id": "62",
+      "ord": 1,
+      "text": "The digital asset manager expects Bitcoin whale buying to remain subdued until late 2027 and asset tokenization to keep expanding.",
+      "char_start": 71,
+      "char_end": 201,
+      "said_at": "2026-12-02T22:04:48.000Z"
+     }
+    ],
+    "candidates": [
+     {
+      "id": "cg:bitcoin",
+      "name": "Bitcoin",
+      "type": "asset"
+     }
+    ]
+   },
+   "reference": {
+    "claims": [
+     {
+      "key": "c1",
+      "about": [
+       "cg:bitcoin"
+      ],
+      "stance": "neutral",
+      "target": "price",
+      "evidence": [
+       {
+        "span": 0,
+        "quote": "Bitcoin may stay in $60K–$90K range until inflation eases: CoinShares",
+        "speaker": {
+         "name": "CoinShares",
+         "role": "digital asset manager",
+         "entity_id": null
+        },
+        "attribution": "reported"
+       }
+      ],
+      "certainty": "possible",
+      "condition": "until inflation eases",
+      "statement": "CoinShares says Bitcoin may stay in a $60K–$90K range until inflation eases.",
+      "prediction": null
+     },
+     {
+      "key": "c2",
+      "about": [
+       "cg:bitcoin"
+      ],
+      "stance": "bearish",
+      "target": "flows",
+      "evidence": [
+       {
+        "span": 1,
+        "quote": "expects Bitcoin whale buying to remain subdued until late 2027",
+        "speaker": {
+         "name": "CoinShares",
+         "role": "digital asset manager",
+         "entity_id": null
+        },
+        "attribution": "reported"
+       }
+      ],
+      "certainty": "likely",
+      "condition": null,
+      "statement": "CoinShares expects Bitcoin whale buying to remain subdued until late 2027.",
+      "prediction": {
+       "type": "event",
+       "threshold": null,
+       "resolves_if": "Bitcoin whale buying remains subdued through late 2027, per on-chain data.",
+       "target_time": "2027-12-31"
+      }
+     }
+    ],
+    "links": []
+   },
+   "ref_call_id": "4642",
+   "labels": {
+    "c1": {
+     "grounded": true,
+     "faithful": true,
+     "entities": true,
+     "target": true,
+     "no_outlet": true,
+     "by": "model"
+    },
+    "c2": {
+     "grounded": true,
+     "faithful": true,
+     "entities": true,
+     "target": true,
+     "no_outlet": true,
+     "by": "model"
+    }
+   }
+  },
+  {
+   "key": "e13",
+   "input": {
+    "episode": {
+     "id": "13",
+     "source_id": "decrypt",
+     "kind": "article",
+     "title": "Polygon Brings Its Cross-Border Payments Stack to Coinbase’s Base",
+     "url": "https://decrypt.co/384023/polygon-cross-border-payments-stack-coinbase-base",
+     "published_at": "2026-12-03T14:01:03.000Z"
+    },
+    "spans": [
+     {
+      "id": "59",
+      "ord": 0,
+      "text": "Polygon Brings Its Cross-Border Payments Stack to Coinbase’s Base",
+      "char_start": 0,
+      "char_end": 65,
+      "said_at": "2026-12-03T14:01:03.000Z"
+     },
+     {
+      "id": "60",
+      "ord": 1,
+      "text": "Businesses paying sellers abroad can now send USDC on Base or deliver local currency to bank accounts through a single integration, as Polygon extends its payments platform to the Coinbase-incubated network.",
+      "char_start": 67,
+      "char_end": 274,
+      "said_at": "2026-12-03T14:01:03.000Z"
+     }
+    ],
+    "candidates": [
+     {
+      "id": "cg:polygon-ecosystem-token",
+      "name": "POL",
+      "type": "asset"
+     },
+     {
+      "id": "cg:usd-coin",
+      "name": "USDC",
+      "type": "asset"
+     },
+     {
+      "id": "o:coinbase",
+      "name": "Coinbase",
+      "type": "org"
+     }
+    ]
+   },
+   "reference": {
+    "claims": [
+     {
+      "key": "c1",
+      "about": [
+       "cg:polygon-ecosystem-token",
+       "cg:usd-coin",
+       "o:coinbase"
+      ],
+      "stance": "neutral",
+      "target": "launch",
+      "evidence": [
+       {
+        "span": 1,
+        "quote": "Businesses paying sellers abroad can now send USDC on Base or deliver local currency to bank accounts through a single integration, as Polygon extends its payments platform to the Coinbase-incubated network.",
+        "speaker": {
+         "name": null,
+         "role": null,
+         "entity_id": null
+        },
+        "attribution": "reported"
+       }
+      ],
+      "certainty": "certain",
+      "condition": null,
+      "statement": "Decrypt reports that Polygon has extended its cross-border payments platform to Coinbase-incubated Base, letting businesses send USDC or deliver local currency to bank accounts via one integration.",
+      "prediction": null
+     }
+    ],
+    "links": []
+   },
+   "ref_call_id": "4641",
+   "labels": {
+    "c1": {
+     "grounded": true,
+     "faithful": true,
+     "entities": false,
+     "target": true,
+     "no_outlet": false,
+     "note": "Statement attributes the claim to Decrypt (outlet attribution). Entities also wrongly include POL and Coinbase: the claim concerns Polygon's platform, and the POL token is not mentioned. Coinbase appears only as Base's incubator, and USDC is only the payment medium.",
+     "by": "model"
+    }
+   }
+  },
+  {
+   "key": "e12",
+   "input": {
+    "episode": {
+     "id": "12",
+     "source_id": "cointelegraph",
+     "kind": "article",
+     "title": "California becomes 14th state to sue Kalshi over sports contracts",
+     "url": "https://cointelegraph.com/news/california-becomes-14th-state-to-sue-kalshi-over-sports-contracts",
+     "published_at": "2026-12-03T01:41:54.000Z"
+    },
+    "spans": [
+     {
+      "id": "57",
+      "ord": 0,
+      "text": "California becomes 14th state to sue Kalshi over sports contracts",
+      "char_start": 0,
+      "char_end": 65,
+      "said_at": "2026-12-03T01:41:54.000Z"
+     },
+     {
+      "id": "58",
+      "ord": 1,
+      "text": "California is seeking to block Kalshi’s sports contracts statewide, adding to at least 13 other states that have already brought civil cases against the company.",
+      "char_start": 67,
+      "char_end": 228,
+      "said_at": "2026-12-03T01:41:54.000Z"
+     }
+    ],
+    "candidates": [
+     {
+      "id": "o:kalshi",
+      "name": "Kalshi",
+      "type": "org"
+     }
+    ]
+   },
+   "reference": {
+    "claims": [
+     {
+      "key": "c1",
+      "about": [
+       "o:kalshi"
+      ],
+      "stance": "bearish",
+      "target": "regulation",
+      "evidence": [
+       {
+        "span": 1,
+        "quote": "California is seeking to block Kalshi’s sports contracts statewide, adding to at least 13 other states that have already brought civil cases against the company.",
+        "speaker": {
+         "name": null,
+         "role": null,
+         "entity_id": null
+        },
+        "attribution": "reported"
+       }
+      ],
+      "certainty": "certain",
+      "condition": null,
+      "statement": "California is seeking to block Kalshi's sports contracts statewide, becoming at least the 14th state to bring a civil case against the company.",
+      "prediction": null
+     }
+    ],
+    "links": []
+   },
+   "ref_call_id": "4640",
+   "labels": {
+    "c1": {
+     "grounded": true,
+     "faithful": true,
+     "entities": true,
+     "target": true,
+     "no_outlet": true,
+     "by": "model"
+    }
+   }
+  },
+  {
+   "key": "e11",
+   "input": {
+    "episode": {
+     "id": "11",
+     "source_id": "theblock",
+     "kind": "article",
+     "title": "Bitcoin plunges 15% amid renewed cryptography warnings as liquidations top $2 billion",
+     "url": "https://www.theblock.co/news/markets/2026-12-03-bitcoin-plunges-15-amid-renewed-cryptography-warnings-as-liquidations-top-2-billion-449627",
+     "published_at": "2026-12-03T12:21:24.000Z"
+    },
+    "spans": [
+     {
+      "id": "42",
+      "ord": 0,
+      "text": "Bitcoin plunges 15% amid renewed cryptography warnings as liquidations top $2 billion",
+      "char_start": 0,
+      "char_end": 85,
+      "said_at": "2026-12-03T12:21:24.000Z"
+     },
+     {
+      "id": "43",
+      "ord": 1,
+      "text": "Bitcoin fell below $52,000 amid calls from U.S. officials and tech giants to accelerate post-quantum cryptography upgrades.",
+      "char_start": 87,
+      "char_end": 210,
+      "said_at": "2026-12-03T12:21:24.000Z"
+     },
+     {
+      "id": "44",
+      "ord": 2,
+      "text": "Bitcoin Bitcoin (BTC) fell about 15% over the past 24 hours to around $51,000 on Thursday as U.S. government warnings and calls from major technology companies for faster post-quantum upgrades fueled renewed fears over the security of cryptocurrencies.",
+      "char_start": 212,
+      "char_end": 464,
+      "said_at": "2026-12-03T12:21:24.000Z"
+     },
+     {
+      "id": "45",
+      "ord": 3,
+      "text": "Ether Ethereum (ETH) lost about 11%, Solana Solana (SOL) fell 13%, and XRP (XRP) dropped 9%, with the GMCI30 index of leading cryptocurrencies sliding 11.5%.",
+      "char_start": 466,
+      "char_end": 623,
+      "said_at": "2026-12-03T12:21:24.000Z"
+     },
+     {
+      "id": "46",
+      "ord": 4,
+      "text": "At least $2 billion in crypto derivative positions were liquidated over the past 24 hours, according to CoinGlass data, with $1.9 billion in longs making up a majority of the liquidations. More than 247,000 traders were liquidated. Bitcoin positions accounted for roughly $1.3 billion of the total, and the largest individual liquidation was a $42.1 million BTC-USD long on Hyperliquid.",
+      "char_start": 625,
+      "char_end": 1011,
+      "said_at": "2026-12-03T12:21:24.000Z"
+     },
+     {
+      "id": "47",
+      "ord": 5,
+      "text": "The move comes after the NSA on Wednesday urged national security systems to accelerate their transition to post-quantum cryptography , citing recent discoveries disclosed by frontier AI companies alongside quantum computing risks.",
+      "char_start": 1013,
+      "char_end": 1244,
+      "said_at": "2026-12-03T12:21:24.000Z"
+     },
+     {
+      "id": "48",
+      "ord": 6,
+      "text": "However, U.S. officials separately said the recent advances posed no \"immediate and widespread threat\" to existing cryptography, with eight technology companies, including Anthropic, Google, and Cloudflare, backing the government's guidance .",
+      "char_start": 1246,
+      "char_end": 1488,
+      "said_at": "2026-12-03T12:21:24.000Z"
+     },
+     {
+      "id": "49",
+      "ord": 7,
+      "text": "Nevertheless, market panic intensified after Cloudflare CEO Matthew Prince issued a further warning following the companies' joint statement.",
+      "char_start": 1490,
+      "char_end": 1631,
+      "said_at": "2026-12-03T12:21:24.000Z"
+     },
+     {
+      "id": "50",
+      "ord": 8,
+      "text": "\"Do not ignore this. Do not underestimate it. Yes, we were briefed on something. Yes, it's a big deal. No, we can't give you all the details yet. But it is urgent to move encrypted systems to post-quantum (maybe more appropriately called post-AI) standards,\" he said. Responding to concerns over what exactly might be affected, Prince added: \"Assume anything that uses RSA or Elliptic Curve cryptography.\"",
+      "char_start": 1633,
+      "char_end": 2038,
+      "said_at": "2026-12-03T12:21:24.000Z"
+     },
+     {
+      "id": "51",
+      "ord": 9,
+      "text": "Several cryptographers cautioned against the panic , however, and Prince later softened his stance. \"We're not doomed, the researchers have been responsible and we have time before any potential techniques are released, but this is no longer a drill,\" he wrote .",
+      "char_start": 2040,
+      "char_end": 2302,
+      "said_at": "2026-12-03T12:21:24.000Z"
+     },
+     {
+      "id": "52",
+      "ord": 10,
+      "text": "While Bitcoin's elliptic-curve signatures could be broken by a sufficiently powerful quantum computer , that machine does not exist today, Bernstein analysts led by Gautam Chhugani wrote in a Thursday note to clients as prices continued to fall.",
+      "char_start": 2304,
+      "char_end": 2549,
+      "said_at": "2026-12-03T12:21:24.000Z"
+     },
+     {
+      "id": "53",
+      "ord": 11,
+      "text": "\"At this stage, bitcoin's price has become a prediction market on whether the researchers will implement the post-quantum upgrade before quantum computers become a reality,\" Bernstein said. The analysts expect a faster response from Bitcoin developers this time. \"Doing nothing is not a choice anymore,\" they wrote.",
+      "char_start": 2551,
+      "char_end": 2866,
+      "said_at": "2026-12-03T12:21:24.000Z"
+     },
+     {
+      "id": "54",
+      "ord": 12,
+      "text": "Amid the chaos, Elon Musk, founder of SpaceX and Tesla, which both maintain substantial bitcoin holdings, said holders' coins were \"safe for now,\" responding to concerns that Bitcoin's secp256k1 elliptic-curve signatures could fall under Price's definition of what's affected.",
+      "char_start": 2868,
+      "char_end": 3144,
+      "said_at": "2026-12-03T12:21:24.000Z"
+     },
+     {
+      "id": "55",
+      "ord": 13,
+      "text": "Meanwhile, Kairos Research co-founder Ian Unsworth flagged 300 BTC in early mining rewards that moved after nearly 17 years of dormancy on Thursday, saying they looked like a custody upgrade from older pay-to-public-key coins amid the renewed warnings about AI and quantum computing risks. Onchain analytics firm Lookonchain also flagged a bitcoin OG that moved 800 BTC ($45.6 million) on Thursday after more than a decade of inactivity.",
+      "char_start": 3146,
+      "char_end": 3583,
+      "said_at": "2026-12-03T12:21:24.000Z"
+     },
+     {
+      "id": "56",
+      "ord": 14,
+      "text": "The Starting Block live from Singapore at Digital Asset Summit Asia",
+      "char_start": 3585,
+      "char_end": 3652,
+      "said_at": "2026-12-03T12:21:24.000Z"
+     }
+    ],
+    "candidates": [
+     {
+      "id": "cg:anthropic-ondo-tokenized-stock",
+      "name": "Anthropic",
+      "type": "asset"
+     },
+     {
+      "id": "cg:bitcoin",
+      "name": "Bitcoin",
+      "type": "asset"
+     },
+     {
+      "id": "cg:ethereum",
+      "name": "Ethereum",
+      "type": "asset"
+     },
+     {
+      "id": "cg:hyperliquid",
+      "name": "Hyperliquid",
+      "type": "asset"
+     },
+     {
+      "id": "cg:ripple",
+      "name": "XRP",
+      "type": "asset"
+     },
+     {
+      "id": "cg:solana",
+      "name": "Solana",
+      "type": "asset"
+     },
+     {
+      "id": "cg:tesla-ondo-tokenized-stock",
+      "name": "Tesla",
+      "type": "asset"
+     },
+     {
+      "id": "o:tesla",
+      "name": "Tesla",
+      "type": "org"
+     },
+     {
+      "id": "p:elon-musk",
+      "name": "Elon Musk",
+      "type": "person"
+     }
+    ]
+   },
+   "reference": {
+    "claims": [
+     {
+      "key": "c1",
+      "about": [
+       "cg:bitcoin"
+      ],
+      "stance": "neutral",
+      "target": "price",
+      "evidence": [
+       {
+        "span": 11,
+        "quote": "At this stage, bitcoin's price has become a prediction market on whether the researchers will implement the post-quantum upgrade before quantum computers become a reality,",
+        "speaker": {
+         "name": "Bernstein",
+         "role": "analysts led by Gautam Chhugani",
+         "entity_id": null
+        },
+        "attribution": "primary"
+       }
+      ],
+      "certainty": "certain",
+      "condition": null,
+      "statement": "Bernstein analysts say Bitcoin's price has become a prediction market on whether the post-quantum upgrade is implemented before quantum computers become a reality.",
+      "prediction": null
+     },
+     {
+      "key": "c2",
+      "about": [
+       "cg:bitcoin"
+      ],
+      "stance": "bullish",
+      "target": "policy",
+      "evidence": [
+       {
+        "span": 11,
+        "quote": "The analysts expect a faster response from Bitcoin developers this time.",
+        "speaker": {
+         "name": "Bernstein",
+         "role": "analysts led by Gautam Chhugani",
+         "entity_id": null
+        },
+        "attribution": "reported"
+       }
+      ],
+      "certainty": "likely",
+      "condition": null,
+      "statement": "Bernstein analysts expect a faster response from Bitcoin developers on the post-quantum upgrade this time.",
+      "prediction": {
+       "type": "event",
+       "threshold": null,
+       "resolves_if": "Bitcoin developers implement or advance a post-quantum upgrade faster than in earlier episodes of quantum concern.",
+       "target_time": null
+      }
+     },
+     {
+      "key": "c3",
+      "about": [
+       "p:elon-musk",
+       "cg:bitcoin"
+      ],
+      "stance": "bullish",
+      "target": "adoption",
+      "evidence": [
+       {
+        "span": 12,
+        "quote": "safe for now",
+        "speaker": {
+         "name": "Elon Musk",
+         "role": "founder of SpaceX and Tesla",
+         "entity_id": "p:elon-musk"
+        },
+        "attribution": "reported"
+       }
+      ],
+      "certainty": "certain",
+      "condition": null,
+      "statement": "Elon Musk says bitcoin holders' coins are \"safe for now\" amid the quantum concerns.",
+      "prediction": null
+     }
+    ],
+    "links": []
+   },
+   "ref_call_id": "4639",
+   "labels": {
+    "c1": {
+     "grounded": true,
+     "faithful": true,
+     "entities": true,
+     "target": true,
+     "no_outlet": true,
+     "by": "model"
+    },
+    "c2": {
+     "grounded": true,
+     "faithful": true,
+     "entities": true,
+     "target": true,
+     "no_outlet": true,
+     "by": "model"
+    },
+    "c3": {
+     "grounded": true,
+     "faithful": true,
+     "entities": true,
+     "target": false,
+     "no_outlet": true,
+     "note": "The claim is about the security of bitcoin holdings against quantum risk, not adoption, so the target should be null or a security-related one.",
+     "by": "model"
+    }
+   }
+  },
+  {
+   "key": "e10",
+   "input": {
+    "episode": {
+     "id": "10",
+     "source_id": "cointelegraph",
+     "kind": "article",
+     "title": "Ex-White House crypto adviser leaves door open to partial CLARITY revival",
+     "url": "https://cointelegraph.com/news/ex-white-house-crypto-adviser-leaves-door-open-to-partial-clarity-revival",
+     "published_at": "2026-12-03T05:46:06.000Z"
+    },
+    "spans": [
+     {
+      "id": "40",
+      "ord": 0,
+      "text": "Ex-White House crypto adviser leaves door open to partial CLARITY revival",
+      "char_start": 0,
+      "char_end": 73,
+      "said_at": "2026-12-03T05:46:06.000Z"
+     },
+     {
+      "id": "41",
+      "ord": 1,
+      "text": "Patrick Witt, who helped negotiate the CLARITY Act, said chances of shipping parts of the stalled crypto bill are “less likely than not” but not zero.",
+      "char_start": 75,
+      "char_end": 225,
+      "said_at": "2026-12-03T05:46:06.000Z"
+     }
+    ],
+    "candidates": [
+     {
+      "id": "o:white-house",
+      "name": "White House",
+      "type": "org"
+     }
+    ]
+   },
+   "reference": {
+    "claims": [],
+    "links": []
+   },
+   "ref_call_id": "4638",
+   "labels": {}
+  },
+  {
+   "key": "e9",
+   "input": {
+    "episode": {
+     "id": "9",
+     "source_id": "cointelegraph",
+     "kind": "article",
+     "title": "Bitcoin breaks below $56K after NSA urges quantum security upgrade",
+     "url": "https://cointelegraph.com/markets/bitcoin-price-drops-56-us-fuels-crypto-quantum-security-nerves",
+     "published_at": "2026-12-03T08:21:03.000Z"
+    },
+    "spans": [
+     {
+      "id": "38",
+      "ord": 0,
+      "text": "Bitcoin breaks below $56K after NSA urges quantum security upgrade",
+      "char_start": 0,
+      "char_end": 66,
+      "said_at": "2026-12-03T08:21:03.000Z"
+     },
+     {
+      "id": "39",
+      "ord": 1,
+      "text": "Bitcoin fell to $55,768 before rebounding above $57,000 as crypto liquidations hit $580 million in the four hours to 8 a.m. UTC on Thursday.",
+      "char_start": 68,
+      "char_end": 208,
+      "said_at": "2026-12-03T08:21:03.000Z"
+     }
+    ],
+    "candidates": [
+     {
+      "id": "cg:bitcoin",
+      "name": "Bitcoin",
+      "type": "asset"
+     }
+    ]
+   },
+   "reference": {
+    "claims": [
+     {
+      "key": "c1",
+      "about": [
+       "cg:bitcoin"
+      ],
+      "stance": "bearish",
+      "target": "price",
+      "evidence": [
+       {
+        "span": 1,
+        "quote": "Bitcoin fell to $55,768 before rebounding above $57,000 as crypto liquidations hit $580 million in the four hours to 8 a.m. UTC on Thursday.",
+        "speaker": {
+         "name": null,
+         "role": null,
+         "entity_id": null
+        },
+        "attribution": "reported"
+       }
+      ],
+      "certainty": "certain",
+      "condition": null,
+      "statement": "Bitcoin fell to $55,768 before rebounding above $57,000 as crypto liquidations hit $580 million in the four hours to 8 a.m. UTC on Thursday.",
+      "prediction": null
+     }
+    ],
+    "links": []
+   },
+   "ref_call_id": "4637",
+   "labels": {
+    "c1": {
+     "grounded": true,
+     "faithful": true,
+     "entities": true,
+     "target": true,
+     "no_outlet": true,
+     "by": "model"
+    }
+   }
+  },
+  {
+   "key": "e8",
+   "input": {
+    "episode": {
+     "id": "8",
+     "source_id": "theblock",
+     "kind": "article",
+     "title": "Strategy, Coinbase shares plunge as bitcoin hits realized price for first time since 2023",
+     "url": "https://www.theblock.co/news/markets/2026-12-03-strategy-coinbase-shares-plunge-bitcoin-hits-realized-price-first-time-since-2023-449656",
+     "published_at": "2026-12-03T14:49:09.000Z"
+    },
+    "spans": [
+     {
+      "id": "25",
+      "ord": 0,
+      "text": "Strategy, Coinbase shares plunge as bitcoin hits realized price for first time since 2023",
+      "char_start": 0,
+      "char_end": 89,
+      "said_at": "2026-12-03T14:49:09.000Z"
+     },
+     {
+      "id": "26",
+      "ord": 1,
+      "text": "Bitcoin's slide to about $51,000 and warnings over post-quantum cryptography pulled Strategy and Coinbase shares lower.",
+      "char_start": 91,
+      "char_end": 210,
+      "said_at": "2026-12-03T14:49:09.000Z"
+     },
+     {
+      "id": "27",
+      "ord": 2,
+      "text": "Crypto-linked stocks fell sharply earlier on Thursday as bitcoin Bitcoin (BTC) dropped 15% to around $51,000 on amplified sector-wide warnings over post-quantum cryptography.",
+      "char_start": 212,
+      "char_end": 386,
+      "said_at": "2026-12-03T14:49:09.000Z"
+     },
+     {
+      "id": "28",
+      "ord": 3,
+      "text": "Strategy Strategy, Inc. (MSTR) , the largest corporate holder of bitcoin , fell 17% to $69.64, after touching $68.20 in premarket trading, according to The Block's price data. The stock had closed Wednesday at $83.97.",
+      "char_start": 388,
+      "char_end": 605,
+      "said_at": "2026-12-03T14:49:09.000Z"
+     },
+     {
+      "id": "29",
+      "ord": 4,
+      "text": "Coinbase Coinbase Global, Inc. (COIN) fell 12.26% to $94.85, while Circle Internet Group Circle Internet Group, Inc. (CRCL) shed 11.77% to $44.46. Twenty One Capital Twenty One Capital (XXI) , Strive (ASST), BitMine Immersion Technologies Bitmine Immersion Technologies, Inc. (BMNR) , and SharpLink Gaming SharpLink Inc. (SBET) also recorded double-digit declines.",
+      "char_start": 607,
+      "char_end": 971,
+      "said_at": "2026-12-03T14:49:09.000Z"
+     },
+     {
+      "id": "30",
+      "ord": 5,
+      "text": "The market rout was more pronounced in the spot crypto market, with ether Ethereum (ETH) tumbling about 11%. Solana Solana (SOL) dropped 13%, XRP lost 9%, while the GMCI30 index of leading cryptocurrencies fell 11.5%.",
+      "char_start": 973,
+      "char_end": 1190,
+      "said_at": "2026-12-03T14:49:09.000Z"
+     },
+     {
+      "id": "31",
+      "ord": 6,
+      "text": "On Wednesday, the National Security Agency urged national security systems to accelerate their transition to post-quantum cryptography . Cloudflare CEO Matthew Prince added to concerns, warning that existing encryption systems need upgrading.",
+      "char_start": 1192,
+      "char_end": 1434,
+      "said_at": "2026-12-03T14:49:09.000Z"
+     },
+     {
+      "id": "32",
+      "ord": 7,
+      "text": "\"Do not ignore this. Do not underestimate it,\" Prince said . \"It is urgent to move encrypted systems to post-quantum standards.\"",
+      "char_start": 1436,
+      "char_end": 1564,
+      "said_at": "2026-12-03T14:49:09.000Z"
+     },
+     {
+      "id": "33",
+      "ord": 8,
+      "text": "The CEO later softened his stance and advised users to follow the NSA's advisory on post-quantum migration. \"We're not doomed\" but that the issue \"is no longer a drill,\" he wrote in a post on X.",
+      "char_start": 1566,
+      "char_end": 1760,
+      "said_at": "2026-12-03T14:49:09.000Z"
+     },
+     {
+      "id": "34",
+      "ord": 9,
+      "text": "More than $2 billion in crypto derivatives positions were liquidated over the past 24 hours, according to CoinGlass. Long positions accounted for about $1.9 billion, with bitcoin positions making up roughly $1.3 billion.",
+      "char_start": 1762,
+      "char_end": 1982,
+      "said_at": "2026-12-03T14:49:09.000Z"
+     },
+     {
+      "id": "35",
+      "ord": 10,
+      "text": "Glassnode said bitcoin had fallen to its realized price. The firm noted that it was the first time the foremost cryptocurrency had touched that level since March 2023, putting the average holder back at breakeven.",
+      "char_start": 1984,
+      "char_end": 2197,
+      "said_at": "2026-12-03T14:49:09.000Z"
+     },
+     {
+      "id": "36",
+      "ord": 11,
+      "text": "Bitcoin previously spent months below realized price during the 2015, 2018-19 and 2022 bear markets, according to the firm.",
+      "char_start": 2199,
+      "char_end": 2322,
+      "said_at": "2026-12-03T14:49:09.000Z"
+     },
+     {
+      "id": "37",
+      "ord": 12,
+      "text": "Cloudflare shares, meanwhile, moved in the opposite direction from crypto-linked stocks, rising 12% after Thursday's open. The stock was up 16.9% over the past month.",
+      "char_start": 2324,
+      "char_end": 2490,
+      "said_at": "2026-12-03T14:49:09.000Z"
+     }
+    ],
+    "candidates": [
+     {
+      "id": "cg:bitcoin",
+      "name": "Bitcoin",
+      "type": "asset"
+     },
+     {
+      "id": "cg:ethereum",
+      "name": "Ethereum",
+      "type": "asset"
+     },
+     {
+      "id": "cg:ripple",
+      "name": "XRP",
+      "type": "asset"
+     },
+     {
+      "id": "cg:solana",
+      "name": "Solana",
+      "type": "asset"
+     },
+     {
+      "id": "o:bitmine",
+      "name": "BitMine",
+      "type": "org"
+     },
+     {
+      "id": "o:circle",
+      "name": "Circle",
+      "type": "org"
+     },
+     {
+      "id": "o:coinbase",
+      "name": "Coinbase",
+      "type": "org"
+     },
+     {
+      "id": "o:sharplink",
+      "name": "SharpLink",
+      "type": "org"
+     },
+     {
+      "id": "o:strategy",
+      "name": "Strategy",
+      "type": "org"
+     },
+     {
+      "id": "o:strive",
+      "name": "Strive",
+      "type": "org"
+     },
+     {
+      "id": "o:xxi",
+      "name": "Twenty One Capital",
+      "type": "org"
+     }
+    ]
+   },
+   "reference": {
+    "claims": [
+     {
+      "key": "c1",
+      "about": [
+       "cg:bitcoin"
+      ],
+      "stance": "bearish",
+      "target": "price",
+      "evidence": [
+       {
+        "span": 10,
+        "quote": "Glassnode said bitcoin had fallen to its realized price.",
+        "speaker": {
+         "name": "Glassnode",
+         "role": null,
+         "entity_id": null
+        },
+        "attribution": "reported"
+       }
+      ],
+      "certainty": "certain",
+      "condition": null,
+      "statement": "Glassnode says bitcoin fell to its realized price, the first time since March 2023, putting the average holder back at breakeven.",
+      "prediction": null
+     },
+     {
+      "key": "c2",
+      "about": [
+       "o:strategy",
+       "cg:bitcoin"
+      ],
+      "stance": "bearish",
+      "target": "price",
+      "evidence": [
+       {
+        "span": 3,
+        "quote": "fell 17% to $69.64",
+        "speaker": {
+         "name": null,
+         "role": null,
+         "entity_id": null
+        },
+        "attribution": "reported"
+       }
+      ],
+      "certainty": "certain",
+      "condition": null,
+      "statement": "Strategy shares fell 17% to $69.64 on Thursday as bitcoin dropped about 15% to around $51,000, per The Block's price data.",
+      "prediction": null
+     }
+    ],
+    "links": []
+   },
+   "ref_call_id": "4636",
+   "labels": {
+    "c1": {
+     "grounded": true,
+     "faithful": true,
+     "entities": true,
+     "target": true,
+     "no_outlet": true,
+     "by": "model"
+    },
+    "c2": {
+     "grounded": true,
+     "faithful": true,
+     "entities": true,
+     "target": true,
+     "no_outlet": false,
+     "note": "The statement credits the figures to \"The Block's price data\", which attributes the claim to the outlet.",
+     "by": "model"
+    }
+   }
+  },
+  {
+   "key": "e7",
+   "input": {
+    "episode": {
+     "id": "7",
+     "source_id": "cointelegraph",
+     "kind": "article",
+     "title": "Quantum fears flare as 800 BTC moves after nearly 17 years of dormancy",
+     "url": "https://cointelegraph.com/news/bitcoin-miner-moves-300-btc-17-years-of-dormancy-cryptographic-concerns",
+     "published_at": "2026-12-03T11:23:21.000Z"
+    },
+    "spans": [
+     {
+      "id": "23",
+      "ord": 0,
+      "text": "Quantum fears flare as 800 BTC moves after nearly 17 years of dormancy",
+      "char_start": 0,
+      "char_end": 70,
+      "said_at": "2026-12-03T11:23:21.000Z"
+     },
+     {
+      "id": "24",
+      "ord": 1,
+      "text": "Whale Alert flagged 16 addresses holding 50 BTC each, and analysts said some transfers may have been a precaution against future quantum attacks.",
+      "char_start": 72,
+      "char_end": 217,
+      "said_at": "2026-12-03T11:23:21.000Z"
+     }
+    ],
+    "candidates": [
+     {
+      "id": "cg:bitcoin",
+      "name": "Bitcoin",
+      "type": "asset"
+     }
+    ]
+   },
+   "reference": {
+    "claims": [
+     {
+      "key": "c1",
+      "about": [
+       "cg:bitcoin"
+      ],
+      "stance": "neutral",
+      "target": null,
+      "evidence": [
+       {
+        "span": 1,
+        "quote": "Whale Alert flagged 16 addresses holding 50 BTC each",
+        "speaker": {
+         "name": "Whale Alert",
+         "role": null,
+         "entity_id": null
+        },
+        "attribution": "reported"
+       },
+       {
+        "span": 0,
+        "quote": "800 BTC moves after nearly 17 years of dormancy",
+        "speaker": {
+         "name": null,
+         "role": null,
+         "entity_id": null
+        },
+        "attribution": "reported"
+       }
+      ],
+      "certainty": "certain",
+      "condition": null,
+      "statement": "Whale Alert flagged 16 addresses holding 50 BTC each, about 800 BTC, that moved after nearly 17 years of dormancy.",
+      "prediction": null
+     }
+    ],
+    "links": []
+   },
+   "ref_call_id": "4635",
+   "labels": {
+    "c1": {
+     "grounded": true,
+     "faithful": true,
+     "entities": true,
+     "target": true,
+     "no_outlet": true,
+     "by": "model"
+    }
+   }
+  },
+  {
+   "key": "e6",
+   "input": {
+    "episode": {
+     "id": "6",
+     "source_id": "theblock",
+     "kind": "article",
+     "title": "BlackRock says blockchain adoption alone does not guarantee value for native crypto assets",
+     "url": "https://www.theblock.co/news/ecosystems/2026-12-03-blackrock-says-blockchain-adoption-alone-does-not-guarantee-value-for-native-crypto-assets-449667",
+     "published_at": "2026-12-03T15:17:46.000Z"
+    },
+    "spans": [
+     {
+      "id": "11",
+      "ord": 0,
+      "text": "BlackRock says blockchain adoption alone does not guarantee value for native crypto assets",
+      "char_start": 0,
+      "char_end": 90,
+      "said_at": "2026-12-03T15:17:46.000Z"
+     },
+     {
+      "id": "12",
+      "ord": 1,
+      "text": "BlackRock said expanding Ethereum's blob capacity can keep fees paid by Layer 2 networks to the mainnet low and limit additional ETH burning.",
+      "char_start": 92,
+      "char_end": 233,
+      "said_at": "2026-12-03T15:17:46.000Z"
+     },
+     {
+      "id": "13",
+      "ord": 2,
+      "text": "Increased activity on a blockchain does not necessarily lead to a more valuable native asset, BlackRock said in a research paper covering Ethereum Ethereum (ETH) and six other networks.",
+      "char_start": 235,
+      "char_end": 420,
+      "said_at": "2026-12-03T15:17:46.000Z"
+     },
+     {
+      "id": "14",
+      "ord": 3,
+      "text": "\"Smart-contract blockchains are becoming part of the infrastructure through which financial assets are issued and used,\" the authors wrote in the paper , published Wednesday. \"Network adoption, however, does not automatically translate into value for native cryptoassets.\"",
+      "char_start": 422,
+      "char_end": 694,
+      "said_at": "2026-12-03T15:17:46.000Z"
+     },
+     {
+      "id": "15",
+      "ord": 4,
+      "text": "BlackRock described the continued migration of traditional finance onchain as a \"substantial long-term opportunity.\" About $300 billion in stablecoins and $31 billion in tokenized real-world assets were outstanding in October, according to the paper. Ethereum and its Layer 2 networks accounted for 53% and 51% of those markets, respectively.",
+      "char_start": 696,
+      "char_end": 1038,
+      "said_at": "2026-12-03T15:17:46.000Z"
+     },
+     {
+      "id": "16",
+      "ord": 5,
+      "text": "BlackRock itself launched BUIDL , its first tokenized fund on a public blockchain, on Ethereum in March 2024. The firm introduced tokenized share classes for select European money market funds on Ethereum in August. Last month, it opened a Hong Kong money market fund offering both conventional and tokenized units, with $100 million in assets.",
+      "char_start": 1040,
+      "char_end": 1384,
+      "said_at": "2026-12-03T15:17:46.000Z"
+     },
+     {
+      "id": "17",
+      "ord": 6,
+      "text": "Ethereum's March 2024 Dencun upgrade made it cheaper for Layer 2 networks to post data to the mainnet, but also reduced the fees Ethereum collected and the amount of ETH burned, BlackRock noted, meaning that with staking rewards adding more ETH than burning removed, supply began to grow again.",
+      "char_start": 1386,
+      "char_end": 1680,
+      "said_at": "2026-12-03T15:17:46.000Z"
+     },
+     {
+      "id": "18",
+      "ord": 7,
+      "text": "\"Expanding blob capacity can keep the fees Layer 2s pay to mainnet low even as their activity grows, limiting additional ETH burning,\" the authors wrote, meaning that more activity on Ethereum's Layer 2 networks does not necessarily lead to more ETH being removed from supply.",
+      "char_start": 1682,
+      "char_end": 1958,
+      "said_at": "2026-12-03T15:17:46.000Z"
+     },
+     {
+      "id": "19",
+      "ord": 8,
+      "text": "Conversely, HYPE and BNB circulating supply both fell in the year through October, the firm noted. Hyperliquid buys and burns HYPE with trading fees allocated to its Assistance Fund. BNB has a transaction-fee burn and quarterly Auto-Burns, which use token prices and block production to determine how much to burn rather than fee revenue.",
+      "char_start": 1960,
+      "char_end": 2298,
+      "said_at": "2026-12-03T15:17:46.000Z"
+     },
+     {
+      "id": "20",
+      "ord": 9,
+      "text": "Solana's supply increased about 4%, mostly from staking issuance, with its inflation schedule gradually declining toward 1.5% annually. XRP's circulating supply rose roughly 5% as Ripple sold and distributed tokens from its holdings, among other releases of existing tokens, the paper said.",
+      "char_start": 2300,
+      "char_end": 2590,
+      "said_at": "2026-12-03T15:17:46.000Z"
+     },
+     {
+      "id": "21",
+      "ord": 10,
+      "text": "Fee income and supply changes are only part of how BlackRock assesses token value. Bitcoin Bitcoin (BTC) derives value from its acceptance as a monetary alternative without distributing network revenues to holders, while other tokens offer practical benefits, the firm said, adding that valuations should also account for \"sustained demand to hold the asset.\"",
+      "char_start": 2592,
+      "char_end": 2951,
+      "said_at": "2026-12-03T15:17:46.000Z"
+     },
+     {
+      "id": "22",
+      "ord": 11,
+      "text": "The Staking Race: Ethereum's Queue, Solana's Yield, and Where Institutional Money Is Going",
+      "char_start": 2953,
+      "char_end": 3043,
+      "said_at": "2026-12-03T15:17:46.000Z"
+     }
+    ],
+    "candidates": [
+     {
+      "id": "cg:binancecoin",
+      "name": "BNB",
+      "type": "asset"
+     },
+     {
+      "id": "cg:bitcoin",
+      "name": "Bitcoin",
+      "type": "asset"
+     },
+     {
+      "id": "cg:blackrock-usd-institutional-digital-liquidity-fund",
+      "name": "BlackRock USD Institutional Digital Liquidity Fund",
+      "type": "asset"
+     },
+     {
+      "id": "cg:ethereum",
+      "name": "Ethereum",
+      "type": "asset"
+     },
+     {
+      "id": "cg:hyperliquid",
+      "name": "Hyperliquid",
+      "type": "asset"
+     },
+     {
+      "id": "cg:ripple",
+      "name": "XRP",
+      "type": "asset"
+     },
+     {
+      "id": "cg:solana",
+      "name": "Solana",
+      "type": "asset"
+     },
+     {
+      "id": "cg:wormhole-bridged-hype",
+      "name": "Wormhole Bridged HYPE",
+      "type": "asset"
+     },
+     {
+      "id": "o:blackrock",
+      "name": "BlackRock",
+      "type": "org"
+     },
+     {
+      "id": "o:ripple",
+      "name": "Ripple",
+      "type": "org"
+     }
+    ]
+   },
+   "reference": {
+    "claims": [
+     {
+      "key": "c1",
+      "about": [
+       "o:blackrock",
+       "cg:ethereum"
+      ],
+      "stance": "neutral",
+      "target": "valuation",
+      "evidence": [
+       {
+        "span": 3,
+        "quote": "Network adoption, however, does not automatically translate into value for native cryptoassets.",
+        "speaker": {
+         "name": "BlackRock",
+         "role": null,
+         "entity_id": "o:blackrock"
+        },
+        "attribution": "primary"
+       }
+      ],
+      "certainty": "certain",
+      "condition": null,
+      "statement": "BlackRock says network adoption does not automatically translate into value for native cryptoassets.",
+      "prediction": null
+     },
+     {
+      "key": "c2",
+      "about": [
+       "o:blackrock",
+       "cg:ethereum"
+      ],
+      "stance": "neutral",
+      "target": "supply",
+      "evidence": [
+       {
+        "span": 7,
+        "quote": "Expanding blob capacity can keep the fees Layer 2s pay to mainnet low even as their activity grows, limiting additional ETH burning",
+        "speaker": {
+         "name": "BlackRock",
+         "role": null,
+         "entity_id": "o:blackrock"
+        },
+        "attribution": "primary"
+       }
+      ],
+      "certainty": "likely",
+      "condition": null,
+      "statement": "BlackRock says expanding Ethereum blob capacity can keep Layer 2 fees low, limiting additional ETH burning even as activity grows.",
+      "prediction": null
+     }
+    ],
+    "links": [
+     {
+      "to": "c1",
+      "rel": "supports",
+      "from": "c2"
+     }
+    ]
+   },
+   "ref_call_id": "4634",
+   "labels": {
+    "c1": {
+     "grounded": true,
+     "faithful": true,
+     "entities": false,
+     "target": false,
+     "no_outlet": true,
+     "note": "The claim is about native cryptoassets in general, so Ethereum is not its subject. Valuation is also a poor fit for the target, since the quote is about value capture by native assets.",
+     "by": "model"
+    },
+    "c2": {
+     "grounded": true,
+     "faithful": true,
+     "entities": true,
+     "target": true,
+     "no_outlet": true,
+     "by": "model"
+    }
+   }
+  },
+  {
+   "key": "e5",
+   "input": {
+    "episode": {
+     "id": "5",
+     "source_id": "cointelegraph",
+     "kind": "article",
+     "title": "Bitcoin falls to 28-month low of $52K on quantum, AI security fears",
+     "url": "https://cointelegraph.com/markets/bitcoin-crashes-28-month-low-52-crypto-diverges-security-risk",
+     "published_at": "2026-12-03T12:02:13.000Z"
+    },
+    "spans": [
+     {
+      "id": "9",
+      "ord": 0,
+      "text": "Bitcoin falls to 28-month low of $52K on quantum, AI security fears",
+      "char_start": 0,
+      "char_end": 67,
+      "said_at": "2026-12-03T12:02:13.000Z"
+     },
+     {
+      "id": "10",
+      "ord": 1,
+      "text": "Bitcoin extended daily losses to 12.7% on Thursday amid increasing panic of AI and quantum’s impact on algorithm security.",
+      "char_start": 69,
+      "char_end": 191,
+      "said_at": "2026-12-03T12:02:13.000Z"
+     }
+    ],
+    "candidates": [
+     {
+      "id": "cg:bitcoin",
+      "name": "Bitcoin",
+      "type": "asset"
+     }
+    ]
+   },
+   "reference": {
+    "claims": [
+     {
+      "key": "c1",
+      "about": [
+       "cg:bitcoin"
+      ],
+      "stance": "bearish",
+      "target": "price",
+      "evidence": [
+       {
+        "span": 1,
+        "quote": "Bitcoin extended daily losses to 12.7% on Thursday amid increasing panic of AI and quantum’s impact on algorithm security.",
+        "speaker": {
+         "name": null,
+         "role": null,
+         "entity_id": null
+        },
+        "attribution": "reported"
+       }
+      ],
+      "certainty": "certain",
+      "condition": null,
+      "statement": "Cointelegraph reports Bitcoin extended daily losses to 12.7% on Thursday, falling to a 28-month low near $52K amid panic over AI and quantum threats to algorithm security.",
+      "prediction": null
+     }
+    ],
+    "links": []
+   },
+   "ref_call_id": "4632",
+   "labels": {
+    "c1": {
+     "grounded": false,
+     "faithful": true,
+     "entities": true,
+     "target": true,
+     "no_outlet": false,
+     "note": "The 28-month low and $52K figures come from the title (span 0), not the cited span 1. The statement also opens with outlet attribution, \"Cointelegraph reports\".",
+     "by": "model"
+    }
+   }
+  },
+  {
+   "key": "e4",
+   "input": {
+    "episode": {
+     "id": "4",
+     "source_id": "cointelegraph",
+     "kind": "article",
+     "title": "Here’s what happened in crypto today",
+     "url": "https://cointelegraph.com/news/what-happened-in-crypto-today",
+     "published_at": "2026-12-03T13:15:52.000Z"
+    },
+    "spans": [
+     {
+      "id": "7",
+      "ord": 0,
+      "text": "Here’s what happened in crypto today",
+      "char_start": 0,
+      "char_end": 36,
+      "said_at": "2026-12-03T13:15:52.000Z"
+     },
+     {
+      "id": "8",
+      "ord": 1,
+      "text": "Need to know what happened in crypto today? Here is the latest news on daily trends and events impacting Bitcoin price, blockchain, DeFi, Web3 and crypto regulation.",
+      "char_start": 38,
+      "char_end": 203,
+      "said_at": "2026-12-03T13:15:52.000Z"
+     }
+    ],
+    "candidates": [
+     {
+      "id": "cg:bitcoin",
+      "name": "Bitcoin",
+      "type": "asset"
+     }
+    ]
+   },
+   "reference": {
+    "claims": [],
+    "links": []
+   },
+   "ref_call_id": "4631",
+   "labels": {}
+  },
+  {
+   "key": "e3",
+   "input": {
+    "episode": {
+     "id": "3",
+     "source_id": "theblock",
+     "kind": "article",
+     "title": "Figure stock trades at 40% discount to fintech peers, William Blair says in Outperform initiation",
+     "url": "https://www.theblock.co/news/business/2026-12-03-william-blair-initiates-figure-technology-figr-outperform-35-target-449670",
+     "published_at": "2026-12-03T15:43:24.000Z"
+    },
+    "spans": [
+     {
+      "id": "5",
+      "ord": 0,
+      "text": "Figure stock trades at 40% discount to fintech peers, William Blair says in Outperform initiation",
+      "char_start": 0,
+      "char_end": 97,
+      "said_at": "2026-12-03T15:43:24.000Z"
+     },
+     {
+      "id": "6",
+      "ord": 1,
+      "text": "William Blair initiated Figure at Outperform, citing its Provenance blockchain, Connect channel growth and a 40% discount to fintech peers.",
+      "char_start": 99,
+      "char_end": 238,
+      "said_at": "2026-12-03T15:43:24.000Z"
+     }
+    ],
+    "candidates": [
+     {
+      "id": "cg:hash-2",
+      "name": "Provenance Blockchain",
+      "type": "asset"
+     }
+    ]
+   },
+   "reference": {
+    "claims": [],
+    "links": []
+   },
+   "ref_call_id": "4630",
+   "labels": {}
+  },
+  {
+   "key": "e2",
+   "input": {
+    "episode": {
+     "id": "2",
+     "source_id": "cointelegraph",
+     "kind": "article",
+     "title": "Crypto teams set timelines for quantum defenses after NSA warning",
+     "url": "https://cointelegraph.com/news/crypto-protocols-accelerate-post-quantum-upgrades-nsa-warning",
+     "published_at": "2026-12-03T13:46:01.000Z"
+    },
+    "spans": [
+     {
+      "id": "3",
+      "ord": 0,
+      "text": "Crypto teams set timelines for quantum defenses after NSA warning",
+      "char_start": 0,
+      "char_end": 65,
+      "said_at": "2026-12-03T13:46:01.000Z"
+     },
+     {
+      "id": "4",
+      "ord": 1,
+      "text": "Solana is targeting March 2027 for quantum-resistant recovery keys, while Injective plans to adopt NIST-standardized, lattice-based cryptography.",
+      "char_start": 67,
+      "char_end": 212,
+      "said_at": "2026-12-03T13:46:01.000Z"
+     }
+    ],
+    "candidates": [
+     {
+      "id": "cg:injective-protocol",
+      "name": "Injective",
+      "type": "asset"
+     },
+     {
+      "id": "cg:solana",
+      "name": "Solana",
+      "type": "asset"
+     }
+    ]
+   },
+   "reference": {
+    "claims": [
+     {
+      "key": "c1",
+      "about": [
+       "cg:solana"
+      ],
+      "stance": "neutral",
+      "target": "launch",
+      "evidence": [
+       {
+        "span": 1,
+        "quote": "Solana is targeting March 2027 for quantum-resistant recovery keys",
+        "speaker": {
+         "name": null,
+         "role": null,
+         "entity_id": null
+        },
+        "attribution": "reported"
+       }
+      ],
+      "certainty": "certain",
+      "condition": null,
+      "statement": "Solana is targeting March 2027 for quantum-resistant recovery keys, according to Cointelegraph.",
+      "prediction": {
+       "type": "event",
+       "threshold": null,
+       "resolves_if": "Solana releases quantum-resistant recovery keys by 2027-03-31.",
+       "target_time": "2027-03-31"
+      }
+     },
+     {
+      "key": "c2",
+      "about": [
+       "cg:injective-protocol"
+      ],
+      "stance": "neutral",
+      "target": "launch",
+      "evidence": [
+       {
+        "span": 1,
+        "quote": "Injective plans to adopt NIST-standardized, lattice-based cryptography",
+        "speaker": {
+         "name": null,
+         "role": null,
+         "entity_id": null
+        },
+        "attribution": "reported"
+       }
+      ],
+      "certainty": "certain",
+      "condition": null,
+      "statement": "Injective plans to adopt NIST-standardized, lattice-based cryptography, according to Cointelegraph.",
+      "prediction": {
+       "type": "event",
+       "threshold": null,
+       "resolves_if": "Injective adopts NIST-standardized, lattice-based cryptography.",
+       "target_time": null
+      }
+     }
+    ],
+    "links": []
+   },
+   "ref_call_id": "4629",
+   "labels": {
+    "c1": {
+     "grounded": true,
+     "faithful": true,
+     "entities": true,
+     "target": true,
+     "no_outlet": false,
+     "note": "The statement attributes the claim to Cointelegraph with 'according to Cointelegraph'.",
+     "by": "model"
+    },
+    "c2": {
+     "grounded": true,
+     "faithful": true,
+     "entities": true,
+     "target": true,
+     "no_outlet": false,
+     "note": "The statement attributes the claim to Cointelegraph with 'according to Cointelegraph'.",
+     "by": "model"
+    }
+   }
+  },
+  {
+   "key": "e1",
+   "input": {
+    "episode": {
+     "id": "1",
+     "source_id": "cointelegraph",
+     "kind": "article",
+     "title": "Sky co-founder resigns as foundation director after liquidity crunch",
+     "url": "https://cointelegraph.com/news/sky-co-founder-steps-down-foundation-director-liquidity-crisis",
+     "published_at": "2026-12-03T14:19:39.000Z"
+    },
+    "spans": [
+     {
+      "id": "1",
+      "ord": 0,
+      "text": "Sky co-founder resigns as foundation director after liquidity crunch",
+      "char_start": 0,
+      "char_end": 68,
+      "said_at": "2026-12-03T14:19:39.000Z"
+     },
+     {
+      "id": "2",
+      "ord": 1,
+      "text": "Rune Christensen is moving into an advisory role after acknowledging that his borrowing made it harder for depositors to withdraw funds.",
+      "char_start": 70,
+      "char_end": 206,
+      "said_at": "2026-12-03T14:19:39.000Z"
+     }
+    ],
+    "candidates": [
+     {
+      "id": "cg:sky",
+      "name": "Sky",
+      "type": "asset"
+     }
+    ]
+   },
+   "reference": {
+    "claims": [
+     {
+      "key": "c1",
+      "about": [
+       "cg:sky"
+      ],
+      "stance": "bearish",
+      "target": "policy",
+      "evidence": [
+       {
+        "span": 1,
+        "quote": "Rune Christensen is moving into an advisory role after acknowledging that his borrowing made it harder for depositors to withdraw funds.",
+        "speaker": {
+         "name": null,
+         "role": null,
+         "entity_id": null
+        },
+        "attribution": "reported"
+       },
+       {
+        "span": 0,
+        "quote": "Sky co-founder resigns as foundation director after liquidity crunch",
+        "speaker": {
+         "name": null,
+         "role": null,
+         "entity_id": null
+        },
+        "attribution": "reported"
+       }
+      ],
+      "certainty": "certain",
+      "condition": null,
+      "statement": "Sky co-founder Rune Christensen is resigning as a Sky foundation director and moving into an advisory role after admitting his borrowing made it harder for depositors to withdraw.",
+      "prediction": null
+     }
+    ],
+    "links": []
+   },
+   "ref_call_id": "4628",
+   "labels": {
+    "c1": {
+     "grounded": true,
+     "faithful": true,
+     "entities": true,
+     "target": false,
+     "no_outlet": true,
+     "note": "A director's resignation and move to an advisory role is a leadership change, not a policy decision, so the target should probably be null.",
+     "by": "model"
+    }
+   }
+  }
+ ]
+}

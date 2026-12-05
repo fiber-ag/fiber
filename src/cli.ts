@@ -393,8 +393,9 @@ try {
          where stage = $1 and set_hash = $2 and judge_version is not distinct from $3 order by prompt_version, id desc`,
         [stage, r.set_hash, r.judge_version]);
       const keys = Object.keys(r.scores);
-      console.log(['prompt', ...keys].map((k) => k.padStart(10)).join(''));
-      for (const row of rows) console.log([row.prompt_version, ...keys.map((k) => String(row.scores[k] ?? '-'))].map((k) => k.padStart(10)).join(''));
+      const line = (cells: string[]) => cells.map((c, i) => c.padStart(Math.max(6, ['prompt', ...keys][i].length) + 2)).join('');
+      console.log(line(['prompt', ...keys]));
+      for (const row of rows) console.log(line([row.prompt_version, ...keys.map((k) => String(row.scores[k] ?? '-'))]));
       break;
     }
     case 'tail':
