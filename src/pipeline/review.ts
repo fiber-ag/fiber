@@ -143,7 +143,8 @@ export async function reviewOnce(db: Db, { limit = 10, ...opts }: ReviewOpts & {
      order by c.id desc limit $3`, [version, MAX_ATTEMPTS, limit]);
   const done: Reviewed[] = [];
   for (const call of rows) {
-    // ponytail: re-merges the stored draft against today's candidates; differs from what was filed only if aliases changed since.
+    // ponytail: re-merges the stored draft against today's candidates; differs from what was filed only if aliases changed since. A call that
+    // then keeps no claims is skipped without a row and reselected each run; record a skip if that ever crowds the limit.
     const input = await loadEpisodeInput(db, call.subject_id);
     const r = await reviewClaims(db, { kind: 'call', id: call.id }, input, parseArguments(call.output), opts);
     done.push(r);

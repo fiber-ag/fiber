@@ -79,7 +79,7 @@ export default async function MonitorPage() {
           <h2 className="text-[13px] font-semibold tracking-wider text-ink-faint uppercase">Pipeline map</h2>
           <p className="mt-1 text-[13px] text-ink-faint">Green lines are live and carry their counts; a moving dot means that stage wrote something in the last 2 minutes. Dashed lines are planned. Hover a stage to trace its path, click to pin it.</p>
         </div>
-        <PipelineFlow totals={totals} failedCalls={failed} now={now} />
+        <PipelineFlow totals={totals} failedCalls={agents.filter((a) => a.step !== "review").reduce((x, r) => x + r.errors, 0)} now={now} />
       </section>
 
       <Section title="Agents" note="Every model call keyed by a subject, by agent and prompt version.">

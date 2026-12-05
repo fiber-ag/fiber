@@ -92,3 +92,10 @@ test('seedArgumentsSet freezes production v1 calls with model labels and keeps a
   assert.equal(again.examples.length, 1);
   assert.deepEqual(pick(again.examples[0].labels.c2, 'no_outlet', 'by'), { no_outlet: true, by: 'theo' });
 }));
+
+test('seedArgumentsSet refuses to overwrite a broken set file', () => withSchema('evals_broken', async (db) => {
+  const dir = await setDir([]);
+  await writeFile(new URL('arguments.json', dir), '{ not json');
+  await assert.rejects(seedArgumentsSet(db, { run, dir }), SyntaxError);
+  assert.equal(await readFile(new URL('arguments.json', dir), 'utf8'), '{ not json');
+}));

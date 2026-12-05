@@ -74,14 +74,14 @@ select
   (select count(distinct claim_id) from claim_moves)::int as moved,
   (select count(*) from claim_moves)::int as moves,
   (select count(*) from claims c where c.status = 'live' and not exists (select 1 from claim_moves m where m.claim_id = c.id))::int as unmoved,
-  (select coalesce(sum(jsonb_array_length(output->'claims')), 0) from llm_calls where step = 'arguments' and subject_kind <> 'eval' and error is null)::int as drafted,
-  (select coalesce(sum(jsonb_array_length(output->'claims')), 0) from llm_calls, d where step = 'arguments' and subject_kind <> 'eval' and error is null and created_at > since)::int as drafted_day,
-  (select count(*) from llm_calls, unnest(dropped) where subject_kind <> 'eval')::int as drops,
-  (select count(*) from llm_calls, unnest(dropped), d where subject_kind <> 'eval' and created_at > since)::int as drops_day,
+  (select coalesce(sum(jsonb_array_length(output->'claims')), 0) from llm_calls where step = 'arguments' and subject_kind is distinct from 'eval' and error is null)::int as drafted,
+  (select coalesce(sum(jsonb_array_length(output->'claims')), 0) from llm_calls, d where step = 'arguments' and subject_kind is distinct from 'eval' and error is null and created_at > since)::int as drafted_day,
+  (select count(*) from llm_calls, unnest(dropped) where subject_kind is distinct from 'eval')::int as drops,
+  (select count(*) from llm_calls, unnest(dropped), d where subject_kind is distinct from 'eval' and created_at > since)::int as drops_day,
   (select count(*) from claims)::int as filed,
   (select extract(epoch from max(ingested_at)) * 1000 from items where triage = 'in' and source_id in (select id from sources where kind in ('rss', 'coingecko')))::float8 as last_item_at,
   (select extract(epoch from max(created_at)) * 1000 from episodes)::float8 as last_episode_at,
-  (select extract(epoch from max(created_at)) * 1000 from llm_calls where subject_kind <> 'eval' and step <> 'review')::float8 as last_call_at,
+  (select extract(epoch from max(created_at)) * 1000 from llm_calls where subject_kind is distinct from 'eval' and step <> 'review')::float8 as last_call_at,
   (select count(*) from production_reviews r, jsonb_array_elements(r.output->'reviews') v where r.error is null)::int as reviewed,
   (select count(*) from production_reviews r, jsonb_array_elements(r.output->'reviews') v where r.error is null
      and (v->>'grounded')::bool and (v->>'faithful')::bool and (v->>'entities')::bool and (v->>'target')::bool and (v->>'no_outlet')::bool)::int as review_pass,
@@ -103,7 +103,7 @@ export async function monitor(): Promise<Monitor> {
       `select step, prompt_version as version, count(*)::int as calls, count(*) filter (where error is null)::int as ok, count(error)::int as errors,
               coalesce(sum((usage->>'cost_usd')::float8), 0) as cost, coalesce(avg(duration_ms), 0)::int as "avgMs",
               to_char(max(created_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "lastAt"
-       from llm_calls where subject_kind is not null and subject_kind <> 'eval' group by 1, 2 order by 1, 2`,
+       from llm_calls where subject_kind is not null and subject_kind is distinct from 'eval' group by 1, 2 order by 1, 2`,
     ),
     pool.query<CallRow>(
       `select c.id::text, to_char(c.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as at, c.step, c.prompt_version as version,
@@ -112,14 +112,14 @@ export async function monitor(): Promise<Monitor> {
               c.error, c.dropped, case when c.error is null then jsonb_array_length(c.output->'claims') end as drafted,
               (select count(*) from claims k where k.call_id = c.id)::int as filed,
               coalesce((c.usage->>'cost_usd')::float8, 0) as cost, c.duration_ms as ms
-       from llm_calls c where c.subject_kind is not null and c.subject_kind <> 'eval' order by c.created_at desc limit 30`,
+       from llm_calls c where c.subject_kind is not null and c.subject_kind is distinct from 'eval' order by c.created_at desc limit 30`,
     ),
     // Reasons carry ids (claim keys, span numbers, entity ids); masking them groups the same rule together.
     pool.query<DropReason>(
       `select step, reason, count(*)::int as count, to_char(max(created_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "lastAt"
        from (select step, created_at,
                regexp_replace(regexp_replace(regexp_replace(r, '^claim [^:]+: ', ''), '(speaker|target|non-asset|link) \\S+', '\\1 …', 'g'), '\\d+', 'N', 'g') as reason
-             from llm_calls, unnest(dropped) r where subject_kind <> 'eval') x
+             from llm_calls, unnest(dropped) r where subject_kind is distinct from 'eval') x
        group by 1, 2 order by 3 desc, 1, 2 limit 20`,
     ),
     // Production reviews only: each review call is keyed by the call it reviewed; eval runs are in eval_runs.

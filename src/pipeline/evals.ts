@@ -35,7 +35,11 @@ const labelOf = ({ key: _, note, ...v }: { key: string; note: string } & Record<
 // Freezes the newest episodes that have a successful production v1 arguments call, with that call's draft as the
 // reference, and seeds labels from the review agent for a person to correct. The set only grows; labels are kept.
 export async function seedArgumentsSet(db: Db, { n = 25, run, judge = REVIEW_PROMPT, dir = SETS }: { n?: number; run?: RunClaude; judge?: string; dir?: URL } = {}): Promise<EvalSet<ArgumentsExample>> {
-  const set: EvalSet<ArgumentsExample> = await readSet<ArgumentsExample>('arguments', dir).then((r) => r.set, () => ({ stage: 'arguments', created_at: new Date().toISOString(), examples: [] }));
+  // Only a missing file starts a new set; a broken one throws, so people's labels are never overwritten.
+  const set: EvalSet<ArgumentsExample> = await readSet<ArgumentsExample>('arguments', dir).then((r) => r.set, (err) => {
+    if (err.code !== 'ENOENT') throw err;
+    return { stage: 'arguments', created_at: new Date().toISOString(), examples: [] };
+  });
   const have = new Set(set.examples.map((e) => e.key));
   const calls = (await db.query(
     `select * from (select distinct on (subject_id) id::text, subject_id, output from llm_calls
