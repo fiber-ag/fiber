@@ -33,6 +33,7 @@ export function mergeArguments(draft: ArgumentsDraft, input: EpisodeInput): { cl
       if (!span) dropped.push(`span ${ev.span} not in episode`);
       else if (!isGrounded(ev.quote, '', span.text)) dropped.push(`quote not in span ${ev.span}`);
       else if (speaker !== null && !['person', 'org'].includes(types.get(speaker) ?? '')) dropped.push(`speaker ${speaker} is not a candidate person or org`);
+      else if (ev.attribution === 'primary' && speaker !== null && span.person_id && speaker !== span.person_id) dropped.push(`speaker ${speaker} is not the voice of span ${ev.span}`);
       else evidence.push({ ...ev, span_id: span.id });
     }
     const about = c.about.filter((id) => types.has(id));

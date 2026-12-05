@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { stripCoins, tally, topStories, trending } from "./front.ts";
+import { events, stripCoins, tally, topStories, trending } from "./front.ts";
 import type { EntityRef, SignalView } from "./types.ts";
 
 const claim = (id: number, at: string, major: boolean, speaker: string) =>
@@ -49,4 +49,11 @@ test("the price strip skips stablecoins and wrapped products", () => {
     { symbol: "DOGE", price: 0.05 },
   ];
   assert.deepEqual(stripCoins(coins, 2).map((c) => c.symbol), ["BTC", "ETH"]);
+});
+
+test("events keep announcements and roadmaps, major then most reported first", () => {
+  const ev = (id: number, kind: string, major: boolean, outlets: number) =>
+    ({ id, kind, major, at: `2026-12-04T0${id}:00:00Z`, alsoReportedBy: Array(outlets).fill({}), speaker: { entityId: `s${id}`, name: "x" } }) as unknown as SignalView;
+  const claims = [ev(1, "opinion", true, 9), ev(2, "announcement", false, 3), ev(3, "roadmap", true, 0), ev(4, "announcement", false, 0)];
+  assert.deepEqual(events(claims, 3).map((c) => c.id), [3, 2, 4]);
 });

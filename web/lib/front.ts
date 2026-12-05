@@ -67,3 +67,15 @@ export function trending(claims: SignalView[], n: number): Trend[] {
 export function stripCoins<T extends { symbol: string; price: number }>(coins: T[], n: number): T[] {
   return coins.filter((c) => !c.symbol.includes("_") && Math.abs(c.price - 1) > 0.05).slice(0, n);
 }
+
+/**
+ * The day's events: claims that announce something or set a date (announcements, roadmaps), major first, then the
+ * most reported, then the newest, one per speaker.
+ */
+export function events(claims: SignalView[], n: number): SignalView[] {
+  const weight = (c: SignalView) => (c.major ? 1000 : 0) + c.alsoReportedBy.length;
+  const ranked = claims
+    .filter((c) => c.kind === "announcement" || c.kind === "roadmap")
+    .sort((a, b) => weight(b) - weight(a) || Date.parse(b.at) - Date.parse(a.at));
+  return topStories(ranked, n).sort((a, b) => weight(b) - weight(a) || Date.parse(b.at) - Date.parse(a.at));
+}

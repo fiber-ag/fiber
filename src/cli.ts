@@ -355,8 +355,13 @@ try {
       const version = flag(args, '--prompt');
       do {
         try {
-          const s = await pipelineOnce(db, { limit, version });
+          const s = await pipelineOnce(db, { limit, version, streams: args.includes('--streams') ? 'only' : true });
           console.log(`${C.bold}pipeline${C.reset}: ${s.episodes} episodes, ${s.calls} calls, ${s.filed} filed, ${s.dropped} dropped, ${s.errors} errors, cost_usd ${s.cost_usd.toFixed(4)}`);
+          const st = s.streams;
+          if (st) {
+            console.log(`  streams: ${st.spans} spans, noise ${st.noise.labelled} labelled in ${st.noise.calls} calls (${st.noise.errors} errors, ${st.noise.dropped} dropped), `
+              + `speaker ${st.speaker.named} named in ${st.speaker.calls} calls (${st.speaker.errors} errors), ${st.assigned} turns attributed, ${st.windows} windows`);
+          }
           const r = await resolveOnce(db, { limit });
           console.log(`${C.bold}resolve${C.reset}: ${r.pairs} pairs, ${r.merged} merged, ${r.re_reports} re-reports, ${r.refers} refers (${r.events} new events), ${r.dropped} dropped, ${r.errors} errors, cost_usd ${r.cost_usd.toFixed(4)}`);
         } catch (err) {
@@ -422,7 +427,7 @@ try {
       break;
     }
     default:
-      console.log('usage: fiber <migrate | seed | images [--limit N] | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | pipeline [--once] [--limit N] [--prompt vN] | unmerge CALL_ID | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | stream <start URL | stop ID | status> | treasury backfill [ID...] | eval <set | v2 | report> [--n N]>');
+      console.log('usage: fiber <migrate | seed | images [--limit N] | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | pipeline [--once] [--streams] [--limit N] [--prompt vN] | unmerge CALL_ID | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | stream <start URL | stop ID | status> | treasury backfill [ID...] | eval <set | v2 | report> [--n N]>');
       process.exitCode = cmd ? 1 : 0;
   }
 } finally {

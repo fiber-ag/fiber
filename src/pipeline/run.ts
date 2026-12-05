@@ -2,9 +2,12 @@ import { loadPrompt, runAgent, type Agent, type Prompt } from '../agent.ts';
 import type { Db } from '../db/pool.ts';
 import { addEdge } from '../graph.ts';
 import type { RunClaude } from '../llm.ts';
-import { ARGUMENTS_PROMPT, argumentsMessage, argumentsSchema, parseArguments, type ArgumentsDraft, type EpisodeInput } from './arguments.ts';
+import { ARGUMENTS_PROMPT, STREAM_PROMPT, argumentsMessage, argumentsSchema, parseArguments, type ArgumentsDraft, type EpisodeInput } from './arguments.ts';
 import { buildArticleEpisodes } from './episodes.ts';
 import { insertClaim, mergeArguments } from './merge.ts';
+import { noiseOnce, type NoiseSummary } from './noise.ts';
+import { assignSpeakers, nameStreamSpeakers, type SpeakerSummary } from './speaker.ts';
+import { FINAL_SQL, buildStreamEpisodes } from './streams.ts';
 
 type Filed = { filed: number; links: number; dropped: string[] };
 
@@ -17,12 +20,14 @@ export async function argumentsAgent(version: string = ARGUMENTS_PROMPT, prompt?
     parse: parseArguments,
     store: async (tx, callId, input, draft) => {
       const { claims, links, dropped } = mergeArguments(draft, input);
-      // A new prompt version re-reads the episode; its claims replace the earlier calls' (edges stay as history).
+      // A new prompt version re-reads the subject (an article episode or a stream window); its claims replace the
+      // earlier calls' on that subject (edges stay as history).
       await tx.query(
         `update claims set status = 'retracted'
          where status = 'live' and call_id in (
-           select id from llm_calls where step = 'arguments' and subject_kind = 'episode' and subject_id = $1 and error is null and id <> $2)`,
-        [input.episode.id, callId]);
+           select c.id from llm_calls c join llm_calls me on me.id = $1
+           where c.step = 'arguments' and c.subject_kind = me.subject_kind and c.subject_id = me.subject_id and c.error is null and c.id <> me.id)`,
+        [callId]);
       await tx.query('update llm_calls set dropped = $1 where id = $2', [dropped, callId]);
       const ids = new Map<string, string>();
       for (const c of claims) ids.set(c.key, await insertClaim(tx, c, callId));
@@ -59,23 +64,87 @@ async function pendingEpisodes(db: Db, version: string, limit: number | null): P
   return out;
 }
 
-export type PipelineSummary = { episodes: number; calls: number; errors: number; filed: number; dropped: number; cost_usd: number };
+export const WINDOW_S = 180;
+
+// A stream window is the conversation turns of one episode whose t0 falls in one WINDOW_S bucket. It is ready when
+// none of its turns still waits for a noise label (a turn that gave up after 3 noise calls does not hold it back),
+// and either a later turn exists, so every turn starting in it has closed, or the session is final.
+export async function pendingWindows(db: Db, limit: number | null): Promise<(EpisodeInput & { windowId: string })[]> {
+  const { rows } = await db.query(
+    `select e.id, e.source_id, e.kind, e.title, e.url, b.bucket, e.id || ':' || b.bucket as window_id
+     from episodes e join stream_sessions s on s.id::text = e.stream_session_id
+     -- labelled_at: when the window's newest conversation turn got its label. A turn that lands in a window after the
+     -- window was argued (a speech backlog pulled late) makes it pending again; the new call retracts the old claims.
+     cross join lateral (
+       select floor(sp.t0 / $1)::int as bucket, max(n.created_at) as labelled_at
+       from spans sp join llm_calls n on n.id = sp.noise_call_id
+       where sp.episode_id = e.id and sp.noise = 'conversation' group by 1) b
+     where e.kind = 'stream'
+       and not exists (
+         select 1 from spans sp where sp.episode_id = e.id and floor(sp.t0 / $1) = b.bucket and sp.noise is null
+           and (select count(*) from llm_calls c where c.step = 'noise' and c.subject_kind = 'span' and c.subject_id = sp.id::text) < $3)
+       and (exists (select 1 from spans sp where sp.episode_id = e.id and sp.t0 >= (b.bucket + 1) * $1) or ${FINAL_SQL})
+       and not exists (select 1 from llm_calls c where c.step = 'arguments' and c.subject_kind = 'window' and c.subject_id = e.id || ':' || b.bucket and c.prompt_version = $2 and c.error is null and c.created_at >= b.labelled_at)
+       and (select count(*) from llm_calls c where c.step = 'arguments' and c.subject_kind = 'window' and c.subject_id = e.id || ':' || b.bucket and c.prompt_version = $2 and c.created_at >= b.labelled_at) < $3
+     order by e.id, b.bucket
+     limit $4`, [WINDOW_S, STREAM_PROMPT, MAX_ATTEMPTS, limit]);
+  const out: (EpisodeInput & { windowId: string })[] = [];
+  for (const w of rows) {
+    const spans = (await db.query(
+      `select sp.id::text, sp.ord, sp.text, sp.char_start, sp.char_end, sp.said_at, sp.voice_label, sp.person_id,
+              case when ss.name is null then null when ss.role is null then ss.name else ss.name || ', ' || ss.role end as speaker
+       from spans sp join episodes e on e.id = sp.episode_id
+       left join stream_speakers ss on ss.session_id::text = e.stream_session_id and ss.label = sp.voice_label
+       where sp.episode_id = $1 and floor(sp.t0 / $2) = $3 and sp.noise = 'conversation'
+       order by sp.ord`, [w.id, WINDOW_S, w.bucket])).rows;
+    const candidates = (await db.query(
+      `select e.id, e.name, e.type from entities e where e.id in (
+         select m.entity_id from span_mentions m where m.span_id = any($1::bigint[])
+         union
+         select sp.person_id from spans sp where sp.id = any($1::bigint[]) and sp.person_id is not null)
+       order by e.id`, [spans.map((sp) => sp.id)])).rows;
+    out.push({ episode: { ...w, id: String(w.id), published_at: spans[0].said_at }, spans, candidates, windowId: w.window_id });
+  }
+  return out;
+}
+
+export type StreamSummary = { spans: number; noise: NoiseSummary; speaker: SpeakerSummary; assigned: number; windows: number };
+// calls, errors, filed and dropped count the arguments agent (articles and stream windows); cost_usd counts every stage.
+export type PipelineSummary = { episodes: number; calls: number; errors: number; filed: number; dropped: number; cost_usd: number; streams?: StreamSummary };
 
 export async function pipelineOnce(
-  db: Db, { limit = null, run, version = ARGUMENTS_PROMPT, prompt }: { limit?: number | null; run?: RunClaude; version?: string; prompt?: Prompt } = {},
+  db: Db,
+  { limit = null, run, version = ARGUMENTS_PROMPT, prompt, streams = true }:
+    { limit?: number | null; run?: RunClaude; version?: string; prompt?: Prompt; streams?: boolean | 'only' } = {},
 ): Promise<PipelineSummary> {
-  const built = await buildArticleEpisodes(db, { limit });
-  const sum: PipelineSummary = { episodes: built.episodes, calls: 0, errors: 0, filed: 0, dropped: 0, cost_usd: 0 };
-  const agent = await argumentsAgent(version, prompt);
-  for (const input of await pendingEpisodes(db, version, limit)) {
-    const r = await runAgent(db, agent, { kind: 'episode', id: input.episode.id }, input, run);
+  const sum: PipelineSummary = { episodes: 0, calls: 0, errors: 0, filed: 0, dropped: 0, cost_usd: 0 };
+  const argue = async (agent: Agent<EpisodeInput, ArgumentsDraft, Filed>, subject: { kind: 'episode' | 'window'; id: string }, input: EpisodeInput) => {
+    const r = await runAgent(db, agent, subject, input, run);
     sum.calls++;
     sum.cost_usd += r.meta.cost_usd ?? 0;
     if (r.error) sum.errors++;
     sum.filed += r.result?.filed ?? 0;
     sum.dropped += r.result?.dropped.length ?? 0;
     const outcome = r.error ? `ERROR ${r.error}` : `${r.result!.filed} filed${r.result!.dropped.length ? `, dropped: ${r.result!.dropped.join('; ')}` : ''}`;
-    console.log(`pipeline ${input.episode.source_id} ${input.episode.title.slice(0, 70)} -> ${outcome}`);
+    console.log(`pipeline ${input.episode.source_id} ${subject.kind === 'window' ? `window ${subject.id}` : input.episode.title.slice(0, 70)} -> ${outcome}`);
+  };
+
+  if (streams !== 'only') {
+    sum.episodes += (await buildArticleEpisodes(db, { limit })).episodes;
+    const agent = await argumentsAgent(version, prompt);
+    for (const input of await pendingEpisodes(db, version, limit)) await argue(agent, { kind: 'episode', id: input.episode.id }, input);
+  }
+  if (streams) {
+    const built = await buildStreamEpisodes(db);
+    sum.episodes += built.episodes;
+    const noise = await noiseOnce(db, { run, limit });
+    const speaker = await nameStreamSpeakers(db, { run, limit });
+    const { assigned } = await assignSpeakers(db);
+    sum.cost_usd += noise.cost_usd + speaker.cost_usd;
+    const windows = await pendingWindows(db, limit);
+    const agent = await argumentsAgent(STREAM_PROMPT);
+    for (const w of windows) await argue(agent, { kind: 'window', id: w.windowId }, w);
+    sum.streams = { spans: built.spans, noise, speaker, assigned, windows: windows.length };
   }
   return sum;
 }

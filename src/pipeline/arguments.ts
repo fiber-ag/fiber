@@ -3,12 +3,15 @@ import type { Certainty, EntityId, EntityType, Prediction, Stance, Target } from
 import type { SpanText } from './episodes.ts';
 
 export const ARGUMENTS_PROMPT = 'v1';
+// Stream windows use their own instructions: a transcript of speaker turns, not an article.
+export const STREAM_PROMPT = 'stream-v1';
 
 export type Candidate = { id: EntityId; name: string; type: EntityType };
 
 export type EpisodeInput = {
-  episode: { id: string; source_id: string; kind: 'article'; title: string; url: string; published_at: Date };
-  spans: (SpanText & { id: string; said_at: Date })[];
+  episode: { id: string; source_id: string; kind: 'article' | 'stream'; title: string; url: string; published_at: Date };
+  // Stream turns carry their voice: the diarizer label, the person identified for it, and how the session named it.
+  spans: (SpanText & { id: string; said_at: Date; voice_label?: string | null; person_id?: string | null; speaker?: string | null })[];
   candidates: Candidate[];
 };
 
@@ -121,12 +124,17 @@ export function argumentsSchema(): object {
 
 export function argumentsMessage(input: EpisodeInput): string {
   const { episode, spans, candidates } = input;
+  const voice = (s: EpisodeInput['spans'][number]) => {
+    if (!s.voice_label) return '';
+    const who = [s.speaker ? `${s.voice_label} = ${s.speaker}` : s.voice_label, s.person_id].filter(Boolean).join('; ');
+    return `(${who}) `;
+  };
   return [
     `Source: ${episode.source_id}`,
     `Published: ${episode.published_at.toISOString()}`,
     `Title: ${episode.title}`,
-    'Spans:',
-    ...spans.map((s) => `[${s.ord}] ${s.text}`),
+    episode.kind === 'stream' ? 'Turns:' : 'Spans:',
+    ...spans.map((s) => `[${s.ord}] ${voice(s)}${s.text}`),
     '',
     'Candidate entities:',
     ...candidates.map((c) => `- ${c.id} | ${c.name} | ${c.type}`),

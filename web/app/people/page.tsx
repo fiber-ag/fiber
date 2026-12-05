@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Avatar } from "@/components/Avatar";
-import { Column, ColumnTitle, Tabs } from "@/components/Column";
+import { Column, ColumnTitle, Panel, Tabs } from "@/components/Column";
 import { PageRail } from "@/components/Rail";
 import { marketBoard } from "@/lib/coingecko";
 import { entityHref, formatAgo } from "@/lib/format";
@@ -25,7 +25,7 @@ function VoiceRow({ person: e, tab }: { person: EntitySummary; tab: TabId }) {
       <Link href={entityHref(e)} className="flex gap-3 px-4 py-3 transition-colors hover:bg-surface">
         <Avatar name={e.name} image={e.image} className="size-12 text-[15px]" />
         <div className="min-w-0 flex-1">
-          <p className="truncate text-[15px] leading-5 font-bold text-ink">{e.name}</p>
+          <p className="truncate text-[15px] leading-5 font-semibold text-ink">{e.name}</p>
           {subtitle && <p className="truncate text-[14px] text-ink-faint">{subtitle}</p>}
           <p className="mt-1 line-clamp-2 text-[15px] leading-snug text-ink">{e.latest}</p>
           <p className="mt-1 text-[13px] text-ink-faint" suppressHydrationWarning>
@@ -58,17 +58,19 @@ export default async function VoicesPage({ searchParams }: { searchParams: Promi
           <Tabs tabs={tabs} label="Voices" />
         </>
       }
-      rail={<PageRail day={day} board={board} />}
+      rail={<PageRail claims={day} board={board} />}
     >
-      {shown.length === 0 ? (
-        <p className="py-16 text-center text-ink-soft">No one here yet.</p>
-      ) : (
-        <ul className="divide-y divide-line">
-          {shown.map((e) => (
-            <VoiceRow key={e.id} person={e} tab={tab} />
-          ))}
-        </ul>
-      )}
+      <Panel>
+        {shown.length === 0 ? (
+          <p className="py-16 text-center text-ink-soft">No one here yet.</p>
+        ) : (
+          <ul className="divide-y divide-line">
+            {shown.map((e) => (
+              <VoiceRow key={e.id} person={e} tab={tab} />
+            ))}
+          </ul>
+        )}
+      </Panel>
     </Column>
   );
 }
