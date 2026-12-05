@@ -4,6 +4,7 @@ import { runAgent, type Subject } from '../agent.ts';
 import type { Db } from '../db/pool.ts';
 import type { RunClaude } from '../llm.ts';
 import { parseArguments, type ArgumentsDraft, type EpisodeInput } from './arguments.ts';
+import { assembleContext, contextBlock } from './memory.ts';
 import { mergeArguments } from './merge.ts';
 import { CRITERIA, REVIEW_PROMPT, passes, reviewClaims, scoreReviews, type Criterion, type ScoreRow } from './review.ts';
 import { argumentsAgent, loadEpisodeInput, MAX_ATTEMPTS } from './run.ts';
@@ -61,13 +62,14 @@ export async function seedArgumentsSet(db: Db, { n = 25, run, judge = REVIEW_PRO
   return set;
 }
 
-export type EvalResult = { stage: string; prompt_version: string; judge_version: string | null; set_hash: string; n: number; scores: Record<string, number>; cost_usd: number; calls: number };
-export type EvalOpts = { version: string; judge?: string; run?: RunClaude; dir?: URL };
+// lessons: the lesson ids the run had in context, null when context was off.
+export type EvalResult = { stage: string; prompt_version: string; judge_version: string | null; set_hash: string; n: number; scores: Record<string, number>; cost_usd: number; calls: number; lessons?: string[] | null };
+export type EvalOpts = { version: string; judge?: string; run?: RunClaude; dir?: URL; context?: boolean };
 
 async function storeRun(db: Db, r: EvalResult): Promise<EvalResult> {
   await db.query(
-    'insert into eval_runs (stage, prompt_version, judge_version, set_hash, n, scores, cost_usd) values ($1, $2, $3, $4, $5, $6, $7)',
-    [r.stage, r.prompt_version, r.judge_version, r.set_hash, r.n, r.scores, r.cost_usd]);
+    'insert into eval_runs (stage, prompt_version, judge_version, set_hash, n, scores, cost_usd, lessons) values ($1, $2, $3, $4, $5, $6, $7, $8)',
+    [r.stage, r.prompt_version, r.judge_version, r.set_hash, r.n, r.scores, r.cost_usd, r.lessons ?? null]);
   return r;
 }
 
@@ -86,14 +88,21 @@ async function evalArgumentsAgent(version: string) {
 
 // Scores one arguments prompt version on the set: each example's call (reused when one already succeeded at this
 // version) is merged and reviewed by the judge. cost_usd is what this run spent; cached calls cost nothing again.
-export async function evalArguments(db: Db, { version, judge = REVIEW_PROMPT, run, dir }: EvalOpts): Promise<EvalResult> {
+// With context, each example's frozen input gets working memory assembled from today's graph and lessons (no look-ahead
+// past the example's published time). The call is keyed by a hash of that block, so a change in lessons or graph runs
+// the example again, and an empty block reuses the no-context call.
+export async function evalArguments(db: Db, { version, judge = REVIEW_PROMPT, run, dir, context = false }: EvalOpts): Promise<EvalResult> {
   const { set, hash } = await readSet<ArgumentsExample>('arguments', dir);
   const agent = await evalArgumentsAgent(version);
   const rows: ScoreRow[] = [];
+  const lessons = new Set<string>();
   let calls = 0;
   let cost = 0;
-  for (const ex of set.examples) {
-    const subject: Subject = { kind: 'eval', id: `arguments:${ex.key}` };
+  for (const raw of set.examples) {
+    const ex = context ? { ...raw, input: { ...raw.input, context: await assembleContext(db, raw.input) } } : raw;
+    const block = ex.input.context ? contextBlock(ex.input.context) : '';
+    for (const l of block ? ex.input.context!.lessons : []) lessons.add(l.id);
+    const subject: Subject = { kind: 'eval', id: `arguments:${ex.key}${block ? `:ctx:${createHash('sha256').update(block).digest('hex').slice(0, 8)}` : ''}` };
     const prior = async () => (await db.query(
       `select id::text, output, error from llm_calls where step = 'arguments' and subject_kind = 'eval' and subject_id = $1 and prompt_version = $2 order by id`,
       [subject.id, version])).rows;
@@ -117,7 +126,8 @@ export async function evalArguments(db: Db, { version, judge = REVIEW_PROMPT, ru
     if (r.error) console.log(`eval ${ex.key} review: ${r.error}`);
     rows.push(r.row);
   }
-  return storeRun(db, { stage: 'arguments', prompt_version: version, judge_version: judge, set_hash: hash, n: set.examples.length, scores: scoreReviews(rows), cost_usd: cost, calls });
+  return storeRun(db, { stage: 'arguments', prompt_version: version, judge_version: judge, set_hash: hash, n: set.examples.length, scores: scoreReviews(rows), cost_usd: cost, calls,
+    lessons: context ? [...lessons].sort((a, b) => Number(a) - Number(b)) : null });
 }
 
 const rate = (k: number, n: number) => (n ? Math.round((k / n) * 1000) / 1000 : 0);

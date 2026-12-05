@@ -8,6 +8,7 @@ import type { EntityId } from '../src/claim.ts';
 import type { RunClaude } from '../src/llm.ts';
 import type { ArgumentsDraft, EpisodeInput } from '../src/pipeline/arguments.ts';
 import { evalArguments, evalReview, readSet, seedArgumentsSet, writeSet, type ArgumentsExample, type Label } from '../src/pipeline/evals.ts';
+import { addLesson, parseScope } from '../src/pipeline/memory.ts';
 import { pipelineOnce } from '../src/pipeline/run.ts';
 import { ARTICLE_SQL, GOOD_DRAFT, meta, withSchema } from './schema.ts';
 
@@ -64,6 +65,25 @@ test('evalArguments scores a prompt version on the set, caches calls, and never 
   assert.equal((await db.query('select 1 from claims union all select 1 from edges')).rowCount, 0);
   assert.deepEqual((await db.query(`select subject_kind, subject_id, dropped from llm_calls where step = 'arguments'`)).rows,
     [{ subject_kind: 'eval', subject_id: 'arguments:e1', dropped: ['quote not in span 2', 'claim c3: no evidence'] }]);
+}));
+
+test('evalArguments with context keys calls by the context it saw and records the lessons', () => withSchema('evals_ctx', async (db) => {
+  const dir = await setDir([example]);
+  const off = await evalArguments(db, { version: 'v1', run, dir });
+  assert.equal(off.lessons, null);
+  assert.equal((await evalArguments(db, { version: 'v1', run, dir, context: true })).calls, 0, 'empty context reuses the no-context call');
+  const lessonId = await addLesson(db, { agent: 'arguments', scope: parseScope('global'), body: 'Dormant coins moving are flows.' });
+  const on = await evalArguments(db, { version: 'v1', run, dir, context: true });
+  assert.equal(on.calls, 2, 'a new arguments call and its review');
+  assert.deepEqual(on.lessons, [lessonId]);
+  assert.equal((await evalArguments(db, { version: 'v1', run, dir, context: true })).calls, 0, 'same context, cached');
+  await addLesson(db, { agent: 'arguments', scope: parseScope('global'), body: 'another' });
+  assert.equal((await evalArguments(db, { version: 'v1', run, dir, context: true })).calls, 2, 'new lesson, new subject');
+  assert.deepEqual((await db.query('select lessons from eval_runs order by id')).rows.map((r) => r.lessons?.length ?? null), [null, 0, 1, 1, 2]);
+  const calls = (await db.query(`select subject_id, context from llm_calls where step = 'arguments' order by id`)).rows;
+  assert.equal(calls[0].subject_id, 'arguments:e1');
+  assert.match(calls[1].subject_id, /^arguments:e1:ctx:[0-9a-f]{8}$/);
+  assert.deepEqual(calls[1].context.lessons, [lessonId]);
 }));
 
 test('evalReview measures agreement only on labels a person checked', () => withSchema('evals_review', async (db) => {
