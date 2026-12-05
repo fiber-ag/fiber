@@ -31,6 +31,9 @@ export type ClaimCase = {
   kind: 'claim';
   card: ClaimCard;
   reextract: string | null;
+  // The claim's source was already re-read for an earlier flagged claim: one re-read per source, so a judge that keeps
+  // failing the same text cannot loop the arguments agent.
+  reread: boolean;
   failed: string[];
   note: string;
   edges: { id: string; rel: string; other: string; name: string | null }[];
@@ -50,7 +53,13 @@ const NOT_DONE = (kind: string, id: string) => `
 
 async function claimCase(db: Db, id: string, failed: string[], note: string): Promise<ClaimCase> {
   const card = (await loadCard(db, id))!;
-  const reextract = (await db.query('select reextract from claims where id = $1', [id])).rows[0].reextract;
+  const { reextract, reread } = (await db.query(
+    `select c.reextract, exists (
+       select 1 from llm_calls mine join llm_calls prev on prev.step = mine.step and prev.subject_kind = mine.subject_kind
+         and prev.subject_id = mine.subject_id and prev.id < mine.id
+       join claims old on old.call_id = prev.id and old.reextract is not null and old.status = 'retracted'
+       where mine.id = c.call_id) as reread
+     from claims c where c.id = $1`, [id])).rows[0];
   const edges = (await db.query(
     `select e.id::text, e.rel, case when mine then e.dst_kind || ':' || e.dst_id else e.src_kind || ':' || e.src_id end as other,
             coalesce(en.name, ev.name, oc.statement) as name
@@ -82,7 +91,7 @@ async function claimCase(db: Db, id: string, failed: string[], note: string): Pr
      join stream_speakers ss on ss.session_id::text = ep.stream_session_id and ss.entity_id is not null and ss.retracted_at is null
      join entities en on en.id = ss.entity_id
      where sp.id = any($1::bigint[]) order by 1`, [spans.filter((s) => s.stream).map((s) => s.id)])).rows;
-  return { kind: 'claim', card, reextract, failed, note, edges, spans, similar: (await Promise.all(similar.map((r) => loadCard(db, r.id)))) as ClaimCard[], speakers };
+  return { kind: 'claim', card, reextract, reread, failed, note, edges, spans, similar: (await Promise.all(similar.map((r) => loadCard(db, r.id)))) as ClaimCard[], speakers };
 }
 
 async function side(db: Db, id: string): Promise<Side> {
@@ -148,6 +157,7 @@ export function checkEdit(c: Case, e: ProposedEdit): string[] {
         break;
       case 'reextract_claim':
         if (c.reextract) no('claim is already marked');
+        else if (c.reread) no('its source was already re-read once');
         break;
       case 'reassign_span_speaker':
         if (!span) no('span not in case');
@@ -187,6 +197,7 @@ export function cleanMessage(c: Case): string {
     ...cardLines(c.card),
     `Review failed: ${c.failed.join(', ')}`,
     `Review note: ${c.note || 'none'}`,
+    `Source already re-read once: ${c.reread ? 'yes (reextract_claim is not available)' : 'no'}`,
     'Edges (id | rel | other end | name):',
     ...c.edges.map((e) => `- ${e.id} | ${e.rel} | ${e.other} | ${e.name ?? ''}`),
     'Evidence spans (id | kind | voice | speaker | noise | text):',

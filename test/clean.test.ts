@@ -128,3 +128,16 @@ test('an approved alias that no longer fits is dropped', () => withSchema('clean
   assert.equal((await db.query('select count(*)::int n from revisions')).rows[0].n, n);
   assert.equal((await db.query('select status from proposals where id = $1', [pending])).rows[0].status, 'dropped');
 }));
+
+test('a claim whose source was already re-read once is not sent back again', () => withSchema('clean_once_only', async (db) => {
+  await seed(db);
+  await cleanOnce(db, { run: stub([edit({ edit: 'reextract_claim' })]) });
+  // The re-read filed c2 again; its review fails again.
+  await db.query(`
+    insert into memories (agent_id, scope_kind, scope_id, body, example, origin)
+      select 'arguments', 'entity', 'cg:solana', 'On "c2": still wrong',
+             jsonb_build_object('call_id', call_id::text, 'key', 'c2', 'statement', 'c2', 'failed', '["target"]'::jsonb, 'note', 'x'), 'review'
+      from claims where statement = 'c2' and status = 'live'`);
+  const [c] = (await pendingCases(db, CLEAN_PROMPT, 10)).filter((x) => x.kind === 'claim') as ClaimCase[];
+  assert.deepEqual(checkEdit(c, edit({ edit: 'reextract_claim' })), ['reextract_claim: its source was already re-read once']);
+}));
