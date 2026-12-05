@@ -34,11 +34,25 @@ export async function argumentsAgent(version: string = ARGUMENTS_PROMPT, prompt?
   };
 }
 
-const MAX_ATTEMPTS = 3;
+export const MAX_ATTEMPTS = 3;
+
+export async function loadEpisodeInput(db: Db, episodeId: string): Promise<EpisodeInput> {
+  const { rows: [episode] } = await db.query(
+    `select e.id::text, e.source_id, e.kind, e.title, e.url, coalesce(e.published_at, e.created_at) as published_at from episodes e where e.id = $1`, [episodeId]);
+  if (!episode) throw new Error(`episode ${episodeId} not found`);
+  const spans = (await db.query('select id::text, ord, text, char_start, char_end, said_at from spans where episode_id = $1 order by ord', [episodeId])).rows;
+  const candidates = (await db.query(
+    `select e.id, e.name, e.type from entities e where e.id in (
+       select m.entity_id from span_mentions m join spans s on s.id = m.span_id where s.episode_id = $1
+       union
+       select im.entity_id from item_mentions im join episode_items ei on ei.item_id = im.item_id where ei.episode_id = $1)
+     order by e.id`, [episodeId])).rows;
+  return { episode, spans, candidates };
+}
 
 async function pendingEpisodes(db: Db, version: string, limit: number | null): Promise<EpisodeInput[]> {
   const { rows } = await db.query(
-    `select e.id, e.source_id, e.kind, e.title, e.url, coalesce(e.published_at, e.created_at) as published_at
+    `select e.id::text
      from episodes e
      where e.kind = 'article' and exists (select 1 from spans s where s.episode_id = e.id)
        and not exists (select 1 from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text and c.prompt_version = $1 and c.error is null)
@@ -46,16 +60,7 @@ async function pendingEpisodes(db: Db, version: string, limit: number | null): P
      order by e.id
      limit $3`, [version, MAX_ATTEMPTS, limit]);
   const out: EpisodeInput[] = [];
-  for (const episode of rows) {
-    const spans = (await db.query('select id::text, ord, text, char_start, char_end, said_at from spans where episode_id = $1 order by ord', [episode.id])).rows;
-    const candidates = (await db.query(
-      `select e.id, e.name, e.type from entities e where e.id in (
-         select m.entity_id from span_mentions m join spans s on s.id = m.span_id where s.episode_id = $1
-         union
-         select im.entity_id from item_mentions im join episode_items ei on ei.item_id = im.item_id where ei.episode_id = $1)
-       order by e.id`, [episode.id])).rows;
-    out.push({ episode: { ...episode, id: String(episode.id) }, spans, candidates });
-  }
+  for (const { id } of rows) out.push(await loadEpisodeInput(db, id));
   return out;
 }
 

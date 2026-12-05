@@ -1,6 +1,9 @@
-import { loadPrompt, type Agent, type Prompt } from '../agent.ts';
-import type { EpisodeInput } from './arguments.ts';
-import type { ReadyClaim } from './merge.ts';
+import { loadPrompt, runAgent, type Agent, type Prompt, type Subject } from '../agent.ts';
+import type { Db } from '../db/pool.ts';
+import type { RunClaude } from '../llm.ts';
+import { parseArguments, type ArgumentsDraft, type EpisodeInput } from './arguments.ts';
+import { mergeArguments, type ReadyClaim } from './merge.ts';
+import { loadEpisodeInput, MAX_ATTEMPTS } from './run.ts';
 
 export const REVIEW_PROMPT = 'v1';
 
@@ -103,5 +106,56 @@ export function scoreReviews(rows: ScoreRow[]): Scores {
     errors: rows.filter((r) => r.error).length,
     pass: rate(verdicts.filter((v) => CRITERIA.every((c) => v[c])).length, verdicts.length),
     ...(Object.fromEntries(CRITERIA.map((c) => [c, rate(verdicts.filter((v) => v[c]).length, verdicts.length)])) as Record<Criterion, number>),
+  };
+}
+
+export type ReviewOpts = { version?: string; run?: RunClaude; prompt?: Prompt };
+export type Reviewed = { row: ScoreRow; error: string | null; cost_usd: number; called: boolean };
+
+// Reviews what the merge checks keep of one draft. A subject already reviewed at this prompt version is read back from
+// its call, and one that failed MAX_ATTEMPTS times is not retried, so re-running a review or an eval costs nothing.
+export async function reviewClaims(db: Db, subject: Subject, input: EpisodeInput, draft: ArgumentsDraft, opts: ReviewOpts = {}): Promise<Reviewed> {
+  const { claims, dropped } = mergeArguments(draft, input);
+  const row: ScoreRow = { drafted: draft.claims.length, filed: claims.length, dropped: dropped.length, verdicts: null, error: false };
+  if (claims.length === 0) return { row, error: null, cost_usd: 0, called: false };
+  const version = opts.prompt?.version ?? opts.version ?? REVIEW_PROMPT;
+  const prior = (await db.query(
+    `select output, error from llm_calls where step = 'review' and subject_kind = $1 and subject_id = $2 and prompt_version = $3 order by id`,
+    [subject.kind, subject.id, version])).rows;
+  const ok = prior.find((p) => p.error === null);
+  if (ok) return { row: { ...row, verdicts: parseReview(ok.output) }, error: null, cost_usd: 0, called: false };
+  if (prior.length >= MAX_ATTEMPTS) return { row: { ...row, error: true }, error: prior.at(-1).error, cost_usd: 0, called: false };
+  const r = await runAgent(db, await reviewAgent(version, opts.prompt), subject, { input, claims }, opts.run);
+  return { row: { ...row, verdicts: r.result, error: r.error !== null }, error: r.error, cost_usd: r.meta.cost_usd ?? 0, called: true };
+}
+
+export type ReviewSummary = { reviewed: number; calls: number; errors: number; scores: Scores; cost_usd: number };
+
+// Samples the newest production arguments calls that filed claims and have no review at this version yet.
+export async function reviewOnce(db: Db, { limit = 10, ...opts }: ReviewOpts & { limit?: number } = {}): Promise<ReviewSummary> {
+  const version = opts.prompt?.version ?? opts.version ?? REVIEW_PROMPT;
+  const { rows } = await db.query(
+    `select c.id::text, c.subject_id, c.output from llm_calls c
+     where c.step = 'arguments' and c.subject_kind = 'episode' and c.error is null
+       and exists (select 1 from claims k where k.call_id = c.id)
+       and not exists (select 1 from llm_calls r where r.step = 'review' and r.subject_kind = 'call' and r.subject_id = c.id::text and r.prompt_version = $1 and r.error is null)
+       and (select count(*) from llm_calls r where r.step = 'review' and r.subject_kind = 'call' and r.subject_id = c.id::text and r.prompt_version = $1) < $2
+     order by c.id desc limit $3`, [version, MAX_ATTEMPTS, limit]);
+  const done: Reviewed[] = [];
+  for (const call of rows) {
+    // ponytail: re-merges the stored draft against today's candidates; differs from what was filed only if aliases changed since.
+    const input = await loadEpisodeInput(db, call.subject_id);
+    const r = await reviewClaims(db, { kind: 'call', id: call.id }, input, parseArguments(call.output), opts);
+    done.push(r);
+    const v = r.row.verdicts ?? [];
+    const notes = v.filter((x) => x.note).map((x) => `${x.key}: ${x.note}`);
+    console.log(`review ${input.episode.source_id} ${input.episode.title.slice(0, 70)} -> ${r.error ? `ERROR ${r.error}` : `${v.length} claims, ${v.filter((x) => CRITERIA.every((c) => x[c])).length}/${v.length} pass${notes.length ? ` (${notes.join('; ')})` : ''}`}`);
+  }
+  return {
+    reviewed: done.reduce((a, r) => a + (r.row.verdicts?.length ?? 0), 0),
+    calls: done.filter((r) => r.called).length,
+    errors: done.filter((r) => r.error).length,
+    scores: scoreReviews(done.map((r) => r.row)),
+    cost_usd: done.reduce((a, r) => a + r.cost_usd, 0),
   };
 }

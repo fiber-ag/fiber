@@ -2,7 +2,10 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { EntityId } from '../src/claim.ts';
 import type { EpisodeInput } from '../src/pipeline/arguments.ts';
-import { parseReview, reviewAgent, reviewMessage, reviewSchema, scoreReviews, type ReviewInput, type Verdict } from '../src/pipeline/review.ts';
+import { ARTICLE_SQL, GOOD_DRAFT, draftClaim, meta, withSchema } from './schema.ts';
+import type { RunClaude } from '../src/llm.ts';
+import { pipelineOnce } from '../src/pipeline/run.ts';
+import { parseReview, reviewAgent, reviewMessage, reviewOnce, reviewSchema, scoreReviews, type ReviewInput, type Verdict } from '../src/pipeline/review.ts';
 
 const input: EpisodeInput = {
   episode: { id: 'e1', source_id: 'rss:reuters', kind: 'article', title: 'Fed signals cut', url: 'https://x.test/a', published_at: new Date('2026-12-01T10:00:00Z') },
@@ -53,3 +56,33 @@ test('scoreReviews rates each criterion over reviewed claims and counts episodes
     grounded: 1, faithful: 1, entities: 1, target: 1, no_outlet: 0.5 });
   assert.equal(scoreReviews([]).pass, 0);
 });
+
+const prompt = { version: 'v1', body: 'review test' };
+const argsRun = (output: object): RunClaude => async () => ({ output, meta: meta() });
+// Answers for every key the schema allows, failing no_outlet on c2; `only` narrows the answer to break it.
+const reviewRun = (only?: string[]): RunClaude => async (req) => {
+  const keys: string[] = (req.schema as any).properties.reviews.items.properties.key.enum;
+  return { output: { reviews: keys.filter((k) => !only || only.includes(k)).map((k) => verdict(k, { no_outlet: k !== 'c2' })) }, meta: meta(0.02) };
+};
+
+test('reviewOnce reviews each filed arguments call once per review version', () => withSchema('review_once', async (db) => {
+  await db.query(ARTICLE_SQL);
+  await pipelineOnce(db, { run: argsRun(GOOD_DRAFT) });
+  const first = await reviewOnce(db, { run: reviewRun(), prompt });
+  assert.equal(first.calls, 1);
+  assert.deepEqual([first.scores.drafted, first.scores.filed, first.scores.reviewed, first.scores.pass, first.scores.no_outlet], [3, 2, 2, 0.5, 0.5]);
+  assert.equal((await reviewOnce(db, { run: reviewRun(), prompt })).calls, 0, 'already reviewed');
+  const rows = (await db.query(`select step, subject_kind, prompt_version, jsonb_array_length(output->'reviews') as n from llm_calls where step = 'review'`)).rows;
+  assert.deepEqual(rows, [{ step: 'review', subject_kind: 'call', prompt_version: 'v1', n: 2 }]);
+  assert.equal((await db.query(`select 1 from claims where status = 'live'`)).rowCount, 2, 'review edits nothing');
+}));
+
+test('reviewOnce skips calls that filed nothing and stores a mismatched answer as an error', () => withSchema('review_skip', async (db) => {
+  await db.query(ARTICLE_SQL);
+  await pipelineOnce(db, { run: argsRun({ claims: [draftClaim('c1', 'cg:solana', 2, 'SOL crashed', null)], links: [] }) });
+  assert.equal((await reviewOnce(db, { run: reviewRun(), prompt })).calls, 0, 'nothing filed, nothing to review');
+  await pipelineOnce(db, { run: argsRun(GOOD_DRAFT), version: 'v2', prompt: { version: 'v2', body: 'test' } });
+  const r = await reviewOnce(db, { run: reviewRun(['c1']), prompt });
+  assert.deepEqual([r.calls, r.errors, r.scores.reviewed], [1, 1, 0]);
+  assert.match((await db.query(`select error from llm_calls where step = 'review'`)).rows[0].error, /^store failed: reviews do not match claims/);
+}));
