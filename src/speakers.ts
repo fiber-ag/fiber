@@ -92,17 +92,18 @@ export function speakerFromQuote(body: string, quote: string): { speaker: string
 
 export async function sessionSpeakers(db: Db, sessionId: string): Promise<Speaker[]> {
   return (await db.query(
-    `select label, name, role, evidence, entity_id from stream_speakers where session_id = $1
+    `select label, name, role, evidence, entity_id from stream_speakers where session_id = $1 and retracted_at is null
      order by length(label), label`,
     [sessionId],
   )).rows;
 }
 
-export function userMessage(transcript: string, known: Speaker[]): string {
+export function userMessage(transcript: string, known: Speaker[], extra: string[] = []): string {
   return [
     'Names already given:',
     ...(known.length ? known.map((s) => `- ${s.label} = ${describe(s)}`) : ['- none']),
     '',
+    ...(extra.length ? [...extra, ''] : []),
     'Transcript:',
     transcript,
   ].join('\n');
@@ -110,6 +111,13 @@ export function userMessage(transcript: string, known: Speaker[]): string {
 
 const TITLES = new Set(['mr', 'mrs', 'ms', 'dr', 'sir', 'madam', 'president', 'vice', 'senator', 'minister', 'premier', 'chairman',
   'secretary', 'governor', 'chancellor', 'prime', 'defence', 'defense', 'finance', 'foreign', 'congressman', 'congresswoman']);
+
+// "Dr. Lisa Cook" is Lisa Cook. Only leading titles go, and never the last word.
+export function stripTitles(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  while (parts.length > 1 && TITLES.has(parts[0].replace(/\.$/, '').toLowerCase())) parts.shift();
+  return parts.join(' ');
+}
 
 const words = (name: string) => name.toLowerCase().split(' ').filter(Boolean);
 const within = (name: string, other: string) => words(name).every((w) => words(other).includes(w));
@@ -205,9 +213,11 @@ export async function nameSpeakers(db: Db, sessionId: string, run: RunClaude = r
     await client.query('begin');
     for (const s of named) {
       await client.query(
-        `insert into stream_speakers (session_id, label, name, role, entity_id, evidence, call_id) values ($1, $2, $3, $4, $5, $6, $7)
+        `insert into stream_speakers (session_id, label, name, role, entity_id, evidence, call_id, method, confidence)
+         values ($1, $2, $3, $4, $5, $6, $7, 'transcript', case when $5::text is null then null else 0.9 end)
          on conflict (session_id, label) do update set name = excluded.name, role = excluded.role, entity_id = excluded.entity_id,
-           evidence = excluded.evidence, call_id = excluded.call_id, updated_at = now()`,
+           evidence = excluded.evidence, call_id = excluded.call_id, method = excluded.method, confidence = excluded.confidence, updated_at = now()
+         where stream_speakers.method is distinct from 'human' and stream_speakers.retracted_at is null`,
         [sessionId, s.label, s.name, s.role, s.entity_id, s.evidence, callId],
       );
     }

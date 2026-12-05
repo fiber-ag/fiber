@@ -5,6 +5,8 @@ import uuid
 from dataclasses import dataclass
 from typing import NamedTuple
 
+import numpy as np
+
 SCHEMA = """
 create table if not exists sessions (
   id          text primary key,
@@ -25,6 +27,13 @@ create table if not exists segments (
   text       text not null,
   speaker    text,
   primary key (session_id, seq)
+);
+create table if not exists voices (
+  session_id text not null references sessions,
+  speaker    text not null,
+  embedding  blob not null,
+  n          integer not null,
+  primary key (session_id, speaker)
 );
 """
 
@@ -116,3 +125,22 @@ class Store:
                 (sid, after, limit),
             ).fetchall()
         return [dict(zip(("seq", "t0", "t1", "text", "speaker"), r)) for r in rows]
+
+    def save_voices(self, sid: str, voices: dict[str, tuple[np.ndarray, int]]) -> None:
+        """Each voice's registry centroid (float32) and how many diarization windows it was heard in."""
+        with self.lock:
+            self.db.executemany(
+                """insert into voices (session_id, speaker, embedding, n) values (?, ?, ?, ?)
+                   on conflict (session_id, speaker) do update set embedding = excluded.embedding, n = excluded.n""",
+                [(sid, label, np.asarray(c, dtype=np.float32).tobytes(), n) for label, (c, n) in voices.items()],
+            )
+
+    def load_voices(self, sid: str) -> dict[str, tuple[np.ndarray, int]]:
+        with self.lock:
+            rows = self.db.execute("select speaker, embedding, n from voices where session_id = ?", (sid,)).fetchall()
+        return {label: (np.frombuffer(blob, dtype=np.float32).astype(np.float64), n) for label, blob, n in rows}
+
+    def voices(self, sid: str) -> list[dict]:
+        voices = self.load_voices(sid)
+        return [{"speaker": label, "n": voices[label][1], "embedding": [float(x) for x in voices[label][0]]}
+                for label in sorted(voices, key=lambda l: (len(l), l))]

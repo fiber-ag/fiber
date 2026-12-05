@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { makePool, type Db } from './db/pool.ts';
 import { migrate } from './db/migrate.ts';
 import { seed } from './registry.ts';
@@ -14,6 +15,9 @@ import { classifyOnce } from './classify.ts';
 import { fetchImages } from './images.ts';
 import { resolveOnce, undoMerge } from './pipeline/resolve.ts';
 import { pipelineOnce } from './pipeline/run.ts';
+import { addAlias, retractAlias, retractSpeaker } from './identity.ts';
+import { assignSpeakers } from './pipeline/speaker.ts';
+import { matchVoices, storeVoiceprints } from './pipeline/voiceprints.ts';
 import { reviewOnce } from './pipeline/review.ts';
 import { seedArgumentsSet, STAGE_EVALS } from './pipeline/evals.ts';
 import { addLesson, listLessons, mineLessons, parseScope, scopeLabel, setLessonStatus, type Lesson } from './pipeline/memory.ts';
@@ -343,6 +347,21 @@ async function lessons(db: Db, [sub, ...rest]: string[]): Promise<void> {
   }
 }
 
+// Arguments that are not a --flag or a flag's value.
+function positional(args: string[]): string[] {
+  return args.filter((a, i) => !a.startsWith('--') && !(i > 0 && args[i - 1].startsWith('--')));
+}
+
+function human(args: string[]) {
+  const reason = flag(args, '--reason');
+  if (!reason) throw new Error('--reason is required: every identity edit is a revision that says why');
+  const who = spawnSync('git', ['config', 'user.name'], { encoding: 'utf8' }).stdout?.trim();
+  return { actor: who ? `human:${who}` : 'human', reason };
+}
+
+const ALIAS_USAGE = 'usage: fiber alias <add FROM TO --reason TEXT [--name NAME] | retract FROM --reason TEXT | list>';
+const SPEAKER_USAGE = 'usage: fiber speaker retract SESSION LABEL --reason TEXT [--to PERSON]';
+
 const [cmd, ...args] = process.argv.slice(2);
 const db = makePool();
 try {
@@ -402,6 +421,7 @@ try {
           const st = s.streams;
           if (st) {
             console.log(`  streams: ${st.spans} spans, noise ${st.noise.labelled} labelled in ${st.noise.calls} calls (${st.noise.errors} errors, ${st.noise.dropped} dropped), `
+              + `voices ${st.voices.matched} matched by voiceprint, ${st.voices.weak} weak, ${st.voices.stored} voiceprints stored, `
               + `speaker ${st.speaker.named} named in ${st.speaker.calls} calls (${st.speaker.errors} errors), ${st.assigned} turns attributed, ${st.windows} windows`);
           }
           const r = await resolveOnce(db, { limit });
@@ -477,6 +497,38 @@ try {
     case 'speakers':
       await speakers(db, args);
       break;
+    case 'alias': {
+      const [sub, from, to] = positional(args);
+      if (sub === 'add' && from && to) {
+        const r = await addAlias(db, from, to, { ...human(args), name: flag(args, '--name') });
+        console.log(`alias_of ${from} -> ${to}: moved ${r.moved.spans} spans, ${r.moved.speakers} speaker links, ${r.moved.edges} edges (revision ${r.revisionId})`);
+      } else if (sub === 'retract' && from) {
+        console.log((await retractAlias(db, from, human(args))) ? `retracted the alias of ${from}` : `${from} is not an alias`);
+      } else if (sub === 'list') {
+        const rows = (await db.query(
+          `select a.src_id, a.dst_id, e.name, a.meta->>'reason' as reason, a.created_at from edges a join entities e on e.id = a.dst_id
+           where a.rel = 'alias_of' and a.retracted_at is null order by a.created_at`)).rows;
+        for (const r of rows) console.log(`${r.src_id.padEnd(28)} -> ${r.dst_id.padEnd(28)} ${r.name}  (${r.reason ?? 'no reason'})`);
+        console.log(`${rows.length} aliases`);
+      } else throw new Error(ALIAS_USAGE);
+      break;
+    }
+    case 'speaker': {
+      const [sub, session, label] = positional(args);
+      if (sub !== 'retract' || !session || !label) throw new Error(SPEAKER_USAGE);
+      const r = await retractSpeaker(db, session, label, { ...human(args), to: flag(args, '--to') ?? null });
+      console.log(`speaker ${label} of ${session}: spans ${r.spans}, voices ${r.voices}, claims marked ${r.claims}`);
+      break;
+    }
+    case 'identity': {
+      // The code-only identity stages, with no model call: voiceprint matching, speaker links, voiceprints.
+      const v = await matchVoices(db);
+      const a = await assignSpeakers(db);
+      const p = await storeVoiceprints(db);
+      console.log(`identity: ${v.matched} voices matched by voiceprint, ${v.weak} weak (left for the speaker agent), `
+        + `${a.linked} names linked, ${a.assigned} turns attributed, ${p.stored} voiceprints stored`);
+      break;
+    }
     case 'treasury': {
       // fiber treasury backfill [TREASURY_ID...]: SOL balances, SOL/USDC daily closes and value splits.
       if (args[0] !== 'backfill') throw new Error('usage: fiber treasury backfill [TREASURY_ID...]');
@@ -505,7 +557,7 @@ try {
       break;
     }
     default:
-      console.log('usage: fiber <migrate | seed | images [--limit N] | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | pipeline [--once] [--streams] [--limit N] [--prompt vN] [--context | --no-context] | unmerge CALL_ID | lessons <list [--agent A] [--status S] | add --agent A --scope SCOPE --body TEXT | retire ID --reason TEXT | promote ID --to TEXT | mine> | review [--limit N] [--prompt vN] | review-set arguments [--n N] | review-eval <arguments | review> --prompt vN [--judge vN] [--context] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | stream <start URL | stop ID | status> | treasury backfill [ID...] | eval <set | v2 | report> [--n N]>');
+      console.log('usage: fiber <migrate | seed | images [--limit N] | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | pipeline [--once] [--streams] [--limit N] [--prompt vN] [--context | --no-context] | unmerge CALL_ID | lessons <list [--agent A] [--status S] | add --agent A --scope SCOPE --body TEXT | retire ID --reason TEXT | promote ID --to TEXT | mine> | review [--limit N] [--prompt vN] | review-set arguments [--n N] | review-eval <arguments | review> --prompt vN [--judge vN] [--context] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | alias <add FROM TO --reason TEXT [--name NAME] | retract FROM --reason TEXT | list> | speaker retract SESSION LABEL --reason TEXT [--to PERSON] | identity | stream <start URL | stop ID | status> | treasury backfill [ID...] | eval <set | v2 | report> [--n N]>');
       process.exitCode = cmd ? 1 : 0;
   }
 } finally {

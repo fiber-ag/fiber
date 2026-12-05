@@ -25,8 +25,8 @@ class FakeEngine:
     def info(self) -> dict:
         return {"device": "cpu", "cuda": False, "models": {"asr": "fake", "diarization": None}}
 
-    def open(self):
-        t = SimpleNamespace(compute=0.0)
+    def open(self, voices=None):
+        t = SimpleNamespace(compute=0.0, voices=lambda: {})
 
         def process(c):
             t.compute += self.rtf * c.seconds
@@ -169,4 +169,21 @@ def test_sessions_are_admitted_only_while_the_measured_gpu_load_leaves_room(tmp_
     assert start(0).status_code == 200
     health = client.get("/health").json()
     assert (health["profile"], health["active_sessions"], health["rtf"], health["capacity"]) == ("light", 3, 0.25, 3)
+    manager.shutdown()
+
+
+def test_voices_endpoint_serves_saved_embeddings(tmp_path):
+    import numpy as np
+
+    manager, client = service(str(tmp_path / "s.sqlite"))
+    sid = manager.store.create(URL, "vid", "fake", True)
+    manager.store.save_voices(sid, {"S2": (np.array([0.5, 0.5]), 1), "S1": (np.ones(4), 3)})
+    manager.store.save_voices(sid, {"S1": (np.ones(4) * 2, 4)})
+    assert client.get(f"/sessions/{sid}/voices", headers=AUTH).json() == [
+        {"speaker": "S1", "n": 4, "embedding": [2.0, 2.0, 2.0, 2.0]},
+        {"speaker": "S2", "n": 1, "embedding": [0.5, 0.5]},
+    ]
+    assert set(manager.store.load_voices(sid)) == {"S1", "S2"}
+    assert client.get("/sessions/x/voices", headers=AUTH).status_code == 404
+    assert client.get(f"/sessions/{sid}/voices").status_code == 401
     manager.shutdown()

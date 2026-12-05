@@ -85,7 +85,7 @@ class Manager:
     def run(self, sid: str, stop: threading.Event) -> None:
         s = self.store.get(sid)
         feed = Feed(lambda: self.connect(s.url), self.chunk_s, stop=stop, started_at=s.started_at, t=s.last_t1)
-        transcriber = self.engine.open()
+        transcriber = self.engine.open(self.store.load_voices(sid))
         try:
             for chunk in feed:
                 if s.started_at is None:
@@ -97,6 +97,7 @@ class Manager:
                 with self.lock:
                     self.rtfs.append(rtf)
                 last_seq = self.store.append(sid, segments)
+                self.store.save_voices(sid, transcriber.voices())
                 lag = time.time() - feed.started_at - (chunk.t0 + chunk.seconds)
                 print(f"{sid[:8]} t={chunk.t0:7.1f}s {len(segments):2d} segments seq {last_seq}  "
                       f"process {took:4.1f}s RTF {rtf:.3f}  lag {lag:5.1f}s  reconnects {feed.reconnects}", flush=True)

@@ -142,7 +142,14 @@ export async function undoMerge(db: Db, callId: string): Promise<boolean> {
     const { rows } = await tx.query(`select src_id from edges where call_id = $1 and rel = 'same_as' and ${ACTIVE}`, [callId]);
     if (!rows.length) return false;
     await tx.query(`update edges set retracted_at = now() where (call_id = $1 or meta->>'merged_from' = $2) and ${ACTIVE}`, [callId, rows[0].src_id]);
-    await tx.query(`update claims set status = 'live' where id = $1 and status = 'merged'`, [rows[0].src_id]);
+    // The loser goes back live only while its own call is still the latest answer for its subject; a newer call
+    // (a re-read under a new prompt) already replaced it, so it is retracted like the rest of that call's claims.
+    await tx.query(
+      `update claims k set status = case when exists (
+         select 1 from llm_calls mine join llm_calls newer on newer.step = mine.step and newer.subject_kind = mine.subject_kind
+           and newer.subject_id = mine.subject_id and newer.error is null and newer.id > mine.id
+         where mine.id = k.call_id) then 'retracted' else 'live' end
+       where k.id = $1 and k.status = 'merged'`, [rows[0].src_id]);
     return true;
   });
 }

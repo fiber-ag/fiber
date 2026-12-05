@@ -118,6 +118,13 @@ select
   (select extract(epoch from max(created_at)) * 1000 from llm_calls where step = 'speaker')::float8 as last_speaker_at,
   (select count(*) from llm_calls, d where step = 'noise' and error is not null and created_at > since)::int as noise_errors_day,
   (select count(*) from llm_calls, d where step = 'speaker' and error is not null and created_at > since)::int as speaker_errors_day,
+  (select count(distinct person_id) from voiceprints)::int as voiceprints,
+  (select count(*) from stream_speakers where method = 'voiceprint' and retracted_at is null)::int as voice_matched,
+  (select count(*) from session_voices where asked_call_id is not null)::int as voice_asked,
+  (select count(*) from edges where rel = 'alias_of' and retracted_at is null)::int as aliases,
+  (select count(*) from revisions where target_table in ('edges', 'stream_speakers'))::int as identity_edits,
+  (select extract(epoch from greatest((select max(created_at) from voiceprints), (select max(created_at) from revisions),
+     (select max(updated_at) from session_voices))) * 1000)::float8 as last_identity_at,
   (select count(*) from episodes e where e.kind = 'article' and not exists (select 1 from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text and c.error is null)
      and (select count(*) from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text) < 3)::int as pending,
   (select count(*) from episodes e where e.kind = 'article' and not exists (select 1 from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text and c.error is null)

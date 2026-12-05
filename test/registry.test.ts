@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { holderEntity, loadHandWritten } from '../src/registry.ts';
+import { canonical, holderEntity, loadAliases, loadHandWritten } from '../src/registry.ts';
+import { buildMatcher } from '../src/triage.ts';
+import { withSchema } from './schema.ts';
 import { MACRO_MARKETS } from '../src/classify.ts';
 import { moveTargets } from '../src/move-math.ts';
 
@@ -33,3 +35,20 @@ test('every macro market has one topic entity whose market key maps to crypto pr
   for (const t of topics) assert.ok(moveTargets([t.meta.market as string]).length > 0, `${t.id} has proxies`);
   assert.ok(topics.every((t) => t.id === `t:${t.meta.market}` && (t.aliases.filter((a) => a.mode === 'word_ci').length) >= 2));
 });
+
+test('aliases follow alias_of to the canonical entity, and a retracted alias is not followed', () => withSchema('alias_of_test', async (db) => {
+  await db.query(`
+    insert into entities (id, type, name) values ('p:parmi-olson', 'person', 'Parmi Olson'), ('p:parmy-olson', 'person', 'Parmy Olson'),
+      ('p:p-olson', 'person', 'P Olson'), ('p:x', 'person', 'X');
+    insert into entity_aliases (entity_id, alias, mode) values ('p:parmi-olson', 'Parmi Olson', 'word_ci'),
+      ('p:parmy-olson', 'Parmy Olson', 'word_ci'), ('p:p-olson', 'P Olson', 'word_ci'), ('p:x', 'Mister X', 'word_ci');
+    insert into edges (src_kind, src_id, rel, dst_kind, dst_id) values
+      ('entity', 'p:p-olson', 'alias_of', 'entity', 'p:parmi-olson'), ('entity', 'p:parmi-olson', 'alias_of', 'entity', 'p:parmy-olson');
+    insert into edges (src_kind, src_id, rel, dst_kind, dst_id, retracted_at) values ('entity', 'p:x', 'alias_of', 'entity', 'p:parmy-olson', now());
+  `);
+  const match = buildMatcher(await loadAliases(db));
+  assert.deepEqual(match('Parmi Olson and P Olson said'), [{ entity_id: 'p:parmy-olson', alias: 'Parmi Olson' }]);
+  assert.deepEqual(match('Mister X'), [{ entity_id: 'p:x', alias: 'Mister X' }]);
+  assert.equal(await canonical(db, 'p:p-olson'), 'p:parmy-olson');
+  assert.equal(await canonical(db, 'p:x'), 'p:x');
+}));

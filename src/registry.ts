@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import type pg from 'pg';
 import type { Db } from './db/pool.ts';
 import { fetchSolanaAssets } from './solana-registry.ts';
 import { cgHeaders, cgUrl } from './coingecko-api.ts';
@@ -203,6 +204,13 @@ export async function seed(db: Db): Promise<{ entities: number; aliases: number 
   return { entities: n, aliases: a };
 }
 
+// Every alias names its canonical entity: an entity joined to another by alias_of is read as that other one.
 export async function loadAliases(db: Db): Promise<AliasRow[]> {
-  return (await db.query('select entity_id, alias, mode from entity_aliases')).rows;
+  return (await db.query(
+    `select coalesce(c.canonical, a.entity_id) as entity_id, a.alias, a.mode
+     from entity_aliases a left join entity_canonical c on c.id = a.entity_id`)).rows;
+}
+
+export async function canonical(db: Db | pg.PoolClient, id: string): Promise<string> {
+  return (await db.query('select canonical from entity_canonical where id = $1', [id])).rows[0]?.canonical ?? id;
 }

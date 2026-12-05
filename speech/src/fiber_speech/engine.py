@@ -28,6 +28,9 @@ class Transcriber:
         self.audio = np.zeros(0, dtype=np.float32)
         self.audio_t0 = 0.0
 
+    def voices(self) -> dict[str, tuple[np.ndarray, int]]:
+        return self.registry.snapshot()
+
     def process(self, chunk: Chunk) -> list[Segment]:
         spoken = place(chunk.t0, chunk.seconds, self.asr(chunk.pcm))
         if self.diarize is None:
@@ -98,7 +101,7 @@ class Engine:
             "models": {"asr": self.model, "diarization": DIARIZATION_MODEL if self.diarizer else None},
         }
 
-    def open(self) -> Transcriber:
+    def open(self, voices: dict[str, tuple[np.ndarray, int]] | None = None) -> Transcriber:
         def on_gpu(work: Callable, *args):
             with self.lock:
                 tic = time.perf_counter()
@@ -109,4 +112,5 @@ class Engine:
 
         t = Transcriber(lambda pcm: on_gpu(transcribe, self.whisper, pcm),
                         (lambda audio: on_gpu(self.diarizer, audio)) if self.diarizer else None, self.threshold, self.window_s)
+        t.registry.restore(voices or {})
         return t
