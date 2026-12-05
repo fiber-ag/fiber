@@ -152,12 +152,23 @@ function graph(t: Record<string, number | null>, failedCalls: number) {
   const v = (k: string) => t[k] ?? 0;
   const planned = (phase: string) => ({ tone: "planned" as Tone, status: phase, detail: "planned", lastAt: null });
   const specs: Spec[] = [
-    { id: "streams", x: COL[0], y: ROW[0], title: "Live streams", icon: ICON.video, job: "Streamed news conversations, transcribed", ...planned("phase 2") },
+    {
+      id: "streams", x: COL[0], y: ROW[0], title: "Live streams", icon: ICON.video, job: "Streamed news conversations, transcribed and cut into speaker turns",
+      tone: "live", status: v("live_sessions") ? `${n(v("live_sessions"))} live now` : "live", detail: `${n(v("sessions"))} sessions · ${n(v("segments"))} segments`, lastAt: t.last_segment_at,
+    },
     { id: "articles", x: COL[0], y: ROW[1], title: "Articles & RSS", icon: ICON.rss, job: "Articles triaged in, not repeat stories", tone: "live", status: "live", detail: `${n(v("items"))} triaged in`, lastAt: t.last_item_at },
     { id: "x", x: COL[0], y: ROW[2], title: "X via Grok", icon: ICON.x, job: "Posts from X", ...planned("later") },
-    { id: "noise", x: COL[1], y: ROW[0], title: "Noise removal", icon: ICON.filter, job: "Drop promos, prompting and replays", ...planned("phase 2") },
+    {
+      id: "noise", x: COL[1], y: ROW[0], title: "Noise removal", icon: ICON.filter, job: "Drop promos, prompting and replays; only conversation goes on",
+      tone: v("noise_errors_day") ? "warn" : "live", status: v("noise_errors_day") ? `${n(v("noise_errors_day"))} failed calls today` : "live",
+      detail: `${n(v("conversation"))} of ${n(v("stream_spans"))} conversation · ${n(v("noise_pending"))} pending`, lastAt: t.last_noise_at,
+    },
     { id: "episodes", x: COL[1], y: ROW[1], title: "Episodes & spans", icon: ICON.layers, job: "Each source becomes an episode cut into spans", tone: "live", status: "live", detail: `${n(v("episodes"))} episodes · ${n(v("spans"))} spans`, lastAt: t.last_episode_at },
-    { id: "speaker", x: COL[2], y: ROW[0], title: "Speaker detection", icon: ICON.mic, job: "Voice, transcript and image to a person", ...planned("phase 2") },
+    {
+      id: "speaker", x: COL[2], y: ROW[0], title: "Speaker detection", icon: ICON.mic, job: "Named voices in the transcript to a person, with confidence and evidence",
+      tone: v("speaker_errors_day") ? "warn" : "live", status: v("speaker_errors_day") ? `${n(v("speaker_errors_day"))} failed calls today` : "live",
+      detail: `${n(v("attributed"))} of ${n(v("voiced"))} turns attributed`, lastAt: t.last_speaker_at,
+    },
     { id: "entities", x: COL[2], y: ROW[1], title: "Entity recognition", icon: ICON.tag, job: "Registry aliases matched in each span", tone: "live", status: "live", detail: `${n(v("mentions"))} mentions`, lastAt: t.last_episode_at },
     {
       id: "arguments", x: COL[2], y: ROW[2], title: "Arguments agent", icon: ICON.spark, job: "Drafts claims, premises and support/attack links",
@@ -186,9 +197,9 @@ function graph(t: Record<string, number | null>, failedCalls: number) {
   const live = (from: string, to: string, out: Side, inn: Side, label: string): Link => ({ from, to, out, in: inn, label, live: true });
   const plan = (from: string, to: string, out: Side, inn: Side, label = ""): Link => ({ from, to, out, in: inn, label, live: false });
   const links: Link[] = [
-    plan("streams", "noise", "r", "l", "phase 2"),
-    plan("noise", "speaker", "r", "l"),
-    plan("speaker", "entities", "b", "t"),
+    live("streams", "noise", "r", "l", `${n(v("stream_spans"))} spans`),
+    live("noise", "speaker", "r", "l", `${n(v("conversation"))} conversation`),
+    live("speaker", "entities", "b", "t", `${n(v("attributed"))} attributed`),
     plan("x", "episodes", "r", "l", "later"),
     live("articles", "episodes", "r", "l", `${n(v("episodes"))} episodes`),
     live("episodes", "entities", "r", "l", `${n(v("spans"))} spans`),
