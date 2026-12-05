@@ -1,0 +1,19 @@
+import type pg from 'pg';
+
+export const RELS = ['voices', 'supports', 'attacks', 'about', 'refers_to', 'evidenced_by', 'same_as', 're_report_of', 'alias_of'] as const;
+export type Rel = (typeof RELS)[number];
+
+export type EdgeInput = {
+  src_kind: string; src_id: string; rel: Rel; dst_kind: string; dst_id: string;
+  meta?: object; call_id?: string | null; confidence?: number | null;
+};
+
+// Re-filing the same edge is a no-op, so a retried episode never doubles the graph.
+export async function addEdge(tx: pg.PoolClient, e: EdgeInput): Promise<void> {
+  await tx.query(
+    `insert into edges (src_kind, src_id, rel, dst_kind, dst_id, meta, call_id, confidence)
+     values ($1, $2, $3, $4, $5, $6, $7, $8)
+     on conflict (src_kind, src_id, rel, dst_kind, dst_id) where retracted_at is null do nothing`,
+    [e.src_kind, e.src_id, e.rel, e.dst_kind, e.dst_id, JSON.stringify(e.meta ?? {}), e.call_id ?? null, e.confidence ?? null],
+  );
+}

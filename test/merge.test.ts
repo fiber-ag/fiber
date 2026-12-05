@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { EntityId } from '../src/claim.ts';
+import type { ClaimDraft, EpisodeInput, EvidenceDraft } from '../src/pipeline/arguments.ts';
+import { mergeArguments } from '../src/pipeline/merge.ts';
+
+const id = (s: string) => s as EntityId;
+const fixture: EpisodeInput = {
+  episode: { id: '1', source_id: 's', kind: 'article', title: 't', url: 'u', published_at: new Date('2026-12-01T10:00:00Z') },
+  spans: [
+    { id: '11', ord: 1, text: '“Powell said a rate cut is coming in March,” the report said.', char_start: 0, char_end: 0, said_at: new Date('2026-12-01T10:00:00Z') },
+    { id: '12', ord: 2, text: 'SOL rallied 5% after.', char_start: 0, char_end: 0, said_at: new Date('2026-12-01T11:00:00Z') },
+  ],
+  candidates: [
+    { id: id('p:powell'), name: 'Powell', type: 'person' },
+    { id: id('t:rates'), name: 'Rates', type: 'topic' },
+    { id: id('cg:solana'), name: 'Solana', type: 'asset' },
+  ],
+};
+
+const ev = (span: number, quote: string, speaker: string | null = null): EvidenceDraft =>
+  ({ span, quote, attribution: 'reported', speaker: { entity_id: speaker && id(speaker), name: null, role: null } });
+const claim = (key: string, o: Partial<ClaimDraft>): ClaimDraft =>
+  ({ key, statement: key, stance: 'neutral', certainty: 'likely', condition: null, target: null, prediction: null, about: [], evidence: [], ...o });
+
+test('mergeArguments keeps grounded evidence, drops each broken part with a reason', () => {
+  const out = mergeArguments({
+    claims: [
+      claim('c1', { about: [id('t:rates')], evidence: [ev(1, 'Powell said a rate cut is coming in March'), ev(2, 'rate cut is coming')] }),
+      claim('c2', { about: [id('cg:solana')], evidence: [ev(2, 'SOL rallied 5%')] }),
+      claim('c3', { about: [id('o:nobody')], evidence: [ev(2, 'SOL rallied')] }),
+      claim('c4', { about: [id('cg:solana')], evidence: [ev(1, 'coming in March,” the report said. SOL rallied')] }),
+    ],
+    links: [{ from: 'c2', rel: 'supports', to: 'c1' }, { from: 'c3', rel: 'attacks', to: 'c1' }, { from: 'c1', rel: 'supports', to: 'c1' }, { from: 'c9', rel: 'supports', to: 'c1' }],
+  }, fixture);
+  assert.deepEqual(out.claims.map((c) => [c.key, c.evidence.map((e) => e.span)]), [['c1', [1]], ['c2', [2]]]);
+  assert.deepEqual(out.links, [{ from: 'c2', rel: 'supports', to: 'c1' }]);
+  assert.deepEqual(out.dropped, [
+    'quote not in span 2', 'claim c3: no entity', 'quote not in span 1', 'claim c4: no evidence',
+    'link c3->c1 dropped', 'link c1->c1 dropped', 'link c9->c1 dropped',
+  ]);
+});
+
+test('mergeArguments drops unknown spans, non-person speakers, bad targets and predictions, and dates the claim by its earliest evidence', () => {
+  const out = mergeArguments({
+    claims: [
+      claim('a', { about: [id('t:rates')], evidence: [ev(7, 'x'), ev(2, 'SOL rallied', 'p:powell'), ev(1, 'rate cut', 'p:powell')] }),
+      claim('b', { about: [id('t:rates')], evidence: [ev(2, 'SOL rallied', 'cg:solana')] }),
+      claim('c', { about: [id('t:rates')], target: 'moon' as never, evidence: [ev(2, 'SOL rallied')] }),
+      claim('d', { about: [id('t:rates')], evidence: [ev(2, 'SOL rallied')], prediction: { type: 'event', resolves_if: 'x', threshold: null, target_time: '2026-12-01' } }),
+    ],
+    links: [],
+  }, fixture);
+  assert.deepEqual(out.claims.map((c) => c.key), ['a']);
+  assert.equal(out.claims[0].first_said_at.toISOString(), '2026-12-01T10:00:00.000Z');
+  assert.deepEqual(out.dropped, [
+    'span 7 not in episode', 'speaker cg:solana is not a candidate person or org', 'claim b: no evidence',
+    'claim c: target moon not allowed', 'claim d: target_time not after said_at',
+  ]);
+});
