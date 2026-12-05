@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { Avatar } from "@/components/Avatar";
 import { ClaimItem } from "@/components/ClaimItem";
-import { Column, Tabs } from "@/components/Column";
-import { PageRail, SearchBox, TREND_TOPIC, TodaysNews, tag } from "@/components/Rail";
+import { Column, ColumnTitle, Panel, Tabs } from "@/components/Column";
+import { Events, Markets, PageRail, SearchBox, TREND_TOPIC, TodaysNews, tag } from "@/components/Rail";
 import { marketBoard, type Ticker } from "@/lib/coingecko";
 import { entityHref } from "@/lib/format";
-import { tally, topStories, trending, type Trend } from "@/lib/front";
+import { stripCoins, tally, topStories, trending, type Trend } from "@/lib/front";
 import { signalsInWindow } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
@@ -17,27 +17,29 @@ const usd = (n: number) => n.toLocaleString("en-US", { style: "currency", curren
 const claims = (n: number) => `${n} claim${n === 1 ? "" : "s"}`;
 
 function Heading({ children }: { children: React.ReactNode }) {
-  return <h2 className="px-4 pt-4 pb-2 text-[20px] font-extrabold tracking-tight text-ink">{children}</h2>;
+  return <h2 className="px-1 pt-6 pb-3 text-[17px] font-semibold tracking-tight text-ink">{children}</h2>;
 }
 
 /** X's numbered trend line: rank and topic, the name, then the count and what it trends with. */
 function TrendRow({ trend: t, rank }: { trend: Trend; rank: number }) {
   return (
     <li>
-      <Link href={entityHref(t.entity)} className="block px-4 py-3 transition-colors hover:bg-surface">
-        <p className="text-[13px] text-ink-faint">
-          {rank} · {TREND_TOPIC[t.entity.type]} · Trending
-        </p>
-        <p className="text-[15px] font-bold text-ink">{tag(t.entity)}</p>
-        <p className="text-[13px] text-ink-faint">
-          {claims(t.claims)}
-          {t.with && (
-            <>
-              {" "}
-              · with <span className="text-accent">{tag(t.with)}</span>
-            </>
-          )}
-        </p>
+      <Link href={entityHref(t.entity)} className="flex items-center gap-4 px-4 py-3 transition-colors hover:bg-surface">
+        <span className="w-6 shrink-0 text-center text-[20px] font-semibold text-ink-faint tabular-nums">{rank}</span>
+        <Avatar name={t.entity.name} image={t.entity.image} person={t.entity.type === "person"} className="size-10 text-[13px]" />
+        <div className="min-w-0 flex-1">
+          <p className="text-[12px] text-ink-faint">{TREND_TOPIC[t.entity.type]} · Trending</p>
+          <p className="truncate text-[15px] font-semibold text-ink">{tag(t.entity)}</p>
+          <p className="text-[13px] text-ink-faint">
+            {claims(t.claims)}
+            {t.with && (
+              <>
+                {" "}
+                · with <span className="text-accent">{tag(t.with)}</span>
+              </>
+            )}
+          </p>
+        </div>
       </Link>
     </li>
   );
@@ -55,7 +57,7 @@ function TalkRow({ trend: t, ticker }: { trend: Trend; ticker?: Ticker }) {
         <div className="min-w-0 flex-1">
           <div className="flex items-start gap-3">
             <div className="min-w-0 flex-1">
-              <p className="truncate text-[15px] leading-5 font-bold text-ink">{e.type === "asset" ? tag(e) : e.name}</p>
+              <p className="truncate text-[15px] leading-5 font-semibold text-ink">{e.type === "asset" ? tag(e) : e.name}</p>
               {subtitle && <p className="truncate text-[14px] text-ink-faint">{subtitle}</p>}
             </div>
             {ticker && (
@@ -106,21 +108,25 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
     const trends = trending(day, 10);
     body = (
       <>
-        <div className="px-4 pt-3 lg:hidden">
+        <div className="mb-3 space-y-3 lg:hidden">
           <TodaysNews stories={topStories(day, 3)} />
+          <Events claims={day} n={3} />
+          <Markets tickers={stripCoins(board, 5)} />
         </div>
-        {trends.length ? (
-          <ol className="py-1">
-            {trends.map((t, i) => (
-              <TrendRow key={t.entity.id} trend={t} rank={i + 1} />
-            ))}
-          </ol>
-        ) : (
-          <Empty />
-        )}
-        <div className="border-t border-line">
+        <Panel>
+          {trends.length ? (
+            <ol className="divide-y divide-line">
+              {trends.map((t, i) => (
+                <TrendRow key={t.entity.id} trend={t} rank={i + 1} />
+              ))}
+            </ol>
+          ) : (
+            <Empty />
+          )}
+        </Panel>
+        <div>
           <Heading>Popular today</Heading>
-          <div className="divide-y divide-line">
+          <div className="space-y-3">
             {topStories(day, 5).map((s) => (
               <ClaimItem key={s.id} signal={s} />
             ))}
@@ -131,14 +137,18 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
   } else {
     const type = tab === "crypto" ? "asset" : "org";
     const rows = talk.filter((t) => t.entity.type === type);
-    body = rows.length ? (
-      <ul className="divide-y divide-line">
-        {rows.map((t) => (
-          <TalkRow key={t.entity.id} trend={t} ticker={prices.get(t.entity.id)} />
-        ))}
-      </ul>
-    ) : (
-      <Empty />
+    body = (
+      <Panel>
+        {rows.length ? (
+          <ul className="divide-y divide-line">
+            {rows.map((t) => (
+              <TalkRow key={t.entity.id} trend={t} ticker={prices.get(t.entity.id)} />
+            ))}
+          </ul>
+        ) : (
+          <Empty />
+        )}
+      </Panel>
     );
   }
 
@@ -146,13 +156,12 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
     <Column
       header={
         <>
-          <div className="px-4 pt-2 pb-1">
-            <SearchBox q={null} />
-          </div>
+          <ColumnTitle>Explore</ColumnTitle>
+          <SearchBox q={null} />
           <Tabs tabs={tabs} label="Explore" />
         </>
       }
-      rail={<PageRail day={day} board={board} search={false} />}
+      rail={<PageRail claims={day} board={board} search={false} />}
     >
       {body}
     </Column>

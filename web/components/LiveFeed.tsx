@@ -89,7 +89,7 @@ export function LiveFeed({ initial, query, pageSize, afterId, owner }: Props) {
   return (
     <div className="relative">
       {pending.length > 0 && (
-        <div className="pointer-events-none sticky top-[64px] z-20 flex h-0 justify-center lg:top-[64px]">
+        <div className="pointer-events-none sticky top-[180px] z-20 lg:top-[124px] flex h-0 justify-center">
           <button
             type="button"
             onClick={() => {
@@ -107,7 +107,7 @@ export function LiveFeed({ initial, query, pageSize, afterId, owner }: Props) {
           </button>
         </div>
       )}
-      <div className="divide-y divide-line">
+      <div className="space-y-3">
         {items.map((s) => (
           <ClaimItem key={s.id} signal={s} fresh={fresh.has(s.id)} owner={owner} />
         ))}
