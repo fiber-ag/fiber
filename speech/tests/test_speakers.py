@@ -82,3 +82,21 @@ def test_diarization_runs_on_a_rolling_window_and_turns_land_on_the_stream_clock
     assert (seen, t.audio_t0) == ([2, 3], 11.0)
     t.process(Chunk(40.0, silence))
     assert (seen[-1], t.audio_t0) == (2, 40.0)
+
+
+def test_snapshot_and_restore_keep_labels():
+    reg = Registry(threshold=0.7)
+    reg.assign({"A": unit(1, 0, 0), "B": unit(0, 1, 0)})
+    snap = reg.snapshot()
+    assert sorted(snap) == ["S1", "S2"] and snap["S2"][1] == 1
+    again = Registry(threshold=0.7)
+    again.restore(snap)
+    assert again.assign({"a": unit(0.1, 1, 0)}) == {"a": "S2"}
+    assert again.assign({"b": unit(0, 0, 1)}) == {"b": "S3"}
+    assert again.snapshot()["S2"][1] == 2
+
+
+def test_restore_keeps_gaps_in_labels():
+    reg = Registry(threshold=0.7)
+    reg.restore({"S3": (unit(1, 0), 4)})
+    assert reg.assign({"a": unit(1, 0), "b": unit(0, 1)}) == {"a": "S3", "b": "S4"}

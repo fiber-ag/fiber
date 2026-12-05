@@ -103,6 +103,11 @@ def create_app(manager: Manager, token: str, profile: str = "custom") -> FastAPI
         found(sid)
         return manager.store.segments(sid, after, limit)
 
+    @api.get("/sessions/{sid}/voices")
+    def voices(sid: str) -> list[dict]:
+        found(sid)
+        return manager.store.voices(sid)
+
     @api.post("/sessions/{sid}/stop")
     def stop(sid: str) -> dict:
         found(sid)

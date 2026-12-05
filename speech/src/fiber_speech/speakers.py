@@ -50,12 +50,23 @@ def split_by_speaker(words: list[Word], speakers: list[str | None], min_words: i
 class Registry:
     """Session-wide speaker ids. Each diarization window labels its speakers locally; a local speaker whose
     embedding is within `threshold` cosine similarity of a known centroid keeps that id, otherwise it gets the
-    next S<n>. Matching is one-to-one, best pair first, so two voices in one window never share an id."""
+    next S<n>. Matching is one-to-one, best pair first, so two voices in one window never share an id. A snapshot
+    restored after a restart keeps the ids, so S3 is still the same voice."""
 
     def __init__(self, threshold: float = 0.7):
         self.threshold = threshold
         self.centroids: list[np.ndarray] = []
         self.counts: list[int] = []
+        self.labels: list[str] = []
+
+    def snapshot(self) -> dict[str, tuple[np.ndarray, int]]:
+        return {label: (c.copy(), n) for label, c, n in zip(self.labels, self.centroids, self.counts)}
+
+    def restore(self, voices: dict[str, tuple[np.ndarray, int]]) -> None:
+        for label, (c, n) in voices.items():
+            self.labels.append(label)
+            self.centroids.append(np.asarray(c, dtype=np.float64))
+            self.counts.append(n)
 
     def assign(self, embeddings: dict[str, np.ndarray]) -> dict[str, str]:
         unit = {}
@@ -75,8 +86,9 @@ class Registry:
             if label not in match:
                 self.centroids.append(np.zeros_like(unit[label]))
                 self.counts.append(0)
+                self.labels.append(f"S{max((int(l[1:]) for l in self.labels), default=0) + 1}")
                 match[label] = len(self.centroids) - 1
         for label, k in match.items():
             self.centroids[k] = (self.centroids[k] * self.counts[k] + unit[label]) / (self.counts[k] + 1)
             self.counts[k] += 1
-        return {label: f"S{k + 1}" for label, k in match.items()}
+        return {label: self.labels[k] for label, k in match.items()}

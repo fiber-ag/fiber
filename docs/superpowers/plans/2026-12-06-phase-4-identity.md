@@ -18,7 +18,7 @@
 - A prompt file is frozen once calls exist for its version: `prompts/speaker/v1.md` stays, and changes go in `v2.md`. The defaults stay arguments `v4`, `stream-v3` and review `v2`.
 - Migration `db/migrations/022_identity.sql`. 023 belongs to phase 7.
 - Never read or print `.env`. Real runs use `node src/cli.ts …`.
-- Tests: `node --test test/<file>.test.ts`, one file at a time, each test in its own schema through `test/schema.ts` `withSchema`. Speech tests: `uv run --no-project --with pytest --with numpy --with fastapi --with httpx python -m pytest tests/<file>` from `speech/`, because local `uv run` needs torch.
+- Tests: `node --test test/<file>.test.ts`, one file at a time, each test in its own schema through `test/schema.ts` `withSchema`. Speech tests: `PYTHONPATH=src uv run --no-project --with pytest --with numpy --with fastapi --with httpx --with uvicorn --with yt-dlp python -m pytest tests/` from `speech/`, because local `uv run` needs torch.
 - Shared dev database `fiber`: run only this phase's commands, and never start a `fiber pipeline` loop while another runs. Check `pg_stat_activity` first.
 - Branch `feat/phase-4-identity`. Commit only: no push and no merge.
 - `web/`: edit only `web/lib/monitor.ts` (`COUNTS`) and, in `web/components/PipelineFlow.tsx`, the `identity` node and its `identity→publish` link.
