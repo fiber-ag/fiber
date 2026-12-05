@@ -179,7 +179,10 @@ function graph(t: Record<string, number | null>, failedCalls: number) {
       id: "merge", x: COL[3], y: (ROW[1] + ROW[2]) / 2, title: "Merge & checks", icon: ICON.check, job: "Code drops drafts whose quote is not in the source or that break a rule",
       tone: v("drops") ? "warn" : "live", status: v("drops") ? `${n(v("drops"))} parts dropped` : "live", detail: `${n(v("filed"))} filed`, lastAt: t.last_claim_at,
     },
-    { id: "resolve", x: (COL[3] + COL[4]) / 2, y: ROW[0], title: "Resolution", icon: ICON.link, job: "Same claim across sources, references on a global clock", ...planned("phase 3") },
+    {
+      id: "resolve", x: (COL[3] + COL[4]) / 2, y: ROW[0], title: "Resolution", icon: ICON.link, job: "Same claim across sources, references on a global clock",
+      tone: "live", status: "live", detail: `${n(v("pairs"))} pairs · ${n(v("merged"))} merged · ${n(v("re_reports"))} re-reports`, lastAt: t.last_resolve_at,
+    },
     {
       id: "publish", x: COL[4], y: (ROW[1] + ROW[2]) / 2, title: "Claims graph", icon: ICON.db, job: "Claims and edges, served at /feed and /api/claims",
       tone: "live", status: "live", detail: `${n(v("live"))} live · ${n(v("links"))} links`, lastAt: t.last_claim_at,
@@ -206,8 +209,8 @@ function graph(t: Record<string, number | null>, failedCalls: number) {
     live("episodes", "arguments", "b", "l", `${n(v("episodes"))} episodes`),
     live("entities", "arguments", "b", "t", `${n(v("mentions"))} candidates`),
     live("arguments", "merge", "r", "l", `${n(v("drafted"))} drafted`),
-    plan("merge", "resolve", "t", "l", "phase 3"),
-    plan("resolve", "publish", "r", "t"),
+    live("merge", "resolve", "t", "l", `${n(v("pairs"))} pairs checked`),
+    live("resolve", "publish", "r", "t", `${n(v("merged"))} merged`),
     live("merge", "publish", "r", "l", `${n(v("filed"))} filed`),
     live("publish", "outcomes", "b", "t", `${n(v("moves"))} moves`),
     plan("identity", "publish", "t", "bl", "phase 4"),

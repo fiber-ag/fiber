@@ -89,6 +89,12 @@ select
   (select extract(epoch from max(created_at)) * 1000 from production_reviews)::float8 as last_review_at,
   (select extract(epoch from max(created_at)) * 1000 from claims)::float8 as last_claim_at,
   (select count(*) from claims, d where created_at > since)::int as filed_day,
+  (select count(*) from llm_calls where step = 'resolve' and error is null)::int as pairs,
+  (select count(*) from claims where status = 'merged')::int as merged,
+  (select count(*) from edges where rel = 're_report_of' and retracted_at is null)::int as re_reports,
+  (select count(*) from edges where rel = 'refers_to' and retracted_at is null)::int as refers,
+  (select count(*) from events)::int as events,
+  (select extract(epoch from max(created_at)) * 1000 from llm_calls where step in ('resolve', 'events'))::float8 as last_resolve_at,
   (select count(*) from stream_sessions)::int as sessions,
   (select count(*) from stream_sessions s where s.status in ('starting', 'live')
      and exists (select 1 from stream_segments g where g.session_id = s.id and g.created_at > now() - interval '10 minutes'))::int as live_sessions,

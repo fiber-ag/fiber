@@ -8,7 +8,7 @@ const BENCHMARK: Record<string, string> = { bitcoin: "BTC", ethereum: "ETH", sol
 const STANCE = { bullish: "text-bull", bearish: "text-bear", neutral: "text-ink-soft" } as Record<string, string>;
 
 function Claim({ claim }: { claim: ClaimView }) {
-  const quote = claim.evidence[0];
+  const sources = new Set(claim.evidence.map((e) => e.episode.id)).size;
   const names = new Map(claim.entities.map((e) => [e.id, e.name]));
   return (
     <li className="space-y-2 border-b border-line py-4">
@@ -17,6 +17,7 @@ function Claim({ claim }: { claim: ClaimView }) {
         <span className={`font-medium uppercase tracking-wide ${STANCE[claim.stance] ?? "text-ink-soft"}`}>{claim.stance}</span>
         <span>{claim.speakers.map((s) => s.name).join(", ") || "unknown speaker"}</span>
         {claim.voices > 1 && <span>said by {claim.voices} people</span>}
+        {sources > 1 && <span>in {sources} sources</span>}
         {claim.supported_by.length > 0 && <span>supported by {claim.supported_by.length}</span>}
         {claim.attacked_by.length > 0 && <span>attacked by {claim.attacked_by.length}</span>}
         {claim.supports.length > 0 && <span>supports {claim.supports.length} {claim.supports.length === 1 ? "claim" : "claims"}</span>}
@@ -29,12 +30,24 @@ function Claim({ claim }: { claim: ClaimView }) {
           ))}
         </div>
       )}
-      {quote && (
-        <blockquote className="border-l-2 border-line pl-3 text-[13px] text-ink-soft">
-          <a href={quote.episode.url} target="_blank" rel="noreferrer" className="hover:text-ink">&ldquo;{quote.quote}&rdquo;</a>
-          <span className="ml-2 text-[11px] text-ink-faint">{quote.episode.title}</span>
-        </blockquote>
+      {claim.events.length > 0 && (
+        <div className="flex flex-wrap gap-1.5">
+          {claim.events.map((e) => (
+            <span key={e.id} className="rounded-full border border-line px-2 py-0.5 text-[11px] text-ink-soft tabular-nums">
+              {e.name} · {e.occurs_on}
+            </span>
+          ))}
+        </div>
       )}
+      {claim.evidence.map((quote) => (
+        <blockquote key={quote.span_id} className="border-l-2 border-line pl-3 text-[13px] text-ink-soft">
+          <a href={quote.episode.url} target="_blank" rel="noreferrer" className="hover:text-ink">&ldquo;{quote.quote}&rdquo;</a>
+          <span className="ml-2 text-[11px] text-ink-faint">
+            {quote.episode.title}
+            {quote.re_report_of && " · re-report"}
+          </span>
+        </blockquote>
+      ))}
       {claim.moves.length > 0 && (
         <div className="space-y-0.5 text-[12px]">
           {claim.moves.map((m) => (
