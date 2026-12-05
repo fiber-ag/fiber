@@ -37,7 +37,7 @@ function Claim({ claim }: { claim: ClaimView }) {
         <div className="space-y-0.5 text-[12px]">
           {claim.moves.map((m) => (
             <div key={`${m.target}-${m.window}`} className="font-mono">
-              {names.get(m.target) ?? m.target} <span className={tone(m.pct_move)}>{pct(m.pct_move)}</span> vs {BENCHMARK[m.benchmark] ?? m.benchmark}{" "}
+              {(m.entity_id && names.get(m.entity_id)) || m.target} <span className={tone(m.pct_move)}>{pct(m.pct_move)}</span> vs {BENCHMARK[m.benchmark] ?? m.benchmark}{" "}
               <span className={tone(m.benchmark_pct)}>{pct(m.benchmark_pct)}</span> · {m.window} after{m.via ? ` · via ${m.via}` : ""}
             </div>
           ))}

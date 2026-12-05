@@ -16,7 +16,8 @@ test("listClaims shapes claims with evidence, speakers and links; getClaim follo
     await db.query(`
       insert into sources (id, kind, url, tier) values ('web-test', 'rss', 'https://example.com/feed', 1);
       insert into entities (id, type, name) values
-        ('p:powell', 'person', 'Jerome Powell'), ('cg:solana', 'asset', 'Solana');
+        ('p:powell', 'person', 'Jerome Powell');
+      insert into entities (id, type, name, meta) values ('cg:solana', 'asset', 'Solana', '{"coingecko_id":"solana"}');
       insert into episodes (id, source_id, kind, url, title) values (1, 'web-test', 'article', 'https://example.com/a1', 'A1');
       insert into spans (id, episode_id, ord, text, char_start, char_end, said_at) values (1, 1, 0, 'x', 0, 1, '2025-01-02T10:00:00Z');
       insert into claims (id, statement, stance, certainty, first_said_at, status) values
@@ -26,13 +27,14 @@ test("listClaims shapes claims with evidence, speakers and links; getClaim follo
       insert into edges (src_kind, src_id, rel, dst_kind, dst_id, meta, retracted_at) values
         ('claim', '1', 'about', 'entity', 'cg:solana', '{}', null),
         ('claim', '1', 'about', 'entity', 'p:powell', '{}', now()),
-        ('claim', '1', 'evidenced_by', 'span', '1', '{"quote":"Solana is going up","attribution":"direct","speaker_name":"Jerome Powell"}', null),
+        ('claim', '1', 'evidenced_by', 'span', '1', '{"quote":"Solana is going up","attribution":"primary","speaker_name":"Jerome Powell"}', null),
         ('entity', 'p:powell', 'voices', 'claim', '1', '{}', null),
         ('claim', '1', 'supports', 'claim', '3', '{}', null),
         ('claim', '3', 'attacks', 'claim', '1', '{}', null),
         ('claim', '2', 'same_as', 'claim', '1', '{}', null);
       insert into claim_moves (claim_id, target, "window", start_price, end_price, pct_move, benchmark, benchmark_pct, data_source)
-        values (1, 'cg:solana', '1h', 100, 101.2, 1.2, 'coin:bitcoin', 0.4, 'coins');
+        values (1, 'coin:solana', '1h', 100, 101.2, 1.2, 'bitcoin', 0.4, 'coins'),
+               (1, 'cat:solana-ecosystem', '24h', 1000, 1100, 10, 'solana', 2, 'coins');
     `);
     const page = await listClaims({ db, limit: 1 });
     assert.equal(page.schema_version, 1);
@@ -45,6 +47,10 @@ test("listClaims shapes claims with evidence, speakers and links; getClaim follo
     assert.deepEqual(page.claims[0].supports, ["3"]);
     assert.equal(page.claims[0].moves[0].pct_move, 1.2);
     assert.equal(page.claims[0].moves[0].window, "1h");
+    assert.deepEqual(page.claims[0].moves.map((m) => [m.target, m.entity_id, m.benchmark]), [
+      ["coin:solana", "cg:solana", "bitcoin"],
+      ["cat:solana-ecosystem", null, "solana"],
+    ]);
     assert.notEqual(page.next_cursor, null, "claim 3 is still to come");
     const next = await listClaims({ db, limit: 1, cursor: page.next_cursor });
     assert.deepEqual(next.claims.map((c) => c.id), ["3"]);

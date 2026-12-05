@@ -27,7 +27,7 @@ export type ClaimView = {
   }[];
   supports: string[];
   attacks: string[];
-  moves: { target: string; window: string; pct_move: number; benchmark: string; benchmark_pct: number; via: string | null }[];
+  moves: { target: string; entity_id: string | null; window: string; pct_move: number; benchmark: string; benchmark_pct: number; via: string | null }[];
 };
 
 const DEFAULT_LIMIT = 50;
@@ -75,9 +75,12 @@ async function shape(db: pg.Pool, rows: Row[]): Promise<ClaimView[]> {
        where rel in ('supports', 'attacks') and src_kind = 'claim' and dst_kind = 'claim' and src_id = any($1) and retracted_at is null
        order by id`, [ids]),
     db.query(
-      `select claim_id::text as claim_id, target, "window", pct_move, benchmark, benchmark_pct, via from claim_moves
-       where claim_id::text = any($1)
-       order by array_position(array['15m', '1h', '24h', '7d'], "window"), target`, [ids]),
+      `select m.claim_id::text as claim_id, m.target, m."window", m.pct_move, m.benchmark, m.benchmark_pct, m.via,
+              (select en.id from entities en where m.target like 'coin:%' and en.meta->>'coingecko_id' = substr(m.target, 6)
+               order by en.id limit 1) as entity_id
+       from claim_moves m
+       where m.claim_id::text = any($1)
+       order by array_position(array['15m', '1h', '24h', '7d'], m."window"), m.target`, [ids]),
   ]);
 
   const by = (res: pg.QueryResult) => {
@@ -128,7 +131,7 @@ async function shape(db: pg.Pool, rows: Row[]): Promise<ClaimView[]> {
       supports: rel("supports"),
       attacks: rel("attacks"),
       moves: (moveBy.get(id) ?? []).map((m) => ({
-        target: m.target, window: m.window, pct_move: m.pct_move, benchmark: m.benchmark, benchmark_pct: m.benchmark_pct, via: m.via,
+        target: m.target, entity_id: m.entity_id ?? null, window: m.window, pct_move: m.pct_move, benchmark: m.benchmark, benchmark_pct: m.benchmark_pct, via: m.via,
       })),
     };
   });
