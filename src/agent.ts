@@ -30,11 +30,14 @@ export async function loadPrompt(dir: string, version: string, vars: Record<stri
   return { version, body };
 }
 
-const insertCall = (tx: pg.PoolClient | Db, agent: Agent<any, any, any>, itemId: string | null, user: string, output: unknown, meta: ClaudeMeta, error: string | null) =>
+// What a call was about. `itemId` is set only for subjects that are one item, so item-keyed queries still find them.
+export type Subject = { kind: 'item' | 'episode' | 'span' | 'pair'; id: string; itemId?: string | null };
+
+const insertCall = (tx: pg.PoolClient | Db, agent: Agent<any, any, any>, subject: Subject, user: string, output: unknown, meta: ClaudeMeta, error: string | null) =>
   tx.query(
-    `insert into llm_calls (item_id, step, prompt_version, model, input, output, error, duration_ms, usage)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id`,
-    [itemId, agent.id, agent.prompt.version, meta.model, user, output === null ? null : JSON.stringify(output), error, meta.duration_ms,
+    `insert into llm_calls (item_id, subject_kind, subject_id, step, prompt_version, model, input, output, error, duration_ms, usage)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) returning id`,
+    [subject.itemId ?? null, subject.kind, subject.id, agent.id, agent.prompt.version, meta.model, user, output === null ? null : JSON.stringify(output), error, meta.duration_ms,
      meta.usage && { ...meta.usage, cost_usd: meta.cost_usd }],
   ).then((r) => r.rows[0].id as string);
 
@@ -42,7 +45,7 @@ export type AgentRun<Result> = { callId: string; error: string | null; result: R
 
 // Every call leaves exactly one llm_calls row, failed or not, so a pending-work query can retry failures and cap them.
 export async function runAgent<In, Out, Result>(
-  db: Db, agent: Agent<In, Out, Result>, itemId: string | null, input: In, run: RunClaude = runClaude,
+  db: Db, agent: Agent<In, Out, Result>, subject: Subject, input: In, run: RunClaude = runClaude,
 ): Promise<AgentRun<Result>> {
   const user = agent.message(input);
   const { output, meta } = await run({ system: agent.prompt.body, schema: agent.schema(input), user, model: agent.model, thinking: agent.thinking });
@@ -55,14 +58,14 @@ export async function runAgent<In, Out, Result>(
       error = `bad answer: ${(err as Error).message}`;
     }
   }
-  if (error) return { callId: await insertCall(db, agent, itemId, user, output, meta, error), error, result: null, meta };
+  if (error) return { callId: await insertCall(db, agent, subject, user, output, meta, error), error, result: null, meta };
   try {
     return await transaction(db, async (tx) => {
-      const callId = await insertCall(tx, agent, itemId, user, output, meta, null);
+      const callId = await insertCall(tx, agent, subject, user, output, meta, null);
       return { callId, error: null, result: await agent.store(tx, callId, input, parsed!), meta };
     });
   } catch (err) {
     error = `store failed: ${(err as Error).message}`;
-    return { callId: await insertCall(db, agent, itemId, user, output, meta, error), error, result: null, meta };
+    return { callId: await insertCall(db, agent, subject, user, output, meta, error), error, result: null, meta };
   }
 }
