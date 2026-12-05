@@ -5,7 +5,7 @@ import { parseArguments, type ArgumentsDraft, type EpisodeInput } from './argume
 import { mergeArguments, type ReadyClaim } from './merge.ts';
 import { loadEpisodeInput, MAX_ATTEMPTS } from './run.ts';
 
-export const REVIEW_PROMPT = 'v1';
+export const REVIEW_PROMPT = 'v2';
 
 export const CRITERIA = ['grounded', 'faithful', 'entities', 'target', 'no_outlet', 'prediction'] as const;
 export type Criterion = (typeof CRITERIA)[number];

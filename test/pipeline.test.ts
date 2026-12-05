@@ -48,7 +48,7 @@ test('pipelineOnce builds episodes, files claims with edges, and is idempotent',
     assert.deepEqual(edges.map((e) => e.rel), ['about', 'about', 'evidenced_by', 'evidenced_by', 'supports', 'voices']);
     assert.equal(edges.find((e) => e.rel === 'voices').src_kind, 'entity');
     assert.deepEqual((await db.query(`select step, subject_kind, prompt_version, dropped from llm_calls`)).rows,
-      [{ step: 'arguments', subject_kind: 'episode', prompt_version: 'v1', dropped: ['quote not in span 2', 'claim c3: no evidence'] }], 'drop reasons are stored on the call');
+      [{ step: 'arguments', subject_kind: 'episode', prompt_version: 'v4', dropped: ['quote not in span 2', 'claim c3: no evidence'] }], 'drop reasons are stored on the call');
 
     console.log = () => {};
     assert.equal((await pipelineOnce(db, { run, streams: false, version: 'v2', prompt: { version: 'v2', body: 'test' } })).filed, 2);
@@ -56,8 +56,8 @@ test('pipelineOnce builds episodes, files claims with edges, and is idempotent',
     const byVersion = (await db.query(
       `select l.prompt_version, c.status, count(*)::int as n from claims c join llm_calls l on l.id = c.call_id group by 1, 2 order by 1, 2`)).rows;
     assert.deepEqual(byVersion, [
-      { prompt_version: 'v1', status: 'retracted', n: 2 },
       { prompt_version: 'v2', status: 'live', n: 2 },
+      { prompt_version: 'v4', status: 'retracted', n: 2 },
     ], 'a new prompt version retracts the earlier version\'s claims');
     assert.equal((await db.query(`select 1 from edges where rel = 'supports'`)).rowCount, 2, 'edges are kept');
   } finally {
@@ -114,7 +114,7 @@ test('a stream session reaches claims: spans, noise, speakers, windows, and is i
   const said = (await db.query(`
     select to_char(c.first_said_at at time zone 'UTC', 'HH24:MI:SS') as t from claims c order by 1`)).rows.map((r) => r.t);
   assert.deepEqual(said, ['10:00:10', '12:00:00'], 'claims sit on the global clock: session start plus t0');
-  assert.deepEqual((await db.query(`select distinct subject_kind, prompt_version from llm_calls where step = 'arguments'`)).rows, [{ subject_kind: 'window', prompt_version: 'stream-v1' }]);
+  assert.deepEqual((await db.query(`select distinct subject_kind, prompt_version from llm_calls where step = 'arguments'`)).rows, [{ subject_kind: 'window', prompt_version: 'stream-v3' }]);
 
   const again = await pipelineOnce(db, { run, streams: 'only' });
   assert.deepEqual([again.calls, again.filed, again.streams!.spans, again.streams!.noise.calls, again.streams!.speaker.calls], [0, 0, 0, 0, 0]);

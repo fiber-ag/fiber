@@ -2,9 +2,9 @@ import { ATTRIBUTIONS, CERTAINTIES, DIRECTIONS, STANCES, TARGETS, UNITS } from '
 import type { Certainty, EntityId, EntityType, Prediction, Stance, Target } from '../claim.ts';
 import type { SpanText } from './episodes.ts';
 
-export const ARGUMENTS_PROMPT = 'v1';
+export const ARGUMENTS_PROMPT = 'v4';
 // Stream windows use their own instructions: a transcript of speaker turns, not an article.
-export const STREAM_PROMPT = 'stream-v1';
+export const STREAM_PROMPT = 'stream-v3';
 
 export type Candidate = { id: EntityId; name: string; type: EntityType };
 
