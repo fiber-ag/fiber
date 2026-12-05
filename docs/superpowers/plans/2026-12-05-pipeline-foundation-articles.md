@@ -69,10 +69,9 @@ Removed: `src/desks.ts`, `prompts/desk/`, `test/desk.test.ts`, `db/migrations/01
   - `src/claim.ts` exports: `TARGETS`, `STANCES`, `CERTAINTIES`, `ATTRIBUTIONS`, `DIRECTIONS`, `UNITS`, the types `Prediction`, `Threshold`, `EntityId`, `EntityType`, `Target`, `Stance`, `Certainty` (each `(typeof X)[number]`), and `checkPrediction(p: Prediction | null, saidAt: string, types: Map<EntityId, EntityType>): string | null`.
   - `TARGETS = ['price', 'market-cap', 'volume', 'flows', 'supply', 'tvl', 'earnings', 'revenue', 'valuation', 'rates', 'inflation', 'growth', 'employment', 'policy', 'regulation', 'deal', 'launch', 'listing', 'hack', 'adoption'] as const`
 
-- [ ] **Step 1: Create the branch and reset the uncommitted 017 in local databases**
+- [ ] **Step 1: Reset the earlier 017 in local databases.** You are already on branch `feat/agent-pipeline`.
 
 ```bash
-git checkout -b feat/agent-pipeline
 for d in fiber fiber_test; do psql $d -c "drop table if exists claim_resolutions, claims; delete from migrations where name = '017_claims.sql'; alter table entities drop constraint entities_type_check; alter table entities add constraint entities_type_check check (type in ('asset','person','org'));"; done
 mkdir -p prompts/arguments && mv prompts/desk/v1.md prompts/arguments/v1.md
 rm -f db/migrations/017_claims.sql src/desks.ts test/desk.test.ts; rm -rf prompts/desk
@@ -126,10 +125,10 @@ The migration contains:
 Run: `node --test test/graph-schema.test.ts`
 Expected: PASS.
 
-- [ ] **Step 6: Write the failing agent-core test** in `test/agent.test.ts`. It ports the three agent behaviors that `test/desk.test.ts` covered. Use a minimal `Agent<string, string[], number>` whose `store` inserts a row into a temp table per output string and returns the count.
+- [ ] **Step 6: Write the failing agent-core test** in `test/agent.test.ts`. It ports the three agent behaviors that `test/desk.test.ts` covered. Use a minimal `Agent<string, string[], number>` whose `store` inserts a row into a table per output string and returns the count.
 
 ```ts
-// The test agent's store inserts each output string into a temp table agent_rows(v text), and throws when it
+// The test agent's store inserts each output string into a table agent_rows(v text), created in the test's isolated schema (not a temp table: runAgent uses its own pooled connection), and throws when it
 // reaches 'BREAK', after it has already inserted the strings before it.
 test('runAgent records the subject, stores answer and call atomically, and logs failures once', async () => {
   const ok = await runAgent(db, agent, { kind: 'episode', id: '7' }, 'in', async () => ({ output: { rows: ['a', 'b'] }, meta: meta() }));
@@ -238,7 +237,7 @@ test('articleSpans: title is span 0, then paragraphs, long ones split at sentenc
 });
 
 test('buildArticleEpisodes makes one episode per triaged-in article, is idempotent, and records mentions per span', async () => {
-  // items: 'a1' rss triaged in, published 2026-12-01T10:00:00Z, title 'Fed and SOL', body "Powell said rate cut ahead.\n\nSOL rallied.";
+  // items: 'a1' rss triaged in, published 2026-12-01T10:00:00Z, title 'Markets update' (it matches no alias), body "Powell said rate cut ahead.\n\nSOL rallied.";
   // 'a2' triaged out; 'a3' story_of = 'a1'; 'w1' a stream window item; source kind 'treasury' item 't1'.
   // Entities with aliases: p:powell (person) "Powell", t:rates (topic) "rate cut", cg:solana (asset) "SOL".
   // Task 5 reuses this fixture.
