@@ -159,12 +159,28 @@ export async function reextractOnce(
   for (const r of rows) {
     const kind = r.subject_kind as 'episode' | 'window';
     const [ep, bucket] = String(r.subject_id).split(':');
-    const input = kind === 'episode' ? await loadEpisodeInput(db, ep) : await loadWindowInput(db, ep, Number(bucket));
-    const a = await argue(db, agents[kind], { kind, id: r.subject_id }, input, run, context);
-    sum.calls++;
-    sum.cost_usd += a.cost_usd;
-    if (a.error) sum.errors++;
-    sum.filed += a.filed;
+    try {
+      const turns = kind === 'window' ? (await db.query(
+        `select count(*)::int n from spans where episode_id = $1 and floor(t0 / $2) = $3 and noise = 'conversation'`, [ep, WINDOW_S, Number(bucket)])).rows[0].n : 1;
+      if (turns === 0) {
+        // Every turn of the window was marked noise: nothing is left to argue, so its claims go.
+        await db.query(
+          `update claims set status = 'retracted' where status = 'live' and call_id in (
+             select id from llm_calls where step = 'arguments' and subject_kind = 'window' and subject_id = $1)`, [r.subject_id]);
+        console.log(`reextract window ${r.subject_id} -> no conversation left, claims retracted`);
+      } else {
+        const input = kind === 'episode' ? await loadEpisodeInput(db, ep) : await loadWindowInput(db, ep, Number(bucket));
+        const a = await argue(db, agents[kind], { kind, id: r.subject_id }, input, run, context);
+        sum.calls++;
+        sum.cost_usd += a.cost_usd;
+        if (a.error) sum.errors++;
+        sum.filed += a.filed;
+      }
+    } catch (err) {
+      // One subject that cannot be read does not stop the others, or the pipeline step after this one.
+      sum.errors++;
+      console.log(`reextract ${kind} ${r.subject_id} -> ERROR ${(err as Error).message}`);
+    }
     sum.retracted += (await db.query(`select count(*)::int n from claims where id::text = any($1) and status <> 'live'`, [r.flagged])).rows[0].n;
   }
   return sum;

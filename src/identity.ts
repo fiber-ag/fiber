@@ -121,11 +121,11 @@ export async function retractSpeaker(db: Db, session: string, label: string, a: 
   });
 }
 
-// Spans in `spans` now speak for `to` instead of `old`. Every claim (live or merged) citing one of them as primary evidence
+// Spans in `spans` now speak for `to` instead of `old` (null: nobody was linked). Every claim (live or merged) citing one of them as primary evidence
 // loses old's voice, unless old still speaks another primary span of it, and gains to's. A voice on a claim that cites the
 // span only through a merge copy carries that copy's merged_from, so undoing the merge takes it away too. Live claims are
 // marked for re-extraction with `why`; `claims` lists them.
-export async function moveSpanVoices(tx: pg.PoolClient, spans: string[], old: string, to: string | null, why: string, a: Actor) {
+export async function moveSpanVoices(tx: pg.PoolClient, spans: string[], old: string | null, to: string | null, why: string, a: Actor) {
   const cited = (await tx.query(
     `select ev.src_id as claim, c.status, bool_and(ev.meta ? 'merged_from') as copied, min(ev.meta->>'merged_from') as merged_from
      from edges ev join claims c on c.id::text = ev.src_id
@@ -150,7 +150,10 @@ export async function moveSpanVoices(tx: pg.PoolClient, spans: string[], old: st
         [to, r.claim, JSON.stringify(meta), a.call_id ?? null])));
     }
   }
-  const claims = cited.filter((r) => r.status === 'live').map((r) => r.claim);
-  await tx.query('update claims set reextract = $2 where id::text = any($1)', [claims, why]);
+  // Only claims whose own source cites the span are re-read; a survivor citing it through a merge copy came from elsewhere.
+  // A flag set earlier (by another edit) is kept, and `claims` lists only the flags set here, so an undo clears only those.
+  const claims = ids(await tx.query(
+    `update claims set reextract = $2 where id::text = any($1) and status = 'live' and reextract is null returning id`,
+    [cited.filter((r) => !r.copied).map((r) => r.claim), why]));
   return { claims, retracted, added };
 }

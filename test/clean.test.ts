@@ -141,3 +141,9 @@ test('a claim whose source was already re-read once is not sent back again', () 
   const [c] = (await pendingCases(db, CLEAN_PROMPT, 10)).filter((x) => x.kind === 'claim') as ClaimCase[];
   assert.deepEqual(checkEdit(c, edit({ edit: 'reextract_claim' })), ['reextract_claim: its source was already re-read once']);
 }));
+
+test('a claim already flagged for re-extraction is not a case', () => withSchema('clean_flagged', async (db) => {
+  await seed(db);
+  await db.query(`update claims set reextract = 'asked' where statement = 'c2'`);
+  assert.deepEqual((await pendingCases(db, CLEAN_PROMPT, 10)).map((c) => c.kind), ['entities']);
+}));

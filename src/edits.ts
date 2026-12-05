@@ -81,7 +81,7 @@ export async function reassignSpan(db: Db, spanId: string, to: string | null, a:
          person_evidence = case when $2::text is null then null else $3 end, person_call_id = $4 where id = $1`,
       [spanId, person, a.reason, a.call_id ?? null]);
     const why = `span ${spanId} reassigned from ${sp.person_id ?? 'nobody'}: ${a.reason}`;
-    const moved = sp.person_id ? await moveSpanVoices(tx, [spanId], sp.person_id, person, why, a) : { claims: [], retracted: [], added: [] };
+    const moved = await moveSpanVoices(tx, [spanId], sp.person_id, person, why, a);
     const { kind: _, ...before } = sp;
     return {
       revisionId: await revise(tx, a, 'reassign_span', 'spans', spanId, { ...before, edges: moved.retracted },
@@ -99,9 +99,11 @@ export async function markNoise(db: Db, spanId: string, label: NoiseLabel, a: Ac
     if (sp.noise === label) throw new Error(`noise: span ${spanId} is already ${label}`);
     await tx.query('update spans set noise = $2, noise_call_id = $3 where id = $1', [spanId, label, a.call_id ?? null]);
     const why = `span ${spanId} marked ${label}: ${a.reason}`;
+    // As in moveSpanVoices: only claims citing the span from their own source, and an earlier flag is kept.
     const claims = label === 'conversation' || (sp.noise !== 'conversation' && sp.noise !== null) ? [] : ids(await tx.query(
-      `update claims c set reextract = $2 where c.status = 'live' and c.id::text in (
-         select src_id from edges where rel = 'evidenced_by' and src_kind = 'claim' and dst_kind = 'span' and dst_id = $1 and retracted_at is null)
+      `update claims c set reextract = $2 where c.status = 'live' and c.reextract is null and c.id::text in (
+         select src_id from edges where rel = 'evidenced_by' and src_kind = 'claim' and dst_kind = 'span' and dst_id = $1
+           and retracted_at is null and not meta ? 'merged_from')
        returning c.id`, [spanId, why]));
     return { revisionId: await revise(tx, a, 'mark_noise', 'spans', spanId, sp, { noise: label, reextract: claims, reextract_reason: why }) };
   });
@@ -142,6 +144,12 @@ export async function undoRevision(db: Db, id: string, a: Actor): Promise<Done> 
        order by id limit 1`, [rev.target_table, rev.target_id, id])).rows[0];
     if (later) throw new Error(`undo: later revision ${later.id} on ${rev.target_table} ${rev.target_id}; undo it first`);
     const { before, after } = rev;
+    // An edit that flagged claims for re-extraction cannot be undone once they were re-read: the claims they became came
+    // from the edited source. Undo the claims' replacement by hand, or make the opposite edit.
+    if (after?.reextract?.length && ['reassign_span', 'retract_speaker', 'mark_noise'].includes(rev.edit)) {
+      const gone = (await tx.query(`select id from claims where id::text = any($1) and status = 'retracted'`, [after.reextract])).rows;
+      if (gone.length) throw new Error(`undo: claims ${gone.map((r) => r.id).join(', ')} were already re-extracted`);
+    }
 
     switch (rev.edit) {
       case 'add_alias': {

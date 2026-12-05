@@ -148,7 +148,16 @@ export async function unmerge(tx: pg.PoolClient, sameAsEdgeId: string): Promise<
   const edge = (await tx.query(`select src_id, call_id from edges where id = $1 and rel = 'same_as' and ${ACTIVE}`, [sameAsEdgeId])).rows[0];
   if (!edge) return null;
   const loser: string = edge.src_id;
-  await tx.query(`update edges set retracted_at = now() where (id = $1 or meta->>'merged_from' = $2) and ${ACTIVE}`, [sameAsEdgeId, loser]);
+  // The loser and every claim merged into it, down the chain: their copies belong on these claims only, so a copy of
+  // theirs anywhere else came up the chain through this merge.
+  const chain: string[] = (await tx.query(
+    `with recursive d (id, depth) as (select $1::text, 0 union
+       select e.src_id, d.depth + 1 from edges e join d on e.dst_id = d.id where e.rel = 'same_as' and e.dst_kind = 'claim' and e.${ACTIVE} and d.depth < 20)
+     select distinct id from d`, [loser])).rows.map((r) => r.id);
+  await tx.query(`update edges set retracted_at = now() where id = $1`, [sameAsEdgeId]);
+  await tx.query(
+    `update edges set retracted_at = now() where ${ACTIVE} and meta->>'merged_from' = any($1)
+       and not ((src_kind = 'claim' and src_id = any($1)) or (dst_kind = 'claim' and dst_id = any($1)))`, [chain]);
   if (edge.call_id !== null) {
     await tx.query(
       `update edges set retracted_at = now() where rel = 're_report_of' and call_id = $1 and ${ACTIVE}

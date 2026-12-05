@@ -107,7 +107,7 @@ export async function pendingCases(db: Db, version: string, limit: number): Prom
     `select * from (
        select distinct on (c.id) c.id, c.id::text as cid, m.example->'failed' as failed, coalesce(m.example->>'note', '') as note
        from memories m join claims c on c.call_id::text = m.example->>'call_id' and c.statement = m.example->>'statement'
-       where m.origin = 'review' and c.status = 'live' and ${NOT_DONE('claim', 'c.id::text')}
+       where m.origin = 'review' and c.status = 'live' and c.reextract is null and ${NOT_DONE('claim', 'c.id::text')}
        order by c.id, m.id desc) x
      order by id desc limit $2`, [version, limit])).rows;
   const out: Case[] = [];

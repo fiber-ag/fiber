@@ -118,8 +118,44 @@ test('reassignSpan moves the voice on a merged claim too, and keeps a voice the 
   assert.deepEqual(await voices(db, '4'), ['p:new']);
   assert.deepEqual(await voices(db, '6'), ['p:new', 'p:other']);
   assert.deepEqual(await voices(db, '5'), ['p:new', 'p:old'], 'p:old still speaks span 11 of claim 5');
-  assert.deepEqual((await db.query('select id from claims where reextract is not null order by id')).rows.map((r) => r.id), ['5', '6']);
+  assert.deepEqual((await db.query('select id from claims where reextract is not null order by id')).rows.map((r) => r.id), ['5'],
+    'claim 6 cites span 10 only through the merge copy: its own source did not change');
   await undoRevision(db, merge, human);
   assert.deepEqual(await voices(db, '4'), ['p:new'], 'the loser comes back with the right speaker');
   assert.deepEqual(await voices(db, '6'), ['p:other'], 'the voice that came with the merge leaves with it');
+}));
+
+test('undoing a merge takes back what the loser had absorbed from an earlier merge', () => withSchema('edits_chain', async (db) => {
+  await seed(db);
+  await db.query(`insert into claims (id, statement, stance, certainty, first_said_at, call_id) values (7, 'SOL to rally', 'bullish', 'likely', '2026-12-01T12:00Z', 103);
+    insert into edges (src_kind, src_id, rel, dst_kind, dst_id, meta) values ('claim', '7', 'about', 'entity', 'cg:solana', '{}'), ('claim', '7', 'evidenced_by', 'span', '11', '{"attribution":"reported"}')`);
+  await mergeClaims(db, '2', '7', human);
+  const top = (await mergeClaims(db, '1', '2', human)).revisionId;
+  assert.equal((await db.query(`select count(*)::int n from edges where src_id = '1' and dst_id = '11' and retracted_at is null`)).rows[0].n, 1);
+  await undoRevision(db, top, human);
+  assert.equal((await db.query(`select count(*)::int n from edges where (src_id = '1' or dst_id = '1') and meta ? 'merged_from' and retracted_at is null`)).rows[0].n, 0,
+    'claim 1 keeps nothing from 2 or 7');
+  assert.equal((await db.query(`select count(*)::int n from edges where src_id = '2' and dst_id = '11' and retracted_at is null`)).rows[0].n, 1, '2 keeps what 7 gave it');
+  assert.deepEqual((await db.query(`select id, status from claims where id in ('2', '7') order by id`)).rows, [{ id: '2', status: 'live' }, { id: '7', status: 'merged' }]);
+}));
+
+test('reassignSpan from nobody adds the voice and flags the claim', () => withSchema('edits_span_null', async (db) => {
+  await seed(db);
+  await db.query(`update spans set person_id = null where id = 12; update edges set retracted_at = now() where rel = 'voices' and dst_id = '6'`);
+  await reassignSpan(db, '12', 'p:new', human);
+  assert.deepEqual(await voices(db, '6'), ['p:new']);
+  assert.ok((await db.query(`select reextract from claims where id = 6`)).rows[0].reextract);
+}));
+
+test('a noise edit keeps an earlier flag, and its undo is refused once the claims were re-read', () => withSchema('edits_noise_flags', async (db) => {
+  await seed(db);
+  await markReextract(db, '4', { actor: 'human:test', reason: 'asked first' });
+  const noise = (await markNoise(db, '10', 'promo', human)).revisionId;
+  assert.deepEqual((await db.query(`select id, reextract from claims where id in (4, 5) order by id`)).rows.map((r) => [r.id, r.reextract.slice(0, 10)]),
+    [['4', 'asked firs'], ['5', 'span 10 ma']]);
+  await undoRevision(db, noise, human);
+  assert.equal((await db.query(`select reextract from claims where id = 4`)).rows[0].reextract, 'asked first', 'the earlier flag stays');
+  const again = (await markNoise(db, '10', 'promo', human)).revisionId;
+  await db.query(`update claims set status = 'retracted' where id = 5`);
+  await assert.rejects(undoRevision(db, again, human), /re-extracted/);
 }));

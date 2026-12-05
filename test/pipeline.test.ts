@@ -202,3 +202,21 @@ test('a re-extracted merge survivor gives its loser back', () => withSchema('ree
   await resolveOnce(db, { run: answer({ verdict: 'different', reason: 'x', events: [] }) });
   assert.equal((await db.query(`select status from claims where id = 900`)).rows[0].status, 'live');
 }));
+
+test('a window left with no conversation is retracted, not argued, and does not block other subjects', () => withSchema('reextract_empty', async (db) => {
+  await db.query(`
+    insert into sources (id, kind, url, tier) values ('bb', 'stream', 'u', 1);
+    insert into entities (id, type, name) values ('cg:bitcoin', 'asset', 'Bitcoin');
+    insert into stream_sessions (id, source_id, video_id, status) values ('${SESSION}', 'bb', 'v', 'stopped');
+    insert into episodes (id, source_id, kind, url, title, stream_session_id) values (1, 'bb', 'stream', 'u', 'live', '${SESSION}');
+    insert into spans (id, episode_id, ord, text, char_start, char_end, t0, t1, said_at, noise) values
+      (1, 1, 0, 'Buy our Bitcoin course today.', 0, 1, 5, 9, '2026-12-01T10:00:05Z', 'conversation');
+    insert into llm_calls (id, step, prompt_version, model, input, subject_kind, subject_id) values (7, 'arguments', 'stream-v3', 't', '', 'window', '1:0');
+    insert into claims (id, statement, stance, certainty, first_said_at, call_id) values (1, 'Buy the course', 'bullish', 'likely', '2026-12-01T10:00:05Z', 7);
+    insert into edges (src_kind, src_id, rel, dst_kind, dst_id, meta) values ('claim', '1', 'evidenced_by', 'span', '1', '{"attribution":"primary"}');
+  `);
+  await markNoise(db, '1', 'promo', { actor: 'human:test', reason: 'an ad' });
+  const r = await reextractOnce(db, { run: answer({ claims: [], links: [] }) });
+  assert.deepEqual({ calls: r.calls, retracted: r.retracted }, { calls: 0, retracted: 1 });
+  assert.equal((await reextractOnce(db, { run: answer({ claims: [], links: [] }) })).subjects, 0);
+}));
