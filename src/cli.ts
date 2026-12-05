@@ -14,6 +14,7 @@ import { classifyOnce } from './classify.ts';
 import { fetchImages } from './images.ts';
 import { pipelineOnce } from './pipeline/run.ts';
 import { reviewOnce } from './pipeline/review.ts';
+import { seedArgumentsSet, STAGE_EVALS } from './pipeline/evals.ts';
 
 const C: Record<string, string> = {
   reset: '\x1b[0m', dim: '\x1b[2m', bold: '\x1b[1m', asset: '\x1b[33m', person: '\x1b[35m', org: '\x1b[36m',
@@ -371,6 +372,31 @@ try {
       console.log(`  scores: ${JSON.stringify(s.scores)}`);
       break;
     }
+    case 'review-set': {
+      if (args[0] !== 'arguments') throw new Error('usage: fiber review-set arguments [--n N]');
+      const set = await seedArgumentsSet(db, { n: flag(args, '--n') ? Number(flag(args, '--n')) : undefined });
+      const labels = set.examples.flatMap((e) => Object.values(e.labels));
+      console.log(`${C.bold}review-set arguments${C.reset}: ${set.examples.length} examples, ${set.examples.reduce((a, e) => a + e.reference.claims.length, 0)} reference drafts, `
+        + `${labels.length} labels, ${labels.filter((l) => l.by !== 'model').length} checked by a person`);
+      break;
+    }
+    case 'review-eval': {
+      const [stage] = args;
+      const version = flag(args, '--prompt');
+      if (!STAGE_EVALS[stage] || !version) throw new Error(`usage: fiber review-eval <${Object.keys(STAGE_EVALS).join(' | ')}> --prompt vN [--judge vN]`);
+      const r = await STAGE_EVALS[stage](db, { version, judge: flag(args, '--judge') });
+      console.log(`${C.bold}review-eval ${stage} ${version}${C.reset}${r.judge_version ? ` judged by review ${r.judge_version}` : ''}: set ${r.set_hash}, ${r.n} examples, ${r.calls} new calls, cost_usd ${r.cost_usd.toFixed(4)}`);
+      if (stage === 'review' && !r.scores.labeled) console.log('  no labels checked by a person yet: set `by` to your name in eval/sets/arguments.json');
+      // The latest run of every prompt version on the same set and judge, side by side.
+      const { rows } = await db.query(
+        `select distinct on (prompt_version) prompt_version, scores from eval_runs
+         where stage = $1 and set_hash = $2 and judge_version is not distinct from $3 order by prompt_version, id desc`,
+        [stage, r.set_hash, r.judge_version]);
+      const keys = Object.keys(r.scores);
+      console.log(['prompt', ...keys].map((k) => k.padStart(10)).join(''));
+      for (const row of rows) console.log([row.prompt_version, ...keys.map((k) => String(row.scores[k] ?? '-'))].map((k) => k.padStart(10)).join(''));
+      break;
+    }
     case 'tail':
       if (args.includes('--items')) await tailItems(db, args.includes('--all'));
       else await tailSignals(db, args.includes('--all'), flag(args, '--prompt') ?? (await loadPrompt()).version);
@@ -421,7 +447,7 @@ try {
       break;
     }
     default:
-      console.log('usage: fiber <migrate | seed | images [--limit N] | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | pipeline [--once] [--limit N] [--prompt vN] | review [--limit N] [--prompt vN] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | stream <start URL | stop ID | status> | treasury backfill [ID...] | eval <set | v2 | report> [--n N]>');
+      console.log('usage: fiber <migrate | seed | images [--limit N] | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | pipeline [--once] [--limit N] [--prompt vN] | review [--limit N] [--prompt vN] | review-set arguments [--n N] | review-eval <arguments | review> --prompt vN [--judge vN] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | stream <start URL | stop ID | status> | treasury backfill [ID...] | eval <set | v2 | report> [--n N]>');
       process.exitCode = cmd ? 1 : 0;
   }
 } finally {
