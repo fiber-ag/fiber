@@ -31,6 +31,7 @@ test("listClaims shapes claims with evidence, speakers and links; getClaim follo
         ('entity', 'p:powell', 'voices', 'claim', '1', '{}', null),
         ('claim', '1', 'supports', 'claim', '3', '{}', null),
         ('claim', '3', 'attacks', 'claim', '1', '{}', null),
+        ('claim', '2', 'supports', 'claim', '1', '{}', null),
         ('claim', '2', 'same_as', 'claim', '1', '{}', null);
       insert into claim_moves (claim_id, target, "window", start_price, end_price, pct_move, benchmark, benchmark_pct, data_source)
         values (1, 'coin:solana', '1h', 100, 101.2, 1.2, 'bitcoin', 0.4, 'coins'),
@@ -45,6 +46,8 @@ test("listClaims shapes claims with evidence, speakers and links; getClaim follo
     assert.equal(page.claims[0].evidence[0].episode.url, "https://example.com/a1");
     assert.equal(page.claims[0].evidence[0].quote, "Solana is going up");
     assert.deepEqual(page.claims[0].supports, ["3"]);
+    assert.deepEqual(page.claims[0].attacked_by, ["3"], "claim 3 attacks claim 1");
+    assert.deepEqual(page.claims[0].supported_by, [], "a merged premise is not counted");
     assert.equal(page.claims[0].moves[0].pct_move, 1.2);
     assert.equal(page.claims[0].moves[0].window, "1h");
     assert.deepEqual(page.claims[0].moves.map((m) => [m.target, m.entity_id, m.benchmark]), [
@@ -55,6 +58,8 @@ test("listClaims shapes claims with evidence, speakers and links; getClaim follo
     const next = await listClaims({ db, limit: 1, cursor: page.next_cursor });
     assert.deepEqual(next.claims.map((c) => c.id), ["3"]);
     assert.deepEqual(next.claims[0].attacks, ["1"]);
+    assert.deepEqual(next.claims[0].supported_by, ["1"], "claim 1 supports claim 3");
+    assert.deepEqual(next.claims[0].attacked_by, []);
     assert.equal(next.next_cursor, null, "the merged claim is not listed");
     const merged = await getClaim("2", db);
     assert.equal(merged!.claim.id, "1");

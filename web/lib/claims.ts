@@ -25,8 +25,12 @@ export type ClaimView = {
     said_at: string;
     episode: { id: string; kind: string; source_id: string; title: string; url: string };
   }[];
+  /** Links are stored premise -> claim: these are the claims this one is a premise for. */
   supports: string[];
   attacks: string[];
+  /** The live premises that support or attack this claim. */
+  supported_by: string[];
+  attacked_by: string[];
   moves: { target: string; entity_id: string | null; window: string; pct_move: number; benchmark: string; benchmark_pct: number; via: string | null }[];
 };
 
@@ -55,7 +59,7 @@ function push<K, V>(m: Map<K, V[]>, k: K, v: V) {
 async function shape(db: pg.Pool, rows: Row[]): Promise<ClaimView[]> {
   if (!rows.length) return [];
   const ids = rows.map((r) => String(r.id));
-  const [voices, about, evidence, links, moves] = await Promise.all([
+  const [voices, about, evidence, links, incoming, moves] = await Promise.all([
     db.query(
       `select e.dst_id as claim_id, en.id, en.name from edges e join entities en on en.id = e.src_id
        where e.rel = 'voices' and e.src_kind = 'entity' and e.dst_kind = 'claim' and e.dst_id = any($1) and e.retracted_at is null
@@ -75,6 +79,11 @@ async function shape(db: pg.Pool, rows: Row[]): Promise<ClaimView[]> {
        where rel in ('supports', 'attacks') and src_kind = 'claim' and dst_kind = 'claim' and src_id = any($1) and retracted_at is null
        order by id`, [ids]),
     db.query(
+      `select e.dst_id as claim_id, e.rel, e.src_id as dst_id from edges e join claims p on p.id::text = e.src_id
+       where e.rel in ('supports', 'attacks') and e.src_kind = 'claim' and e.dst_kind = 'claim' and e.dst_id = any($1)
+         and e.retracted_at is null and p.status = 'live'
+       order by e.id`, [ids]),
+    db.query(
       `select m.claim_id::text as claim_id, m.target, m."window", m.pct_move, m.benchmark, m.benchmark_pct, m.via,
               (select en.id from entities en where m.target like 'coin:%' and en.meta->>'coingecko_id' = substr(m.target, 6)
                order by en.id limit 1) as entity_id
@@ -88,7 +97,7 @@ async function shape(db: pg.Pool, rows: Row[]): Promise<ClaimView[]> {
     for (const r of res.rows) push(m, r.claim_id, r);
     return m;
   };
-  const voiceBy = by(voices), aboutBy = by(about), evidenceBy = by(evidence), linkBy = by(links), moveBy = by(moves);
+  const voiceBy = by(voices), aboutBy = by(about), evidenceBy = by(evidence), linkBy = by(links), incomingBy = by(incoming), moveBy = by(moves);
 
   return rows.map((r) => {
     const id = String(r.id);
@@ -111,7 +120,7 @@ async function shape(db: pg.Pool, rows: Row[]): Promise<ClaimView[]> {
         if (name && !seen.has(name)) { seen.add(name); speakers.push({ entity_id: null, name }); }
       }
     }
-    const rel = (kind: string) => (linkBy.get(id) ?? []).filter((l) => l.rel === kind).map((l) => String(l.dst_id));
+    const rel = (from: Map<string, Row[]>, kind: string) => (from.get(id) ?? []).filter((l) => l.rel === kind).map((l) => String(l.dst_id));
     return {
       id,
       statement: r.statement,
@@ -128,8 +137,10 @@ async function shape(db: pg.Pool, rows: Row[]): Promise<ClaimView[]> {
       voices: speakers.length,
       entities: (aboutBy.get(id) ?? []).map((a) => ({ id: a.id, name: a.name, type: a.type })),
       evidence: ev.map(({ speaker_name: _s, ...rest }) => rest),
-      supports: rel("supports"),
-      attacks: rel("attacks"),
+      supports: rel(linkBy, "supports"),
+      attacks: rel(linkBy, "attacks"),
+      supported_by: rel(incomingBy, "supports"),
+      attacked_by: rel(incomingBy, "attacks"),
       moves: (moveBy.get(id) ?? []).map((m) => ({
         target: m.target, entity_id: m.entity_id ?? null, window: m.window, pct_move: m.pct_move, benchmark: m.benchmark, benchmark_pct: m.benchmark_pct, via: m.via,
       })),

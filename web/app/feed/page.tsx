@@ -17,8 +17,10 @@ function Claim({ claim }: { claim: ClaimView }) {
         <span className={`font-medium uppercase tracking-wide ${STANCE[claim.stance] ?? "text-ink-soft"}`}>{claim.stance}</span>
         <span>{claim.speakers.map((s) => s.name).join(", ") || "unknown speaker"}</span>
         {claim.voices > 1 && <span>said by {claim.voices} people</span>}
-        {claim.supports.length > 0 && <span>{claim.supports.length} supports</span>}
-        {claim.attacks.length > 0 && <span>{claim.attacks.length} attacks</span>}
+        {claim.supported_by.length > 0 && <span>supported by {claim.supported_by.length}</span>}
+        {claim.attacked_by.length > 0 && <span>attacked by {claim.attacked_by.length}</span>}
+        {claim.supports.length > 0 && <span>supports {claim.supports.length} {claim.supports.length === 1 ? "claim" : "claims"}</span>}
+        {claim.attacks.length > 0 && <span>attacks {claim.attacks.length} {claim.attacks.length === 1 ? "claim" : "claims"}</span>}
       </div>
       {claim.entities.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
