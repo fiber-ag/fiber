@@ -12,6 +12,7 @@ export type RemoteSession = {
   diarization: boolean;
 };
 export type RemoteSegment = { seq: number; t0: number; t1: number; text: string; speaker: string | null };
+export type RemoteVoice = { speaker: string; n: number; embedding: number[] };
 export type Speech = <T>(method: 'GET' | 'POST', path: string, body?: unknown) => Promise<T>;
 
 export class SpeechError extends Error {
@@ -67,11 +68,30 @@ async function pullSession(db: Db, speech: Speech, s: Local): Promise<string> {
     after = page.at(-1)!.seq;
     pulled += page.length;
   }
+  const voices = await pullVoices(db, speech, s);
   await db.query(
     'update stream_sessions set status = $2, started_at = coalesce($3, started_at), error = $4, asr_model = $5 where id = $1',
     [s.id, remote.status, remote.started_at, remote.error, remote.model],
   );
-  return `${s.source_id}: pulled ${pulled} segments, seq ${after}, ${remote.status}`;
+  return `${s.source_id}: pulled ${pulled} segments, seq ${after}, ${voices} voices, ${remote.status}`;
+}
+
+// Each voice's centroid embedding, for voiceprint matching. A speech service from before voices existed answers 404.
+async function pullVoices(db: Db, speech: Speech, s: Local): Promise<number> {
+  let voices: RemoteVoice[];
+  try {
+    voices = await speech<RemoteVoice[]>('GET', `/sessions/${s.remote_id}/voices`);
+  } catch (err) {
+    if (err instanceof SpeechError && err.status === 404) return 0;
+    throw err;
+  }
+  for (const v of voices) {
+    await db.query(
+      `insert into session_voices (session_id, label, embedding, n) values ($1, $2, $3, $4)
+       on conflict (session_id, label) do update set embedding = excluded.embedding, n = excluded.n, updated_at = now()`,
+      [s.id, v.speaker, v.embedding, v.n]);
+  }
+  return voices.length;
 }
 
 export async function pullStreams(db: Db, speech: () => Speech = speechClient) {

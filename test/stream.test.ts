@@ -4,6 +4,7 @@ import { makePool } from '../src/db/pool.ts';
 import { migrate } from '../src/db/migrate.ts';
 import { closedWindows, turnLines, windowStreams } from '../src/poll.ts';
 import { buildMatcher } from '../src/triage.ts';
+import { withSchema } from './schema.ts';
 import { pullStreams, SpeechError, streamStatus, watchStreams, type RemoteSegment, type RemoteSession, type Speech } from '../src/speech.ts';
 
 const seg = (id: string, t0: number, text = id, speaker: string | null = null) => ({ id, t0, t1: t0 + 20, text, speaker });
@@ -97,12 +98,13 @@ test('pulling a remote session pages by cursor, skips seqs it has, and syncs sta
     const fake: Speech = async <T,>(_method: string, path: string): Promise<T> => {
       paths.push(path);
       const m = path.match(/segments\?after=(\d+)/);
+      if (path.endsWith('/voices')) return [] as T;
       return (m ? segments.filter((g) => g.seq > Number(m[1])).slice(0, 2) : remote) as T;
     };
 
     await pullStreams(db, () => fake);
     assert.deepEqual(paths, ['/sessions/r1', '/sessions/r1/segments?after=0&limit=500', '/sessions/r1/segments?after=2&limit=500',
-      '/sessions/r1/segments?after=3&limit=500']);
+      '/sessions/r1/segments?after=3&limit=500', '/sessions/r1/voices']);
 
     await db.query('update stream_sessions set last_seq = 1');
     segments.push({ seq: 4, t0: 40, t1: 45, text: 'line 4', speaker: null });
@@ -208,4 +210,35 @@ test('stream status reports what the speech GPU can carry, or why it cannot be a
     'speech: profile balanced, faster-whisper large-v3-turbo int8_float16 on cuda, diarization on; 0 live of ? it can carry (rtf not measured yet)',
     'speech: SPEECH_TOKEN is not set',
   ]);
+});
+
+test('pulling stores each voice embedding, and a speech service without /voices still pulls segments', async () => {
+  await withSchema('pull_voices', async (db) => {
+    await db.query(`insert into sources values ('bloomberg-live', 'stream', 'https://www.youtube.com/watch?v=vid', 2)`);
+    await db.query(`insert into stream_sessions (source_id, video_id, status, remote_id) values
+      ('bloomberg-live', 'vid', 'live', 'r1'), ('bloomberg-live', 'vid', 'live', 'r2')`);
+    const remote = (id: string): RemoteSession => ({ id, url: 'u', video_id: 'vid', status: 'live', error: null,
+      started_at: '2026-12-04T14:00:00+00:00', last_seq: 1, model: 'm', diarization: true });
+    let voices: { speaker: string; n: number; embedding: number[] }[] = [{ speaker: 'S1', n: 4, embedding: [1, 0, 0] }];
+    const fake: Speech = async <T,>(_method: string, path: string): Promise<T> => {
+      const [, id, rest] = path.match(/^\/sessions\/(r\d)(.*)$/)!;
+      if (rest === '/voices') {
+        if (id === 'r2') throw new SpeechError(404, 'speech GET /voices: 404 Not Found');
+        return voices as T;
+      }
+      if (rest.startsWith('/segments')) return (rest.includes('after=0') ? [{ seq: 1, t0: 0, t1: 5, text: `hi ${id}`, speaker: 'S1' }] : []) as T;
+      return remote(id) as T;
+    };
+    await pullStreams(db, () => fake);
+    voices = [{ speaker: 'S1', n: 6, embedding: [0.5, 0.5, 0] }, { speaker: 'S2', n: 1, embedding: [0, 0, 1] }];
+    await pullStreams(db, () => fake);
+    const rows = (await db.query(
+      `select s.remote_id, v.label, v.embedding, v.n from session_voices v join stream_sessions s on s.id = v.session_id order by v.label`)).rows;
+    assert.deepEqual(rows, [
+      { remote_id: 'r1', label: 'S1', embedding: [0.5, 0.5, 0], n: 6 },
+      { remote_id: 'r1', label: 'S2', embedding: [0, 0, 1], n: 1 },
+    ]);
+    assert.deepEqual((await db.query('select text from stream_segments order by text')).rows.map((r) => r.text), ['hi r1', 'hi r2']);
+    assert.deepEqual((await db.query(`select status from stream_sessions where remote_id = 'r2'`)).rows, [{ status: 'live' }]);
+  });
 });
