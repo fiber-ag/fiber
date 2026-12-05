@@ -18,20 +18,24 @@ test('moves save linked assets and classifier proxies with benchmarks, once per 
       insert into entities (id, type, name, meta) values
         ('cg:solana', 'asset', 'Solana', '{"coingecko_id":"solana","symbol":"SOL"}'),
         ('t:rates', 'topic', 'Rates', '{"market":"rates"}');
-      insert into episodes (id, source_id, kind, url, title) values (1, 'moves-test', 'article', 'https://example.com/a', 'A');
-      insert into spans (id, episode_id, ord, text, char_start, char_end, said_at) values (1, 1, 0, 'x', 0, 1, '2025-01-02T10:00:00Z');
+      insert into episodes (id, source_id, kind, url, title, published_at) values
+        (1, 'moves-test', 'article', 'https://example.com/a', 'A', '2025-01-02T10:00:00Z'),
+        (2, 'moves-test', 'article', 'https://example.com/b', 'B', null);
+      insert into spans (id, episode_id, ord, text, char_start, char_end, said_at) values (1, 1, 0, 'x', 0, 1, '2025-01-02T10:00:00Z'), (2, 2, 0, 'y', 0, 1, '2025-01-02T10:00:00Z');
       insert into claims (id, statement, stance, certainty, first_said_at) values
         (1, 'timed', 'neutral', 'likely', '2025-01-02T10:00:00Z'),
         (2, 'macro', 'neutral', 'likely', '2025-01-02T10:00:00Z'),
         (3, 'midnight', 'neutral', 'likely', '2025-01-02T00:00:00Z'),
-        (4, 'retracted', 'neutral', 'likely', '2025-01-02T10:00:00Z');
+        (4, 'retracted', 'neutral', 'likely', '2025-01-02T10:00:00Z'),
+        (5, 'untimed', 'neutral', 'likely', '2025-01-02T10:00:00Z');
       insert into edges (src_kind, src_id, rel, dst_kind, dst_id, retracted_at) values
         ('claim', '1', 'about', 'entity', 'cg:solana', null),
         ('claim', '2', 'about', 'entity', 't:rates', null),
         ('claim', '3', 'about', 'entity', 'cg:solana', null),
-        ('claim', '4', 'about', 'entity', 'cg:solana', now());
+        ('claim', '4', 'about', 'entity', 'cg:solana', now()),
+        ('claim', '5', 'about', 'entity', 'cg:solana', null);
       insert into edges (src_kind, src_id, rel, dst_kind, dst_id)
-        select 'claim', id::text, 'evidenced_by', 'span', '1' from claims;
+        select 'claim', id::text, 'evidenced_by', 'span', case when id = 5 then '2' else '1' end from claims;
     `);
 
     const start = Date.parse('2025-01-02T10:00:00Z');
@@ -51,7 +55,7 @@ test('moves save linked assets and classifier proxies with benchmarks, once per 
       await cached('/coins/categories:' + at,
         [{ id: 'solana-ecosystem', market_cap: cap, updated_at: new Date(at) }], new Date(at));
     }
-    assert.deepEqual(await computeMoves(db, now), { claims: 3, saved: 4 });
+    assert.deepEqual(await computeMoves(db, now), { claims: 4, saved: 4 });
     const moves = (await db.query(`select c.statement, m.target, m."window", m.via from claim_moves m join claims c on c.id = m.claim_id order by 1, 2`)).rows;
     assert.deepEqual(moves, [
       { statement: 'macro', target: 'cat:solana-ecosystem', window: '1h', via: 'rates' },

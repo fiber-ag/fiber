@@ -34,13 +34,8 @@ function origins({ linked, tags }: { linked: string[]; tags: string[] }): Map<st
 
 // Only claims young enough to have a window still open, unless backfilling.
 async function loadClaims(db: Db, now: number, backfill: boolean) {
-  const { rows } = await db.query<Omit<Claim, 'start'> & { first_said_at: Date }>(
-    `select c.id::text, c.first_said_at,
-            (select ep.kind from edges ev join spans sp on ev.dst_id = sp.id::text
-               join episodes ep on ep.id = sp.episode_id
-             where ev.src_kind = 'claim' and ev.src_id = c.id::text and ev.rel = 'evidenced_by' and ev.dst_kind = 'span'
-               and ev.retracted_at is null
-             order by sp.said_at, sp.id limit 1) as kind,
+  const { rows } = await db.query<Omit<Claim, 'start'> & { first_said_at: Date; timed: boolean }>(
+    `select c.id::text, c.first_said_at, first.kind, first.published_at is not null as timed,
             array(
               select 'coin:' || (e.meta->>'coingecko_id')
               from edges a join entities e on e.id = a.dst_id
@@ -56,12 +51,20 @@ async function loadClaims(db: Db, now: number, backfill: boolean) {
             coalesce((select jsonb_agg(jsonb_build_object('target', m.target, 'window', m."window"))
                       from claim_moves m where m.claim_id = c.id), '[]') as saved
      from claims c
+     left join lateral (
+       select ep.kind, ep.published_at
+       from edges ev join spans sp on ev.dst_id = sp.id::text
+         join episodes ep on ep.id = sp.episode_id
+       where ev.src_kind = 'claim' and ev.src_id = c.id::text and ev.rel = 'evidenced_by' and ev.dst_kind = 'span'
+         and ev.retracted_at is null
+       order by sp.said_at, sp.id limit 1) first on true
      where c.status = 'live' and ($1 or c.first_said_at > $2::timestamptz - interval '1 day' * ${RETENTION_DAYS})
      order by c.first_said_at desc, c.id desc`,
     [backfill, new Date(now)],
   );
-  return rows.flatMap(({ first_said_at, ...claim }) =>
-    claim.kind ? [{ ...claim, start: claimStart(claim.kind, first_said_at) }] : []);
+  // An article with no publish time is dated by when Fiber saw it, which says nothing about the market at the time.
+  return rows.flatMap(({ first_said_at, timed, ...claim }) =>
+    claim.kind ? [{ ...claim, start: timed ? claimStart(claim.kind, first_said_at) : null }] : []);
 }
 
 export async function computeMoves(db: Db, now = Date.now(), backfill = false) {
