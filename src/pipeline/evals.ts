@@ -5,7 +5,7 @@ import type { Db } from '../db/pool.ts';
 import type { RunClaude } from '../llm.ts';
 import { parseArguments, type ArgumentsDraft, type EpisodeInput } from './arguments.ts';
 import { mergeArguments } from './merge.ts';
-import { CRITERIA, REVIEW_PROMPT, reviewClaims, scoreReviews, type Criterion, type ScoreRow } from './review.ts';
+import { CRITERIA, REVIEW_PROMPT, passes, reviewClaims, scoreReviews, type Criterion, type ScoreRow } from './review.ts';
 import { argumentsAgent, loadEpisodeInput, MAX_ATTEMPTS } from './run.ts';
 
 // Each stage keeps a frozen eval set in eval/sets/<stage>.json, so a run never depends on what the live database holds.
@@ -13,7 +13,7 @@ import { argumentsAgent, loadEpisodeInput, MAX_ATTEMPTS } from './run.ts';
 const SETS = new URL('../../eval/sets/', import.meta.url);
 
 // A person's verdict on one reference claim. `by` stays 'model' until a person has checked it; only checked labels count.
-export type Label = Record<Criterion, boolean> & { by: string; note?: string };
+export type Label = Partial<Record<Criterion, boolean>> & { by: string; note?: string };
 export type ArgumentsExample = { key: string; input: EpisodeInput; reference: ArgumentsDraft; ref_call_id: string; labels: Record<string, Label> };
 export type EvalSet<E> = { stage: string; created_at: string; examples: E[] };
 
@@ -120,13 +120,12 @@ export async function evalArguments(db: Db, { version, judge = REVIEW_PROMPT, ru
   return storeRun(db, { stage: 'arguments', prompt_version: version, judge_version: judge, set_hash: hash, n: set.examples.length, scores: scoreReviews(rows), cost_usd: cost, calls });
 }
 
-const passes = (v: Record<Criterion, boolean>) => CRITERIA.every((c) => v[c]);
 const rate = (k: number, n: number) => (n ? Math.round((k / n) * 1000) / 1000 : 0);
 
 // How far the review prompt agrees with people, on the reference claims a person has labeled.
 export async function evalReview(db: Db, { version, run, dir }: EvalOpts): Promise<EvalResult> {
   const { set, hash } = await readSet<ArgumentsExample>('arguments', dir);
-  const pairs: [Record<Criterion, boolean>, Label][] = [];
+  const pairs: [Partial<Record<Criterion, boolean>>, Label][] = [];
   let calls = 0;
   let cost = 0;
   let errors = 0;
@@ -142,11 +141,15 @@ export async function evalReview(db: Db, { version, run, dir }: EvalOpts): Promi
   }
   const scores = {
     labeled: pairs.length,
-    agree: rate(pairs.filter(([v, l]) => CRITERIA.every((c) => v[c] === l[c])).length, pairs.length),
+    // Compared only on what the person labeled: a label set from before a criterion existed does not count against the judge.
+    agree: rate(pairs.filter(([v, l]) => CRITERIA.every((c) => l[c] === undefined || v[c] === l[c])).length, pairs.length),
     false_pass: pairs.filter(([v, l]) => passes(v) && !passes(l)).length,
     false_fail: pairs.filter(([v, l]) => !passes(v) && passes(l)).length,
     errors,
-    ...Object.fromEntries(CRITERIA.map((c) => [c, rate(pairs.filter(([v, l]) => v[c] === l[c]).length, pairs.length)])),
+    ...Object.fromEntries(CRITERIA.flatMap((c) => {
+      const labeled = pairs.filter(([, l]) => l[c] !== undefined);
+      return labeled.length ? [[c, rate(labeled.filter(([v, l]) => v[c] === l[c]).length, labeled.length)]] : [];
+    })),
   };
   return storeRun(db, { stage: 'review', prompt_version: version, judge_version: null, set_hash: hash, n: set.examples.length, scores, cost_usd: cost, calls });
 }

@@ -32,6 +32,8 @@ export type ReviewRow = {
   entities: number;
   target: number;
   no_outlet: number;
+  /** Null for review v1, which judged the prediction inside target. */
+  prediction: number | null;
   lastAt: string | null;
 };
 
@@ -84,7 +86,7 @@ select
   (select extract(epoch from max(created_at)) * 1000 from llm_calls where subject_kind is distinct from 'eval' and step <> 'review')::float8 as last_call_at,
   (select count(*) from production_reviews r, jsonb_array_elements(r.output->'reviews') v where r.error is null)::int as reviewed,
   (select count(*) from production_reviews r, jsonb_array_elements(r.output->'reviews') v where r.error is null
-     and (v->>'grounded')::bool and (v->>'faithful')::bool and (v->>'entities')::bool and (v->>'target')::bool and (v->>'no_outlet')::bool)::int as review_pass,
+     and (v->>'grounded')::bool and (v->>'faithful')::bool and (v->>'entities')::bool and (v->>'target')::bool and (v->>'no_outlet')::bool and coalesce((v->>'prediction')::bool, true))::int as review_pass,
   (select count(*) from production_reviews where error is not null)::int as review_errors,
   (select extract(epoch from max(created_at)) * 1000 from production_reviews)::float8 as last_review_at,
   (select extract(epoch from max(created_at)) * 1000 from claims)::float8 as last_claim_at,
@@ -147,8 +149,8 @@ export async function monitor(): Promise<Monitor> {
     // Production reviews only: each review call is keyed by the call it reviewed; eval runs are in eval_runs.
     pool.query<ReviewRow>(
       `select a.step as stage, a.prompt_version as version, r.prompt_version as judge, count(distinct r.id)::int as calls, count(*)::int as reviewed,
-              round(avg(((v->>'grounded')::bool and (v->>'faithful')::bool and (v->>'entities')::bool and (v->>'target')::bool and (v->>'no_outlet')::bool)::int), 3)::float8 as pass,
-              ${["grounded", "faithful", "entities", "target", "no_outlet"].map(rate).join(", ")},
+              round(avg(((v->>'grounded')::bool and (v->>'faithful')::bool and (v->>'entities')::bool and (v->>'target')::bool and (v->>'no_outlet')::bool and coalesce((v->>'prediction')::bool, true))::int), 3)::float8 as pass,
+              ${["grounded", "faithful", "entities", "target", "no_outlet", "prediction"].map(rate).join(", ")},
               to_char(max(r.created_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "lastAt"
        from llm_calls r join llm_calls a on a.id::text = r.subject_id, jsonb_array_elements(r.output->'reviews') v
        where r.step = 'review' and r.subject_kind = 'call' and r.error is null

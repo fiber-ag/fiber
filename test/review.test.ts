@@ -46,6 +46,16 @@ test('review store rejects answers whose keys do not match the claims', async ()
   assert.throws(() => parseReview({}), /no reviews array/);
 });
 
+test('review v1 scores five criteria; v2 also scores the prediction on its own', async () => {
+  const fields = async (v: string) => Object.keys(((await reviewAgent(v, { version: v, body: 'test' })).schema(fixture) as any).properties.reviews.items.properties);
+  assert.ok(!(await fields('v1')).includes('prediction'));
+  assert.ok((await fields('v2')).includes('prediction'));
+  const s = scoreReviews([{ drafted: 2, filed: 2, dropped: 0, error: false, verdicts: [verdict('c1', { prediction: true }), verdict('c2', { prediction: false })] }]);
+  assert.equal(s.prediction, 0.5);
+  assert.equal(s.target, 1);
+  assert.equal(s.pass, 0.5, 'a failed prediction fails the claim');
+});
+
 test('scoreReviews rates each criterion over reviewed claims and counts episodes', () => {
   const s = scoreReviews([
     { drafted: 2, filed: 2, dropped: 0, error: false, verdicts: [verdict('c1'), verdict('c2', { no_outlet: false })] },

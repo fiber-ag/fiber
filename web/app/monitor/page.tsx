@@ -10,11 +10,11 @@ const usd = (x: number) => `$${x.toFixed(3)}`;
 const th = "px-3 py-2 text-left text-[12px] font-semibold whitespace-nowrap text-ink-faint";
 const td = "px-3 py-2 align-top";
 const num = `${td} text-right tabular-nums whitespace-nowrap`;
-const CRITERIA = ["grounded", "faithful", "entities", "target", "no_outlet"] as const;
-const LABEL: Record<(typeof CRITERIA)[number], string> = { grounded: "Grounded", faithful: "Faithful", entities: "Entities", target: "Target", no_outlet: "No outlet" };
+const CRITERIA = ["grounded", "faithful", "entities", "target", "no_outlet", "prediction"] as const;
+const LABEL: Record<(typeof CRITERIA)[number], string> = { grounded: "Grounded", faithful: "Faithful", entities: "Entities", target: "Target", no_outlet: "No outlet", prediction: "Prediction" };
 
 /** A 0..1 rate as a percent; below 80% it is flagged. */
-function Rate({ x }: { x: number | undefined }) {
+function Rate({ x }: { x: number | null | undefined }) {
   if (x === undefined || x === null) return <td className={num}>-</td>;
   return <td className={`${num} ${x < 0.8 ? "text-warn" : ""}`}>{Math.round(x * 100)}%</td>;
 }

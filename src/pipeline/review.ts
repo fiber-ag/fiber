@@ -7,14 +7,18 @@ import { loadEpisodeInput, MAX_ATTEMPTS } from './run.ts';
 
 export const REVIEW_PROMPT = 'v1';
 
-export const CRITERIA = ['grounded', 'faithful', 'entities', 'target', 'no_outlet'] as const;
+export const CRITERIA = ['grounded', 'faithful', 'entities', 'target', 'no_outlet', 'prediction'] as const;
 export type Criterion = (typeof CRITERIA)[number];
-export type Verdict = { key: string } & Record<Criterion, boolean> & { note: string };
+// Review v1 judged the prediction inside target; its verdicts have no prediction field.
+export type Verdict = { key: string } & Record<Exclude<Criterion, 'prediction'>, boolean> & { prediction?: boolean; note: string };
+export const criteriaFor = (version: string): readonly Criterion[] => version === 'v1' ? CRITERIA.filter((c) => c !== 'prediction') : CRITERIA;
+// A criterion the judge did not score does not fail the claim.
+export const passes = (v: Partial<Record<Criterion, boolean>>) => CRITERIA.every((c) => v[c] !== false);
 
 // What the review agent sees: the article as the arguments agent saw it, and the claims the merge checks kept.
 export type ReviewInput = { input: EpisodeInput; claims: ReadyClaim[] };
 
-export function reviewSchema(r: ReviewInput): object {
+export function reviewSchema(r: ReviewInput, criteria: readonly Criterion[] = CRITERIA): object {
   return {
     type: 'object',
     additionalProperties: false,
@@ -25,10 +29,10 @@ export function reviewSchema(r: ReviewInput): object {
         items: {
           type: 'object',
           additionalProperties: false,
-          required: ['key', ...CRITERIA, 'note'],
+          required: ['key', ...criteria, 'note'],
           properties: {
             key: { type: 'string', enum: r.claims.map((c) => c.key) },
-            ...Object.fromEntries(CRITERIA.map((c) => [c, { type: 'boolean' }])),
+            ...Object.fromEntries(criteria.map((c) => [c, { type: 'boolean' }])),
             note: { type: 'string' },
           },
         },
@@ -75,7 +79,7 @@ export async function reviewAgent(version: string = REVIEW_PROMPT, prompt?: Prom
   return {
     id: 'review',
     prompt: prompt ?? await loadPrompt('review', version),
-    schema: reviewSchema,
+    schema: (r) => reviewSchema(r, criteriaFor(prompt?.version ?? version)),
     message: reviewMessage,
     parse: parseReview,
     // Writes nothing: the verdicts live in the call's output. A partial answer is an error, so it is retried, not scored.
@@ -88,7 +92,7 @@ export async function reviewAgent(version: string = REVIEW_PROMPT, prompt?: Prom
   };
 }
 
-export type Scores = { episodes: number; drafted: number; filed: number; dropped: number; reviewed: number; errors: number; pass: number } & Record<Criterion, number>;
+export type Scores = { episodes: number; drafted: number; filed: number; dropped: number; reviewed: number; errors: number; pass: number } & Partial<Record<Criterion, number>>;
 export type ScoreRow = { drafted: number; filed: number; dropped: number; verdicts: Verdict[] | null; error: boolean };
 
 const rate = (k: number, n: number) => (n ? Math.round((k / n) * 1000) / 1000 : 0);
@@ -104,8 +108,12 @@ export function scoreReviews(rows: ScoreRow[]): Scores {
     dropped: sum('dropped'),
     reviewed: verdicts.length,
     errors: rows.filter((r) => r.error).length,
-    pass: rate(verdicts.filter((v) => CRITERIA.every((c) => v[c])).length, verdicts.length),
-    ...(Object.fromEntries(CRITERIA.map((c) => [c, rate(verdicts.filter((v) => v[c]).length, verdicts.length)])) as Record<Criterion, number>),
+    pass: rate(verdicts.filter(passes).length, verdicts.length),
+    // Each criterion over the verdicts that scored it; one no verdict scored is left out.
+    ...Object.fromEntries(CRITERIA.flatMap((c) => {
+      const scored = verdicts.filter((v) => typeof v[c] === 'boolean');
+      return scored.length ? [[c, rate(scored.filter((v) => v[c]).length, scored.length)]] : [];
+    })),
   };
 }
 
@@ -150,7 +158,7 @@ export async function reviewOnce(db: Db, { limit = 10, ...opts }: ReviewOpts & {
     done.push(r);
     const v = r.row.verdicts ?? [];
     const notes = v.filter((x) => x.note).map((x) => `${x.key}: ${x.note}`);
-    console.log(`review ${input.episode.source_id} ${input.episode.title.slice(0, 70)} -> ${r.error ? `ERROR ${r.error}` : `${v.length} claims, ${v.filter((x) => CRITERIA.every((c) => x[c])).length}/${v.length} pass${notes.length ? ` (${notes.join('; ')})` : ''}`}`);
+    console.log(`review ${input.episode.source_id} ${input.episode.title.slice(0, 70)} -> ${r.error ? `ERROR ${r.error}` : `${v.length} claims, ${v.filter(passes).length}/${v.length} pass${notes.length ? ` (${notes.join('; ')})` : ''}`}`);
   }
   return {
     reviewed: done.reduce((a, r) => a + (r.row.verdicts?.length ?? 0), 0),
