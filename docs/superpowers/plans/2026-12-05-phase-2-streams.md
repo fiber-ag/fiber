@@ -318,3 +318,28 @@ Each link becomes `live(...)` with this label:
   Add the follow-ups found.
 - [ ] **Step 3: Check the feed.** Run `curl localhost:3000/api/claims?limit=5`, or load `/feed`, and confirm the stream claims appear.
 - [ ] **Step 4: Commit** with `docs(plan): phase 2 run numbers`.
+
+## Run 2026-12-05
+
+Run with `node src/cli.ts pipeline --once --streams` against the dev database. It covered the 4 Bloomberg sessions. Session `e9312807…` (21 segments) has no `started_at`, so it is skipped, which leaves 3 episodes.
+
+| Stage | Result |
+|---|---|
+| Spans | 520 speaker turns from 2,068 segments |
+| Noise | 15 Haiku calls, 0 errors, 0 drops, $0.03. Labels: 347 conversation, 90 promo, 45 replay, 20 other, 18 prompting |
+| Speaker | 0 calls: the earlier `speakers` namer had already advanced `named_seq` on these sessions. `assignSpeakers` linked the 23 named voices: 18 people, all new entities (confidence 0.7). 180 of 325 voiced conversation turns are attributed |
+| Arguments | 55 windows, 55 Sonnet calls, 0 errors, $0.79. 57 live claims, 36 `voices` edges. Drops: 2 × `target_time not after said_at` |
+| Total | $0.82 |
+
+I sampled 6 claims by hand (Moritz Kramer, Parmi Olson, Jonathan Tamari, and three news items read by hosts). Every quote is grounded in its turn. Each primary claim's `voices` edge matches the turn's `person_id`. Host-read news has no speaker and attribution `reported`.
+
+### Follow-ups
+
+- **`stream-v1` statements sometimes credit the broadcaster** ("per Bloomberg's host", "Bloomberg reports"). This is the same problem as the article v1 follow-up. Fix it in `stream-v2`.
+- **Names that speech-to-text misspells become their own people** (`p:parmi-olson`). Phase 4 or the cleaning agent should merge them with `alias_of`.
+- **Speaker names with titles** ("Dr. Lisa Cook") do not match the registry person. Strip the `TITLES` from `src/speakers.ts` in `speakerEntity`.
+- **A noise outage of more than about 90 s makes the head span of each backlog give up for good.** The cap counts transport errors the same as bad answers. Count only answers toward the cap, or retry errors with backoff.
+- **Two pipeline loops running at once can argue a window twice, or span the same segments twice.** Run one loop, or take a `pg_advisory_lock` per stage.
+- **`pendingWindows` rescans every bucket of every stream episode on each pass.** Add a cursor or an index on `(episode_id, floor(t0/180))` once sessions run for days.
+- **The latency target is designed for but not measured**, because no live stream ran during this work. Expected: about 180 s of window, plus one poll and two passes. Measure it on the next live session (`first_said_at` against claim `created_at`).
+- **The legacy `speakers` command and the new `speaker` agent share `named_seq`.** Retire the legacy namer when plan item 8 removes signals.
