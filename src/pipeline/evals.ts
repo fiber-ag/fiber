@@ -106,7 +106,8 @@ export async function evalArguments(db: Db, { version, judge = REVIEW_PROMPT, ru
       rows.push({ drafted: 0, filed: 0, dropped: 0, verdicts: null, error: true });
       continue;
     }
-    const r = await reviewClaims(db, { kind: 'call', id: call.id }, ex.input, parseArguments(call.output), { version: judge, run });
+    // Keyed as eval work too, so production review counts never include it.
+    const r = await reviewClaims(db, { kind: 'eval', id: `arguments-call:${call.id}` }, ex.input, parseArguments(call.output), { version: judge, run });
     if (r.called) calls++;
     cost += r.cost_usd;
     if (r.error) console.log(`eval ${ex.key} review: ${r.error}`);

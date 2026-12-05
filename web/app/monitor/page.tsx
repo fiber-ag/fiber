@@ -10,6 +10,14 @@ const usd = (x: number) => `$${x.toFixed(3)}`;
 const th = "px-3 py-2 text-left text-[12px] font-semibold whitespace-nowrap text-ink-faint";
 const td = "px-3 py-2 align-top";
 const num = `${td} text-right tabular-nums whitespace-nowrap`;
+const CRITERIA = ["grounded", "faithful", "entities", "target", "no_outlet"] as const;
+const LABEL: Record<(typeof CRITERIA)[number], string> = { grounded: "Grounded", faithful: "Faithful", entities: "Entities", target: "Target", no_outlet: "No outlet" };
+
+/** A 0..1 rate as a percent; below 80% it is flagged. */
+function Rate({ x }: { x: number | undefined }) {
+  if (x === undefined || x === null) return <td className={num}>-</td>;
+  return <td className={`${num} ${x < 0.8 ? "text-warn" : ""}`}>{Math.round(x * 100)}%</td>;
+}
 
 function Ago({ iso }: { iso: string | null }) {
   if (!iso) return <span className="text-ink-faint">never</span>;
@@ -34,7 +42,7 @@ function Section({ title, note, children }: { title: string; note?: React.ReactN
 
 /** The agent pipeline end to end: each stage's throughput, every agent's calls, and the latest calls with their outcome. */
 export default async function MonitorPage() {
-  const { totals, agents, calls, drops, pending } = await monitor();
+  const { totals, agents, calls, drops, reviews, evals, pending } = await monitor();
   const failed = agents.reduce((a, r) => a + r.errors, 0);
   const now = Date.now();
   const dropped = totals.drops ?? 0;
@@ -136,6 +144,109 @@ export default async function MonitorPage() {
                   <td className={`${td} whitespace-nowrap`}>
                     <Ago iso={d.lastAt} />
                   </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Section>
+
+      <Section
+        title="Review scores"
+        note={
+          <>
+            Production claims the review agent checked, by the prompt that filed them and the review prompt that judged them. Run <code>fiber review</code> to sample more.
+          </>
+        }
+      >
+        {reviews.length === 0 ? (
+          <p className="p-4 text-[14px] text-ink-soft">No claims reviewed yet.</p>
+        ) : (
+          <table className="w-full text-[14px]">
+            <thead className="border-b border-line">
+              <tr>
+                <th className={th}>Stage</th>
+                <th className={th}>Prompt</th>
+                <th className={th}>Judge</th>
+                <th className={`${th} text-right`}>Claims</th>
+                <th className={`${th} text-right`}>Pass</th>
+                {CRITERIA.map((c) => (
+                  <th key={c} className={`${th} text-right`}>
+                    {LABEL[c]}
+                  </th>
+                ))}
+                <th className={th}>Last review</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {reviews.map((r) => (
+                <tr key={`${r.stage}-${r.version}-${r.judge}`} data-review={`${r.stage}-${r.version}`}>
+                  <td className={`${td} font-medium`}>{r.stage}</td>
+                  <td className={td}>{r.version}</td>
+                  <td className={`${td} whitespace-nowrap`}>review {r.judge}</td>
+                  <td className={num}>{n(r.reviewed)}</td>
+                  <Rate x={r.pass} />
+                  {CRITERIA.map((c) => (
+                    <Rate key={c} x={r[c]} />
+                  ))}
+                  <td className={`${td} whitespace-nowrap`}>
+                    <Ago iso={r.lastAt} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </Section>
+
+      <Section
+        title="Eval runs"
+        note={
+          <>
+            Each prompt version scored on a frozen eval set (<code>fiber review-eval &lt;stage&gt; --prompt vN</code>). Compare runs only with the same set and judge. For the review stage, the rates are agreement with labels a person checked. Spend is what that run paid; cached calls are free.
+          </>
+        }
+      >
+        {evals.length === 0 ? (
+          <p className="p-4 text-[14px] text-ink-soft">No eval runs yet.</p>
+        ) : (
+          <table className="w-full text-[14px]">
+            <thead className="border-b border-line">
+              <tr>
+                <th className={th}>When</th>
+                <th className={th}>Stage</th>
+                <th className={th}>Prompt</th>
+                <th className={th}>Judge</th>
+                <th className={th}>Set</th>
+                <th className={`${th} text-right`}>Examples</th>
+                <th className={`${th} text-right`}>Claims</th>
+                <th className={`${th} text-right`}>Pass / agree</th>
+                {CRITERIA.map((c) => (
+                  <th key={c} className={`${th} text-right`}>
+                    {LABEL[c]}
+                  </th>
+                ))}
+                <th className={`${th} text-right`}>Spend</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {evals.map((e) => (
+                <tr key={e.id} data-eval-run={e.id}>
+                  <td className={`${td} whitespace-nowrap`}>
+                    <Ago iso={e.at} />
+                  </td>
+                  <td className={`${td} font-medium`}>{e.stage}</td>
+                  <td className={td}>{e.version}</td>
+                  <td className={`${td} whitespace-nowrap`}>{e.judge ? `review ${e.judge}` : "people"}</td>
+                  <td className={`${td} font-mono text-[12px]`}>{e.set.slice(0, 8)}</td>
+                  <td className={num}>{n(e.n)}</td>
+                  <td className={num}>{n(e.scores.reviewed ?? e.scores.labeled ?? 0)}</td>
+                  {/* A review run with no labels checked by a person has nothing to agree with yet. */}
+                  <Rate x={e.scores.labeled === 0 ? undefined : (e.scores.pass ?? e.scores.agree)} />
+                  {CRITERIA.map((c) => (
+                    <Rate key={c} x={e.scores.labeled === 0 ? undefined : e.scores[c]} />
+                  ))}
+                  <td className={num}>{usd(e.cost)}</td>
                 </tr>
               ))}
             </tbody>

@@ -175,7 +175,11 @@ function graph(t: Record<string, number | null>, failedCalls: number) {
     },
     { id: "outcomes", x: COL[4], y: ROW[3], title: "Outcomes", icon: ICON.trend, job: "Price move after each claim, vs a benchmark", tone: "live", status: "live", detail: `${n(v("moved"))} claims moved`, lastAt: null },
     { id: "identity", x: COL[0], y: ROW[3], title: "Identity memory", icon: ICON.id, job: "Voiceprints and aliases across streams", ...planned("phase 4") },
-    { id: "review", x: COL[1], y: ROW[3], title: "Review agent", icon: ICON.shield, job: "Scores claims, gates prompt promotion", ...planned("phase 5") },
+    {
+      id: "review", x: COL[1], y: ROW[3], title: "Review agent", icon: ICON.shield, job: "Scores filed claims on five checks; eval runs gate prompt promotion",
+      tone: v("review_errors") ? "warn" : "live", status: v("review_errors") ? `${n(v("review_errors"))} failed reviews` : "live",
+      detail: `${n(v("reviewed"))} reviewed · ${v("reviewed") ? Math.round((100 * v("review_pass")) / v("reviewed")) : 0}% pass`, lastAt: t.last_review_at,
+    },
     { id: "clean", x: COL[2], y: ROW[3], title: "Cleaning agent", icon: ICON.brush, job: "Dedup and fix names in any entry", ...planned("phase 6") },
     { id: "lessons", x: COL[3], y: ROW[3], title: "Working memory", icon: ICON.book, job: "Lessons and context for each agent", ...planned("phase 7") },
   ];
@@ -196,7 +200,7 @@ function graph(t: Record<string, number | null>, failedCalls: number) {
     live("merge", "publish", "r", "l", `${n(v("filed"))} filed`),
     live("publish", "outcomes", "b", "t", `${n(v("moves"))} moves`),
     plan("identity", "publish", "t", "bl", "phase 4"),
-    plan("review", "publish", "t", "bl"),
+    live("review", "publish", "t", "bl", `${n(v("reviewed"))} reviewed`),
     plan("clean", "publish", "t", "bl"),
     plan("lessons", "publish", "t", "bl"),
   ];
