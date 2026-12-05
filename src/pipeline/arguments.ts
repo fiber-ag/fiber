@@ -1,0 +1,140 @@
+import { ATTRIBUTIONS, CERTAINTIES, DIRECTIONS, STANCES, TARGETS, UNITS } from '../claim.ts';
+import type { Certainty, EntityId, EntityType, Prediction, Stance, Target } from '../claim.ts';
+import type { SpanText } from './episodes.ts';
+
+export const ARGUMENTS_PROMPT = 'v1';
+
+export type Candidate = { id: EntityId; name: string; type: EntityType };
+
+export type EpisodeInput = {
+  episode: { id: string; source_id: string; kind: 'article'; title: string; url: string; published_at: Date };
+  spans: (SpanText & { id: string; said_at: Date })[];
+  candidates: Candidate[];
+};
+
+export type EvidenceDraft = {
+  span: number;
+  quote: string;
+  attribution: 'primary' | 'reported';
+  speaker: { entity_id: EntityId | null; name: string | null; role: string | null };
+};
+
+export type ClaimDraft = {
+  key: string;
+  statement: string;
+  stance: Stance;
+  certainty: Certainty;
+  condition: string | null;
+  target: Target | null;
+  prediction: Prediction | null;
+  about: EntityId[];
+  evidence: EvidenceDraft[];
+};
+
+export type LinkDraft = { from: string; rel: 'supports' | 'attacks'; to: string };
+export type ArgumentsDraft = { claims: ClaimDraft[]; links: LinkDraft[] };
+
+const nullable = (s: object) => ({ anyOf: [s, { type: 'null' }] });
+const threshold = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['direction', 'value', 'unit'],
+  properties: {
+    direction: { type: 'string', enum: DIRECTIONS },
+    value: nullable({ type: 'number' }),
+    unit: nullable({ type: 'string', enum: UNITS }),
+  },
+};
+const date = { type: 'string', format: 'date' };
+
+export function argumentsSchema(): object {
+  return {
+    type: 'object',
+    additionalProperties: false,
+    required: ['claims', 'links'],
+    properties: {
+      claims: {
+        type: 'array',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['key', 'statement', 'stance', 'certainty', 'condition', 'target', 'prediction', 'about', 'evidence'],
+          properties: {
+            key: { type: 'string', minLength: 1 },
+            statement: { type: 'string', minLength: 1, maxLength: 199 },
+            stance: { type: 'string', enum: STANCES },
+            certainty: { type: 'string', enum: CERTAINTIES },
+            condition: nullable({ type: 'string' }),
+            target: nullable({ type: 'string', enum: TARGETS }),
+            prediction: nullable({
+              anyOf: [
+                {
+                  type: 'object',
+                  additionalProperties: false,
+                  required: ['type', 'asset', 'threshold', 'target_time'],
+                  properties: { type: { const: 'price' }, asset: { type: 'string' }, threshold, target_time: nullable(date) },
+                },
+                {
+                  type: 'object',
+                  additionalProperties: false,
+                  required: ['type', 'resolves_if', 'threshold', 'target_time'],
+                  properties: { type: { const: 'event' }, resolves_if: { type: 'string', minLength: 1 }, threshold: nullable(threshold), target_time: nullable(date) },
+                },
+              ],
+            }),
+            about: { type: 'array', items: { type: 'string' } },
+            evidence: {
+              type: 'array',
+              items: {
+                type: 'object',
+                additionalProperties: false,
+                required: ['span', 'quote', 'attribution', 'speaker'],
+                properties: {
+                  span: { type: 'integer', minimum: 0 },
+                  quote: { type: 'string', minLength: 1 },
+                  attribution: { type: 'string', enum: ATTRIBUTIONS },
+                  speaker: {
+                    type: 'object',
+                    additionalProperties: false,
+                    required: ['entity_id', 'name', 'role'],
+                    properties: { entity_id: nullable({ type: 'string' }), name: nullable({ type: 'string', minLength: 1 }), role: nullable({ type: 'string' }) },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      links: {
+        type: 'array',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['from', 'rel', 'to'],
+          properties: { from: { type: 'string' }, rel: { type: 'string', enum: ['supports', 'attacks'] }, to: { type: 'string' } },
+        },
+      },
+    },
+  };
+}
+
+export function argumentsMessage(input: EpisodeInput): string {
+  const { episode, spans, candidates } = input;
+  return [
+    `Source: ${episode.source_id}`,
+    `Published: ${episode.published_at.toISOString()}`,
+    `Title: ${episode.title}`,
+    'Spans:',
+    ...spans.map((s) => `[${s.ord}] ${s.text}`),
+    '',
+    'Candidate entities:',
+    ...candidates.map((c) => `- ${c.id} | ${c.name} | ${c.type}`),
+  ].join('\n');
+}
+
+export function parseArguments(output: unknown): ArgumentsDraft {
+  const o = output as { claims?: unknown; links?: unknown } | null;
+  if (!Array.isArray(o?.claims)) throw new Error('no claims array');
+  if (!Array.isArray(o?.links)) throw new Error('no links array');
+  return { claims: o.claims as ClaimDraft[], links: o.links as LinkDraft[] };
+}
