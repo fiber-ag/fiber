@@ -605,3 +605,19 @@ Each item below gets its own plan, written when the one before it works, in the 
 6. Working memory: `memories`, lessons in context, `agent_state`.
 7. CoinGecko public-treasury changes as claims, with statements written by code (replacing treasury signals).
 8. Removing `signals`, `extract`, `classify`, `signal_moves` and the old news pages, with their callers.
+
+## Known follow-ups (from execution, 2026-12-05)
+
+- **Prompt v2 for `arguments`.** Real runs produced statements such as "according to Cointelegraph" and "Decrypt reports". v1 is frozen now that calls exist. v2 should restore the rule against attributing to the publication, and show stance and target in the worked example. Running v2 retracts v1's claims per episode.
+- **Proxy move labels.** The feed shows `coin:bitcoin` when the move's entity is not among the claim's own entities. Return the entity name from the moves subquery in `web/lib/claims.ts`.
+- **Always-failing articles** are retried and logged on every pass. Add a failure cap when streams land.
+- **Old pages.** `signal_moves` no longer gets new rows, so the old signal pages show no moves for new signals until plan item 8 removes them.
+- **`isGrounded`** lives in `src/extract.ts`, which plan item 8 deletes. Move it and `normalize` to their own module first.
+- **Smaller items.**
+  - `episode_items(episode_id)` has no index.
+  - A sentence ending exactly at character 600 is cut mid-sentence.
+  - Two evidence items on one span keep only the first quote.
+  - The feed ignores `next_cursor`.
+  - Episode URLs get no http(s) scheme check.
+  - Text casts in `shape()` defeat indexes.
+  - Test gaps: CRLF, `--limit`, mixed-kind span ordering, voices dedup, merge cycles.
