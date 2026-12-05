@@ -402,7 +402,7 @@ try {
       const { computeMoves } = await import('./moves.ts');
       for (;;) {
         const result = await computeMoves(db, Date.now(), args.includes('--backfill'));
-        console.log(`moves: ${result.saved} saved across ${result.signals} signals with targets`);
+        console.log(`moves: ${result.saved} saved across ${result.claims} claims with targets`);
         if (!args.includes('--watch')) break;
         await new Promise((r) => setTimeout(r, 5 * 60_000));
       }

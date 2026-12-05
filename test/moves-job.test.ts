@@ -15,14 +15,23 @@ test('moves save linked assets and classifier proxies with benchmarks, once per 
     await migrate(db);
     await db.query(`
       insert into sources (id, kind, url, tier) values ('moves-test', 'rss', 'https://example.com/feed', 1);
-      insert into items (id, source_id, url, title, body, published_at, triage) values
-        ('timed', 'moves-test', 'https://example.com/timed', 'Timed claim', '', '2025-01-02T10:00:00Z', 'in'),
-        ('untimed', 'moves-test', 'https://example.com/untimed', 'Undated claim', '', null, 'in');
-      insert into signals (item_id, statement, kind, polarity, specific, novel, major, quote, quote_verified, status)
-        select id, title, 'fact', 'none', true, true, false, '', true, 'ok' from items;
       insert into entities (id, type, name, meta) values
-        ('cg:solana', 'asset', 'Solana', '{"coingecko_id":"solana","symbol":"SOL"}');
-      insert into signal_entities (signal_id, entity_id, role) select id, 'cg:solana', 'subject' from signals;
+        ('cg:solana', 'asset', 'Solana', '{"coingecko_id":"solana","symbol":"SOL"}'),
+        ('t:rates', 'topic', 'Rates', '{"market":"rates"}');
+      insert into episodes (id, source_id, kind, url, title) values (1, 'moves-test', 'article', 'https://example.com/a', 'A');
+      insert into spans (id, episode_id, ord, text, char_start, char_end, said_at) values (1, 1, 0, 'x', 0, 1, '2025-01-02T10:00:00Z');
+      insert into claims (id, statement, stance, certainty, first_said_at) values
+        (1, 'timed', 'neutral', 'likely', '2025-01-02T10:00:00Z'),
+        (2, 'macro', 'neutral', 'likely', '2025-01-02T10:00:00Z'),
+        (3, 'midnight', 'neutral', 'likely', '2025-01-02T00:00:00Z'),
+        (4, 'retracted', 'neutral', 'likely', '2025-01-02T10:00:00Z');
+      insert into edges (src_kind, src_id, rel, dst_kind, dst_id, retracted_at) values
+        ('claim', '1', 'about', 'entity', 'cg:solana', null),
+        ('claim', '2', 'about', 'entity', 't:rates', null),
+        ('claim', '3', 'about', 'entity', 'cg:solana', null),
+        ('claim', '4', 'about', 'entity', 'cg:solana', now());
+      insert into edges (src_kind, src_id, rel, dst_kind, dst_id)
+        select 'claim', id::text, 'evidenced_by', 'span', '1' from claims;
     `);
 
     const start = Date.parse('2025-01-02T10:00:00Z');
@@ -38,57 +47,26 @@ test('moves save linked assets and classifier proxies with benchmarks, once per 
       const path = `/coins/${coin}/market_chart/range?vs_currency=usd&from=${recentFrom}&to=${now / 1000}`;
       await cached(path, { prices: [[start, price], [end, 110]] });
     }
-    assert.deepEqual(await computeMoves(db, now), { signals: 1, saved: 1 });
-    assert.deepEqual(await computeMoves(db, now), { signals: 1, saved: 0 });
-
-    await db.query(`insert into signal_markets select id, 'rates', 'down', 'v1' from signals`);
     for (const [at, cap] of [[start, 1000], [end, 1200]]) {
       await cached('/coins/categories:' + at,
         [{ id: 'solana-ecosystem', market_cap: cap, updated_at: new Date(at) }], new Date(at));
     }
-    assert.deepEqual(await computeMoves(db, now), { signals: 1, saved: 2 });
-    const { rows } = await db.query(`
-      select target, "window", start_price, end_price, pct_move, benchmark, benchmark_pct, data_source
-      from signal_moves order by target
-    `);
-    assert.deepEqual(rows, [
-      { target: 'cat:solana-ecosystem', window: '1h', start_price: 1000, end_price: 1200, pct_move: 20,
-        benchmark: 'solana', benchmark_pct: 120, data_source: 'coins' },
-      { target: 'coin:bitcoin', window: '1h', start_price: 100, end_price: 110, pct_move: 10,
-        benchmark: 'ethereum', benchmark_pct: -45, data_source: 'coins' },
-      { target: 'coin:solana', window: '1h', start_price: 50, end_price: 110, pct_move: 120,
-        benchmark: 'bitcoin', benchmark_pct: 10, data_source: 'coins' },
+    assert.deepEqual(await computeMoves(db, now), { claims: 3, saved: 4 });
+    const moves = (await db.query(`select c.statement, m.target, m."window", m.via from claim_moves m join claims c on c.id = m.claim_id order by 1, 2`)).rows;
+    assert.deepEqual(moves, [
+      { statement: 'macro', target: 'cat:solana-ecosystem', window: '1h', via: 'rates' },
+      { statement: 'macro', target: 'coin:bitcoin', window: '1h', via: 'rates' },
+      { statement: 'macro', target: 'coin:solana', window: '1h', via: 'rates' },
+      { statement: 'timed', target: 'coin:solana', window: '1h', via: null },
     ]);
-
-    const via = await db.query(`select target, via from signal_moves order by target`);
-    assert.deepEqual(via.rows, [
-      { target: 'cat:solana-ecosystem', via: 'rates' },
-      { target: 'coin:bitcoin', via: 'rates' },
-      { target: 'coin:solana', via: null },
+    const prices = (await db.query(`select m.target, m.start_price, m.end_price, m.pct_move, m.benchmark, m.benchmark_pct, m.data_source
+      from claim_moves m join claims c on c.id = m.claim_id where c.statement = 'macro' order by m.target`)).rows;
+    assert.deepEqual(prices, [
+      { target: 'cat:solana-ecosystem', start_price: 1000, end_price: 1200, pct_move: 20, benchmark: 'solana', benchmark_pct: 120, data_source: 'coins' },
+      { target: 'coin:bitcoin', start_price: 100, end_price: 110, pct_move: 10, benchmark: 'ethereum', benchmark_pct: -45, data_source: 'coins' },
+      { target: 'coin:solana', start_price: 50, end_price: 110, pct_move: 120, benchmark: 'bitcoin', benchmark_pct: 10, data_source: 'coins' },
     ]);
-
-    await db.query(`
-      insert into sources (id, kind, url, tier) values ('moves-stream', 'stream', 'https://example.com/live', 1);
-      insert into stream_sessions (source_id, video_id, started_at, status)
-        values ('moves-stream', 'test', '2025-01-02T09:59:58Z', 'stopped');
-      insert into items (id, source_id, url, title, body, published_at, triage, stream_session_id)
-        select 'stream', source_id, 'https://example.com/clip', 'Stream',
-          '[00:00] Introduction. SOL claim.', started_at, 'in', id from stream_sessions;
-      insert into stream_segments (session_id, t0, t1, text, windowed)
-        select id, seg.t0, seg.t0 + 2, seg.text, true
-        from stream_sessions cross join (values (0, 'Introduction.'), (2, 'SOL claim.')) as seg(t0, text);
-      with signal as (
-        insert into signals (item_id, statement, kind, polarity, specific, novel, major, quote, quote_verified, status)
-          values ('stream', 'SOL claim.', 'fact', 'none', true, true, false, 'SOL claim.', true, 'ok') returning id
-      )
-      insert into signal_entities (signal_id, entity_id, role) select id, 'cg:solana', 'subject' from signal;
-    `);
-    assert.deepEqual(await computeMoves(db, now), { signals: 2, saved: 1 });
-    const streamMoves = await db.query(`
-      select m."window", m.start_price, m.end_price
-      from signal_moves m join signals s on s.id = m.signal_id where s.item_id = 'stream'
-    `);
-    assert.deepEqual(streamMoves.rows, [{ window: '1h', start_price: 50, end_price: 110 }]);
+    assert.equal((await computeMoves(db, now)).saved, 0, 'once per window');
   } finally {
     await db.end();
     try {

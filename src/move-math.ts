@@ -8,42 +8,15 @@ export type Point = { at: number; price: number };
 const streamWindows: MoveWindow[] = ['15m', '1h', '24h'];
 const feedWindows: MoveWindow[] = ['1h', '24h', '7d'];
 
-const normalize = (text: string) => text.toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/\s+/g, ' ').trim();
-const turnPattern = /^\[(?:(\d+):)?(\d+):(\d+)(?:\s+S\d+)?\]\s*(.*)$/;
+export type ClaimKind = 'stream' | 'article' | 'post';
 
-type TimedText = { at: number; text: string };
-type Claim = { kind: string; published_at: Date | null; body: string; quote: string; segments?: TimedText[] | null };
-
-export function claimTime(item: Claim): number | null {
-  const published = item.published_at?.getTime();
-  if (published === undefined || !Number.isFinite(published)) return null;
-  // A feed time of exactly 00:00:00 UTC is almost always a date without a time; measuring from midnight would
+export function claimStart(kind: ClaimKind, firstSaidAt: Date): number | null {
+  const said = firstSaidAt.getTime();
+  if (!Number.isFinite(said)) return null;
+  // A written time of exactly 00:00:00 UTC is almost always a date without a time; measuring from midnight would
   // put hours of unrelated movement inside the window, so such claims get no move.
-  if (item.kind === 'rss' || item.kind === 'coingecko') return published % 86_400_000 === 0 ? null : published;
-  if (item.kind !== 'stream') return null;
-
-  const quote = normalize(item.quote);
-  if (!quote) return null;
-  const turns = item.body.split('\n').flatMap((line) => {
-    const turn = turnPattern.exec(line.trim());
-    if (!turn || !turn[4].trim()) return [];
-    const offset = Number(turn[1] ?? 0) * 3600 + Number(turn[2]) * 60 + Number(turn[3]);
-    return [{ at: published + offset * 1000, text: normalize(turn[4]) }];
-  });
-  const body = turns.map(({ text }) => text).join(' ');
-  const first = body.indexOf(quote);
-  if (first < 0 || first !== body.lastIndexOf(quote)) return null;
-
-  // A speaker turn can merge several timestamped ASR segments. Use the finer
-  // timestamps only when the stored segments reconstruct this item's transcript.
-  const segments = (item.segments ?? []).map(({ at, text }) => ({ at, text: normalize(text) })).filter(({ text }) => text);
-  const timed = segments.map(({ text }) => text).join(' ') === body ? segments : turns;
-  let position = 0;
-  for (const { at, text } of timed) {
-    if (position === first) return at;
-    position += text.length + 1;
-  }
-  return null;
+  if (kind !== 'stream' && said % 86_400_000 === 0) return null;
+  return said;
 }
 
 // A window is final only once the nearest sample after its end could have arrived: the edge tolerance
@@ -54,9 +27,9 @@ export const settle = (name: MoveWindow) => Math.min(HOUR, durations[name] / 6) 
 /** How long a claim stays in the moves job and its price data in the cache; the 7d window settles well inside it. */
 export const RETENTION_DAYS = 8;
 
-export function elapsedWindows(kind: string, start: number | null, now: number) {
+export function elapsedWindows(kind: ClaimKind, start: number | null, now: number) {
   if (start === null) return [];
-  const names = kind === 'stream' ? streamWindows : kind === 'rss' || kind === 'coingecko' ? feedWindows : [];
+  const names = kind === 'stream' ? streamWindows : feedWindows;
   return names
     .map((name) => ({ name, end: start + durations[name] }))
     .filter(({ name, end }) => end + settle(name) <= now);
