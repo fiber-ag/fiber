@@ -39,6 +39,9 @@ export type ReviewRow = {
 
 export type EvalRunRow = { id: string; at: string; stage: string; version: string; judge: string | null; set: string; n: number; scores: Record<string, number>; cost: number };
 
+/** An article episode waiting for the arguments agent, in the order the pipeline will take it (newest first). */
+export type PendingRow = { id: string; source: string; title: string | null; url: string | null; at: string; spans: number; mentions: number; attempts: number; error: string | null };
+
 export type Monitor = {
   totals: Record<string, number | null>;
   agents: AgentRow[];
@@ -47,7 +50,14 @@ export type Monitor = {
   reviews: ReviewRow[];
   evals: EvalRunRow[];
   pending: number;
+  pendingList: PendingRow[];
 };
+
+// Mirrors the CLI's --max-age-days default: older articles are skipped, not pending.
+export const MAX_AGE_DAYS = 7;
+const FRESH = `coalesce(e.published_at, e.created_at) > now() - interval '${MAX_AGE_DAYS} days'`;
+const UNARGUED = `e.kind = 'article' and not exists (select 1 from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text and c.error is null)`;
+const ATTEMPTS = `(select count(*) from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text)`;
 
 const rate = (c: string) => `round(avg((v->>'${c}')::bool::int), 3)::float8 as ${c}`;
 
@@ -131,13 +141,13 @@ select
   (select count(*) from revisions where undone_at is not null)::int as clean_undone,
   (select count(*) from claims where reextract is not null and status = 'retracted')::int as reextracted,
   (select extract(epoch from greatest((select max(created_at) from proposals), (select max(created_at) from revisions))) * 1000)::float8 as last_clean_at,
-  (select count(*) from episodes e where e.kind = 'article' and not exists (select 1 from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text and c.error is null)
-     and (select count(*) from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text) < 3)::int as pending,
+  (select count(*) from episodes e where ${UNARGUED} and ${ATTEMPTS} < 3 and ${FRESH})::int as pending,
+  (select count(*) from episodes e where ${UNARGUED} and ${ATTEMPTS} < 3 and not ${FRESH})::int as stale,
   (select count(*) from episodes e where e.kind = 'article' and not exists (select 1 from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text and c.error is null)
      and (select count(*) from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text) >= 3)::int as gave_up`;
 
 export async function monitor(): Promise<Monitor> {
-  const [counts, agents, calls, drops, reviews, evals] = await Promise.all([
+  const [counts, agents, calls, drops, reviews, evals, pendingList] = await Promise.all([
     pool.query(COUNTS),
     // Every production agent call keyed by a subject, so agents added in later phases show up here with no change. Eval
     // calls are left out: their scores and spend are in eval_runs.
@@ -179,7 +189,18 @@ export async function monitor(): Promise<Monitor> {
               set_hash as set, n, scores, cost_usd as cost
        from eval_runs order by id desc limit 20`,
     ),
+    pool.query<PendingRow>(
+      `select e.id::text, e.source_id as source, e.title, e.url,
+              to_char(coalesce(e.published_at, e.created_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as at,
+              (select count(*) from spans s where s.episode_id = e.id)::int as spans,
+              (select count(distinct m.entity_id) from span_mentions m join spans s on s.id = m.span_id where s.episode_id = e.id)::int as mentions,
+              ${ATTEMPTS}::int as attempts,
+              (select c.error from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text order by c.id desc limit 1) as error
+       from episodes e
+       where ${UNARGUED} and ${ATTEMPTS} < 3 and ${FRESH} and exists (select 1 from spans s where s.episode_id = e.id)
+       order by e.id desc limit 50`,
+    ),
   ]);
   const x = counts.rows[0];
-  return { totals: x, agents: agents.rows, calls: calls.rows, drops: drops.rows, reviews: reviews.rows, evals: evals.rows, pending: x.pending };
+  return { totals: x, agents: agents.rows, calls: calls.rows, drops: drops.rows, reviews: reviews.rows, evals: evals.rows, pending: x.pending, pendingList: pendingList.rows };
 }

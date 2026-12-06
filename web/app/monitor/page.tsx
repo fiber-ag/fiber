@@ -1,7 +1,7 @@
 import { formatAgo } from "@/lib/format";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { PipelineFlow } from "@/components/PipelineFlow";
-import { monitor } from "@/lib/monitor";
+import { MAX_AGE_DAYS, monitor } from "@/lib/monitor";
 
 export const dynamic = "force-dynamic";
 
@@ -42,12 +42,13 @@ function Section({ title, note, children }: { title: string; note?: React.ReactN
 
 /** The agent pipeline end to end: each stage's throughput, every agent's calls, and the latest calls with their outcome. */
 export default async function MonitorPage() {
-  const { totals, agents, calls, drops, reviews, evals, pending } = await monitor();
+  const { totals, agents, calls, drops, reviews, evals, pending, pendingList } = await monitor();
+  const stale = totals.stale ?? 0;
   const failed = agents.reduce((a, r) => a + r.errors, 0);
   const now = Date.now();
   const dropped = totals.drops ?? 0;
   const tiles = [
-    { label: "Episodes pending", value: n(pending), tone: "" },
+    { label: "Episodes pending", value: n(pending), tone: "", href: "#pending" },
     { label: "Agent calls ok", value: n(agents.reduce((a, r) => a + r.ok, 0)), tone: "text-bull" },
     { label: "Failed calls", value: n(failed), tone: failed ? "text-bear" : "" },
     { label: "Parts dropped", value: n(dropped), tone: dropped ? "text-warn" : "" },
@@ -66,12 +67,27 @@ export default async function MonitorPage() {
       </div>
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-        {tiles.map((t) => (
-          <div key={t.label} className="rounded-xl border border-line bg-surface px-4 py-3">
-            <div className={`text-xl font-semibold tabular-nums ${t.tone}`}>{t.value}</div>
-            <div className="text-[12px] text-ink-faint">{t.label}</div>
-          </div>
-        ))}
+        {tiles.map((t) => {
+          const body = (
+            <>
+              <div className={`text-xl font-semibold tabular-nums ${t.tone}`}>{t.value}</div>
+              <div className="text-[12px] text-ink-faint">
+                {t.label}
+                {"href" in t && <span className="text-accent"> · list ↓</span>}
+              </div>
+            </>
+          );
+          const box = "rounded-xl border border-line bg-surface px-4 py-3";
+          return "href" in t ? (
+            <a key={t.label} href={t.href} className={`${box} hover:border-ink-faint`}>
+              {body}
+            </a>
+          ) : (
+            <div key={t.label} className={box}>
+              {body}
+            </div>
+          );
+        })}
       </div>
 
       <section className="space-y-3">
@@ -81,6 +97,63 @@ export default async function MonitorPage() {
         </div>
         <PipelineFlow totals={totals} failedCalls={agents.filter((a) => a.step !== "review").reduce((x, r) => x + r.errors, 0)} now={now} />
       </section>
+
+      <div id="pending" className="scroll-mt-6">
+        <Section
+          title="Episodes pending"
+          note={
+            <>
+              Articles waiting for the arguments agent, in the order it takes them: newest first, {n(pending)} in all
+              {pendingList.length < pending ? `, the next ${pendingList.length} shown` : ""}. Articles older than {MAX_AGE_DAYS} days are skipped
+              {stale ? ` (${n(stale)} so far)` : ""}. An article that failed 3 times is dropped from the queue.
+            </>
+          }
+        >
+          {pendingList.length === 0 ? (
+            <p className="p-4 text-[14px] text-ink-soft">Nothing waiting.</p>
+          ) : (
+            <table className="w-full text-[14px]">
+              <thead className="border-b border-line">
+                <tr>
+                  <th className={`${th} text-right`}>#</th>
+                  <th className={th}>Published</th>
+                  <th className={th}>Source</th>
+                  <th className={th}>Article</th>
+                  <th className={`${th} text-right`}>Spans</th>
+                  <th className={`${th} text-right`}>Entities</th>
+                  <th className={`${th} text-right`}>Tries</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {pendingList.map((p, i) => (
+                  <tr key={p.id} data-pending={p.id}>
+                    <td className={`${num} text-ink-faint`}>{i + 1}</td>
+                    <td className={`${td} whitespace-nowrap`}>
+                      <Ago iso={p.at} />
+                    </td>
+                    <td className={`${td} whitespace-nowrap`}>
+                      <span className="rounded-sm bg-accent-chip px-1.5 font-mono text-[12px] text-accent">{p.source}</span>
+                    </td>
+                    <td className={td}>
+                      {p.url ? (
+                        <a href={p.url} target="_blank" rel="noreferrer" className="line-clamp-1 hover:underline">
+                          {p.title ?? p.url}
+                        </a>
+                      ) : (
+                        <span className="line-clamp-1">{p.title ?? `episode ${p.id}`}</span>
+                      )}
+                      {p.error && <span className="block text-[12px] text-bear">last try failed: {p.error}</span>}
+                    </td>
+                    <td className={num}>{n(p.spans)}</td>
+                    <td className={num}>{n(p.mentions)}</td>
+                    <td className={`${num} ${p.attempts ? "text-warn" : "text-ink-faint"}`}>{p.attempts}/3</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Section>
+      </div>
 
       <Section title="Agents" note="Every model call keyed by a subject, by agent and prompt version.">
         {agents.length === 0 ? (
