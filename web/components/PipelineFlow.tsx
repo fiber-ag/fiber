@@ -17,7 +17,7 @@ import {
   type NodeProps,
   useNodesState,
 } from "@xyflow/react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { formatAgo } from "@/lib/format";
 
 type Tone = "live" | "warn" | "planned";
@@ -258,6 +258,68 @@ function graph(t: Record<string, number | null>, failedCalls: number) {
   return { specs, links };
 }
 
+const HINT: Record<string, string> = { review: "pnpm fiber review > logs/review.log", clean: "pnpm fiber clean > logs/clean.log", lessons: "pnpm fiber review > logs/review.log" };
+
+/** The live log of the process behind one stage, polled every 2 seconds while the stage is hovered or pinned. */
+function LogPanel({ stage, title, pinned }: { stage: string; title: string; pinned: boolean }) {
+  const [log, setLog] = useState<{ task: string; at: string | null; lines: string[] } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    const load = () =>
+      fetch(`/api/logs?stage=${stage}`)
+        .then(async (r) => {
+          const out = await r.json();
+          if (!live) return;
+          if (r.ok) (setLog(out), setError(null));
+          else setError(out.error ?? `HTTP ${r.status}`);
+        })
+        .catch(() => live && setError("could not load the log"));
+    setLog(null);
+    load();
+    const t = setInterval(load, 2_000);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+  }, [stage]);
+  // Follow the newest line inside the panel only; scrollIntoView would move the whole page.
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (box.current) box.current.scrollTop = box.current.scrollHeight;
+  }, [log]);
+
+  return (
+    // Fixed to the viewport corner so it stays in view on a tall map. While only hovered it lets the mouse through,
+    // so it never steals the hover from the stage under it.
+    <div className={`fixed right-4 bottom-4 z-50 flex max-h-[45vh] w-[min(560px,calc(100vw-32px))] ${pinned ? "" : "pointer-events-none"} flex-col rounded-md border border-line bg-bg`} data-log-panel={stage}>
+      <div className="flex items-baseline justify-between gap-3 border-b border-line px-3 py-2">
+        <span className="text-[13px] font-medium text-ink">{title}</span>
+        <span className="font-mono text-[11px] text-ink-faint" suppressHydrationWarning>
+          logs/{log?.task ?? "…"}.log{log?.at ? ` · ${formatAgo(log.at, Date.now())}` : ""}
+        </span>
+      </div>
+      <div ref={box} className="overflow-y-auto px-3 py-2 font-mono text-[11px] leading-[1.55] text-ink-soft">
+        {error ? (
+          <p className="text-bear">{error}</p>
+        ) : !log ? (
+          <p className="text-ink-faint">Loading…</p>
+        ) : log.lines.length === 0 ? (
+          <p className="text-ink-faint">
+            {log.at ? "Nothing for this stage in the latest output." : <>No log yet. {HINT[stage] ? <>Run <code>{HINT[stage]}</code>.</> : <>Start everything with <code>pnpm start</code>.</>}</>}
+          </p>
+        ) : (
+          log.lines.map((l, i) => (
+            <div key={i} className={`break-words whitespace-pre-wrap ${/fail|error|unreachable/i.test(l) ? "text-bear" : ""}`}>
+              {l.replace(/^(\d{4}-\d\d-\d\dT)(\d\d:\d\d:\d\d)\.\d+Z /, "$2 ")}
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
 /** Every stage upstream and downstream of `id`: the path a trace follows. */
 function traced(id: string, links: Link[]): Set<string> {
   const seen = new Set([id]);
@@ -323,7 +385,8 @@ export function PipelineFlow({ totals, failedCalls, now }: { totals: Record<stri
   });
 
   return (
-    <div className="h-[1180px] overflow-hidden rounded-xl border border-line bg-surface" data-pipeline-map>
+    <div className="relative h-[1180px] overflow-hidden rounded-xl border border-line bg-surface" data-pipeline-map>
+      {focus && <LogPanel key={focus} stage={focus} pinned={pinned === focus} title={specs.find((s) => s.id === focus)?.title ?? focus} />}
       <ReactFlow
         nodes={nodes}
         onNodesChange={onNodesChange}
