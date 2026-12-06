@@ -91,9 +91,9 @@ export function Sidebar() {
   const body = (
     <div className="flex h-full flex-col gap-6 px-5 py-6">
       <div>
-        <Link href="/" className="flex items-center gap-2">
-          <Image src="/fiber-logo.png" alt="" width={22} height={22} priority className="grayscale" />
-          <span className="text-[15px] font-medium tracking-tight text-ink">Fiber</span>
+        <Link href="/" className="flex items-center gap-3">
+          <Image src="/fiber-logo.png" alt="" width={44} height={44} priority className="grayscale" />
+          <span className="text-[34px] leading-none font-light tracking-tight text-ink">Fiber</span>
         </Link>
       </div>
 
