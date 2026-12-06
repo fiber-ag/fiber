@@ -20,13 +20,13 @@ export function ProfilePinForm({ id, headline, url }: { id: string; headline: st
     if (res.ok) router.refresh();
   }
 
-  const input = "min-w-0 rounded-lg border border-line bg-bg px-2.5 py-1.5 text-[13px] text-ink outline-none placeholder:text-ink-faint focus:border-accent";
+  const input = "min-w-0 rounded-lg border border-line bg-transparent px-2.5 py-1.5 text-[13px] text-ink outline-none placeholder:text-ink-faint focus:border-ink-faint";
   return (
     <form action={save} className="mt-2 grid gap-2 sm:grid-cols-[1.2fr_1.2fr_1fr_auto]">
       <input name="image" type="url" placeholder="Photo link (right-click the photo → Copy image address)" className={input} />
       <input name="headline" defaultValue={headline ?? ""} placeholder="Headline, e.g. Research Lead, Bloomberg Intelligence" className={input} />
       <input name="url" type="url" defaultValue={url ?? ""} placeholder="Profile link" className={input} />
-      <button disabled={state.busy} className="rounded-lg bg-accent px-3 py-1.5 text-[13px] font-semibold text-white disabled:opacity-50">
+      <button disabled={state.busy} className="rounded-lg bg-ink px-3 py-1.5 text-[13px] font-medium text-bg disabled:opacity-50">
         {state.busy ? "Saving…" : "Save"}
       </button>
       {state.error && <p className="text-[12px] text-bear sm:col-span-4">{state.error}</p>}

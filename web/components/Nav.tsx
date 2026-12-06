@@ -32,7 +32,7 @@ export function Nav() {
             aria-current={active ? "page" : undefined}
             title={label}
             className={`flex items-center gap-2 rounded-full px-2.5 py-2 text-[14px] transition-colors md:px-3.5 ${
-              active ? "bg-ink font-semibold text-white" : "font-medium text-ink-soft hover:bg-sunk hover:text-ink"
+              active ? "bg-ink font-semibold text-bg" : "font-medium text-ink-soft hover:bg-sunk hover:text-ink"
             }`}
           >
             {icon}

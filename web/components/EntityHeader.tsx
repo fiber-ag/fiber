@@ -20,7 +20,7 @@ export function EntityHeader({ entity: e }: { entity: EntityDetail }) {
     <header className="flex items-center gap-4">
       <Avatar name={e.name} image={e.image} person={e.type === "person"} className="size-14 text-lg" />
       <div className="min-w-0 flex-1">
-        <h1 className="font-display text-[22px] font-medium tracking-tight">{e.name}</h1>
+        <h1 className="text-[30px] leading-tight font-light tracking-tight text-ink">{e.name}</h1>
         <Roles roles={p?.roles ?? []} fallback={p?.headline ?? ENTITY_TYPE_LABEL[e.type]} className="mt-1 text-[13px]" />
       </div>
     </header>

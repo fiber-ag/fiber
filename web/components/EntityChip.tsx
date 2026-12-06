@@ -48,7 +48,7 @@ export function EntityChip({ id, name, image, href, person }: { id: string; name
     <span className="relative inline-flex" onMouseEnter={show} onMouseLeave={hide} onFocus={show} onBlur={hide}>
       <Link
         href={href}
-        className="inline-flex items-center gap-1.5 rounded-full border border-line bg-bg py-[3px] pr-2.5 pl-1 font-medium text-ink-soft transition-colors hover:border-accent hover:text-accent"
+        className="inline-flex items-center gap-1.5 rounded-[4px] border border-line bg-bg/60 py-[2px] pr-2 pl-1 text-ink-soft transition-colors hover:border-ink-faint hover:text-ink"
       >
         <Avatar name={name} image={image} person={person} className="size-[18px] text-[8px]" />
         {name}
@@ -56,7 +56,7 @@ export function EntityChip({ id, name, image, href, person }: { id: string; name
       {open && (
         <span
           role="tooltip"
-          className="absolute top-full left-0 z-40 mt-1.5 block w-64 rounded-xl border border-line bg-bg p-3 text-left shadow-[0_8px_28px_rgba(11,16,32,0.14)]"
+          className="absolute top-full left-0 z-40 mt-1.5 block w-64 rounded-md border border-line bg-bg p-3 text-left shadow-[0_6px_24px_rgba(29,40,39,0.10)]"
         >
           <span className="flex items-center gap-2.5">
             <Avatar name={name} image={peek?.image ?? image} person={person} className="size-8 text-[11px]" />

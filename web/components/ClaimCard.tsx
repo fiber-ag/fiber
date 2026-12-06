@@ -47,7 +47,7 @@ export function ClaimCard({ claim: c }: { claim: ClaimView }) {
   const prediction = c.prediction && typeof c.prediction === "object" ? (c.prediction as { resolves_if?: string | null }) : null;
 
   return (
-    <article className="rounded-2xl border border-line bg-bg p-4 transition-shadow hover:shadow-[0_2px_12px_rgba(11,16,32,0.06)]" data-claim={c.id}>
+    <article className="py-6" data-claim={c.id}>
       <header className="flex items-center gap-3">
         {href ? (
           <Link href={href} className="shrink-0">
@@ -59,15 +59,15 @@ export function ClaimCard({ claim: c }: { claim: ClaimView }) {
         <div className="min-w-0 flex-1 leading-5">
           <p className="flex items-center gap-1.5 text-[15px]">
             {href ? (
-              <Link href={href} className="truncate font-semibold text-ink hover:underline">{name}</Link>
+              <Link href={href} className="truncate font-medium text-ink hover:underline">{name}</Link>
             ) : (
-              <span className="truncate font-semibold text-ink">{name}</span>
+              <span className="truncate font-medium text-ink">{name}</span>
             )}
             {c.speakers.length > 1 && <span className="shrink-0 text-[13px] text-ink-faint">+{c.speakers.length - 1}</span>}
           </p>
           <p className="flex items-center gap-1 text-[13px] text-ink-faint">
             {first && <span className="min-w-0 truncate">{sourceName(first.episode.source_id)}</span>}
-            {live && <span className="shrink-0 rounded bg-bear/10 px-1.5 text-[11px] font-semibold text-bear">LIVE</span>}
+            {live && <span className="shrink-0 rounded-[3px] border border-bear/40 px-1 text-[10.5px] tracking-wide text-bear">LIVE</span>}
             <span>·</span>
             <time dateTime={c.first_said_at} title={new Date(c.first_said_at).toUTCString()} suppressHydrationWarning>
               {ago(c.first_said_at)}
@@ -76,7 +76,7 @@ export function ClaimCard({ claim: c }: { claim: ClaimView }) {
         </div>
       </header>
 
-      <p className="mt-3 text-[16px] leading-[1.45] font-medium text-ink">{c.statement}</p>
+      <p className="mt-3 text-[17px] leading-[1.45] text-ink">{c.statement}</p>
       {c.condition && <p className="mt-1 text-[13px] text-ink-soft">{/^if\b/i.test(c.condition) ? c.condition : `If ${c.condition}`}</p>}
 
       {first?.quote && (
@@ -84,11 +84,11 @@ export function ClaimCard({ claim: c }: { claim: ClaimView }) {
           href={first.episode.url}
           target="_blank"
           rel="noreferrer"
-          className="mt-3 block rounded-xl border-l-[3px] border-accent/40 bg-surface px-3.5 py-2.5 transition-colors hover:bg-sunk"
+          className="group mt-3 block border-l border-ink-faint/60 pl-4 transition-colors hover:border-ink"
         >
           <p className="line-clamp-4 text-[14px] leading-relaxed text-ink-soft">“{first.quote}”</p>
           <p className="mt-1.5 flex items-center gap-1.5 text-[12px] text-ink-faint">
-            <span className="shrink-0 font-semibold text-ink-soft">{sourceName(first.episode.source_id)}</span>
+            <span className="shrink-0 text-ink-soft group-hover:underline">{sourceName(first.episode.source_id)}</span>
             {live ? <span className="shrink-0">· at {clock(first.said_at)}</span> : <span className="min-w-0 truncate">· {first.episode.title}</span>}
           </p>
         </a>
@@ -97,8 +97,8 @@ export function ClaimCard({ claim: c }: { claim: ClaimView }) {
       <MoveStrip moves={movesOf(c)} />
 
       {prediction && (
-        <div className="mt-3 rounded-xl border border-accent/25 bg-accent-chip/40 px-3.5 py-2 text-[13px] leading-snug">
-          <span className="font-semibold text-accent">Prediction · {c.certainty}</span>
+        <div className="mt-3 border-l-2 border-accent pl-4 text-[13px] leading-snug">
+          <span className="font-medium text-accent">Prediction · {c.certainty}</span>
           {prediction.resolves_if && <span className="text-ink-soft"> · resolves if: {prediction.resolves_if}</span>}
           {c.target_time && <span className="text-ink-faint"> · by {c.target_time}</span>}
         </div>
@@ -107,8 +107,8 @@ export function ClaimCard({ claim: c }: { claim: ClaimView }) {
       <footer className="mt-3 space-y-2 text-[12px]">
         {/* The stance belongs to the names beside it: one group reads "Bearish on Anthropic, OpenAI". */}
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className={`inline-flex flex-wrap items-center gap-1.5 rounded-full py-1 pr-1 pl-2.5 ${STANCE[c.stance]?.box ?? STANCE.neutral.box}`}>
-            <span className={`font-semibold ${STANCE[c.stance]?.text ?? STANCE.neutral.text}`}>
+          <span className={`inline-flex flex-wrap items-center gap-1.5 rounded-md py-1 pr-1 pl-2.5 ${STANCE[c.stance]?.box ?? STANCE.neutral.box}`}>
+            <span className={`font-medium ${STANCE[c.stance]?.text ?? STANCE.neutral.text}`}>
               {STANCE[c.stance]?.label ?? STANCE.neutral.label}
               {about.length > 0 && " on"}
             </span>
@@ -121,10 +121,10 @@ export function ClaimCard({ claim: c }: { claim: ClaimView }) {
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           {!prediction && c.certainty !== "certain" && (
-            <span className="rounded-full bg-sunk px-2.5 py-1 font-medium text-ink-soft">{c.certainty[0].toUpperCase() + c.certainty.slice(1)}</span>
+            <span className="rounded-md border border-line px-2 py-[3px] text-ink-soft">{c.certainty[0].toUpperCase() + c.certainty.slice(1)}</span>
           )}
           {c.events.map((ev) => (
-            <span key={ev.id} className="rounded-full border border-dashed border-line px-2.5 py-[3px] text-ink-soft" title={ev.kind}>
+            <span key={ev.id} className="rounded-md border border-dashed border-line px-2 py-[3px] text-ink-soft" title={ev.kind}>
               {ev.name} · {ev.occurs_on}
             </span>
           ))}

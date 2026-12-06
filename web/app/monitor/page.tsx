@@ -57,7 +57,7 @@ export default async function MonitorPage() {
     <div className="space-y-8" data-monitor-page>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">Pipeline monitor</h1>
+          <h1 className="text-[30px] leading-tight font-light tracking-tight text-ink">Pipeline monitor</h1>
           <p className="mt-1 text-[13px] text-ink-faint">
             From source to published claim, refreshed every 3 seconds. {n(pending)} episodes waiting for the arguments agent; run <code>fiber pipeline</code> to work them.
           </p>

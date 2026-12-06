@@ -13,11 +13,11 @@ const claimCount = (n: number) => `${n} claim${n === 1 ? "" : "s"}`;
 
 function Card({ title, children, more }: { title: string; children: React.ReactNode; more?: { href: string; label: string } }) {
   return (
-    <section className="overflow-hidden rounded-2xl border border-line bg-bg">
-      <header className="flex items-baseline justify-between px-4 pt-3.5 pb-1">
-        <h2 className="text-[15px] font-semibold text-ink">{title}</h2>
+    <section className="py-4">
+      <header className="flex items-baseline justify-between px-6 pb-1">
+        <h2 className="text-[15px] font-normal text-ink">{title}</h2>
         {more && (
-          <Link href={more.href} className="text-[13px] font-medium text-accent hover:underline">
+          <Link href={more.href} className="text-[13px] text-ink-faint underline decoration-line underline-offset-2 hover:text-ink">
             {more.label}
           </Link>
         )}
@@ -41,7 +41,7 @@ export function SearchBox({ q }: { q: string | null }) {
         defaultValue={q ?? ""}
         placeholder="Search claims, people, tokens"
         aria-label="Search claims, quotes and names"
-        className="h-11 w-full rounded-xl border border-line bg-bg pr-4 pl-11 text-[15px] text-ink placeholder:text-ink-faint focus:border-accent focus:outline-none"
+        className="h-10 w-full rounded-md border border-line bg-transparent pr-4 pl-11 text-[14px] text-ink placeholder:text-ink-faint focus:border-ink-faint focus:outline-none"
       />
     </form>
   );
@@ -58,9 +58,9 @@ export function TodaysNews({ stories }: { stories: SignalView[] }) {
           const sources = s.alsoReportedBy.length + 1;
           return (
             <li key={s.id}>
-              <Link href={`/signals/${s.id}`} className="flex gap-3 px-4 py-2.5 transition-colors hover:bg-surface">
+              <Link href={`/signals/${s.id}`} className="flex gap-3 px-6 py-2.5 transition-colors hover:bg-surface">
                 <div className="min-w-0 flex-1">
-                  <p className="line-clamp-2 text-[14px] leading-5 font-semibold text-ink">{s.statement}</p>
+                  <p className="line-clamp-2 text-[14px] leading-5 font-medium text-ink">{s.statement}</p>
                   <p className="mt-1 text-[12px] text-ink-faint" suppressHydrationWarning>
                     {formatAgo(s.at, now)} · {KIND_LABEL[s.kind]} · {sources} source{sources === 1 ? "" : "s"}
                   </p>
@@ -80,7 +80,7 @@ function TopicRow({ trend: t }: { trend: Trend }) {
   const e = t.entity;
   return (
     <li>
-      <Link href={entityHref(e)} className="flex items-center gap-3 px-4 py-2 transition-colors hover:bg-surface">
+      <Link href={entityHref(e)} className="flex items-center gap-3 px-6 py-2 transition-colors hover:bg-surface">
         <Avatar name={e.name} image={e.image} person={e.type === "person"} className="size-8 text-[11px]" />
         <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-ink">{tag(e)}</span>
         <span className="shrink-0 rounded-full bg-sunk px-2 py-0.5 text-[12px] font-medium text-ink-soft tabular-nums">{t.claims}</span>
@@ -101,7 +101,7 @@ export function Topics({ claims, per = 3 }: { claims: SignalView[]; per?: number
       <div className="pb-2">
         {groups.map((g) => (
           <div key={g.type}>
-            <p className="px-4 pt-2.5 pb-1 text-[11px] font-semibold tracking-wider text-ink-faint uppercase">{TREND_TOPIC[g.type]}</p>
+            <p className="px-4 pt-2.5 pb-1 text-[11px] font-medium tracking-wider text-ink-faint uppercase">{TREND_TOPIC[g.type]}</p>
             <ul>
               {g.rows.map((t) => (
                 <TopicRow key={t.entity.id} trend={t} />
@@ -127,16 +127,16 @@ export function Events({ claims, n = 4 }: { claims: SignalView[]; n?: number }) 
       <ul className="pb-1.5">
         {rows.map((s) => (
           <li key={s.id}>
-            <Link href={`/signals/${s.id}`} className="flex gap-3 px-4 py-2.5 transition-colors hover:bg-surface">
+            <Link href={`/signals/${s.id}`} className="flex gap-3 px-6 py-2.5 transition-colors hover:bg-surface">
               <div className="flex w-11 shrink-0 flex-col items-center rounded-xl border border-line py-1 leading-none">
-                <span className="text-[10px] font-semibold tracking-wider text-bear uppercase">{day(s.at, { month: "short" })}</span>
-                <span className="mt-0.5 text-[17px] font-semibold text-ink tabular-nums">{day(s.at, { day: "numeric" })}</span>
+                <span className="text-[10px] font-medium tracking-wider text-bear uppercase">{day(s.at, { month: "short" })}</span>
+                <span className="mt-0.5 text-[17px] font-medium text-ink tabular-nums">{day(s.at, { day: "numeric" })}</span>
               </div>
               <div className="min-w-0 flex-1">
                 <p className="line-clamp-2 text-[14px] leading-5 font-medium text-ink">{s.statement}</p>
                 <p className="mt-0.5 truncate text-[12px] text-ink-faint">
                   {s.speaker.name} · {KIND_LABEL[s.kind]}
-                  {s.major && <span className="font-semibold text-accent"> · Major</span>}
+                  {s.major && <span className="font-medium text-accent"> · Major</span>}
                 </p>
               </div>
             </Link>
@@ -155,9 +155,9 @@ export function WhatsHappening({ trends, more = true }: { trends: Trend[]; more?
       <ul className="pb-1.5">
         {trends.map((t) => (
           <li key={t.entity.id}>
-            <Link href={entityHref(t.entity)} className="block px-4 py-2 transition-colors hover:bg-surface">
+            <Link href={entityHref(t.entity)} className="block px-6 py-2 transition-colors hover:bg-surface">
               <p className="text-[12px] text-ink-faint">{TREND_TOPIC[t.entity.type]} · Trending</p>
-              <p className="text-[14px] font-semibold text-ink">{tag(t.entity)}</p>
+              <p className="text-[14px] font-medium text-ink">{tag(t.entity)}</p>
               <p className="text-[12px] text-ink-faint">
                 {claimCount(t.claims)}
                 {t.with && <> · with {tag(t.with)}</>}
@@ -179,10 +179,10 @@ export function Markets({ tickers }: { tickers: Ticker[] }) {
     <Card title="Markets" more={{ href: "/companies?tab=crypto", label: "All coins" }}>
       <ul className="pb-2">
         {tickers.map((t) => (
-          <li key={t.id} className="flex items-center gap-3 px-4 py-1.5 text-[14px] tabular-nums">
+          <li key={t.id} className="flex items-center gap-3 px-6 py-1.5 text-[14px] tabular-nums">
             {t.image ? <img src={t.image} alt="" className="size-7 rounded-full" loading="lazy" /> : <span className="size-7 rounded-full bg-sunk" />}
             <div className="min-w-0 flex-1">
-              <p className="font-semibold text-ink">{t.symbol}</p>
+              <p className="font-medium text-ink">{t.symbol}</p>
               <p className="truncate text-[12px] text-ink-faint">{t.name}</p>
             </div>
             <div className="text-right">
@@ -202,11 +202,29 @@ export function Markets({ tickers }: { tickers: Ticker[] }) {
 }
 
 /** The sidebar every reading page shares: search, the day's news, topics, events and the market. */
-export function PageRail({ claims, board, q = null, search = true }: { claims: SignalView[]; board: Ticker[]; q?: string | null; search?: boolean }) {
+export function PageRail({
+  claims,
+  board,
+  q = null,
+  search = true,
+  lead,
+}: {
+  claims: SignalView[];
+  board: Ticker[];
+  q?: string | null;
+  search?: boolean;
+  /** A section shown first in the rail, such as the claims timeline. */
+  lead?: React.ReactNode;
+}) {
   return (
     <>
-      {search && <SearchBox q={q} />}
+      {search && (
+        <div className="border-b border-line px-6 pt-6 pb-4">
+          <SearchBox q={q} />
+        </div>
+      )}
       <RailCards>
+        {lead}
         <TodaysNews stories={topStories(claims, 3)} />
         <Topics claims={claims} />
         <Events claims={claims} />

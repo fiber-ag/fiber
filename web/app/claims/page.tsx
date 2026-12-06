@@ -15,7 +15,7 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
   return (
     <div className="mx-auto max-w-3xl space-y-5">
       <div>
-        <h1 className="font-display text-[22px] font-medium tracking-tight">All claims</h1>
+        <h1 className="text-[30px] leading-tight font-light tracking-tight text-ink">All claims</h1>
         <p className="mt-1 text-[13px] text-ink-faint">Every live claim the agent pipeline resolved, newest first.</p>
       </div>
       <nav className="flex gap-1 overflow-x-auto border-b border-line [scrollbar-width:none]" aria-label="Source">

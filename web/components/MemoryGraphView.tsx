@@ -5,16 +5,16 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { GraphKind, MemoryGraph } from "@/lib/memory-graph";
 
 const KINDS: { kind: GraphKind; label: string; color: string }[] = [
-  { kind: "asset", label: "Tokens", color: "#e5e7eb" },
-  { kind: "org", label: "Organizations", color: "#a1a1aa" },
-  { kind: "person", label: "People", color: "#a78bfa" },
-  { kind: "claim", label: "Claims", color: "#60a5fa" },
-  { kind: "event", label: "Events", color: "#fbbf24" },
-  { kind: "lesson", label: "Lessons", color: "#34d399" },
+  { kind: "asset", label: "Tokens", color: "#1d2827" },
+  { kind: "org", label: "Organizations", color: "#7d7a73" },
+  { kind: "person", label: "People", color: "#5d5470" },
+  { kind: "claim", label: "Claims", color: "#a39d93" },
+  { kind: "event", label: "Events", color: "#93661f" },
+  { kind: "lesson", label: "Lessons", color: "#3b7350" },
 ];
 const COLOR = Object.fromEntries(KINDS.map((k) => [k.kind, k.color])) as Record<GraphKind, string>;
-const ACCENT = "#8b5cf6";
-const BG = "#18181b";
+const ACCENT = "#a3433a";
+const BG = "#efebe5";
 
 type Sim = { x: number; y: number; vx: number; vy: number; r: number; fixed: boolean };
 type View = { x: number; y: number; k: number };
@@ -130,7 +130,7 @@ export function MemoryGraphView({ graph }: { graph: MemoryGraph }) {
       for (const [i, j] of edges) {
         if (!visible(i) || !visible(j)) continue;
         const on = focus !== null && (i === focus || j === focus);
-        ctx.strokeStyle = on ? ACCENT : focus !== null || match ? "rgba(161,161,170,0.07)" : "rgba(161,161,170,0.28)";
+        ctx.strokeStyle = on ? ACCENT : focus !== null || match ? "rgba(29,40,39,0.05)" : "rgba(29,40,39,0.16)";
         ctx.lineWidth = (on ? 1.6 : 0.8) / view.k;
         ctx.beginPath();
         ctx.moveTo(sim[i].x, sim[i].y);
@@ -168,7 +168,7 @@ export function MemoryGraphView({ graph }: { graph: MemoryGraph }) {
         if (shown <= 0 || dim) continue;
         ctx.globalAlpha = shown;
         ctx.font = `${(i === focus ? 12.5 : 11) / view.k}px ui-sans-serif, system-ui, sans-serif`;
-        ctx.fillStyle = i === focus ? "#fafafa" : "#d4d4d8";
+        ctx.fillStyle = i === focus ? "#1d2827" : "#4d5350";
         ctx.fillText(short(n.label, i === focus ? 90 : hub ? 32 : 40), s.x, s.y + s.r + 3 / view.k);
       }
       ctx.globalAlpha = 1;
@@ -282,17 +282,17 @@ export function MemoryGraphView({ graph }: { graph: MemoryGraph }) {
     <div className="relative h-[calc(100vh-190px)] min-h-[520px] overflow-hidden rounded-2xl border border-line" style={{ background: BG }}>
       <canvas ref={canvas} className="block size-full cursor-grab touch-none" aria-label="Memory graph" />
 
-      <div className="absolute top-3 left-3 rounded-lg border border-white/10 bg-black/50 p-2.5 font-mono text-[11.5px] text-zinc-300 backdrop-blur">
+      <div className="absolute top-3 left-3 rounded-md border border-line bg-bg/85 p-2.5 font-mono text-[11.5px] text-ink-soft backdrop-blur">
         {KINDS.map(({ kind, label, color }) => (
           <button
             key={kind}
             type="button"
             onClick={() => toggle(kind)}
-            className={`flex w-full items-center gap-2 rounded px-1 py-0.5 text-left hover:bg-white/5 ${hidden.has(kind) ? "opacity-35" : ""}`}
+            className={`flex w-full items-center gap-2 rounded px-1 py-0.5 text-left hover:bg-sunk ${hidden.has(kind) ? "opacity-35" : ""}`}
           >
             <span className="size-2.5 rounded-full" style={{ background: color }} />
             <span className="flex-1">{label}</span>
-            <span className="text-zinc-500 tabular-nums">{counts[kind] ?? 0}</span>
+            <span className="text-ink-faint tabular-nums">{counts[kind] ?? 0}</span>
           </button>
         ))}
       </div>
@@ -301,29 +301,29 @@ export function MemoryGraphView({ graph }: { graph: MemoryGraph }) {
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         placeholder="Search memory…"
-        className="absolute top-3 right-3 w-56 rounded-lg border border-white/10 bg-black/50 px-3 py-1.5 text-[13px] text-zinc-200 placeholder:text-zinc-500 outline-none backdrop-blur focus:border-violet-400/60"
+        className="absolute top-3 right-3 w-56 rounded-md border border-line bg-bg/85 px-3 py-1.5 text-[13px] text-ink placeholder:text-ink-faint outline-none backdrop-blur focus:border-ink-faint"
       />
 
       {sel && (
-        <aside className="absolute right-3 bottom-3 max-h-[55%] w-80 overflow-y-auto rounded-xl border border-white/10 bg-black/70 p-4 text-zinc-200 backdrop-blur">
+        <aside className="absolute right-3 bottom-3 max-h-[55%] w-80 overflow-y-auto rounded-md border border-line bg-bg/95 p-4 text-ink backdrop-blur">
           <div className="flex items-start gap-2">
             <span className="mt-1.5 size-2.5 shrink-0 rounded-full" style={{ background: COLOR[sel.kind] }} />
             <p className="flex-1 text-[14px] leading-snug font-medium">{sel.label}</p>
-            <button type="button" onClick={() => setSelected(null)} className="text-zinc-500 hover:text-zinc-200" aria-label="Close">
+            <button type="button" onClick={() => setSelected(null)} className="text-ink-faint hover:text-ink" aria-label="Close">
               ×
             </button>
           </div>
-          {sel.detail && <p className="mt-1 pl-[18px] text-[12px] text-zinc-400">{sel.detail}</p>}
+          {sel.detail && <p className="mt-1 pl-[18px] text-[12px] text-ink-faint">{sel.detail}</p>}
           {sel.href && (
-            <Link href={sel.href} className="mt-2 inline-block pl-[18px] text-[12px] text-violet-300 hover:underline">
+            <Link href={sel.href} className="mt-2 inline-block pl-[18px] text-[12px] text-accent underline decoration-line underline-offset-2">
               Open page →
             </Link>
           )}
-          <p className="mt-3 text-[11px] tracking-wide text-zinc-500 uppercase">{selNeighbours.length} linked</p>
+          <p className="mt-3 text-[11px] tracking-wide text-ink-faint uppercase">{selNeighbours.length} linked</p>
           <ul className="mt-1 space-y-1">
             {selNeighbours.map((n) => (
               <li key={n.id}>
-                <button type="button" onClick={() => setSelected(n.id)} className="flex w-full items-start gap-2 text-left text-[12.5px] text-zinc-300 hover:text-white">
+                <button type="button" onClick={() => setSelected(n.id)} className="flex w-full items-start gap-2 text-left text-[12.5px] text-ink-soft hover:text-ink">
                   <span className="mt-1.5 size-2 shrink-0 rounded-full" style={{ background: COLOR[n.kind] }} />
                   <span className="line-clamp-2">{n.label}</span>
                 </button>
