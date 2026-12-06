@@ -15,8 +15,9 @@ import {
   type EdgeProps,
   type Node,
   type NodeProps,
+  useNodesState,
 } from "@xyflow/react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { formatAgo } from "@/lib/format";
 
 type Tone = "live" | "warn" | "planned";
@@ -261,12 +262,21 @@ export function PipelineFlow({ totals, failedCalls, now }: { totals: Record<stri
   const on = useMemo(() => (focus ? traced(focus, links) : null), [focus, links]);
   const activeAt = new Map(specs.map((s) => [s.id, s.lastAt !== null && now - s.lastAt < ACTIVE_MS]));
 
-  const nodes: StageNode[] = specs.map(({ id, x, y, ...data }) => ({
-    id,
-    type: "stage",
-    position: { x, y },
-    data: { ...data, now, dim: on !== null && !on.has(id) },
-  }));
+  // React Flow hides a node until it has measured it, and a fresh node object drops that measurement. Rebuilding
+  // nodes on every refresh or hover could leave the whole map blank, so nodes live in its state and keep `measured`.
+  const [nodes, setNodes, onNodesChange] = useNodesState<StageNode>([]);
+  useEffect(() => {
+    setNodes((cur) => {
+      const measured = new Map(cur.map((nd) => [nd.id, nd.measured]));
+      return specs.map(({ id, x, y, ...data }) => ({
+        id,
+        type: "stage",
+        position: { x, y },
+        measured: measured.get(id),
+        data: { ...data, now, dim: on !== null && !on.has(id) },
+      }));
+    });
+  }, [specs, on, now, setNodes]);
   const edges: FlowEdge[] = links.map((l) => {
     const lit = on !== null && on.has(l.from) && on.has(l.to);
     return {
@@ -284,6 +294,7 @@ export function PipelineFlow({ totals, failedCalls, now }: { totals: Record<stri
     <div className="h-[560px] overflow-hidden rounded-xl border border-line bg-surface" data-pipeline-map>
       <ReactFlow
         nodes={nodes}
+        onNodesChange={onNodesChange}
         edges={edges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
