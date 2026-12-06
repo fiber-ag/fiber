@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { activityTags, coinProfile, firstSentences, pickHit, verifiedRoles, wikidataProfile } from '../src/enrich.ts';
+import { activityTags, coinProfile, firstSentences, humanCandidates, pickHit, streamProfile, verifiedRoles, wikidataProfile } from '../src/enrich.ts';
 
 test('search takes only a hit named exactly like the company and described as one', () => {
   const hits = [
@@ -122,4 +122,25 @@ test('a person keeps one role per organisation, the first listed', () => {
     { title: 'Executive Chairman', org: 'Strategy Inc.' },
     { title: 'Trustee', org: 'Saylor Academy' },
   ]);
+});
+
+test('person candidates are humans whose label is the name', () => {
+  const human = { mainsnak: { datavalue: { value: { id: 'Q5' } } } };
+  const ents = [
+    { id: 'Q1', labels: { en: { value: 'Guy Johnson' } }, descriptions: { en: { value: 'British journalist' } }, claims: { P31: [human] } },
+    { id: 'Q2', labels: { en: { value: 'Guy Johnson' } }, descriptions: { en: { value: 'album' } }, claims: { P31: [{ mainsnak: { datavalue: { value: { id: 'Q482994' } } } }] } },
+    { id: 'Q3', labels: { en: { value: 'Guy Johnson Jr.' } }, claims: { P31: [human] } },
+  ];
+  assert.deepEqual(humanCandidates(ents, 'guy johnson'), [{ id: 'Q1', description: 'British journalist' }]);
+});
+
+test('a broadcast profile needs a role or an X handle, and links back to the stream', () => {
+  const ctx = { role: 'Chief Economist at LBBW', evidence: 'Joining us now, Moritz Kramer, Chief Economist at LBBW.', video: 'abc', claims: [] };
+  const p = streamProfile('Moritz Kramer', ctx, null);
+  assert.equal(p.source, 'stream');
+  assert.equal(p.headline, 'Chief Economist at LBBW');
+  assert.equal(p.url, 'https://www.youtube.com/watch?v=abc');
+  assert.equal(p.image_url, null);
+  assert.equal(streamProfile('Guy Johnson', { ...ctx, role: null }, null).source, 'none');
+  assert.equal(streamProfile('Guy Johnson', { ...ctx, role: null }, '@guyjohnson').image_url, 'https://unavatar.io/x/guyjohnson?fallback=false');
 });

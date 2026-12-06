@@ -15,6 +15,7 @@ const config: NextConfig = {
       { protocol: "https", hostname: "commons.wikimedia.org", pathname: "/wiki/Special:FilePath/**" },
       { protocol: "https", hostname: "coin-images.coingecko.com" },
       { protocol: "https", hostname: "www.google.com", pathname: "/s2/favicons" },
+      { protocol: "https", hostname: "unavatar.io", pathname: "/x/**" },
     ],
     minimumCacheTTL: 7 * 86_400,
   },

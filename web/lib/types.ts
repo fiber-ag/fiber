@@ -18,7 +18,7 @@ export type Role = { title: string; org: string | null };
 
 /** Who or what an entity is, from Wikipedia/Wikidata (people, organisations) or CoinGecko (assets). */
 export type Profile = {
-  source: "wikipedia" | "coingecko";
+  source: "wikipedia" | "coingecko" | "stream";
   headline: string | null;
   summary: string | null;
   image: string | null;
