@@ -478,7 +478,7 @@ try {
               + `speaker ${st.speaker.named} named in ${st.speaker.calls} calls (${st.speaker.errors} errors), ${st.assigned} turns attributed, ${st.windows} windows`);
           }
           if (s.reextract) console.log(`  ${reextractLine(s.reextract)}`);
-          const r = await resolveOnce(db, { limit });
+          const r = await resolveOnce(db, { limit, concurrency });
           console.log(`${C.bold}resolve${C.reset}: ${r.pairs} pairs, ${r.merged} merged, ${r.re_reports} re-reports, ${r.refers} refers (${r.events} new events), ${r.dropped} dropped, ${r.errors} errors, cost_usd ${r.cost_usd.toFixed(4)}`);
         } catch (err) {
           if (args.includes('--once')) throw err;

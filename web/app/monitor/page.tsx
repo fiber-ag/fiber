@@ -15,6 +15,14 @@ const num = `${td} text-right tabular-nums whitespace-nowrap`;
 const CRITERIA = ["grounded", "faithful", "entities", "target", "no_outlet", "prediction"] as const;
 const LABEL: Record<(typeof CRITERIA)[number], string> = { grounded: "Grounded", faithful: "Faithful", entities: "Entities", target: "Target", no_outlet: "No outlet", prediction: "Prediction" };
 
+// What the pipeline's other steps are doing, named by the first word of their log line.
+const STEP: Record<string, string> = {
+  resolve: "Resolving: checking pairs of claims for repeats",
+  events: "Resolving: linking claims to the events they refer to",
+  reextract: "Re-reading claims flagged for a fresh extraction",
+  streams: "Working on live stream transcripts",
+};
+
 /** A 0..1 rate as a percent; below 80% it is flagged. */
 function Rate({ x }: { x: number | null | undefined }) {
   if (x === undefined || x === null) return <td className={num}>-</td>;
@@ -44,7 +52,8 @@ function Section({ title, note, children }: { title: string; note?: React.ReactN
 
 /** The agent pipeline end to end: each stage's throughput, every agent's calls, and the latest calls with their outcome. */
 export default async function MonitorPage() {
-  const [{ totals, agents, calls, drops, reviews, evals, pending, pendingList, tokens }, working] = await Promise.all([monitor(), pipelineNow()]);
+  const [{ totals, agents, calls, drops, reviews, evals, pending, pendingList, tokens }, now_] = await Promise.all([monitor(), pipelineNow()]);
+  const working = now_.state === "arguing" ? now_.working : [];
   const tokenTotal = tokens.totals.input + tokens.totals.cacheWrite + tokens.totals.cacheRead + tokens.totals.output;
   const stale = totals.stale ?? 0;
   const failed = agents.reduce((a, r) => a + r.errors, 0);
@@ -141,8 +150,24 @@ export default async function MonitorPage() {
                   ))}
                 </ul>
               </>
+            ) : now_.state === "step" ? (
+              <div className="flex items-center gap-2">
+                <span className="relative flex size-2">
+                  <span className="absolute inline-flex size-full animate-ping rounded-full bg-warn opacity-60" />
+                  <span className="relative inline-flex size-2 rounded-full bg-warn" />
+                </span>
+                <span className="font-medium text-ink">{STEP[now_.step] ?? `Running ${now_.step}`}</span>
+                <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-ink-faint">{now_.line}</span>
+                <span className="shrink-0 text-ink-faint">
+                  <Ago iso={now_.at} />
+                </span>
+              </div>
+            ) : now_.state === "waiting" ? (
+              <span className="text-ink-soft">
+                Pass finished <Ago iso={now_.at} />; the next pass starts within 30 seconds.
+              </span>
             ) : (
-              <span className="text-ink-faint">Not processing anything right now. Start the pipeline with <code>pnpm start</code>.</span>
+              <span className="text-ink-faint">The pipeline is not running. Start it with <code>pnpm start</code>.</span>
             )}
           </div>
           {pendingList.length === 0 ? (

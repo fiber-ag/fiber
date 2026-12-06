@@ -1,3 +1,4 @@
+import { eachConcurrent } from './concurrent.ts';
 import type pg from 'pg';
 import { loadPrompt, runAgent, type Agent, type Prompt } from '../agent.ts';
 import { transaction, type Db } from '../db/pool.ts';
@@ -332,8 +333,8 @@ export type ResolveSummary = { pairs: number; merged: number; re_reports: number
 /** Stage 6: resolve candidate pairs into one claim, then link live claims to events. Pairs are re-checked live before each call, so a chain in one pass costs no call. */
 export async function resolveOnce(
   db: Db,
-  { limit = null, run, version = RESOLVE_PROMPT, prompt, eventsVersion = EVENTS_PROMPT, eventsPrompt }:
-    { limit?: number | null; run?: RunClaude; version?: string; prompt?: Prompt; eventsVersion?: string; eventsPrompt?: Prompt } = {},
+  { limit = null, run, version = RESOLVE_PROMPT, prompt, eventsVersion = EVENTS_PROMPT, eventsPrompt, concurrency = 1 }:
+    { limit?: number | null; run?: RunClaude; version?: string; prompt?: Prompt; eventsVersion?: string; eventsPrompt?: Prompt; concurrency?: number } = {},
 ): Promise<ResolveSummary> {
   const sum: ResolveSummary = { pairs: 0, merged: 0, re_reports: 0, events: 0, refers: 0, calls: 0, errors: 0, dropped: 0, cost_usd: 0 };
   // A survivor retracted since (its article re-read under a new prompt) would strand what merged into it: put those back live to resolve again.
@@ -347,9 +348,10 @@ export async function resolveOnce(
   const pairs = await pendingPairs(db, version, limit);
   sum.pairs = pairs.length;
   const agent = pairs.length ? await resolveAgent(version, prompt) : null;
-  for (const [lo, hi] of pairs) {
+  // Pairs sharing a claim never run together: A:B merging B away must finish before B:C is re-checked and skipped.
+  await eachConcurrent(pairs, concurrency, async ([lo, hi]) => {
     const cards = await Promise.all([loadCard(db, lo), loadCard(db, hi)]);
-    if (cards.some((c) => c?.status !== 'live')) continue;
+    if (cards.some((c) => c?.status !== 'live')) return;
     // The earlier claim survives (lower id on a tie).
     const [a, b] = (cards as ClaimCard[]).sort((x, y) => x.first_said_at.getTime() - y.first_said_at.getTime() || Number(x.id) - Number(y.id));
     const r = await runAgent(db, agent!, { kind: 'pair', id: `${lo}:${hi}` }, [a, b], run);
@@ -361,11 +363,12 @@ export async function resolveOnce(
     sum.dropped += r.result?.dropped.length ?? 0;
     const outcome = r.error ? `ERROR ${r.error}` : `${r.result!.verdict}${r.result!.merged ? `, ${b.id} merged into ${a.id}` : ''}${r.result!.dropped.length ? `, dropped: ${r.result!.dropped.join('; ')}` : ''}`;
     console.log(`resolve ${lo}:${hi} -> ${outcome}`);
-  }
+  }, ([lo, hi]) => [String(lo), String(hi)]);
 
   const claims = await pendingEventClaims(db, eventsVersion, limit);
   const events = claims.length ? await eventsAgent(eventsVersion, eventsPrompt) : null;
-  for (const id of claims) {
+  // Claims linked side by side do not see an event the other just created; the (lower(name), occurs_on) key folds exact repeats.
+  await eachConcurrent(claims, concurrency, async (id) => {
     const input = await eventsInput(db, id);
     const r = await runAgent(db, events!, { kind: 'claim', id: input.claim.id }, input, run);
     sum.calls++;
@@ -376,6 +379,6 @@ export async function resolveOnce(
     sum.dropped += r.result?.dropped.length ?? 0;
     const outcome = r.error ? `ERROR ${r.error}` : `${r.result!.refers} refers${r.result!.dropped.length ? `, dropped: ${r.result!.dropped.join('; ')}` : ''}`;
     console.log(`events claim ${input.claim.id} -> ${outcome}`);
-  }
+  });
   return sum;
 }
