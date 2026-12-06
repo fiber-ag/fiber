@@ -1,21 +1,24 @@
 import Link from "next/link";
 import { Column, Tabs } from "@/components/Column";
-import { LiveFeed } from "@/components/LiveFeed";
+import { ClaimFeed } from "@/components/ClaimFeed";
 import { PageRail, SearchBox } from "@/components/Rail";
 import { marketBoard } from "@/lib/coingecko";
 import { filterParams, parseFilter } from "@/lib/filters";
-import { PAGE_SIZE, listSignals, maxSignalId, signalsInWindow } from "@/lib/queries";
+import { listClaims } from "@/lib/claims";
+import { signalsInWindow } from "@/lib/queries";
 import { SOURCE_GROUPS, SOURCE_GROUP_LABEL } from "@/lib/sources";
 
 export const dynamic = "force-dynamic";
 
-/** The home feed: every claim anyone made, newest first and endless, beside the day's news, topics and events. */
+/** The home feed: every resolved claim from the agent pipeline, newest first and endless, beside the day's news, topics and events. */
 export default async function Home({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const filter = parseFilter(await searchParams);
-  // Read the high-water mark first so a claim landing between the queries is streamed, not lost.
-  const afterId = await maxSignalId();
-  const [feed, day, board] = await Promise.all([listSignals(filter), signalsInWindow(), marketBoard().catch(() => [])]);
-  const query = filterParams(filter).toString();
+  const [feed, day, board] = await Promise.all([
+    listClaims({ source: filter.source, q: filter.q }),
+    signalsInWindow(),
+    marketBoard().catch(() => []),
+  ]);
+  const query = new URLSearchParams({ ...(filter.source && { source: filter.source }), ...(filter.q && { q: filter.q }) }).toString();
   const tabs = [null, ...SOURCE_GROUPS].map((source) => {
     const q = filterParams({ ...filter, source }).toString();
     return { href: q ? `/?${q}` : "/", label: source ? SOURCE_GROUP_LABEL[source] : "For you", on: filter.source === source };
@@ -41,7 +44,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
       }
       rail={<PageRail claims={day} board={board} q={filter.q} />}
     >
-      <LiveFeed key={query} initial={feed} query={query} pageSize={PAGE_SIZE} afterId={afterId} />
+      <ClaimFeed key={query} initial={feed.claims} cursor={feed.next_cursor} query={query} />
     </Column>
   );
 }

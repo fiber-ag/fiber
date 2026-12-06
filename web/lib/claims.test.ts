@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { makePool } from "../../src/db/pool.ts";
 import { migrate } from "../../src/db/migrate.ts";
 import { getClaim, listClaims } from "./claims.ts";
+import { memoryGraph } from "./memory-graph.ts";
 
 test("listClaims shapes claims with evidence, speakers and links; getClaim follows merges", async () => {
   const url = new URL(process.env.TEST_DATABASE_URL ?? "postgres://localhost:5432/fiber_test");
@@ -45,9 +46,20 @@ test("listClaims shapes claims with evidence, speakers and links; getClaim follo
     const page = await listClaims({ db, limit: 1 });
     assert.equal(page.schema_version, 1);
     assert.equal(page.claims.length, 1);
-    assert.deepEqual(page.claims[0].speakers, [{ entity_id: "p:powell", name: "Jerome Powell" }]);
+    assert.deepEqual(page.claims[0].speakers, [{ entity_id: "p:powell", name: "Jerome Powell", image: null }]);
     assert.equal(page.claims[0].voices, 1);
-    assert.deepEqual(page.claims[0].entities, [{ id: "cg:solana", name: "Solana", type: "asset" }]);
+    assert.deepEqual(page.claims[0].entities, [{ id: "cg:solana", name: "Solana", type: "asset", image: null }]);
+    assert.deepEqual((await listClaims({ db, q: "powell" })).claims.map((c) => c.id), ["1"], "search matches a speaker's name");
+    assert.deepEqual((await listClaims({ db, source: "crypto" })).claims.map((c) => c.id), ["1"], "only claims with evidence in the group");
+    assert.deepEqual((await listClaims({ db, source: "live" })).claims, []);
+    await db.query(`insert into memories (agent_id, scope_kind, scope_id, body, origin) values ('arguments', 'entity', 'cg:solana', 'name the chain', 'review')`);
+    const graph = await memoryGraph(db);
+    assert.deepEqual(graph.nodes.map((n) => n.id).sort(), ["c:1", "c:3", "e:cg:solana", "e:p:powell", "l:1", "v:1"], "live claims, linked entities, events and lessons; no merged claim");
+    assert.deepEqual(
+      graph.links.map((l) => `${l.source} ${l.rel} ${l.target}`).sort(),
+      ["c:1 about e:cg:solana", "c:1 refers_to v:1", "c:1 supports c:3", "c:3 attacks c:1", "e:p:powell voices c:1", "l:1 lesson e:cg:solana"],
+      "retracted edges and edges from merged claims are left out",
+    );
     assert.equal(page.claims[0].evidence[0].episode.url, "https://example.com/a1");
     assert.equal(page.claims[0].evidence[0].quote, "Solana is going up");
     assert.deepEqual(page.claims[0].evidence.map((e) => [e.span_id, e.re_report_of]), [["1", null], ["2", "1"]], "a re-report points at the span it relays");

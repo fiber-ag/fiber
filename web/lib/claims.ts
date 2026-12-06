@@ -1,5 +1,6 @@
 import type pg from "pg";
 import { pool } from "./db.ts";
+import type { SourceGroup } from "./sources.ts";
 
 export const SCHEMA_VERSION = 1;
 
@@ -15,9 +16,9 @@ export type ClaimView = {
   first_said_at: string;
   status: "live" | "merged" | "retracted";
   merged_into: string | null;
-  speakers: { entity_id: string | null; name: string }[];
+  speakers: { entity_id: string | null; name: string; image: string | null }[];
   voices: number;
-  entities: { id: string; name: string; type: string }[];
+  entities: { id: string; name: string; type: string; image: string | null }[];
   evidence: {
     span_id: string;
     quote: string;
@@ -67,11 +68,11 @@ async function shape(db: pg.Pool, rows: Row[]): Promise<ClaimView[]> {
   const ids = rows.map((r) => String(r.id));
   const [voices, about, evidence, links, incoming, moves, mergedFrom, events] = await Promise.all([
     db.query(
-      `select e.dst_id as claim_id, en.id, en.name from edges e join entities en on en.id = e.src_id
+      `select e.dst_id as claim_id, en.id, en.name, coalesce((select pr.image_url from entity_profiles pr where pr.entity_id = en.id), en.meta->>'image') as image from edges e join entities en on en.id = e.src_id
        where e.rel = 'voices' and e.src_kind = 'entity' and e.dst_kind = 'claim' and e.dst_id = any($1) and e.retracted_at is null
        order by e.id`, [ids]),
     db.query(
-      `select e.src_id as claim_id, en.id, en.name, en.type from edges e join entities en on en.id = e.dst_id
+      `select e.src_id as claim_id, en.id, en.name, en.type, coalesce((select pr.image_url from entity_profiles pr where pr.entity_id = en.id), en.meta->>'image') as image from edges e join entities en on en.id = e.dst_id
        where e.rel = 'about' and e.src_kind = 'claim' and e.dst_kind = 'entity' and e.src_id = any($1) and e.retracted_at is null
        order by e.id`, [ids]),
     db.query(
@@ -131,12 +132,12 @@ async function shape(db: pg.Pool, rows: Row[]): Promise<ClaimView[]> {
     const speakers: ClaimView["speakers"] = [];
     const seen = new Set<string>();
     for (const v of voiceBy.get(id) ?? []) {
-      if (!seen.has(v.id)) { seen.add(v.id); speakers.push({ entity_id: v.id, name: v.name }); }
+      if (!seen.has(v.id)) { seen.add(v.id); speakers.push({ entity_id: v.id, name: v.name, image: v.image ?? null }); }
     }
     if (!speakers.length) {
       for (const e of ev) {
         const name = e.speaker_name?.trim();
-        if (name && !seen.has(name)) { seen.add(name); speakers.push({ entity_id: null, name }); }
+        if (name && !seen.has(name)) { seen.add(name); speakers.push({ entity_id: null, name, image: null }); }
       }
     }
     const rel = (from: Map<string, Row[]>, kind: string) => (from.get(id) ?? []).filter((l) => l.rel === kind).map((l) => String(l.dst_id));
@@ -154,7 +155,7 @@ async function shape(db: pg.Pool, rows: Row[]): Promise<ClaimView[]> {
       merged_into: null,
       speakers,
       voices: speakers.length,
-      entities: (aboutBy.get(id) ?? []).map((a) => ({ id: a.id, name: a.name, type: a.type })),
+      entities: (aboutBy.get(id) ?? []).map((a) => ({ id: a.id, name: a.name, type: a.type, image: a.image ?? null })),
       evidence: ev.map(({ speaker_name: _s, ...rest }) => rest),
       supports: rel(linkBy, "supports"),
       attacks: rel(linkBy, "attacks"),
@@ -172,8 +173,18 @@ async function shape(db: pg.Pool, rows: Row[]): Promise<ClaimView[]> {
 const CLAIM_COLS = `c.id, c.statement, c.stance, c.certainty, c."condition", c.target, c.prediction, c.target_time::text as target_time,
   to_char(c.first_said_at at time zone 'UTC', ${ISO}) as first_said_at, c.status`;
 
+/** The SQL test for a claim having evidence in a source group, mirroring `sourceGroup` in sources.ts. */
+const GROUP_SQL: Record<SourceGroup, string> = {
+  live: "s.kind = 'stream'",
+  treasury: "s.kind = 'treasury'",
+  macro: "s.kind = 'rss' and s.about is not null",
+  crypto: "s.kind not in ('stream', 'treasury') and not (s.kind = 'rss' and s.about is not null)",
+};
+
 /** Live claims, newest first. The cursor is "<iso>|<id>" of the last claim on the previous page. */
-export async function listClaims(q: { cursor?: string | null; limit?: number; db?: pg.Pool } = {}) {
+export async function listClaims(
+  q: { cursor?: string | null; limit?: number; source?: SourceGroup | null; q?: string | null; db?: pg.Pool } = {},
+) {
   const db = q.db ?? pool;
   const limit = Math.min(Math.max(Math.trunc(q.limit ?? DEFAULT_LIMIT) || DEFAULT_LIMIT, 1), MAX_LIMIT);
   const params: unknown[] = [limit + 1];
@@ -185,6 +196,20 @@ export async function listClaims(q: { cursor?: string | null; limit?: number; db
       params.push(at, id);
       after = "and (c.first_said_at, c.id) < ($2::timestamptz, $3::bigint)";
     }
+  }
+  if (q.source) {
+    after += ` and exists (select 1 from edges ev join spans sp on sp.id::text = ev.dst_id join episodes ep on ep.id = sp.episode_id
+      join sources s on s.id = ep.source_id
+      where ev.rel = 'evidenced_by' and ev.src_kind = 'claim' and ev.src_id = c.id::text and ev.retracted_at is null and ${GROUP_SQL[q.source]})`;
+  }
+  const text = q.q?.trim();
+  if (text) {
+    params.push(`%${text.replace(/[\\%_]/g, "\\$&")}%`);
+    const p = `$${params.length}`;
+    after += ` and (c.statement ilike ${p} or exists (select 1 from edges a join entities en on en.id = a.dst_id
+      where a.rel in ('about', 'voices') and a.src_id = c.id::text and a.src_kind = 'claim' and a.retracted_at is null and en.name ilike ${p})
+      or exists (select 1 from edges v join entities en on en.id = v.src_id
+      where v.rel = 'voices' and v.dst_kind = 'claim' and v.dst_id = c.id::text and v.retracted_at is null and en.name ilike ${p}))`;
   }
   const { rows } = await db.query(
     `select ${CLAIM_COLS} from claims c where c.status = 'live' ${after} order by c.first_said_at desc, c.id desc limit $1`, params);
