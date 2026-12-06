@@ -1,6 +1,6 @@
 .env
 node_modules/
-logs/
+/logs/
 .venv/
 __pycache__/
 .pytest_cache/
