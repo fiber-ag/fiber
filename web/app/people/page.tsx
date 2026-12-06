@@ -4,25 +4,25 @@ import { Column, ColumnTitle, Panel, Tabs } from "@/components/Column";
 import { PageRail } from "@/components/Rail";
 import { marketBoard } from "@/lib/coingecko";
 import { entityHref, formatAgo } from "@/lib/format";
-import { listEntities, signalsInWindow } from "@/lib/queries";
-import type { EntitySummary } from "@/lib/types";
+import { listVoices, type Voice } from "@/lib/claims";
+import { signalsInWindow } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
 
 /** Speaking: people who made claims, most claims first. In the news: people only named in others' claims. */
 const TABS = {
-  speaking: { label: "Speaking", pick: (e: EntitySummary) => e.said > 0, rank: (e: EntitySummary) => e.said },
-  news: { label: "In the news", pick: (e: EntitySummary) => e.said === 0, rank: (e: EntitySummary) => e.about },
+  speaking: { label: "Speaking", pick: (e: Voice) => e.said > 0, rank: (e: Voice) => e.said },
+  news: { label: "In the news", pick: (e: Voice) => e.said === 0, rank: (e: Voice) => e.about },
 } as const;
 type TabId = keyof typeof TABS;
 
-function VoiceRow({ person: e, tab }: { person: EntitySummary; tab: TabId }) {
+function VoiceRow({ person: e, tab }: { person: Voice; tab: TabId }) {
   const role = e.roles[0];
   const subtitle = role ? `${role.title}${role.org ? ` · ${role.org}` : ""}` : e.headline;
   const n = TABS[tab].rank(e);
   return (
     <li>
-      <Link href={entityHref(e)} className="flex gap-3 px-4 py-3 transition-colors hover:bg-surface">
+      <Link href={entityHref({ id: e.id, type: "person" })} className="flex gap-3 px-4 py-3 transition-colors hover:bg-surface">
         <Avatar name={e.name} image={e.image} className="size-12 text-[15px]" />
         <div className="min-w-0 flex-1">
           <p className="truncate text-[15px] leading-5 font-semibold text-ink">{e.name}</p>
@@ -41,7 +41,7 @@ function VoiceRow({ person: e, tab }: { person: EntitySummary; tab: TabId }) {
 export default async function VoicesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const raw = (await searchParams).tab;
   const tab: TabId = raw === "news" ? "news" : "speaking";
-  const [people, day, board] = await Promise.all([listEntities(["person"]), signalsInWindow(), marketBoard().catch(() => [])]);
+  const [people, day, board] = await Promise.all([listVoices(["person"]), signalsInWindow(), marketBoard().catch(() => [])]);
   const { pick, rank } = TABS[tab];
   const shown = people.filter(pick).sort((a, b) => rank(b) - rank(a) || Date.parse(b.lastAt) - Date.parse(a.lastAt));
   const tabs = (Object.keys(TABS) as TabId[]).map((id) => ({

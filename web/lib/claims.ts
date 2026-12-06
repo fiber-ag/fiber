@@ -183,7 +183,17 @@ const GROUP_SQL: Record<SourceGroup, string> = {
 
 /** Live claims, newest first. The cursor is "<iso>|<id>" of the last claim on the previous page. */
 export async function listClaims(
-  q: { cursor?: string | null; limit?: number; source?: SourceGroup | null; q?: string | null; db?: pg.Pool } = {},
+  q: {
+    cursor?: string | null;
+    limit?: number;
+    source?: SourceGroup | null;
+    q?: string | null;
+    /** Only claims this entity voices. */
+    speaker?: string | null;
+    /** Only claims about this entity. */
+    entity?: string | null;
+    db?: pg.Pool;
+  } = {},
 ) {
   const db = q.db ?? pool;
   const limit = Math.min(Math.max(Math.trunc(q.limit ?? DEFAULT_LIMIT) || DEFAULT_LIMIT, 1), MAX_LIMIT);
@@ -201,6 +211,16 @@ export async function listClaims(
     after += ` and exists (select 1 from edges ev join spans sp on sp.id::text = ev.dst_id join episodes ep on ep.id = sp.episode_id
       join sources s on s.id = ep.source_id
       where ev.rel = 'evidenced_by' and ev.src_kind = 'claim' and ev.src_id = c.id::text and ev.retracted_at is null and ${GROUP_SQL[q.source]})`;
+  }
+  if (q.speaker) {
+    params.push(q.speaker);
+    after += ` and exists (select 1 from edges v where v.rel = 'voices' and v.src_kind = 'entity' and v.src_id = $${params.length}
+      and v.dst_kind = 'claim' and v.dst_id = c.id::text and v.retracted_at is null)`;
+  }
+  if (q.entity) {
+    params.push(q.entity);
+    after += ` and exists (select 1 from edges a where a.rel = 'about' and a.src_kind = 'claim' and a.src_id = c.id::text
+      and a.dst_kind = 'entity' and a.dst_id = $${params.length} and a.retracted_at is null)`;
   }
   const text = q.q?.trim();
   if (text) {
@@ -246,4 +266,49 @@ export async function getClaim(id: string, db: pg.Pool = pool) {
     hops.add(to);
     currentId = to;
   }
+}
+
+export type Voice = {
+  id: string;
+  name: string;
+  type: string;
+  said: number;
+  about: number;
+  lastAt: string;
+  latest: string;
+  image: string | null;
+  headline: string | null;
+  roles: { title: string; org: string | null }[];
+};
+
+/** Entities of `types` with live claims they voice (said) or that name them (about), newest activity first; aliases fold into their target. */
+export async function listVoices(types: string[], db: pg.Pool = pool): Promise<Voice[]> {
+  const { rows } = await db.query(
+    `with hits as (
+       select e.src_id as entity_id, c.id, c.statement, c.first_said_at as at, true as said
+       from edges e join claims c on c.id::text = e.dst_id and c.status = 'live'
+       where e.rel = 'voices' and e.src_kind = 'entity' and e.dst_kind = 'claim' and e.retracted_at is null
+       union all
+       select e.dst_id, c.id, c.statement, c.first_said_at, false
+       from edges e join claims c on c.id::text = e.src_id and c.status = 'live'
+       where e.rel = 'about' and e.src_kind = 'claim' and e.dst_kind = 'entity' and e.retracted_at is null
+     )
+     select en.id, en.name, en.type,
+       count(distinct h.id) filter (where h.said)::int as said,
+       count(distinct h.id) filter (where not h.said)::int as about,
+       to_char(max(h.at) at time zone 'UTC', ${ISO}) as last_at,
+       (array_agg(h.statement order by h.said desc, h.at desc, h.id desc))[1] as latest,
+       coalesce(p.image_url, en.meta->>'image') as image, p.headline, coalesce(p.roles, '[]') as roles
+     from hits h join entities en on en.id = h.entity_id
+     left join entity_profiles p on p.entity_id = en.id and p.source <> 'none'
+     where en.type = any($1::text[])
+       and not exists (select 1 from edges al where al.rel = 'alias_of' and al.src_kind = 'entity' and al.src_id = en.id and al.retracted_at is null)
+     group by en.id, p.entity_id
+     order by max(h.at) desc, en.name`,
+    [types],
+  );
+  return rows.map((r) => ({
+    id: r.id, name: r.name, type: r.type, said: r.said, about: r.about, lastAt: r.last_at, latest: r.latest,
+    image: r.image ?? null, headline: r.headline ?? null, roles: r.roles,
+  }));
 }

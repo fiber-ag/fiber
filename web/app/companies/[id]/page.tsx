@@ -1,7 +1,8 @@
 import { notFound } from "next/navigation";
 import { EntityChart } from "@/components/EntityChart";
 import { EntityAbout, EntityHeader, hasAbout } from "@/components/EntityHeader";
-import { SignalFeed } from "@/components/SignalFeed";
+import { ClaimFeed } from "@/components/ClaimFeed";
+import { listClaims } from "@/lib/claims";
 import { parseFilter } from "@/lib/filters";
 import { getEntity, listSignals } from "@/lib/queries";
 import { getTreasurySplits } from "@/lib/treasury";
@@ -19,10 +20,11 @@ export default async function CompanyPage({ params, searchParams }: Props) {
   const entity = await getEntity(id);
   if (!entity || entity.type === "person") notFound();
   const filter = parseFilter(await searchParams);
-  const [splits, claims] = await Promise.all([
+  const [splits, claims, feed] = await Promise.all([
     getTreasurySplits(id),
     // Pins cover the same first page of claims the feed below starts with.
     entity.symbol ? listSignals(filter, { entity: id }) : Promise.resolve([]),
+    listClaims({ entity: id }),
   ]);
   return (
     <div className="mx-auto max-w-6xl space-y-8">
@@ -32,7 +34,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
       <div className={`grid gap-10 ${hasAbout(entity) ? "lg:grid-cols-[minmax(0,1fr)_280px]" : "max-w-3xl"}`}>
         <div className="min-w-0 space-y-6">
           <TreasurySplit splits={splits} />
-          <SignalFeed filter={filter} scope={{ entity: id }} basePath={`/companies/${encodeURIComponent(id)}`} />
+          <ClaimFeed initial={feed.claims} cursor={feed.next_cursor} query={new URLSearchParams({ entity: id }).toString()} />
         </div>
         {hasAbout(entity) && (
           <aside className="order-first lg:order-none">

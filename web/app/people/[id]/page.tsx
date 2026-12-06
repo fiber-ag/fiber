@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { EntityAbout, EntityHeader, hasAbout } from "@/components/EntityHeader";
-import { SignalFeed } from "@/components/SignalFeed";
+import { ClaimFeed } from "@/components/ClaimFeed";
+import { listClaims } from "@/lib/claims";
 import { filterParams, parseFilter } from "@/lib/filters";
 import { getEntity } from "@/lib/queries";
 
@@ -25,6 +26,9 @@ export default async function PersonPage({ params, searchParams }: Props) {
   const filter = parseFilter(sp);
   const tab = sp.tab === "about" ? "about" : "said";
   const basePath = `/people/${encodeURIComponent(id)}`;
+  const scope: Record<string, string> = tab === "said" ? { speaker: id } : { entity: id };
+  const feed = await listClaims({ ...scope, q: filter.q });
+  const query = new URLSearchParams({ ...scope, ...(filter.q && { q: filter.q }) }).toString();
 
   return (
     <div className="mx-auto max-w-6xl space-y-8">
@@ -50,7 +54,7 @@ export default async function PersonPage({ params, searchParams }: Props) {
               );
             })}
           </nav>
-          <SignalFeed filter={filter} scope={tab === "said" ? { speaker: id } : { entity: id }} basePath={basePath} keep={{ tab }} />
+          <ClaimFeed key={query} initial={feed.claims} cursor={feed.next_cursor} query={query} />
         </div>
         {hasAbout(entity) && (
           <aside className="order-first lg:order-none">

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Avatar } from "./Avatar";
+import { EntityChip } from "./EntityChip";
 import { MoveStrip } from "./MoveStrip";
 import type { ClaimView } from "@/lib/claims";
 import { entityHref, formatAgo, idType, sourceName } from "@/lib/format";
@@ -8,6 +9,11 @@ import type { SignalMove } from "@/lib/signal-moves";
 const ago = (iso: string) => formatAgo(iso, Date.now()).replace(" ago", "");
 const BENCHMARK: Record<string, string> = { bitcoin: "BTC", ethereum: "ETH", solana: "SOL" };
 const clock = (iso: string) => new Date(iso).toISOString().slice(11, 16) + " UTC";
+const STANCE: Record<string, { label: string; text: string; box: string }> = {
+  bullish: { label: "▲ Bullish", text: "text-bull", box: "bg-bull/10" },
+  bearish: { label: "▼ Bearish", text: "text-bear", box: "bg-bear/10" },
+  neutral: { label: "● Neutral", text: "text-ink-soft", box: "bg-sunk" },
+};
 
 function movesOf(c: ClaimView): SignalMove[] {
   const names = new Map(c.entities.map((e) => [e.id, e.name]));
@@ -36,7 +42,9 @@ export function ClaimCard({ claim: c }: { claim: ClaimView }) {
   const href = headId ? entityHref({ id: headId, type: idType(headId) }) : null;
   const outlets = new Set(c.evidence.map((e) => e.episode.source_id));
   const live = first?.episode.kind === "stream";
-  const chips = c.entities.filter((e) => e.id !== headId).slice(0, 4);
+  // The stance is about what the claim names, so the speaker is never among them.
+  const about = c.entities.filter((e) => e.id !== speaker?.entity_id).slice(0, 5);
+  const prediction = c.prediction && typeof c.prediction === "object" ? (c.prediction as { resolves_if?: string | null }) : null;
 
   return (
     <article className="rounded-2xl border border-line bg-bg p-4 transition-shadow hover:shadow-[0_2px_12px_rgba(11,16,32,0.06)]" data-claim={c.id}>
@@ -88,26 +96,39 @@ export function ClaimCard({ claim: c }: { claim: ClaimView }) {
 
       <MoveStrip moves={movesOf(c)} />
 
-      <footer className="mt-3 flex flex-wrap items-center gap-1.5 text-[12px]">
-        {c.stance === "bullish" && <span className="rounded-full bg-bull/10 px-2.5 py-1 font-semibold text-bull">▲ Bullish</span>}
-        {c.stance === "bearish" && <span className="rounded-full bg-bear/10 px-2.5 py-1 font-semibold text-bear">▼ Bearish</span>}
-        {c.certainty !== "certain" && <span className="rounded-full bg-sunk px-2.5 py-1 font-medium text-ink-soft">{c.certainty}</span>}
-        {c.prediction != null && <span className="rounded-full bg-accent-chip px-2.5 py-1 font-semibold text-accent">Prediction</span>}
-        {chips.map((e) => (
-          <Link
-            key={e.id}
-            href={entityHref({ id: e.id, type: idType(e.id) })}
-            className="rounded-full border border-line px-2.5 py-[3px] font-medium text-ink-soft transition-colors hover:border-accent hover:text-accent"
-          >
-            {e.name}
-          </Link>
-        ))}
-        {c.events.map((ev) => (
-          <span key={ev.id} className="rounded-full border border-dashed border-line px-2.5 py-[3px] text-ink-soft" title={ev.kind}>
-            {ev.name} · {ev.occurs_on}
+      {prediction && (
+        <div className="mt-3 rounded-xl border border-accent/25 bg-accent-chip/40 px-3.5 py-2 text-[13px] leading-snug">
+          <span className="font-semibold text-accent">Prediction · {c.certainty}</span>
+          {prediction.resolves_if && <span className="text-ink-soft"> · resolves if: {prediction.resolves_if}</span>}
+          {c.target_time && <span className="text-ink-faint"> · by {c.target_time}</span>}
+        </div>
+      )}
+
+      <footer className="mt-3 space-y-2 text-[12px]">
+        {/* The stance belongs to the names beside it: one group reads "Bearish on Anthropic, OpenAI". */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className={`inline-flex flex-wrap items-center gap-1.5 rounded-full py-1 pr-1 pl-2.5 ${STANCE[c.stance]?.box ?? STANCE.neutral.box}`}>
+            <span className={`font-semibold ${STANCE[c.stance]?.text ?? STANCE.neutral.text}`}>
+              {STANCE[c.stance]?.label ?? STANCE.neutral.label}
+              {about.length > 0 && " on"}
+            </span>
+            {about.map((e) => (
+              <EntityChip key={e.id} id={e.id} name={e.name} image={e.image} person={e.type === "person"} href={entityHref({ id: e.id, type: idType(e.id) })} />
+            ))}
+            {about.length === 0 && <span className="pr-1.5" />}
           </span>
-        ))}
-        <span className="ml-auto flex items-center gap-3 text-ink-faint">
+          {c.target && <span className="text-ink-faint">· {c.target.replace("-", " ")}</span>}
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {!prediction && c.certainty !== "certain" && (
+            <span className="rounded-full bg-sunk px-2.5 py-1 font-medium text-ink-soft">{c.certainty[0].toUpperCase() + c.certainty.slice(1)}</span>
+          )}
+          {c.events.map((ev) => (
+            <span key={ev.id} className="rounded-full border border-dashed border-line px-2.5 py-[3px] text-ink-soft" title={ev.kind}>
+              {ev.name} · {ev.occurs_on}
+            </span>
+          ))}
+          <span className="ml-auto flex items-center gap-3 text-ink-faint">
           {outlets.size > 1 && <span title={[...outlets].map(sourceName).join(", ")}>{outlets.size} sources</span>}
           {c.voices > 1 && <span>{c.voices} voices</span>}
           {c.supported_by.length + c.attacked_by.length > 0 && (
@@ -115,7 +136,8 @@ export function ClaimCard({ claim: c }: { claim: ClaimView }) {
               {c.supported_by.length} for · {c.attacked_by.length} against
             </span>
           )}
-        </span>
+          </span>
+        </div>
       </footer>
     </article>
   );

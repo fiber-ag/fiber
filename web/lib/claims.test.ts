@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { makePool } from "../../src/db/pool.ts";
 import { migrate } from "../../src/db/migrate.ts";
-import { getClaim, listClaims } from "./claims.ts";
+import { getClaim, listClaims, listVoices } from "./claims.ts";
 import { memoryGraph } from "./memory-graph.ts";
 
 test("listClaims shapes claims with evidence, speakers and links; getClaim follows merges", async () => {
@@ -52,6 +52,10 @@ test("listClaims shapes claims with evidence, speakers and links; getClaim follo
     assert.deepEqual((await listClaims({ db, q: "powell" })).claims.map((c) => c.id), ["1"], "search matches a speaker's name");
     assert.deepEqual((await listClaims({ db, source: "crypto" })).claims.map((c) => c.id), ["1"], "only claims with evidence in the group");
     assert.deepEqual((await listClaims({ db, source: "live" })).claims, []);
+    assert.deepEqual((await listClaims({ db, speaker: "p:powell" })).claims.map((c) => c.id), ["1"], "claims a person voices");
+    assert.deepEqual((await listClaims({ db, entity: "p:powell" })).claims, [], "a retracted about edge does not count");
+    assert.deepEqual((await listClaims({ db, entity: "cg:solana" })).claims.map((c) => c.id), ["1"]);
+    assert.deepEqual((await listVoices(["person"], db)).map((v) => [v.id, v.said, v.about]), [["p:powell", 1, 0]]);
     await db.query(`insert into memories (agent_id, scope_kind, scope_id, body, origin) values ('arguments', 'entity', 'cg:solana', 'name the chain', 'review')`);
     const graph = await memoryGraph(db);
     assert.deepEqual(graph.nodes.map((n) => n.id).sort(), ["c:1", "c:3", "e:cg:solana", "e:p:powell", "l:1", "v:1"], "live claims, linked entities, events and lessons; no merged claim");
