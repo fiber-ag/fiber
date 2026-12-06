@@ -3,6 +3,7 @@ import { AutoRefresh } from "@/components/AutoRefresh";
 import { PipelineFlow } from "@/components/PipelineFlow";
 import { TokenUsage } from "@/components/TokenUsage";
 import { MAX_AGE_DAYS, monitor } from "@/lib/monitor";
+import { pipelineNow } from "@/lib/pipeline-now";
 
 export const dynamic = "force-dynamic";
 
@@ -43,7 +44,7 @@ function Section({ title, note, children }: { title: string; note?: React.ReactN
 
 /** The agent pipeline end to end: each stage's throughput, every agent's calls, and the latest calls with their outcome. */
 export default async function MonitorPage() {
-  const { totals, agents, calls, drops, reviews, evals, pending, pendingList, tokens } = await monitor();
+  const [{ totals, agents, calls, drops, reviews, evals, pending, pendingList, tokens }, working] = await Promise.all([monitor(), pipelineNow()]);
   const tokenTotal = tokens.totals.input + tokens.totals.cacheWrite + tokens.totals.cacheRead + tokens.totals.output;
   const stale = totals.stale ?? 0;
   const failed = agents.reduce((a, r) => a + r.errors, 0);
@@ -118,6 +119,32 @@ export default async function MonitorPage() {
             </>
           }
         >
+          <div className="border-b border-line px-3 py-2.5 text-[13px]" data-working={working.map((w) => w.id).join(",")}>
+            {working.length ? (
+              <>
+                <div className="mb-1.5 flex items-center gap-2">
+                  <span className="relative flex size-2">
+                    <span className="absolute inline-flex size-full animate-ping rounded-full bg-bull opacity-60" />
+                    <span className="relative inline-flex size-2 rounded-full bg-bull" />
+                  </span>
+                  <span className="font-medium text-ink">Processing now · {working.length}</span>
+                </div>
+                <ul className="space-y-1">
+                  {working.map((w) => (
+                    <li key={`${w.kind}-${w.id}`} className="flex items-center gap-2">
+                      <span className="rounded-sm bg-accent-chip px-1.5 font-mono text-[12px] text-accent">{w.source}</span>
+                      <span className="min-w-0 flex-1 truncate text-ink">{w.title}</span>
+                      <span className="shrink-0 text-ink-faint">
+                        {w.kind} {w.id} · started <Ago iso={w.since} />
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <span className="text-ink-faint">Not processing anything right now. Start the pipeline with <code>pnpm start</code>.</span>
+            )}
+          </div>
           {pendingList.length === 0 ? (
             <p className="p-4 text-[14px] text-ink-soft">Nothing waiting.</p>
           ) : (
@@ -135,7 +162,7 @@ export default async function MonitorPage() {
               </thead>
               <tbody className="divide-y divide-line">
                 {pendingList.map((p, i) => (
-                  <tr key={p.id} data-pending={p.id}>
+                  <tr key={p.id} data-pending={p.id} className={working.some((w) => w.kind === "episode" && w.id === p.id) ? "bg-accent-chip/60" : ""}>
                     <td className={`${num} text-ink-faint`}>{i + 1}</td>
                     <td className={`${td} whitespace-nowrap`}>
                       <Ago iso={p.at} />

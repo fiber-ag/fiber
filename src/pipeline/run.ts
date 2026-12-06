@@ -131,6 +131,8 @@ type Argued = { error: string | null; filed: number; dropped: string[]; cost_usd
 // One arguments call on one subject, with working-memory context assembled just before it, so it sees what earlier calls in this run filed.
 async function argue(db: Db, agent: Agent<EpisodeInput, ArgumentsDraft, Filed>, subject: { kind: 'episode' | 'window'; id: string }, input: EpisodeInput,
   run: RunClaude | undefined, context: boolean): Promise<Argued> {
+  // The monitor reads this line to show which subject is being argued right now.
+  console.log(`pipeline working ${subject.kind} ${subject.id} ${input.episode.source_id} ${subject.kind === 'window' ? `window ${subject.id}` : input.episode.title.slice(0, 70)}`);
   if (context) input.context = await assembleContext(db, input);
   const r = await runAgent(db, agent, subject, input, run);
   const outcome = r.error ? `ERROR ${r.error}` : `${r.result!.filed} filed${r.result!.dropped.length ? `, dropped: ${r.result!.dropped.join('; ')}` : ''}`;
@@ -197,9 +199,9 @@ export type PipelineSummary = { episodes: number; calls: number; errors: number;
 
 export async function pipelineOnce(
   db: Db,
-  { limit = null, run, version = ARGUMENTS_PROMPT, prompt, streams = true, context = MEMORY_CONTEXT, maxAgeDays = null }:
+  { limit = null, run, version = ARGUMENTS_PROMPT, prompt, streams = true, context = MEMORY_CONTEXT, maxAgeDays = null, concurrency = 1 }:
     // maxAgeDays: articles published longer ago are never argued; old news is not worth a model call. null = no cutoff.
-    { limit?: number | null; run?: RunClaude; version?: string; prompt?: Prompt; streams?: boolean | 'only'; context?: boolean; maxAgeDays?: number | null } = {},
+    { limit?: number | null; run?: RunClaude; version?: string; prompt?: Prompt; streams?: boolean | 'only'; context?: boolean; maxAgeDays?: number | null; concurrency?: number } = {},
 ): Promise<PipelineSummary> {
   const sum: PipelineSummary = { episodes: 0, calls: 0, errors: 0, filed: 0, dropped: 0, cost_usd: 0 };
   const argueAndCount = async (agent: Agent<EpisodeInput, ArgumentsDraft, Filed>, subject: { kind: 'episode' | 'window'; id: string }, input: EpisodeInput) => {
@@ -214,7 +216,13 @@ export async function pipelineOnce(
   if (streams !== 'only') {
     sum.episodes += (await buildArticleEpisodes(db, { limit, maxAgeDays })).episodes;
     const agent = await argumentsAgent(version, prompt);
-    for (const input of await pendingEpisodes(db, version, limit, maxAgeDays)) await argueAndCount(agent, { kind: 'episode', id: input.episode.id }, input);
+    // `concurrency` workers pull from one queue. Episodes argued side by side do not see each other's new claims in their
+    // context; resolve merges any repeats afterwards.
+    const queue = await pendingEpisodes(db, version, limit, maxAgeDays);
+    const worker = async () => {
+      for (let input = queue.shift(); input; input = queue.shift()) await argueAndCount(agent, { kind: 'episode', id: input.episode.id }, input);
+    };
+    await Promise.all(Array.from({ length: Math.max(1, concurrency) }, worker));
   }
   if (streams) {
     const built = await buildStreamEpisodes(db);

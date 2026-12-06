@@ -8,7 +8,7 @@ const TASKS: Record<string, string[]> = {
   web: ['web'],
   poll: ['fiber', 'poll'],
   // Small passes, so an article that arrives mid-backlog is argued within a pass or two, not after the whole backlog.
-  pipeline: ['fiber', 'pipeline', '--limit', '20'],
+  pipeline: ['fiber', 'pipeline', '--limit', '20', '--concurrency', '4'],
   moves: ['fiber', 'moves', '--watch'],
 };
 const COLORS = [36, 33, 35, 32];

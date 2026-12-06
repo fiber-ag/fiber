@@ -220,3 +220,23 @@ test('a window left with no conversation is retracted, not argued, and does not 
   assert.deepEqual({ calls: r.calls, retracted: r.retracted }, { calls: 0, retracted: 1 });
   assert.equal((await reextractOnce(db, { run: answer({ claims: [], links: [] }) })).subjects, 0);
 }));
+
+test('pipelineOnce with concurrency argues every episode once, never more than N at a time', () => withSchema('pipeline_concurrency', async (db) => {
+  await db.query(ARTICLE_SQL);
+  await db.query(`insert into items (id, source_id, url, title, body, published_at, triage)
+    select 'a' || n, 's-rss', 'https://example.com/a' || n, 'Update ' || n, 'Powell said rate cut ahead.', '2026-12-01T10:00:00Z', 'in'
+    from generate_series(2, 6) n`);
+  let inFlight = 0, peak = 0;
+  const seen: string[] = [];
+  const run: RunClaude = async (req: ClaudeRequest) => {
+    seen.push(req.user);
+    peak = Math.max(peak, ++inFlight);
+    await new Promise((r) => setTimeout(r, 20));
+    inFlight--;
+    return { output: { claims: [], links: [] }, meta: meta() };
+  };
+  const s = await pipelineOnce(db, { run, streams: false, context: false, concurrency: 3 });
+  assert.equal(s.calls, 6);
+  assert.equal(new Set(seen).size, 6, 'each episode argued once');
+  assert.equal(peak, 3);
+}));

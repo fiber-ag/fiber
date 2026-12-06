@@ -269,6 +269,7 @@ function parseLog(raw: string): LogRow {
   const at = m ? new Date(m[1]) : null;
   const t = m ? m[2] : raw;
   let x: RegExpMatchArray | null;
+  if ((x = t.match(/^pipeline working \S+ \S+ (\S+) (.*)$/))) return { at, tag: x[1], text: x[2], badge: "working…", tone: null };
   if ((x = t.match(/^pipeline (\S+) (.*) -> (\d+) filed$/)))
     return { at, tag: x[1], text: x[2].trim(), badge: `${x[3]} filed`, tone: x[3] === "0" ? "muted" : "good" };
   if ((x = t.match(/^(\S+): fetched (\d+), new (\d+) \((\d+) in, (\d+) out\)$/)))
