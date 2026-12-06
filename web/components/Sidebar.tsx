@@ -81,8 +81,8 @@ function Row({ item, active }: { item: Item; active: boolean }) {
   );
 }
 
-/** The left column: what Fiber is, then the site as a tree of sections, each group folding like a folder. */
-export function Sidebar({ footer }: { footer: React.ReactNode }) {
+/** The left column: the brand, then the site as a tree of sections, each group folding like a folder. */
+export function Sidebar() {
   const active = useActive();
   const path = usePathname();
   const [open, setOpen] = useState(false);
@@ -90,15 +90,11 @@ export function Sidebar({ footer }: { footer: React.ReactNode }) {
 
   const body = (
     <div className="flex h-full flex-col gap-6 px-5 py-6">
-      <div className="space-y-3">
+      <div>
         <Link href="/" className="flex items-center gap-2">
           <Image src="/fiber-logo.png" alt="" width={22} height={22} priority className="grayscale" />
           <span className="text-[15px] font-medium tracking-tight text-ink">Fiber</span>
         </Link>
-        <p className="text-[14.5px] leading-snug text-ink-soft">
-          <span className="text-ink">Fiber</span> listens to news, regulators and live broadcasts, and turns what people say about markets into
-          claims you can check against what prices did next.
-        </p>
       </div>
 
       <nav className="space-y-1" aria-label="Sections">
@@ -121,8 +117,6 @@ export function Sidebar({ footer }: { footer: React.ReactNode }) {
           </details>
         ))}
       </nav>
-
-      <div className="mt-auto space-y-2 text-[12.5px] leading-relaxed text-ink-faint">{footer}</div>
     </div>
   );
 
