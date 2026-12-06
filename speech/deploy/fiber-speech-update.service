@@ -1,0 +1,12 @@
+# Pulls the latest fiber and restarts fiber-speech when speech/ changed. Started by fiber-speech-update.timer.
+# Logs: journalctl --user -u fiber-speech-update
+[Unit]
+Description=fiber speech: pull latest and redeploy
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.deno/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/env bash %h/fiber-speech/deploy/update.sh
+SyslogIdentifier=fiber-speech-update

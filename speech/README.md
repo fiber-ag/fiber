@@ -18,6 +18,12 @@ The Mac pulls, so a dropped connection or a sleeping Mac loses nothing: the next
 
 ## Windows host (WSL2)
 
+Windows shortcut: after `setup-wsl.sh`, `deploy/setup-windows.ps1` in an admin PowerShell does the Windows steps below (mirrored networking, firewall, the keep-alive task, never sleep) and checks `/health`. It asks for your Windows password once, so the task runs with nobody logged on. Safe to re-run.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File \\wsl$\Ubuntu-24.04\home\<you>\fiber\speech\deploy\setup-windows.ps1
+```
+
 Shortcut: after cloning the repo inside Ubuntu, `bash speech/deploy/setup-wsl.sh` runs every Ubuntu step below (packages, Python 3.12 venv, env file, model download, Hugging Face access check, systemd) and prints the Windows steps left. `NO_DIARIZE=1` skips speaker labels and the Hugging Face token. It is safe to re-run.
 
 Run the service in WSL2 Ubuntu, not native Windows. Every step below this section then applies unchanged inside Ubuntu, and the GPU comes from the Windows driver. Native Windows would need a CUDA torch index and cuDNN DLLs on `PATH`, because PyPI's Windows torch wheels are CPU-only.
@@ -146,6 +152,21 @@ journalctl --user -u fiber-speech -f
 ```
 
 A restart resumes every session that was live, on the same clock and the same seq.
+
+## Auto-update
+
+`setup-wsl.sh` also enables `fiber-speech-update.timer`. Every 5 minutes it runs `deploy/update.sh`: fetch, fast-forward the checked-out branch to its upstream, and when anything under `speech/` changed, reinstall (requirements too, if `requirements.txt` changed), refresh the systemd units and restart the service. Changes outside `speech/` are pulled without a restart. Local edits on the PC block the fast-forward, so the script fails instead of overwriting them.
+
+```sh
+journalctl --user -u fiber-speech-update      # what each check did
+bash ~/fiber-speech/deploy/update.sh          # update now; FORCE=1 reinstalls and restarts anyway
+```
+
+To deploy from the Mac without waiting for the timer, push and trigger it over SSH into the PC's Ubuntu:
+
+```sh
+SPEECH_SSH=user@campus-pc speech/deploy/deploy.sh   # pushes main; SPEECH_BRANCH=... for another branch
+```
 
 ## Docker
 

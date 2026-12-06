@@ -1,0 +1,10 @@
+# Checks for new commits every 5 minutes. Enable: systemctl --user enable --now fiber-speech-update.timer
+[Unit]
+Description=fiber speech: check for updates every 5 minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target

@@ -99,9 +99,10 @@ fi
 
 step "Installing and starting the systemd service"
 mkdir -p "$UNIT_DIR"
-cp "$SPEECH_DIR/deploy/fiber-speech.service" "$UNIT_DIR/"
+cp "$SPEECH_DIR"/deploy/fiber-speech{,-update}.service "$SPEECH_DIR/deploy/fiber-speech-update.timer" "$UNIT_DIR/"
 systemctl --user daemon-reload
 systemctl --user enable fiber-speech >/dev/null
+systemctl --user enable --now fiber-speech-update.timer >/dev/null   # auto-pull every 5 min
 systemctl --user restart fiber-speech
 sudo loginctl enable-linger "$USER"
 
@@ -122,11 +123,9 @@ On the Mac, add to fiber/.env:
   SPEECH_URL=http://$ip:8100
   SPEECH_TOKEN=<run: grep SPEECH_TOKEN ~/.config/fiber-speech.env>
 
-Still to do once on Windows (admin PowerShell), if not done yet:
-  New-NetFirewallRule -DisplayName fiber-speech -Direction Inbound -Protocol TCP -LocalPort 8100 -Action Allow
-  New-NetFirewallHyperVRule -Name fiber-speech -DisplayName fiber-speech -Direction Inbound -VMCreatorId '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}' -Protocol TCP -LocalPorts 8100
-  Task Scheduler: at startup, run whether logged on or not: wsl.exe -d $WSL_DISTRO_NAME --exec sleep infinity
+Still to do once on Windows, if not done yet (firewall, keep-alive task, no sleep), in an admin PowerShell:
+  powershell -ExecutionPolicy Bypass -File "\\\\wsl\$\\$WSL_DISTRO_NAME$(printf '%s' "$SPEECH_DIR" | tr / '\\\\')\\deploy\\setup-windows.ps1" -Distro $WSL_DISTRO_NAME
 
 Logs:    journalctl --user -u fiber-speech -f
-Update:  git -C $SPEECH_DIR pull && bash $SPEECH_DIR/deploy/setup-wsl.sh
+Updates: pulled every 5 min (journalctl --user -u fiber-speech-update); now: bash $SPEECH_DIR/deploy/update.sh
 EOF
