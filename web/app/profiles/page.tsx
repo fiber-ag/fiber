@@ -30,6 +30,8 @@ export default async function ProfilesPage() {
           const role = p.roles[0];
           const line = role ? `${role.title}${role.org ? ` · ${role.org}` : ""}` : p.headline;
           const search = `https://www.linkedin.com/search/results/people/?keywords=${encodeURIComponent([p.name, role?.org ?? p.headline ?? ""].join(" ").trim())}`;
+          // Bloomberg author pages refuse scripts, so this is a search the person opens in their own browser.
+          const bloomberg = `https://www.google.com/search?q=${encodeURIComponent(`site:bloomberg.com/authors "${p.name}"`)}`;
           return (
             <li key={p.id} className="px-4 py-3">
               <div className="flex items-center gap-3">
@@ -45,9 +47,14 @@ export default async function ProfilesPage() {
                   </p>
                   <p className="truncate text-[13px] text-ink-faint">{line ?? "No role known"} · {p.said} said · {p.about} about</p>
                 </div>
-                <a href={search} target="_blank" rel="noreferrer" className="shrink-0 text-[12px] text-accent hover:underline">
-                  Find on LinkedIn ↗
-                </a>
+                <span className="flex shrink-0 flex-col items-end gap-0.5 text-[12px]">
+                  <a href={search} target="_blank" rel="noreferrer" className="text-accent hover:underline">
+                    Find on LinkedIn ↗
+                  </a>
+                  <a href={bloomberg} target="_blank" rel="noreferrer" className="text-accent hover:underline">
+                    Find on Bloomberg ↗
+                  </a>
+                </span>
               </div>
               {open && <ProfilePinForm id={p.id} headline={p.headline} url={p.profileSource === "manual" ? p.profileUrl : null} />}
             </li>
