@@ -7,7 +7,8 @@ import { createWriteStream, mkdirSync, type WriteStream } from 'node:fs';
 const TASKS: Record<string, string[]> = {
   web: ['web'],
   poll: ['fiber', 'poll'],
-  pipeline: ['fiber', 'pipeline'],
+  // Small passes, so an article that arrives mid-backlog is argued within a pass or two, not after the whole backlog.
+  pipeline: ['fiber', 'pipeline', '--limit', '20'],
   moves: ['fiber', 'moves', '--watch'],
 };
 const COLORS = [36, 33, 35, 32];

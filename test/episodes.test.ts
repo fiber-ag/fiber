@@ -69,3 +69,26 @@ test('buildArticleEpisodes makes one episode per triaged-in article, is idempote
     await admin.end();
   }
 });
+
+test('buildArticleEpisodes with maxAgeDays skips articles published before the cutoff', async () => {
+  const url = new URL(process.env.TEST_DATABASE_URL ?? 'postgres://localhost:5432/fiber_test');
+  const admin = makePool(url.href);
+  const schema = 'episodes_age_test_' + process.pid;
+  await admin.query(`create schema ${schema}`);
+  url.searchParams.set('options', `-csearch_path=${schema}`);
+  const db = makePool(url.href);
+  try {
+    await migrate(db);
+    await db.query(`
+      insert into sources (id, kind, url, tier) values ('s-rss', 'rss', 'https://example.com/feed', 1);
+      insert into items (id, source_id, url, title, body, published_at, triage) values
+        ('new', 's-rss', 'https://example.com/new', 'Fresh', 'Body.', now() - interval '1 day', 'in'),
+        ('old', 's-rss', 'https://example.com/old', 'Stale', 'Body.', now() - interval '30 days', 'in');`);
+    assert.equal((await buildArticleEpisodes(db, { maxAgeDays: 7 })).episodes, 1);
+    assert.deepEqual((await db.query('select title from episodes')).rows.map((r) => r.title), ['Fresh']);
+  } finally {
+    await db.end();
+    await admin.query(`drop schema ${schema} cascade`);
+    await admin.end();
+  }
+});
