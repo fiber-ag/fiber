@@ -29,8 +29,21 @@ type FlowEdge = Edge<FlowData, "flow">;
 
 /** A stage counts as working when it wrote something in the last two minutes; its incoming lines then carry moving dots. */
 const ACTIVE_MS = 120_000;
-const COL = [0, 290, 580, 870, 1160];
-const ROW = [0, 150, 300, 470];
+// Top to bottom in pipeline order: lane A carries streams, B the merged path, C articles and extraction, S the
+// memory and quality agents that sit beside the line. Each row is one step of the pipeline.
+const A = 0, B = 280, C = 560, S = 860;
+const R = (step: number) => step * 160;
+const SECTIONS: [string, string, number][] = [
+  ["1 · Sources", "What comes in", 0],
+  ["2 · Noise removal", "Streams only: drop promos and replays", 1],
+  ["3 · Speakers", "Who is talking", 2],
+  ["4 · Clean transcript", "Episodes cut into spans", 3],
+  ["5 · Extraction", "Entities and arguments", 4],
+  ["6 · Checks", "Quote must be in the source", 5],
+  ["7 · Resolution", "Same claim across sources", 6],
+  ["8 · Claims graph", "Published, reviewed, cleaned", 7],
+  ["9 · Outcomes", "Price move after the claim", 8],
+];
 const n = (x: number) => x.toLocaleString("en-US");
 
 const ICON = {
@@ -143,7 +156,18 @@ function FlowLine({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targ
   );
 }
 
-const nodeTypes = { stage: StageCard };
+type SectionNode = Node<{ title: string; hint: string }, "section">;
+
+function SectionLabel({ data }: NodeProps<SectionNode>) {
+  return (
+    <div className="w-[170px] border-l-2 border-line pl-3">
+      <div className="text-[13px] font-semibold text-ink">{data.title}</div>
+      <div className="text-[11.5px] leading-snug text-ink-faint">{data.hint}</div>
+    </div>
+  );
+}
+
+const nodeTypes = { stage: StageCard, section: SectionLabel };
 const edgeTypes = { flow: FlowLine };
 
 type Spec = Omit<StageData, "now" | "dim"> & { id: string; x: number; y: number };
@@ -154,58 +178,58 @@ function graph(t: Record<string, number | null>, failedCalls: number) {
   const planned = (phase: string) => ({ tone: "planned" as Tone, status: phase, detail: "planned", lastAt: null });
   const specs: Spec[] = [
     {
-      id: "streams", x: COL[0], y: ROW[0], title: "Live streams", icon: ICON.video, job: "Streamed news conversations, transcribed and cut into speaker turns",
+      id: "streams", x: A, y: R(0), title: "Live streams", icon: ICON.video, job: "Streamed news conversations, transcribed and cut into speaker turns",
       tone: "live", status: v("live_sessions") ? `${n(v("live_sessions"))} live now` : "live", detail: `${n(v("sessions"))} sessions · ${n(v("segments"))} segments`, lastAt: t.last_segment_at,
     },
-    { id: "articles", x: COL[0], y: ROW[1], title: "Articles & RSS", icon: ICON.rss, job: "Articles triaged in, not repeat stories", tone: "live", status: "live", detail: `${n(v("items"))} triaged in`, lastAt: t.last_item_at },
-    { id: "x", x: COL[0], y: ROW[2], title: "X via Grok", icon: ICON.x, job: "Posts from X", ...planned("later") },
+    { id: "articles", x: C, y: R(0), title: "Articles & RSS", icon: ICON.rss, job: "Articles triaged in, not repeat stories", tone: "live", status: "live", detail: `${n(v("items"))} triaged in`, lastAt: t.last_item_at },
+    { id: "x", x: S, y: R(0), title: "X via Grok", icon: ICON.x, job: "Posts from X", ...planned("later") },
     {
-      id: "noise", x: COL[1], y: ROW[0], title: "Noise removal", icon: ICON.filter, job: "Drop promos, prompting and replays; only conversation goes on",
+      id: "noise", x: A, y: R(1), title: "Noise removal", icon: ICON.filter, job: "Drop promos, prompting and replays; only conversation goes on",
       tone: v("noise_errors_day") ? "warn" : "live", status: v("noise_errors_day") ? `${n(v("noise_errors_day"))} failed calls today` : "live",
       detail: `${n(v("conversation"))} of ${n(v("stream_spans"))} conversation · ${n(v("noise_pending"))} pending`, lastAt: t.last_noise_at,
     },
-    { id: "episodes", x: COL[1], y: ROW[1], title: "Episodes & spans", icon: ICON.layers, job: "Each source becomes an episode cut into spans", tone: "live", status: "live", detail: `${n(v("episodes"))} episodes · ${n(v("spans"))} spans`, lastAt: t.last_episode_at },
+    { id: "episodes", x: B, y: R(3), title: "Episodes & spans", icon: ICON.layers, job: "Each source becomes an episode cut into spans", tone: "live", status: "live", detail: `${n(v("episodes"))} episodes · ${n(v("spans"))} spans`, lastAt: t.last_episode_at },
     {
-      id: "speaker", x: COL[2], y: ROW[0], title: "Speaker detection", icon: ICON.mic, job: "Named voices in the transcript to a person, with confidence and evidence",
+      id: "speaker", x: A, y: R(2), title: "Speaker detection", icon: ICON.mic, job: "Named voices in the transcript to a person, with confidence and evidence",
       tone: v("speaker_errors_day") ? "warn" : "live", status: v("speaker_errors_day") ? `${n(v("speaker_errors_day"))} failed calls today` : "live",
       detail: `${n(v("attributed"))} of ${n(v("voiced"))} turns attributed`, lastAt: t.last_speaker_at,
     },
-    { id: "entities", x: COL[2], y: ROW[1], title: "Entity recognition", icon: ICON.tag, job: "Registry aliases matched in each span", tone: "live", status: "live", detail: `${n(v("mentions"))} mentions`, lastAt: t.last_episode_at },
+    { id: "entities", x: A, y: R(4), title: "Entity recognition", icon: ICON.tag, job: "Registry aliases matched in each span", tone: "live", status: "live", detail: `${n(v("mentions"))} mentions`, lastAt: t.last_episode_at },
     {
-      id: "arguments", x: COL[2], y: ROW[2], title: "Arguments agent", icon: ICON.spark, job: "Drafts claims, premises and support/attack links",
+      id: "arguments", x: C, y: R(4), title: "Arguments agent", icon: ICON.spark, job: "Drafts claims, premises and support/attack links",
       tone: failedCalls || v("gave_up") ? "warn" : "live", status: failedCalls ? `${n(failedCalls)} failed calls` : "live",
       detail: `${n(v("drafted"))} drafted · ${n(v("pending"))} pending`, lastAt: t.last_call_at,
     },
     {
-      id: "merge", x: COL[3], y: (ROW[1] + ROW[2]) / 2, title: "Merge & checks", icon: ICON.check, job: "Code drops drafts whose quote is not in the source or that break a rule",
+      id: "merge", x: B, y: R(5), title: "Merge & checks", icon: ICON.check, job: "Code drops drafts whose quote is not in the source or that break a rule",
       tone: v("drops") ? "warn" : "live", status: v("drops") ? `${n(v("drops"))} parts dropped` : "live", detail: `${n(v("filed"))} filed`, lastAt: t.last_claim_at,
     },
     {
-      id: "resolve", x: (COL[3] + COL[4]) / 2, y: ROW[0], title: "Resolution", icon: ICON.link, job: "Same claim across sources, references on a global clock",
+      id: "resolve", x: B, y: R(6), title: "Resolution", icon: ICON.link, job: "Same claim across sources, references on a global clock",
       tone: "live", status: "live", detail: `${n(v("pairs"))} pairs · ${n(v("merged"))} merged · ${n(v("re_reports"))} re-reports`, lastAt: t.last_resolve_at,
     },
     {
-      id: "publish", x: COL[4], y: (ROW[1] + ROW[2]) / 2, title: "Claims graph", icon: ICON.db, job: "Claims and edges, served at /feed and /api/claims",
+      id: "publish", x: B, y: R(7), title: "Claims graph", icon: ICON.db, job: "Claims and edges, served at /feed and /api/claims",
       tone: "live", status: "live", detail: `${n(v("live"))} live · ${n(v("links"))} links`, lastAt: t.last_claim_at,
     },
-    { id: "outcomes", x: COL[4], y: ROW[3], title: "Outcomes", icon: ICON.trend, job: "Price move after each claim, vs a benchmark", tone: "live", status: "live", detail: `${n(v("moved"))} claims moved`, lastAt: null },
+    { id: "outcomes", x: B, y: R(8), title: "Outcomes", icon: ICON.trend, job: "Price move after each claim, vs a benchmark", tone: "live", status: "live", detail: `${n(v("moved"))} claims moved`, lastAt: null },
     {
-      id: "identity", x: COL[0], y: ROW[3], title: "Identity memory", icon: ICON.id, job: "Voiceprints and aliases across streams",
+      id: "identity", x: B, y: R(2), title: "Identity memory", icon: ICON.id, job: "Voiceprints and aliases across streams",
       tone: "live", status: v("identity_edits") ? `${n(v("identity_edits"))} edits` : "live",
       detail: `${n(v("voiceprints"))} voiceprints · ${n(v("aliases"))} aliases`, lastAt: t.last_identity_at,
     },
     {
-      id: "review", x: COL[1], y: ROW[3], title: "Review agent", icon: ICON.shield, job: "Scores filed claims on five checks; eval runs gate prompt promotion",
+      id: "review", x: S, y: R(7), title: "Review agent", icon: ICON.shield, job: "Scores filed claims on five checks; eval runs gate prompt promotion",
       tone: v("review_errors") ? "warn" : "live", status: v("review_errors") ? `${n(v("review_errors"))} failed reviews` : "live",
       detail: `${n(v("reviewed"))} reviewed · ${v("reviewed") ? Math.round((100 * v("review_pass")) / v("reviewed")) : 0}% pass`, lastAt: t.last_review_at,
     },
     {
-      id: "clean", x: COL[2], y: ROW[3], title: "Cleaning agent", icon: ICON.brush, job: "Typed edits from review findings; every edit a revision you can undo",
+      id: "clean", x: S, y: R(8), title: "Cleaning agent", icon: ICON.brush, job: "Typed edits from review findings; every edit a revision you can undo",
       tone: v("clean_pending") ? "warn" : "live", status: v("clean_pending") ? `${n(v("clean_pending"))} waiting for a person` : "live",
       detail: `${n(v("clean_applied"))} applied · ${n(v("clean_dropped"))} dropped · ${n(v("clean_undone"))} undone`, lastAt: t.last_clean_at,
     },
     {
-      id: "lessons", x: COL[3], y: ROW[3], title: "Working memory", icon: ICON.book, job: "Lessons from review and graph context for each agent",
+      id: "lessons", x: S, y: R(3), title: "Working memory", icon: ICON.book, job: "Lessons from review and graph context for each agent",
       tone: "live", status: `${n(v("lessons_active"))} active`,
       detail: `${n(v("context_calls"))} calls · ${n(v("lessons_retired"))} retired · ${n(v("lessons_promoted"))} promoted`, lastAt: t.last_lesson_at,
     },
@@ -213,23 +237,23 @@ function graph(t: Record<string, number | null>, failedCalls: number) {
   const live = (from: string, to: string, out: Side, inn: Side, label: string): Link => ({ from, to, out, in: inn, label, live: true });
   const plan = (from: string, to: string, out: Side, inn: Side, label = ""): Link => ({ from, to, out, in: inn, label, live: false });
   const links: Link[] = [
-    live("streams", "noise", "r", "l", `${n(v("stream_spans"))} spans`),
-    live("noise", "speaker", "r", "l", `${n(v("conversation"))} conversation`),
-    live("speaker", "entities", "b", "t", `${n(v("attributed"))} attributed`),
-    plan("x", "episodes", "r", "l", "later"),
-    live("articles", "episodes", "r", "l", `${n(v("episodes"))} episodes`),
-    live("episodes", "entities", "r", "l", `${n(v("spans"))} spans`),
-    live("episodes", "arguments", "b", "l", `${n(v("episodes"))} episodes`),
-    live("entities", "arguments", "b", "t", `${n(v("mentions"))} candidates`),
-    live("arguments", "merge", "r", "l", `${n(v("drafted"))} drafted`),
-    live("merge", "resolve", "t", "l", `${n(v("pairs"))} pairs checked`),
-    live("resolve", "publish", "r", "t", `${n(v("merged"))} merged`),
-    live("merge", "publish", "r", "l", `${n(v("filed"))} filed`),
+    live("streams", "noise", "b", "t", `${n(v("stream_spans"))} spans`),
+    live("noise", "speaker", "b", "t", `${n(v("conversation"))} conversation`),
+    live("identity", "speaker", "l", "r", `${n(v("aliases"))} aliases`),
+    live("speaker", "episodes", "b", "l", `${n(v("attributed"))} attributed`),
+    live("articles", "episodes", "b", "r", `${n(v("items"))} articles`),
+    plan("x", "episodes", "b", "r", "later"),
+    live("episodes", "entities", "b", "t", `${n(v("spans"))} spans`),
+    live("episodes", "arguments", "b", "t", `${n(v("episodes"))} episodes`),
+    live("entities", "arguments", "r", "l", `${n(v("mentions"))} candidates`),
+    live("lessons", "arguments", "b", "r", `${n(v("lessons_active"))} lessons`),
+    live("arguments", "merge", "b", "r", `${n(v("drafted"))} drafted`),
+    live("merge", "resolve", "b", "t", `${n(v("filed"))} filed`),
+    live("resolve", "publish", "b", "t", `${n(v("merged"))} merged · ${n(v("re_reports"))} re-reports`),
     live("publish", "outcomes", "b", "t", `${n(v("moves"))} moves`),
-    live("identity", "publish", "t", "bl", `${n(v("voice_matched"))} by voice · ${n(v("voice_asked"))} asked`),
-    live("review", "publish", "t", "bl", `${n(v("reviewed"))} reviewed`),
-    live("clean", "publish", "t", "bl", `${n(v("reextracted"))} re-extracted`),
-    live("lessons", "arguments", "t", "b", `${n(v("lessons_active"))} active`),
+    live("publish", "review", "r", "l", `${n(v("reviewed"))} reviewed`),
+    live("review", "clean", "b", "t", `${n(v("clean_applied"))} edits`),
+    live("clean", "arguments", "r", "r", `${n(v("reextracted"))} re-extracted`),
   ];
   return { specs, links };
 }
@@ -264,17 +288,25 @@ export function PipelineFlow({ totals, failedCalls, now }: { totals: Record<stri
 
   // React Flow hides a node until it has measured it, and a fresh node object drops that measurement. Rebuilding
   // nodes on every refresh or hover could leave the whole map blank, so nodes live in its state and keep `measured`.
-  const [nodes, setNodes, onNodesChange] = useNodesState<StageNode>([]);
+  const [nodes, setNodes, onNodesChange] = useNodesState<StageNode | SectionNode>([]);
   useEffect(() => {
     setNodes((cur) => {
       const measured = new Map(cur.map((nd) => [nd.id, nd.measured]));
-      return specs.map(({ id, x, y, ...data }) => ({
+      const sections: SectionNode[] = SECTIONS.map(([title, hint, step]) => ({
+        id: `section-${step}`,
+        type: "section",
+        position: { x: -200, y: R(step) + 18 },
+        measured: measured.get(`section-${step}`),
+        data: { title, hint },
+      }));
+      const stages: StageNode[] = specs.map(({ id, x, y, ...data }) => ({
         id,
         type: "stage",
         position: { x, y },
         measured: measured.get(id),
         data: { ...data, now, dim: on !== null && !on.has(id) },
       }));
+      return [...sections, ...stages];
     });
   }, [specs, on, now, setNodes]);
   const edges: FlowEdge[] = links.map((l) => {
@@ -291,7 +323,7 @@ export function PipelineFlow({ totals, failedCalls, now }: { totals: Record<stri
   });
 
   return (
-    <div className="h-[560px] overflow-hidden rounded-xl border border-line bg-surface" data-pipeline-map>
+    <div className="h-[1180px] overflow-hidden rounded-xl border border-line bg-surface" data-pipeline-map>
       <ReactFlow
         nodes={nodes}
         onNodesChange={onNodesChange}
@@ -299,7 +331,8 @@ export function PipelineFlow({ totals, failedCalls, now }: { totals: Record<stri
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
         fitView
-        fitViewOptions={{ padding: 0.08 }}
+        // The re-extract loop runs outside the node bounds on the right, so that side gets room for it and its label.
+        fitViewOptions={{ padding: { top: "24px", bottom: "24px", left: "16px", right: "90px" } }}
         minZoom={0.3}
         nodesDraggable={false}
         nodesConnectable={false}
@@ -307,9 +340,9 @@ export function PipelineFlow({ totals, failedCalls, now }: { totals: Record<stri
         zoomOnScroll={false}
         preventScrolling={false}
         proOptions={{ hideAttribution: true }}
-        onNodeMouseEnter={(_, nd) => setHover(nd.id)}
+        onNodeMouseEnter={(_, nd) => nd.type === "stage" && setHover(nd.id)}
         onNodeMouseLeave={() => setHover(null)}
-        onNodeClick={(_, nd) => setPinned((p) => (p === nd.id ? null : nd.id))}
+        onNodeClick={(_, nd) => nd.type === "stage" && setPinned((p) => (p === nd.id ? null : nd.id))}
         onPaneClick={() => setPinned(null)}
       >
         <Background variant={BackgroundVariant.Dots} gap={18} size={1.2} color="var(--line)" />
