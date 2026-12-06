@@ -22,6 +22,7 @@ import { reviewOnce } from './pipeline/review.ts';
 import { cleanOnce, decideProposal } from './pipeline/clean.ts';
 import { markNoise, markReextract, mergeClaims, reassignSpan, renameEntity, retractEdge, undoRevision, type NoiseLabel } from './edits.ts';
 import { seedArgumentsSet, STAGE_EVALS } from './pipeline/evals.ts';
+import { setProfile } from './profile.ts';
 import { addLesson, listLessons, mineLessons, parseScope, scopeLabel, setLessonStatus, type Lesson } from './pipeline/memory.ts';
 
 const C: Record<string, string> = {
@@ -579,6 +580,14 @@ try {
     case 'revisions':
       await revisions(db, args);
       break;
+    case 'profile': {
+      const [sub, id] = positional(args);
+      if (sub !== 'set' || !id) throw new Error('usage: fiber profile set ENTITY [--image URL|PATH] [--headline TEXT] [--url URL] [--summary TEXT] [--reason TEXT]');
+      const actor = human(flag(args, '--reason') ? args : [...args, '--reason', 'profile pinned by hand']);
+      const r = await setProfile(db, id, { image: flag(args, '--image'), headline: flag(args, '--headline'), url: flag(args, '--url'), summary: flag(args, '--summary') }, actor);
+      console.log(`profile ${id}: ${r.profile.image_url ?? 'no photo'} · ${r.profile.headline ?? 'no headline'} (revision ${r.revisionId})`);
+      break;
+    }
     case 'undo': {
       const [id] = positional(args);
       if (!id) throw new Error('usage: fiber undo REVISION --reason TEXT');
@@ -622,7 +631,7 @@ try {
       break;
     }
     default:
-      console.log('usage: fiber <migrate | seed | images [--limit N] | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | pipeline [--once] [--streams] [--limit N] [--prompt vN] [--context | --no-context] | unmerge CALL_ID | lessons <list [--agent A] [--status S] | add --agent A --scope SCOPE --body TEXT | retire ID --reason TEXT | promote ID --to TEXT | mine> | review [--limit N] [--prompt vN] | review-set arguments [--n N] | review-eval <arguments | review> --prompt vN [--judge vN] [--context] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | alias <add FROM TO --reason TEXT [--name NAME] | retract FROM --reason TEXT | list> | speaker retract SESSION LABEL --reason TEXT [--to PERSON] | clean [--limit N] [--prompt vN] | clean pending | clean <approve | reject> ID --reason TEXT | edit <merge CLAIM CLAIM | retract-edge EDGE | rename ENTITY NAME | span-speaker SPAN PERSON|none | noise SPAN LABEL | reextract CLAIM> --reason TEXT | revisions [--limit N] [--actor A] | undo REVISION --reason TEXT | identity | stream <start URL | stop ID | status> | treasury backfill [ID...] | eval <set | v2 | report> [--n N]>');
+      console.log('usage: fiber <migrate | seed | images [--limit N] | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | pipeline [--once] [--streams] [--limit N] [--prompt vN] [--context | --no-context] | unmerge CALL_ID | lessons <list [--agent A] [--status S] | add --agent A --scope SCOPE --body TEXT | retire ID --reason TEXT | promote ID --to TEXT | mine> | review [--limit N] [--prompt vN] | review-set arguments [--n N] | review-eval <arguments | review> --prompt vN [--judge vN] [--context] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | alias <add FROM TO --reason TEXT [--name NAME] | retract FROM --reason TEXT | list> | speaker retract SESSION LABEL --reason TEXT [--to PERSON] | clean [--limit N] [--prompt vN] | clean pending | clean <approve | reject> ID --reason TEXT | edit <merge CLAIM CLAIM | retract-edge EDGE | rename ENTITY NAME | span-speaker SPAN PERSON|none | noise SPAN LABEL | reextract CLAIM> --reason TEXT | revisions [--limit N] [--actor A] | undo REVISION --reason TEXT | profile set ENTITY [--image URL|PATH] [--headline TEXT] [--url URL] | identity | stream <start URL | stop ID | status> | treasury backfill [ID...] | eval <set | v2 | report> [--n N]>');
       process.exitCode = cmd ? 1 : 0;
   }
 } finally {

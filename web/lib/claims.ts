@@ -279,6 +279,9 @@ export type Voice = {
   image: string | null;
   headline: string | null;
   roles: { title: string; org: string | null }[];
+  /** Where the profile came from (wikipedia, stream, manual, ...), null when none was found. */
+  profileSource: string | null;
+  profileUrl: string | null;
 };
 
 /** Entities of `types` with live claims they voice (said) or that name them (about), newest activity first; aliases fold into their target. */
@@ -298,7 +301,7 @@ export async function listVoices(types: string[], db: pg.Pool = pool): Promise<V
        count(distinct h.id) filter (where not h.said)::int as about,
        to_char(max(h.at) at time zone 'UTC', ${ISO}) as last_at,
        (array_agg(h.statement order by h.said desc, h.at desc, h.id desc))[1] as latest,
-       coalesce(p.image_url, en.meta->>'image') as image, p.headline, coalesce(p.roles, '[]') as roles
+       coalesce(p.image_url, en.meta->>'image') as image, p.headline, coalesce(p.roles, '[]') as roles, p.source as profile_source, p.url as profile_url
      from hits h join entities en on en.id = h.entity_id
      left join entity_profiles p on p.entity_id = en.id and p.source <> 'none'
      where en.type = any($1::text[])
@@ -309,6 +312,6 @@ export async function listVoices(types: string[], db: pg.Pool = pool): Promise<V
   );
   return rows.map((r) => ({
     id: r.id, name: r.name, type: r.type, said: r.said, about: r.about, lastAt: r.last_at, latest: r.latest,
-    image: r.image ?? null, headline: r.headline ?? null, roles: r.roles,
+    image: r.image ?? null, headline: r.headline ?? null, roles: r.roles, profileSource: r.profile_source ?? null, profileUrl: r.profile_url ?? null,
   }));
 }

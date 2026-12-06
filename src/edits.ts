@@ -210,6 +210,15 @@ export async function undoRevision(db: Db, id: string, a: Actor): Promise<Done> 
         await tx.query('update claims set reextract = null where id = $1 and reextract = $2', [rev.target_id, after.reextract]);
         break;
       }
+      case 'set_profile':
+        if (!before) await tx.query(`delete from entity_profiles where entity_id = $1 and source = 'manual'`, [rev.target_id]);
+        else {
+          await tx.query(
+            `update entity_profiles set source = $2, headline = $3, summary = $4, image_url = $5, url = $6, website = $7, roles = $8, fetched_at = now()
+             where entity_id = $1`,
+            [rev.target_id, before.source, before.headline, before.summary, before.image_url, before.url, before.website, JSON.stringify(before.roles ?? [])]);
+        }
+        break;
       default:
         throw new Error(`undo: no undo for edit ${rev.edit}`);
     }

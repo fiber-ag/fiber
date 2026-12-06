@@ -326,6 +326,7 @@ export async function enrich(db: Db, opts: { all?: boolean; force?: boolean; ids
     `select e.id, e.type, e.name, e.meta from entities e
      where ($1::text[] is null or e.id = any($1))
        and ($2 or not exists (select 1 from entity_profiles p where p.entity_id = e.id))
+       and not exists (select 1 from entity_profiles p where p.entity_id = e.id and p.source = 'manual')
        and ($3 or $1::text[] is not null
             or exists (select 1 from signals s where s.speaker_entity_id = e.id)
             or exists (select 1 from signal_entities se where se.entity_id = e.id)

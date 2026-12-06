@@ -5,6 +5,7 @@ import { PageRail } from "@/components/Rail";
 import { marketBoard } from "@/lib/coingecko";
 import { entityHref, formatAgo } from "@/lib/format";
 import { listVoices, type Voice } from "@/lib/claims";
+import { editable } from "@/lib/profile-edit";
 import { signalsInWindow } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
@@ -54,7 +55,14 @@ export default async function VoicesPage({ searchParams }: { searchParams: Promi
     <Column
       header={
         <>
-          <ColumnTitle>Voices</ColumnTitle>
+          <div className="flex items-center justify-between gap-3">
+            <ColumnTitle>Voices</ColumnTitle>
+            {editable() && (
+              <Link href="/profiles" className="text-[13px] font-medium text-accent hover:underline">
+                Edit profiles
+              </Link>
+            )}
+          </div>
           <Tabs tabs={tabs} label="Voices" />
         </>
       }
