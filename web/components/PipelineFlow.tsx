@@ -17,7 +17,7 @@ import {
   type NodeProps,
   useNodesState,
 } from "@xyflow/react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { formatAgo } from "@/lib/format";
 
 type Tone = "live" | "warn" | "planned";
@@ -258,6 +258,115 @@ function graph(t: Record<string, number | null>, failedCalls: number) {
   return { specs, links };
 }
 
+const HINT: Record<string, string> = { review: "pnpm fiber review > logs/review.log", clean: "pnpm fiber clean > logs/clean.log", lessons: "pnpm fiber review > logs/review.log" };
+
+type LogRow = { at: Date | null; tag: string | null; text: string; badge: string | null; tone: "bad" | "good" | "muted" | "head" | null };
+const BAD = /fail|error|unreachable|timeout/i;
+
+/** One raw log line as time, source tag, message and an outcome badge, so the panel reads like a table. */
+function parseLog(raw: string): LogRow {
+  const m = raw.match(/^(\d{4}-\d\d-\d\dT\S+Z) (.*)$/);
+  const at = m ? new Date(m[1]) : null;
+  const t = m ? m[2] : raw;
+  let x: RegExpMatchArray | null;
+  if ((x = t.match(/^pipeline (\S+) (.*) -> (\d+) filed$/)))
+    return { at, tag: x[1], text: x[2].trim(), badge: `${x[3]} filed`, tone: x[3] === "0" ? "muted" : "good" };
+  if ((x = t.match(/^(\S+): fetched (\d+), new (\d+) \((\d+) in, (\d+) out\)$/)))
+    return { at, tag: x[1], text: `fetched ${x[2]}${x[3] !== "0" ? ` · ${x[4]} in, ${x[5]} out` : ""}`, badge: x[3] === "0" ? "nothing new" : `${x[3]} new`, tone: x[3] === "0" ? "muted" : "good" };
+  if ((x = t.match(/^poll (\S+Z)$/))) return { at, tag: null, text: "poll cycle", badge: null, tone: "head" };
+  if ((x = t.match(/^(pipeline|resolve|moves|classify|review|clean): (.*)$/))) return { at, tag: x[1], text: x[2], badge: null, tone: BAD.test(x[2]) ? "bad" : "head" };
+  if ((x = t.match(/^([\w.-]+): (.*)$/))) return { at, tag: x[1], text: x[2], badge: BAD.test(x[2]) ? "failed" : null, tone: BAD.test(x[2]) ? "bad" : null };
+  return { at, tag: null, text: t, badge: null, tone: BAD.test(t) ? "bad" : null };
+}
+
+// Only the badge carries success colour; a green title on every row would drown the failures out.
+const TONE = { bad: "text-bear", good: "text-ink", muted: "text-ink-faint", head: "text-ink font-medium" } as const;
+const BADGE = { bad: "bg-bear/10 text-bear", good: "bg-bull/10 text-bull", muted: "bg-sunk text-ink-faint", head: "bg-sunk text-ink-soft" } as const;
+const clock = (d: Date) => d.toLocaleTimeString("en-GB", { hour12: false });
+
+/** The live log of the process behind one stage, polled every 2 seconds while the stage is hovered or pinned. */
+function LogPanel({ stage, title, pinned, style }: { stage: string; title: string; pinned: boolean; style: React.CSSProperties }) {
+  const [log, setLog] = useState<{ task: string; at: string | null; lines: string[] } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    const load = () =>
+      fetch(`/api/logs?stage=${stage}`)
+        .then(async (r) => {
+          const out = await r.json();
+          if (!live) return;
+          if (r.ok) (setLog(out), setError(null));
+          else setError(out.error ?? `HTTP ${r.status}`);
+        })
+        .catch(() => live && setError("could not load the log"));
+    setLog(null);
+    load();
+    const t = setInterval(load, 2_000);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+  }, [stage]);
+  // Follow the newest line inside the panel only; scrollIntoView would move the whole page.
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (box.current) box.current.scrollTop = box.current.scrollHeight;
+  }, [log]);
+  const rows = useMemo(() => (log?.lines ?? []).map(parseLog), [log]);
+
+  return (
+    // While only hovered it lets the mouse through, so it never steals the hover from the stage beside it.
+    <div
+      style={style}
+      className={`absolute z-20 flex max-h-[340px] w-[440px] flex-col rounded-md border border-ink-faint/40 bg-bg ${pinned ? "" : "pointer-events-none"}`}
+      data-log-panel={stage}
+    >
+      <div className="flex items-center justify-between gap-3 border-b border-line px-3 py-2">
+        <span className="flex items-center gap-2 text-[13px] font-medium text-ink">
+          <span className="size-1.5 rounded-full bg-bull" />
+          {title}
+        </span>
+        <span className="font-mono text-[11px] text-ink-faint" suppressHydrationWarning>
+          {log?.task ?? "…"}.log{log?.at ? ` · ${formatAgo(log.at, Date.now())}` : ""}
+          {pinned ? " · pinned" : ""}
+        </span>
+      </div>
+      <div ref={box} className="overflow-y-auto py-1 text-[12px] leading-snug">
+        {error ? (
+          <p className="px-3 py-2 text-bear">{error}</p>
+        ) : !log ? (
+          <p className="px-3 py-2 text-ink-faint">Loading…</p>
+        ) : rows.length === 0 ? (
+          <p className="px-3 py-2 text-ink-faint">
+            {log.at ? "Nothing for this stage in the latest output." : <>No log yet. {HINT[stage] ? <>Run <code>{HINT[stage]}</code>.</> : <>Start everything with <code>pnpm start</code>.</>}</>}
+          </p>
+        ) : (
+          rows.map((r, i) => (
+            <div key={i} className={`flex items-baseline gap-2 px-3 py-[5px] ${r.tone === "head" ? "mt-1 border-t border-line first:mt-0 first:border-t-0" : ""}`}>
+              <span className="w-[52px] shrink-0 font-mono text-[10.5px] text-ink-faint tabular-nums" suppressHydrationWarning>
+                {r.at ? clock(r.at) : ""}
+              </span>
+              {r.tag && <span className="shrink-0 rounded-sm bg-accent-chip px-1.5 font-mono text-[10.5px] text-accent">{r.tag}</span>}
+              <span className={`min-w-0 flex-1 break-words ${r.tone ? TONE[r.tone] : "text-ink-soft"}`}>{r.text}</span>
+              {r.badge && <span className={`shrink-0 rounded-sm px-1.5 text-[10.5px] font-medium tabular-nums ${BADGE[r.tone ?? "muted"]}`}>{r.badge}</span>}
+            </div>
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
+const PANEL_W = 440, PANEL_H = 340, GAP = 12;
+type Anchor = { left: number; top: number; right: number };
+
+/** Where the log panel goes: right of the card when it fits in the map, else left; kept inside the map vertically. */
+function panelStyle(a: Anchor, box: DOMRect): React.CSSProperties {
+  const left = a.right + GAP + PANEL_W <= box.width - 8 ? a.right + GAP : Math.max(8, a.left - GAP - PANEL_W);
+  const top = Math.min(Math.max(8, a.top), box.height - PANEL_H - 8);
+  return { left, top };
+}
+
 /** Every stage upstream and downstream of `id`: the path a trace follows. */
 function traced(id: string, links: Link[]): Set<string> {
   const seen = new Set([id]);
@@ -279,9 +388,17 @@ function traced(id: string, links: Link[]): Set<string> {
 
 /** The agent pipeline as a live map. Hover a stage to trace its path; click to pin the trace, click the canvas to clear it. */
 export function PipelineFlow({ totals, failedCalls, now }: { totals: Record<string, number | null>; failedCalls: number; now: number }) {
-  const [hover, setHover] = useState<string | null>(null);
-  const [pinned, setPinned] = useState<string | null>(null);
-  const focus = pinned ?? hover;
+  const [hover, setHover] = useState<{ id: string; at: Anchor } | null>(null);
+  const [pinned, setPinned] = useState<{ id: string; at: Anchor } | null>(null);
+  const map = useRef<HTMLDivElement>(null);
+  // The hovered card's box relative to the map, so the log panel can sit beside it.
+  const anchor = (e: React.MouseEvent): Anchor | null => {
+    const card = (e.target as Element).closest(".react-flow__node")?.getBoundingClientRect();
+    const box = map.current?.getBoundingClientRect();
+    return card && box ? { left: card.left - box.left, top: card.top - box.top, right: card.right - box.left } : null;
+  };
+  const focus = (pinned ?? hover)?.id ?? null;
+  const focusAt = (pinned ?? hover)?.at ?? null;
   const { specs, links } = useMemo(() => graph(totals, failedCalls), [totals, failedCalls]);
   const on = useMemo(() => (focus ? traced(focus, links) : null), [focus, links]);
   const activeAt = new Map(specs.map((s) => [s.id, s.lastAt !== null && now - s.lastAt < ACTIVE_MS]));
@@ -323,7 +440,16 @@ export function PipelineFlow({ totals, failedCalls, now }: { totals: Record<stri
   });
 
   return (
-    <div className="h-[1180px] overflow-hidden rounded-xl border border-line bg-surface" data-pipeline-map>
+    <div ref={map} className="relative h-[1180px] overflow-hidden rounded-xl border border-line bg-surface" data-pipeline-map>
+      {focus && focusAt && map.current && (
+        <LogPanel
+          key={focus}
+          stage={focus}
+          pinned={pinned?.id === focus}
+          title={specs.find((s) => s.id === focus)?.title ?? focus}
+          style={panelStyle(focusAt, map.current.getBoundingClientRect())}
+        />
+      )}
       <ReactFlow
         nodes={nodes}
         onNodesChange={onNodesChange}
@@ -340,10 +466,18 @@ export function PipelineFlow({ totals, failedCalls, now }: { totals: Record<stri
         zoomOnScroll={false}
         preventScrolling={false}
         proOptions={{ hideAttribution: true }}
-        onNodeMouseEnter={(_, nd) => nd.type === "stage" && setHover(nd.id)}
+        onNodeMouseEnter={(e, nd) => {
+          const at = nd.type === "stage" && anchor(e);
+          if (at) setHover({ id: nd.id, at });
+        }}
         onNodeMouseLeave={() => setHover(null)}
-        onNodeClick={(_, nd) => nd.type === "stage" && setPinned((p) => (p === nd.id ? null : nd.id))}
+        onNodeClick={(e, nd) => {
+          const at = nd.type === "stage" && anchor(e);
+          if (at) setPinned((p) => (p?.id === nd.id ? null : { id: nd.id, at }));
+        }}
         onPaneClick={() => setPinned(null)}
+        // A pinned panel is placed by screen position, so panning or zooming would leave it beside nothing.
+        onMoveStart={() => setPinned(null)}
       >
         <Background variant={BackgroundVariant.Dots} gap={18} size={1.2} color="var(--line)" />
         <Controls showInteractive={false} position="bottom-right" />

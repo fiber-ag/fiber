@@ -60,15 +60,17 @@ export async function loadEpisodeInput(db: Db, episodeId: string): Promise<Episo
   return { episode, spans, candidates };
 }
 
-async function pendingEpisodes(db: Db, version: string, limit: number | null): Promise<EpisodeInput[]> {
+async function pendingEpisodes(db: Db, version: string, limit: number | null, maxAgeDays: number | null): Promise<EpisodeInput[]> {
   const { rows } = await db.query(
     `select e.id::text
      from episodes e
      where e.kind = 'article' and exists (select 1 from spans s where s.episode_id = e.id)
        and not exists (select 1 from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text and c.prompt_version = $1 and c.error is null)
        and (select count(*) from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text and c.prompt_version = $1) < $2
-     order by e.id
-     limit $3`, [version, MAX_ATTEMPTS, limit]);
+       and ($4::int is null or coalesce(e.published_at, e.created_at) > now() - make_interval(days => $4::int))
+     -- Newest first: with a backlog, today's news must not wait behind weeks-old articles.
+     order by e.id desc
+     limit $3`, [version, MAX_ATTEMPTS, limit, maxAgeDays]);
   const out: EpisodeInput[] = [];
   for (const { id } of rows) out.push(await loadEpisodeInput(db, id));
   return out;
@@ -195,8 +197,9 @@ export type PipelineSummary = { episodes: number; calls: number; errors: number;
 
 export async function pipelineOnce(
   db: Db,
-  { limit = null, run, version = ARGUMENTS_PROMPT, prompt, streams = true, context = MEMORY_CONTEXT }:
-    { limit?: number | null; run?: RunClaude; version?: string; prompt?: Prompt; streams?: boolean | 'only'; context?: boolean } = {},
+  { limit = null, run, version = ARGUMENTS_PROMPT, prompt, streams = true, context = MEMORY_CONTEXT, maxAgeDays = null }:
+    // maxAgeDays: articles published longer ago are never argued; old news is not worth a model call. null = no cutoff.
+    { limit?: number | null; run?: RunClaude; version?: string; prompt?: Prompt; streams?: boolean | 'only'; context?: boolean; maxAgeDays?: number | null } = {},
 ): Promise<PipelineSummary> {
   const sum: PipelineSummary = { episodes: 0, calls: 0, errors: 0, filed: 0, dropped: 0, cost_usd: 0 };
   const argueAndCount = async (agent: Agent<EpisodeInput, ArgumentsDraft, Filed>, subject: { kind: 'episode' | 'window'; id: string }, input: EpisodeInput) => {
@@ -209,9 +212,9 @@ export async function pipelineOnce(
   };
 
   if (streams !== 'only') {
-    sum.episodes += (await buildArticleEpisodes(db, { limit })).episodes;
+    sum.episodes += (await buildArticleEpisodes(db, { limit, maxAgeDays })).episodes;
     const agent = await argumentsAgent(version, prompt);
-    for (const input of await pendingEpisodes(db, version, limit)) await argueAndCount(agent, { kind: 'episode', id: input.episode.id }, input);
+    for (const input of await pendingEpisodes(db, version, limit, maxAgeDays)) await argueAndCount(agent, { kind: 'episode', id: input.episode.id }, input);
   }
   if (streams) {
     const built = await buildStreamEpisodes(db);

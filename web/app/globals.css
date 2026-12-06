@@ -1,28 +1,29 @@
 @import "tailwindcss";
 
 :root {
-  /* Light only: white pages, fiber.ag's signal blue, and ink with a navy cast so the brand carries without the dark field. */
+  /* Paper and ink: one warm paper for every surface, a teal-black ink, warm greys, hairline rules and no shadows.
+     Bullish and bearish are the only colours on a page, muted so they read as marks in the margin, not alarms. */
   color-scheme: light;
-  --bg: #ffffff;
-  --canvas: #f3f5fa;
-  --surface: #f7f8fc;
-  --sunk: #eef1f8;
-  --line: #e2e6f0;
-  --ink: #0b1020;
-  --ink-soft: #46506d;
-  --ink-faint: #737c99;
-  --accent: #2f5bff;
-  --accent-chip: #eaf0ff;
-  --bull: #0f9d63;
-  --bear: #d92d4a;
-  --live: #e5384f;
-  --warn: #b45309;
-  --kind-announcement: #2f5bff;
-  --kind-metric: #0f8a7d;
-  --kind-roadmap: #6d4ce0;
-  --kind-opinion: #b7791f;
-  --kind-fact: #55607a;
-  --flash: #e3ebff;
+  --bg: #efebe5;
+  --canvas: #efebe5;
+  --surface: #e8e3dc;
+  --sunk: #e2dcd3;
+  --line: #d2cbc1;
+  --ink: #1d2827;
+  --ink-soft: #4d5350;
+  --ink-faint: #878580;
+  --accent: #2c4f4a;
+  --accent-chip: #dde2da;
+  --bull: #3b7350;
+  --bear: #a3433a;
+  --live: #a3433a;
+  --warn: #93661f;
+  --kind-announcement: #2c4f4a;
+  --kind-metric: #4a6b5c;
+  --kind-roadmap: #5d5470;
+  --kind-opinion: #8a6a35;
+  --kind-fact: #5f625d;
+  --flash: #e2dcd3;
 }
 
 @theme inline {
@@ -42,7 +43,15 @@
   --color-warn: var(--warn);
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono), ui-monospace, monospace;
-  --font-display: var(--font-unbounded), sans-serif;
+  --font-display: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  /* Square-ish corners and flat surfaces: the radius scale shrinks and shadows go, for every component at once. */
+  --radius-md: 4px;
+  --radius-lg: 5px;
+  --radius-xl: 6px;
+  --radius-2xl: 6px;
+  --shadow-sm: none;
+  --shadow-md: none;
+  --shadow-lg: none;
 }
 
 html {
@@ -83,6 +92,11 @@ body {
   color: var(--ink);
   font-size: 15px;
   -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--ink);
+  color: var(--bg);
 }
 
 @keyframes flash {

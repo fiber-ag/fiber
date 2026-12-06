@@ -89,14 +89,14 @@ export function LiveFeed({ initial, query, pageSize, afterId, owner }: Props) {
   return (
     <div className="relative">
       {pending.length > 0 && (
-        <div className="pointer-events-none sticky top-[180px] z-20 lg:top-[124px] flex h-0 justify-center">
+        <div className="pointer-events-none sticky top-[150px] z-20 lg:top-[100px] flex h-0 justify-center">
           <button
             type="button"
             onClick={() => {
               showPending();
               window.scrollTo({ top: 0, behavior: "smooth" });
             }}
-            className="pointer-events-auto mt-2 flex h-fit items-center gap-2 rounded-full bg-accent px-4 py-2 text-[14px] font-semibold text-white shadow-lg shadow-accent/25 transition-transform hover:scale-[1.03]"
+            className="pointer-events-auto mt-2 flex h-fit items-center gap-2 rounded-full bg-accent px-4 py-2 text-[14px] font-semibold text-bg shadow-lg shadow-accent/25 transition-transform hover:scale-[1.03]"
           >
             <span className="flex -space-x-2">
               {pending.slice(0, 3).map((s) => (

@@ -58,7 +58,7 @@ export default async function PersonPage({ params, searchParams }: Props) {
         </div>
         {hasAbout(entity) && (
           <aside className="order-first lg:order-none">
-            <div className="lg:sticky lg:top-[84px]">
+            <div className="lg:sticky lg:top-6">
               <EntityAbout entity={entity} />
             </div>
           </aside>

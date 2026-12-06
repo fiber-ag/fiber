@@ -315,3 +315,18 @@ export async function listVoices(types: string[], db: pg.Pool = pool): Promise<V
     image: r.image ?? null, headline: r.headline ?? null, roles: r.roles, profileSource: r.profile_source ?? null, profileUrl: r.profile_url ?? null,
   }));
 }
+
+/** The front page's figures: live claims, the sources and voices behind them, and when the newest was said. */
+export async function claimStats(db: pg.Pool = pool) {
+  const { rows } = await db.query(
+    `select (select count(*) from claims where status = 'live')::int as claims,
+       (select count(distinct ep.source_id) from edges e join spans s on s.id::text = e.dst_id join episodes ep on ep.id = s.episode_id
+          join claims c on c.id::text = e.src_id and c.status = 'live'
+        where e.rel = 'evidenced_by' and e.retracted_at is null)::int as sources,
+       (select count(distinct e.src_id) from edges e join claims c on c.id::text = e.dst_id and c.status = 'live'
+        where e.rel = 'voices' and e.retracted_at is null
+          and not exists (select 1 from edges al where al.rel = 'alias_of' and al.src_id = e.src_id and al.retracted_at is null))::int as voices,
+       (select to_char(max(first_said_at) at time zone 'UTC', ${ISO}) from claims where status = 'live') as latest`,
+  );
+  return rows[0] as { claims: number; sources: number; voices: number; latest: string | null };
+}

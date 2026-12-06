@@ -37,7 +37,7 @@ export function articleSpans(title: string, text: string): SpanText[] {
   return spans.slice(0, MAX_SPANS);
 }
 
-export async function buildArticleEpisodes(db: Db, opts: { limit?: number | null } = {}): Promise<{ episodes: number; spans: number }> {
+export async function buildArticleEpisodes(db: Db, opts: { limit?: number | null; maxAgeDays?: number | null } = {}): Promise<{ episodes: number; spans: number }> {
   const match = buildMatcher(await loadAliases(db));
   const items = (await db.query(`
     select i.id, i.source_id, i.url, i.title, coalesce(i.article_text, i.body) as text,
@@ -46,8 +46,9 @@ export async function buildArticleEpisodes(db: Db, opts: { limit?: number | null
     where i.triage = 'in' and i.story_of is null and i.stream_session_id is null
       and s.kind in ('rss', 'coingecko')
       and not exists (select 1 from episode_items ei where ei.item_id = i.id)
-    order by i.ingested_at, i.id
-    limit $1`, [opts.limit ?? null])).rows;
+      and ($2::int is null or coalesce(i.published_at, i.ingested_at) > now() - make_interval(days => $2::int))
+    order by i.ingested_at desc, i.id desc
+    limit $1`, [opts.limit ?? null, opts.maxAgeDays ?? null])).rows;
 
   let built = 0;
   let spanCount = 0;

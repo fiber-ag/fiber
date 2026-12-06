@@ -1,7 +1,8 @@
 import { formatAgo } from "@/lib/format";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { PipelineFlow } from "@/components/PipelineFlow";
-import { monitor } from "@/lib/monitor";
+import { TokenUsage } from "@/components/TokenUsage";
+import { MAX_AGE_DAYS, monitor } from "@/lib/monitor";
 
 export const dynamic = "force-dynamic";
 
@@ -42,22 +43,25 @@ function Section({ title, note, children }: { title: string; note?: React.ReactN
 
 /** The agent pipeline end to end: each stage's throughput, every agent's calls, and the latest calls with their outcome. */
 export default async function MonitorPage() {
-  const { totals, agents, calls, drops, reviews, evals, pending } = await monitor();
+  const { totals, agents, calls, drops, reviews, evals, pending, pendingList, tokens } = await monitor();
+  const tokenTotal = tokens.totals.input + tokens.totals.cacheWrite + tokens.totals.cacheRead + tokens.totals.output;
+  const stale = totals.stale ?? 0;
   const failed = agents.reduce((a, r) => a + r.errors, 0);
   const now = Date.now();
   const dropped = totals.drops ?? 0;
   const tiles = [
-    { label: "Episodes pending", value: n(pending), tone: "" },
+    { label: "Episodes pending", value: n(pending), tone: "", href: "#pending" },
     { label: "Agent calls ok", value: n(agents.reduce((a, r) => a + r.ok, 0)), tone: "text-bull" },
     { label: "Failed calls", value: n(failed), tone: failed ? "text-bear" : "" },
     { label: "Parts dropped", value: n(dropped), tone: dropped ? "text-warn" : "" },
     { label: "Agent cost", value: usd(agents.reduce((a, r) => a + r.cost, 0)), tone: "" },
+    { label: "Tokens used", value: new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(tokenTotal), tone: "", href: "#tokens" },
   ];
   return (
     <div className="space-y-8" data-monitor-page>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">Pipeline monitor</h1>
+          <h1 className="text-[30px] leading-tight font-light tracking-tight text-ink">Pipeline monitor</h1>
           <p className="mt-1 text-[13px] text-ink-faint">
             From source to published claim, refreshed every 3 seconds. {n(pending)} episodes waiting for the arguments agent; run <code>fiber pipeline</code> to work them.
           </p>
@@ -65,22 +69,100 @@ export default async function MonitorPage() {
         <AutoRefresh at={now} />
       </div>
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-        {tiles.map((t) => (
-          <div key={t.label} className="rounded-xl border border-line bg-surface px-4 py-3">
-            <div className={`text-xl font-semibold tabular-nums ${t.tone}`}>{t.value}</div>
-            <div className="text-[12px] text-ink-faint">{t.label}</div>
-          </div>
-        ))}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+        {tiles.map((t) => {
+          const body = (
+            <>
+              <div className={`text-xl font-semibold tabular-nums ${t.tone}`}>{t.value}</div>
+              <div className="text-[12px] text-ink-faint">
+                {t.label}
+                {"href" in t && <span className="text-accent"> · details ↓</span>}
+              </div>
+            </>
+          );
+          const box = "rounded-xl border border-line bg-surface px-4 py-3";
+          return "href" in t ? (
+            <a key={t.label} href={t.href} className={`${box} hover:border-ink-faint`}>
+              {body}
+            </a>
+          ) : (
+            <div key={t.label} className={box}>
+              {body}
+            </div>
+          );
+        })}
       </div>
 
       <section className="space-y-3">
         <div>
           <h2 className="text-[13px] font-semibold tracking-wider text-ink-faint uppercase">Pipeline map</h2>
-          <p className="mt-1 text-[13px] text-ink-faint">Green lines are live and carry their counts; a moving dot means that stage wrote something in the last 2 minutes. Dashed lines are planned. Hover a stage to trace its path, click to pin it.</p>
+          <p className="mt-1 text-[13px] text-ink-faint">Green lines are live and carry their counts; a moving dot means that stage wrote something in the last 2 minutes. Dashed lines are planned. Hover a stage to trace its path and see the live log of the process behind it; click to pin it and scroll the log.</p>
         </div>
         <PipelineFlow totals={totals} failedCalls={agents.filter((a) => a.step !== "review").reduce((x, r) => x + r.errors, 0)} now={now} />
       </section>
+
+      <div id="tokens" className="scroll-mt-6">
+        <Section title="Token usage" note="Every model call the agents made, from the usage the model reported. Cache reads bill at a tenth of fresh input.">
+          <TokenUsage usage={tokens} />
+        </Section>
+      </div>
+
+      <div id="pending" className="scroll-mt-6">
+        <Section
+          title="Episodes pending"
+          note={
+            <>
+              Articles waiting for the arguments agent, in the order it takes them: newest first, {n(pending)} in all
+              {pendingList.length < pending ? `, the next ${pendingList.length} shown` : ""}. Articles older than {MAX_AGE_DAYS} days are skipped
+              {stale ? ` (${n(stale)} so far)` : ""}. An article that failed 3 times is dropped from the queue.
+            </>
+          }
+        >
+          {pendingList.length === 0 ? (
+            <p className="p-4 text-[14px] text-ink-soft">Nothing waiting.</p>
+          ) : (
+            <table className="w-full text-[14px]">
+              <thead className="border-b border-line">
+                <tr>
+                  <th className={`${th} text-right`}>#</th>
+                  <th className={th}>Published</th>
+                  <th className={th}>Source</th>
+                  <th className={th}>Article</th>
+                  <th className={`${th} text-right`}>Spans</th>
+                  <th className={`${th} text-right`}>Entities</th>
+                  <th className={`${th} text-right`}>Tries</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+                {pendingList.map((p, i) => (
+                  <tr key={p.id} data-pending={p.id}>
+                    <td className={`${num} text-ink-faint`}>{i + 1}</td>
+                    <td className={`${td} whitespace-nowrap`}>
+                      <Ago iso={p.at} />
+                    </td>
+                    <td className={`${td} whitespace-nowrap`}>
+                      <span className="rounded-sm bg-accent-chip px-1.5 font-mono text-[12px] text-accent">{p.source}</span>
+                    </td>
+                    <td className={td}>
+                      {p.url ? (
+                        <a href={p.url} target="_blank" rel="noreferrer" className="line-clamp-1 hover:underline">
+                          {p.title ?? p.url}
+                        </a>
+                      ) : (
+                        <span className="line-clamp-1">{p.title ?? `episode ${p.id}`}</span>
+                      )}
+                      {p.error && <span className="block text-[12px] text-bear">last try failed: {p.error}</span>}
+                    </td>
+                    <td className={num}>{n(p.spans)}</td>
+                    <td className={num}>{n(p.mentions)}</td>
+                    <td className={`${num} ${p.attempts ? "text-warn" : "text-ink-faint"}`}>{p.attempts}/3</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </Section>
+      </div>
 
       <Section title="Agents" note="Every model call keyed by a subject, by agent and prompt version.">
         {agents.length === 0 ? (

@@ -39,7 +39,7 @@ export default async function StatusPage() {
 
   return (
     <div className="space-y-8" data-status-page>
-      <h1 className="text-xl font-semibold tracking-tight">Status</h1>
+      <h1 className="text-[30px] leading-tight font-light tracking-tight text-ink">Status</h1>
 
       <Section title="Speech service">
         <p className="p-4 text-[14px]" data-speech={speech.ok ? "up" : "down"}>

@@ -39,6 +39,18 @@ export type ReviewRow = {
 
 export type EvalRunRow = { id: string; at: string; stage: string; version: string; judge: string | null; set: string; n: number; scores: Record<string, number>; cost: number };
 
+/** An article episode waiting for the arguments agent, in the order the pipeline will take it (newest first). */
+export type PendingRow = { id: string; source: string; title: string | null; url: string | null; at: string; spans: number; mentions: number; attempts: number; error: string | null };
+
+/** Token counts from llm_calls.usage: fresh input, cache writes, cache reads and output. */
+export type TokenSplit = { input: number; cacheWrite: number; cacheRead: number; output: number; cost: number; calls: number };
+export type TokenUsage = {
+  totals: TokenSplit;
+  /** One point per hour over the last HOURS hours, oldest first, every hour present. */
+  hourly: { at: string; tokens: number; cost: number }[];
+  breakdown: (TokenSplit & { step: string; model: string })[];
+};
+
 export type Monitor = {
   totals: Record<string, number | null>;
   agents: AgentRow[];
@@ -47,7 +59,24 @@ export type Monitor = {
   reviews: ReviewRow[];
   evals: EvalRunRow[];
   pending: number;
+  pendingList: PendingRow[];
+  tokens: TokenUsage;
 };
+
+const TOKEN_HOURS = 72;
+const SPLIT = `coalesce(sum((usage->>'input_tokens')::bigint), 0)::float8 as input,
+  coalesce(sum((usage->>'cache_creation_input_tokens')::bigint), 0)::float8 as "cacheWrite",
+  coalesce(sum((usage->>'cache_read_input_tokens')::bigint), 0)::float8 as "cacheRead",
+  coalesce(sum((usage->>'output_tokens')::bigint), 0)::float8 as output,
+  coalesce(sum((usage->>'cost_usd')::float8), 0)::float8 as cost, count(*)::int as calls`;
+const TOTAL = `coalesce((usage->>'input_tokens')::bigint, 0) + coalesce((usage->>'cache_creation_input_tokens')::bigint, 0)
+  + coalesce((usage->>'cache_read_input_tokens')::bigint, 0) + coalesce((usage->>'output_tokens')::bigint, 0)`;
+
+// Mirrors the CLI's --max-age-days default: older articles are skipped, not pending.
+export const MAX_AGE_DAYS = 7;
+const FRESH = `coalesce(e.published_at, e.created_at) > now() - interval '${MAX_AGE_DAYS} days'`;
+const UNARGUED = `e.kind = 'article' and not exists (select 1 from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text and c.error is null)`;
+const ATTEMPTS = `(select count(*) from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text)`;
 
 const rate = (c: string) => `round(avg((v->>'${c}')::bool::int), 3)::float8 as ${c}`;
 
@@ -131,13 +160,13 @@ select
   (select count(*) from revisions where undone_at is not null)::int as clean_undone,
   (select count(*) from claims where reextract is not null and status = 'retracted')::int as reextracted,
   (select extract(epoch from greatest((select max(created_at) from proposals), (select max(created_at) from revisions))) * 1000)::float8 as last_clean_at,
-  (select count(*) from episodes e where e.kind = 'article' and not exists (select 1 from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text and c.error is null)
-     and (select count(*) from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text) < 3)::int as pending,
+  (select count(*) from episodes e where ${UNARGUED} and ${ATTEMPTS} < 3 and ${FRESH})::int as pending,
+  (select count(*) from episodes e where ${UNARGUED} and ${ATTEMPTS} < 3 and not ${FRESH})::int as stale,
   (select count(*) from episodes e where e.kind = 'article' and not exists (select 1 from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text and c.error is null)
      and (select count(*) from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text) >= 3)::int as gave_up`;
 
 export async function monitor(): Promise<Monitor> {
-  const [counts, agents, calls, drops, reviews, evals] = await Promise.all([
+  const [counts, agents, calls, drops, reviews, evals, pendingList, tokTotals, tokHourly, tokBreakdown] = await Promise.all([
     pool.query(COUNTS),
     // Every production agent call keyed by a subject, so agents added in later phases show up here with no change. Eval
     // calls are left out: their scores and spend are in eval_runs.
@@ -179,7 +208,30 @@ export async function monitor(): Promise<Monitor> {
               set_hash as set, n, scores, cost_usd as cost
        from eval_runs order by id desc limit 20`,
     ),
+    pool.query<PendingRow>(
+      `select e.id::text, e.source_id as source, e.title, e.url,
+              to_char(coalesce(e.published_at, e.created_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as at,
+              (select count(*) from spans s where s.episode_id = e.id)::int as spans,
+              (select count(distinct m.entity_id) from span_mentions m join spans s on s.id = m.span_id where s.episode_id = e.id)::int as mentions,
+              ${ATTEMPTS}::int as attempts,
+              (select c.error from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text order by c.id desc limit 1) as error
+       from episodes e
+       where ${UNARGUED} and ${ATTEMPTS} < 3 and ${FRESH} and exists (select 1 from spans s where s.episode_id = e.id)
+       order by e.id desc limit 50`,
+    ),
+    pool.query<TokenSplit>(`select ${SPLIT} from llm_calls`),
+    pool.query<{ at: string; tokens: number; cost: number }>(
+      `select to_char(h at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as at,
+              coalesce(sum(${TOTAL}), 0)::float8 as tokens, coalesce(sum((usage->>'cost_usd')::float8), 0)::float8 as cost
+       from generate_series(date_trunc('hour', now()) - interval '${TOKEN_HOURS - 1} hours', date_trunc('hour', now()), interval '1 hour') h
+       left join llm_calls c on date_trunc('hour', c.created_at) = h
+       group by h order by h`,
+    ),
+    pool.query<TokenSplit & { step: string; model: string }>(
+      `select step, coalesce(model, '-') as model, ${SPLIT} from llm_calls group by 1, 2 order by sum(${TOTAL}) desc nulls last`,
+    ),
   ]);
   const x = counts.rows[0];
-  return { totals: x, agents: agents.rows, calls: calls.rows, drops: drops.rows, reviews: reviews.rows, evals: evals.rows, pending: x.pending };
+  return { totals: x, agents: agents.rows, calls: calls.rows, drops: drops.rows, reviews: reviews.rows, evals: evals.rows, pending: x.pending, pendingList: pendingList.rows,
+    tokens: { totals: tokTotals.rows[0], hourly: tokHourly.rows, breakdown: tokBreakdown.rows } };
 }

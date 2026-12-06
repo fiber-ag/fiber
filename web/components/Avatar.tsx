@@ -28,7 +28,7 @@ export function Avatar({ name, image, fallback, person = true, className = "size
       ref={(img) => {
         if (img?.complete && img.naturalWidth === 0) setFailed(true);
       }}
-      className={`shrink-0 ${shape} ${person ? "bg-sunk object-cover" : "bg-white object-contain p-1"} ${className}`}
+      className={`shrink-0 ${shape} ${person ? "bg-sunk object-cover" : "bg-[#f7f4ef] object-contain p-1"} ${className}`}
     />
   );
 }

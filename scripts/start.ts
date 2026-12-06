@@ -1,0 +1,57 @@
+// One command for the whole app: the web app plus the poll, pipeline and price loops, with prefixed logs.
+// A loop that exits is restarted after 10 s; Ctrl-C stops them all.  Usage: pnpm start
+// Each task's output also goes to logs/<task>.log, which the monitor page shows when you hover a stage.
+import { spawn, type ChildProcess } from 'node:child_process';
+import { createWriteStream, mkdirSync, type WriteStream } from 'node:fs';
+
+const TASKS: Record<string, string[]> = {
+  web: ['web'],
+  poll: ['fiber', 'poll'],
+  // Small passes, so an article that arrives mid-backlog is argued within a pass or two, not after the whole backlog.
+  pipeline: ['fiber', 'pipeline', '--limit', '20'],
+  moves: ['fiber', 'moves', '--watch'],
+};
+const COLORS = [36, 33, 35, 32];
+const children = new Map<string, ChildProcess>();
+let stopping = false;
+const LOGS = new URL('../logs/', import.meta.url);
+mkdirSync(LOGS, { recursive: true });
+// ponytail: truncated each start, unbounded while running; rotate if a long run fills the disk.
+const files = new Map<string, WriteStream>(Object.keys(TASKS).map((t) => [t, createWriteStream(new URL(`${t}.log`, LOGS))]));
+
+function prefix(name: string, i: number, stream: NodeJS.ReadableStream) {
+  const tag = `\x1b[${COLORS[i % COLORS.length]}m${name.padEnd(8)}\x1b[0m│ `;
+  let rest = '';
+  stream.on('data', (chunk) => {
+    const lines = (rest + chunk).split('\n');
+    rest = lines.pop()!;
+    for (const l of lines) {
+      process.stdout.write(tag + l + '\n');
+      files.get(name)!.write(`${new Date().toISOString()} ${l}\n`);
+    }
+  });
+}
+
+function start(name: string, i: number) {
+  const child = spawn('pnpm', TASKS[name], { stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+  children.set(name, child);
+  prefix(name, i, child.stdout!);
+  prefix(name, i, child.stderr!);
+  child.on('exit', (code) => {
+    if (stopping) return;
+    console.log(`${name} exited (${code}); restarting in 10 s`);
+    setTimeout(() => start(name, i), 10_000);
+  });
+}
+
+function stop() {
+  if (stopping) return;
+  stopping = true;
+  // Each child leads its own process group, so this also stops the node processes pnpm started.
+  for (const c of children.values()) if (c.pid) try { process.kill(-c.pid, 'SIGTERM'); } catch {}
+  setTimeout(() => process.exit(0), 2_000);
+}
+process.on('SIGINT', stop);
+process.on('SIGTERM', stop);
+
+Object.keys(TASKS).forEach(start);

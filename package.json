@@ -8,7 +8,8 @@
   "scripts": {
     "fiber": "node --env-file=.env src/cli.ts",
     "test": "node --test --test-concurrency=1 'test/**/*.test.ts'",
-    "web": "pnpm --dir web dev"
+    "web": "pnpm --dir web dev",
+    "start": "node scripts/start.ts"
   },
   "dependencies": {
     "compromise": "^14.21.0",

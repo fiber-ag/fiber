@@ -18,7 +18,7 @@ export default async function ProfilesPage() {
   return (
     <div className="mx-auto max-w-4xl space-y-5">
       <div>
-        <h1 className="font-display text-[22px] font-medium tracking-tight">Profiles</h1>
+        <h1 className="text-[30px] leading-tight font-light tracking-tight text-ink">Profiles</h1>
         <p className="mt-1 text-[13px] text-ink-soft">
           {missing} of {people.length} people have no photo. Paste a photo link, a headline and a profile link; Fiber downloads the photo
           once, keeps it with the app and never lets enrichment overwrite it. Every pin is a revision you can undo.
