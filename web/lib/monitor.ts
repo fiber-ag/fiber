@@ -42,6 +42,15 @@ export type EvalRunRow = { id: string; at: string; stage: string; version: strin
 /** An article episode waiting for the arguments agent, in the order the pipeline will take it (newest first). */
 export type PendingRow = { id: string; source: string; title: string | null; url: string | null; at: string; spans: number; mentions: number; attempts: number; error: string | null };
 
+/** Token counts from llm_calls.usage: fresh input, cache writes, cache reads and output. */
+export type TokenSplit = { input: number; cacheWrite: number; cacheRead: number; output: number; cost: number; calls: number };
+export type TokenUsage = {
+  totals: TokenSplit;
+  /** One point per hour over the last HOURS hours, oldest first, every hour present. */
+  hourly: { at: string; tokens: number; cost: number }[];
+  breakdown: (TokenSplit & { step: string; model: string })[];
+};
+
 export type Monitor = {
   totals: Record<string, number | null>;
   agents: AgentRow[];
@@ -51,7 +60,17 @@ export type Monitor = {
   evals: EvalRunRow[];
   pending: number;
   pendingList: PendingRow[];
+  tokens: TokenUsage;
 };
+
+const TOKEN_HOURS = 72;
+const SPLIT = `coalesce(sum((usage->>'input_tokens')::bigint), 0)::float8 as input,
+  coalesce(sum((usage->>'cache_creation_input_tokens')::bigint), 0)::float8 as "cacheWrite",
+  coalesce(sum((usage->>'cache_read_input_tokens')::bigint), 0)::float8 as "cacheRead",
+  coalesce(sum((usage->>'output_tokens')::bigint), 0)::float8 as output,
+  coalesce(sum((usage->>'cost_usd')::float8), 0)::float8 as cost, count(*)::int as calls`;
+const TOTAL = `coalesce((usage->>'input_tokens')::bigint, 0) + coalesce((usage->>'cache_creation_input_tokens')::bigint, 0)
+  + coalesce((usage->>'cache_read_input_tokens')::bigint, 0) + coalesce((usage->>'output_tokens')::bigint, 0)`;
 
 // Mirrors the CLI's --max-age-days default: older articles are skipped, not pending.
 export const MAX_AGE_DAYS = 7;
@@ -147,7 +166,7 @@ select
      and (select count(*) from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text) >= 3)::int as gave_up`;
 
 export async function monitor(): Promise<Monitor> {
-  const [counts, agents, calls, drops, reviews, evals, pendingList] = await Promise.all([
+  const [counts, agents, calls, drops, reviews, evals, pendingList, tokTotals, tokHourly, tokBreakdown] = await Promise.all([
     pool.query(COUNTS),
     // Every production agent call keyed by a subject, so agents added in later phases show up here with no change. Eval
     // calls are left out: their scores and spend are in eval_runs.
@@ -200,7 +219,19 @@ export async function monitor(): Promise<Monitor> {
        where ${UNARGUED} and ${ATTEMPTS} < 3 and ${FRESH} and exists (select 1 from spans s where s.episode_id = e.id)
        order by e.id desc limit 50`,
     ),
+    pool.query<TokenSplit>(`select ${SPLIT} from llm_calls`),
+    pool.query<{ at: string; tokens: number; cost: number }>(
+      `select to_char(h at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as at,
+              coalesce(sum(${TOTAL}), 0)::float8 as tokens, coalesce(sum((usage->>'cost_usd')::float8), 0)::float8 as cost
+       from generate_series(date_trunc('hour', now()) - interval '${TOKEN_HOURS - 1} hours', date_trunc('hour', now()), interval '1 hour') h
+       left join llm_calls c on date_trunc('hour', c.created_at) = h
+       group by h order by h`,
+    ),
+    pool.query<TokenSplit & { step: string; model: string }>(
+      `select step, coalesce(model, '-') as model, ${SPLIT} from llm_calls group by 1, 2 order by sum(${TOTAL}) desc nulls last`,
+    ),
   ]);
   const x = counts.rows[0];
-  return { totals: x, agents: agents.rows, calls: calls.rows, drops: drops.rows, reviews: reviews.rows, evals: evals.rows, pending: x.pending, pendingList: pendingList.rows };
+  return { totals: x, agents: agents.rows, calls: calls.rows, drops: drops.rows, reviews: reviews.rows, evals: evals.rows, pending: x.pending, pendingList: pendingList.rows,
+    tokens: { totals: tokTotals.rows[0], hourly: tokHourly.rows, breakdown: tokBreakdown.rows } };
 }

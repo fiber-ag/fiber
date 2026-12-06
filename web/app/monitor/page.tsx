@@ -1,6 +1,7 @@
 import { formatAgo } from "@/lib/format";
 import { AutoRefresh } from "@/components/AutoRefresh";
 import { PipelineFlow } from "@/components/PipelineFlow";
+import { TokenUsage } from "@/components/TokenUsage";
 import { MAX_AGE_DAYS, monitor } from "@/lib/monitor";
 
 export const dynamic = "force-dynamic";
@@ -42,7 +43,8 @@ function Section({ title, note, children }: { title: string; note?: React.ReactN
 
 /** The agent pipeline end to end: each stage's throughput, every agent's calls, and the latest calls with their outcome. */
 export default async function MonitorPage() {
-  const { totals, agents, calls, drops, reviews, evals, pending, pendingList } = await monitor();
+  const { totals, agents, calls, drops, reviews, evals, pending, pendingList, tokens } = await monitor();
+  const tokenTotal = tokens.totals.input + tokens.totals.cacheWrite + tokens.totals.cacheRead + tokens.totals.output;
   const stale = totals.stale ?? 0;
   const failed = agents.reduce((a, r) => a + r.errors, 0);
   const now = Date.now();
@@ -53,6 +55,7 @@ export default async function MonitorPage() {
     { label: "Failed calls", value: n(failed), tone: failed ? "text-bear" : "" },
     { label: "Parts dropped", value: n(dropped), tone: dropped ? "text-warn" : "" },
     { label: "Agent cost", value: usd(agents.reduce((a, r) => a + r.cost, 0)), tone: "" },
+    { label: "Tokens used", value: new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 }).format(tokenTotal), tone: "", href: "#tokens" },
   ];
   return (
     <div className="space-y-8" data-monitor-page>
@@ -66,14 +69,14 @@ export default async function MonitorPage() {
         <AutoRefresh at={now} />
       </div>
 
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         {tiles.map((t) => {
           const body = (
             <>
               <div className={`text-xl font-semibold tabular-nums ${t.tone}`}>{t.value}</div>
               <div className="text-[12px] text-ink-faint">
                 {t.label}
-                {"href" in t && <span className="text-accent"> · list ↓</span>}
+                {"href" in t && <span className="text-accent"> · details ↓</span>}
               </div>
             </>
           );
@@ -97,6 +100,12 @@ export default async function MonitorPage() {
         </div>
         <PipelineFlow totals={totals} failedCalls={agents.filter((a) => a.step !== "review").reduce((x, r) => x + r.errors, 0)} now={now} />
       </section>
+
+      <div id="tokens" className="scroll-mt-6">
+        <Section title="Token usage" note="Every model call the agents made, from the usage the model reported. Cache reads bill at a tenth of fresh input.">
+          <TokenUsage usage={tokens} />
+        </Section>
+      </div>
 
       <div id="pending" className="scroll-mt-6">
         <Section
