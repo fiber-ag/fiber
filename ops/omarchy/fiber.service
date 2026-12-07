@@ -7,6 +7,8 @@ After=network-online.target
 WorkingDirectory=@ROOT@
 Environment=NODE_ENV=production
 Environment=FIBER_PUBLIC_LOGS=1
+# The local DB; the environment wins over .env, so a .env copied from another machine needs no edit.
+Environment=DATABASE_URL=postgres:///fiber
 Environment=PATH=@PATH@
 ExecStart=/usr/bin/env pnpm start
 Restart=always

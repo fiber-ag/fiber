@@ -1,12 +1,14 @@
 #!/usr/bin/env bash
 # Runs Fiber 24/7 on an Arch (Omarchy) machine and serves it at a public domain through a Cloudflare Tunnel.
 # Usage, from the repo root on that machine:  ops/omarchy/setup.sh fiber.example.com
-# Needs: .env at the repo root (copy it over yourself; DATABASE_URL=postgres:///fiber works with the local DB below),
+# Needs: .env at the repo root (copied as is; its DATABASE_URL is overridden with the local DB),
 # and the domain's zone on your Cloudflare account. Safe to re-run: every step skips what is already done.
 set -euo pipefail
 DOMAIN=${1:?usage: ops/omarchy/setup.sh <domain, e.g. fiber.example.com>}
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$ROOT"
+# The local DB below; set here (and in fiber.service) so it wins over whatever DATABASE_URL .env carries.
+export DATABASE_URL=postgres:///fiber
 [ -f .env ] || { echo "no .env in $ROOT: copy it from your Mac first"; exit 1; }
 
 echo "== packages"
