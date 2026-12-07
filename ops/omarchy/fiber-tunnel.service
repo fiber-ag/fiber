@@ -1,0 +1,12 @@
+# Cloudflare Tunnel from the public domain to the web app on :3100. Config: ~/.cloudflared/config.yml (setup.sh).
+[Unit]
+Description=Cloudflare Tunnel for Fiber
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/cloudflared --no-autoupdate tunnel run fiber
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

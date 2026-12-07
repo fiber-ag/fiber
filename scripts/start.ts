@@ -5,7 +5,8 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { createWriteStream, mkdirSync, type WriteStream } from 'node:fs';
 
 const TASKS: Record<string, string[]> = {
-  web: ['web'],
+  // NODE_ENV=production serves the built app (run `pnpm --dir web build` first): editing routes stay off.
+  web: process.env.NODE_ENV === 'production' ? ['--dir', 'web', 'start'] : ['web'],
   poll: ['fiber', 'poll'],
   // Small passes, so an article that arrives mid-backlog is argued within a pass or two, not after the whole backlog.
   pipeline: ['fiber', 'pipeline', '--limit', '20', '--concurrency', '4'],

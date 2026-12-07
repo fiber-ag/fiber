@@ -28,7 +28,8 @@ const TAIL_BYTES = 64 * 1024;
 
 /** The last lines of a stage's process log, newest last. Local development only: logs can hold hosts and errors. */
 export async function GET(req: Request) {
-  if (!editable()) return Response.json({ error: "logs are available only in local development" }, { status: 404 });
+  // A public deploy can opt in with FIBER_PUBLIC_LOGS=1 so the monitor's hover logs work there too.
+  if (!editable() && process.env.FIBER_PUBLIC_LOGS !== "1") return Response.json({ error: "logs are available only in local development" }, { status: 404 });
   const stage = STAGES[new URL(req.url).searchParams.get("stage") ?? ""];
   if (!stage) return Response.json({ error: "unknown stage" }, { status: 400 });
   const file = path.join(LOGS, `${stage.task}.log`);

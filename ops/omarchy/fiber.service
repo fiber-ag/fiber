@@ -1,0 +1,17 @@
+# Fiber: built web app plus the poll, pipeline and price loops (scripts/start.ts). Installed by setup.sh.
+[Unit]
+Description=Fiber web app and pipeline
+After=network-online.target
+
+[Service]
+WorkingDirectory=@ROOT@
+Environment=NODE_ENV=production
+Environment=FIBER_PUBLIC_LOGS=1
+Environment=PATH=@PATH@
+ExecStart=/usr/bin/env pnpm start
+Restart=always
+RestartSec=10
+KillMode=control-group
+
+[Install]
+WantedBy=default.target
