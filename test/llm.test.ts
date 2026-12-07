@@ -65,3 +65,8 @@ test('the HTTP path sends schemas without constraints structured outputs reject'
   for (const key of ['minLength', 'maxLength']) assert.ok(!sent.includes(`"${key}"`), key);
   assert.ok(sent.includes('"minItems":1') && sent.includes('"enum":["cg:solana"]'));
 });
+
+test('childEnv hands an OAuth token in ANTHROPIC_API_KEY to the CLI', () => {
+  assert.deepEqual(childEnv({ ANTHROPIC_API_KEY: 'sk-ant-oat01-x', PATH: '/bin' }), { PATH: '/bin', CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat01-x' });
+  assert.deepEqual(childEnv({ ANTHROPIC_API_KEY: 'sk-ant-oat01-x', CLAUDE_CODE_OAUTH_TOKEN: 't' }), { CLAUDE_CODE_OAUTH_TOKEN: 't' });
+});

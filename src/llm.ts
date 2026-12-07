@@ -17,9 +17,14 @@ export type ClaudeMeta = {
 export type ClaudeResult = { output: unknown; meta: ClaudeMeta };
 export type RunClaude = (req: ClaudeRequest) => Promise<ClaudeResult>;
 
+// A Claude OAuth token (`claude setup-token`) is not an API key: the Messages API rejects it as x-api-key.
+export const isOauthToken = (key: string | undefined) => !!key?.startsWith('sk-ant-oat');
+
 export function childEnv(env: NodeJS.ProcessEnv = process.env, thinking?: boolean): NodeJS.ProcessEnv {
   // With ANTHROPIC_API_KEY set the CLI prefers it over the OAuth token and fails 401.
-  const { ANTHROPIC_API_KEY: _, ...rest } = env;
+  const { ANTHROPIC_API_KEY: key, ...rest } = env;
+  // An OAuth token put in ANTHROPIC_API_KEY goes to the CLI where it works, unless one is already set.
+  if (isOauthToken(key) && !rest.CLAUDE_CODE_OAUTH_TOKEN) rest.CLAUDE_CODE_OAUTH_TOKEN = key;
   return thinking === false ? { ...rest, MAX_THINKING_TOKENS: '0' } : rest;
 }
 
@@ -139,7 +144,7 @@ async function runHttp(req: ClaudeRequest, key: string): Promise<ClaudeResult> {
 
 const runAny = (req: ClaudeRequest) => {
   const key = process.env.ANTHROPIC_API_KEY;
-  return key ? runHttp(req, key) : runOnce(req);
+  return key && !isOauthToken(key) ? runHttp(req, key) : runOnce(req);
 };
 
 export const runClaude: RunClaude = async (req) => {

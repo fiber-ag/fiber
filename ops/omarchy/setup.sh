@@ -12,7 +12,8 @@ export DATABASE_URL=postgres:///fiber
 [ -f .env ] || { echo "no .env in $ROOT: copy it from your Mac first"; exit 1; }
 
 echo "== packages"
-sudo pacman -S --needed --noconfirm postgresql cloudflared mise
+# Omarchy ships mise as mise-bin, which conflicts with the mise package: install it only if missing.
+sudo pacman -S --needed --noconfirm postgresql cloudflared $(command -v mise >/dev/null || echo mise)
 eval "$(mise activate bash)"
 mise use -g node@26 pnpm@latest
 command -v claude >/dev/null || echo "note: no claude CLI; the pipeline needs ANTHROPIC_API_KEY in .env or a logged-in claude"
