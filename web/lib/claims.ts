@@ -2,12 +2,13 @@ import type pg from "pg";
 import { pool } from "./db.ts";
 import type { SourceGroup } from "./sources.ts";
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export type ClaimView = {
   id: string;
   statement: string;
-  stance: string;
+  /** The lean, only ever on a tradable instrument (a coin or a US-listed stock) the claim is about. */
+  stance: { value: "bullish" | "bearish" | "neutral"; entity_id: string } | null;
   certainty: string;
   condition: string | null;
   target: string | null;
@@ -18,7 +19,7 @@ export type ClaimView = {
   merged_into: string | null;
   speakers: { entity_id: string | null; name: string; image: string | null }[];
   voices: number;
-  entities: { id: string; name: string; type: string; image: string | null }[];
+  entities: { id: string; name: string; type: string; image: string | null; tradable: boolean }[];
   evidence: {
     span_id: string;
     quote: string;
@@ -72,7 +73,8 @@ async function shape(db: pg.Pool, rows: Row[]): Promise<ClaimView[]> {
        where e.rel = 'voices' and e.src_kind = 'entity' and e.dst_kind = 'claim' and e.dst_id = any($1) and e.retracted_at is null
        order by e.id`, [ids]),
     db.query(
-      `select e.src_id as claim_id, en.id, en.name, en.type, ei.image_url as image from edges e join entities en on en.id = e.dst_id left join entity_images ei on ei.entity_id = en.id
+      `select e.src_id as claim_id, en.id, en.name, en.type, ei.image_url as image,
+              (en.type = 'asset' or (en.type = 'org' and nullif(en.meta->>'us_ticker', '') is not null)) as tradable from edges e join entities en on en.id = e.dst_id left join entity_images ei on ei.entity_id = en.id
        where e.rel = 'about' and e.src_kind = 'claim' and e.dst_kind = 'entity' and e.src_id = any($1) and e.retracted_at is null
        order by e.id`, [ids]),
     db.query(
@@ -140,11 +142,14 @@ async function shape(db: pg.Pool, rows: Row[]): Promise<ClaimView[]> {
         if (name && !seen.has(name)) { seen.add(name); speakers.push({ entity_id: null, name, image: null }); }
       }
     }
+    const entities = (aboutBy.get(id) ?? []).map((a) => ({ id: a.id, name: a.name, type: a.type, image: a.image ?? null, tradable: a.tradable }));
+    // A stance whose instrument lost its about edge has nothing left to lean on.
+    const stanceOn = r.stance && entities.find((e) => e.id === r.stance_entity_id && e.tradable);
     const rel = (from: Map<string, Row[]>, kind: string) => (from.get(id) ?? []).filter((l) => l.rel === kind).map((l) => String(l.dst_id));
     return {
       id,
       statement: r.statement,
-      stance: r.stance,
+      stance: stanceOn ? { value: r.stance, entity_id: r.stance_entity_id } : null,
       certainty: r.certainty,
       condition: r.condition,
       target: r.target,
@@ -155,7 +160,7 @@ async function shape(db: pg.Pool, rows: Row[]): Promise<ClaimView[]> {
       merged_into: null,
       speakers,
       voices: speakers.length,
-      entities: (aboutBy.get(id) ?? []).map((a) => ({ id: a.id, name: a.name, type: a.type, image: a.image ?? null })),
+      entities,
       evidence: ev.map(({ speaker_name: _s, ...rest }) => rest),
       supports: rel(linkBy, "supports"),
       attacks: rel(linkBy, "attacks"),
@@ -170,7 +175,7 @@ async function shape(db: pg.Pool, rows: Row[]): Promise<ClaimView[]> {
   });
 }
 
-const CLAIM_COLS = `c.id, c.statement, c.stance, c.certainty, c."condition", c.target, c.prediction, c.target_time::text as target_time,
+const CLAIM_COLS = `c.id, c.statement, c.stance, c.stance_entity_id, c.certainty, c."condition", c.target, c.prediction, c.target_time::text as target_time,
   to_char(c.first_said_at at time zone 'UTC', ${ISO}) as first_said_at, c.status`;
 
 /** The SQL test for a claim having evidence in a source group, mirroring `sourceGroup` in sources.ts. */
@@ -236,7 +241,7 @@ export async function listClaims(
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
   return {
-    schema_version: SCHEMA_VERSION as 1,
+    schema_version: SCHEMA_VERSION as 2,
     claims: await shape(db, page),
     next_cursor: rows.length > limit && last ? `${last.first_said_at}|${last.id}` : null,
   };
@@ -253,7 +258,7 @@ export async function getClaim(id: string, db: pg.Pool = pool) {
     if (rows[0].status !== "merged") {
       const [claim] = await shape(db, rows);
       if (currentId !== id) claim.merged_into = currentId;
-      return { schema_version: SCHEMA_VERSION as 1, claim };
+      return { schema_version: SCHEMA_VERSION as 2, claim };
     }
     const next = await db.query(
       `select dst_id from edges where rel = 'same_as' and src_kind = 'claim' and dst_kind = 'claim' and src_id = $1 and retracted_at is null
@@ -261,7 +266,7 @@ export async function getClaim(id: string, db: pg.Pool = pool) {
     const to = next.rows[0]?.dst_id as string | undefined;
     if (!to || hops.has(to)) {
       const [claim] = await shape(db, rows);
-      return { schema_version: SCHEMA_VERSION as 1, claim };
+      return { schema_version: SCHEMA_VERSION as 2, claim };
     }
     hops.add(to);
     currentId = to;

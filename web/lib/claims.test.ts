@@ -23,10 +23,10 @@ test("listClaims shapes claims with evidence, speakers and links; getClaim follo
       insert into episodes (id, source_id, kind, url, title) values (2, 'web-test', 'article', 'https://example.com/a2', 'A2');
       insert into spans (id, episode_id, ord, text, char_start, char_end, said_at) values (1, 1, 0, 'x', 0, 1, '2025-01-02T10:00:00Z'), (2, 2, 0, 'y', 0, 1, '2025-01-02T11:00:00Z');
       insert into events (id, name, occurs_on, kind) values (1, 'FOMC meeting', '2026-12-17', 'scheduled');
-      insert into claims (id, statement, stance, certainty, first_said_at, status) values
-        (1, 'live claim', 'bullish', 'likely', '2025-01-02T10:00:00Z', 'live'),
-        (2, 'merged claim', 'bullish', 'likely', '2025-01-02T10:05:00Z', 'merged'),
-        (3, 'other claim', 'neutral', 'possible', '2025-01-01T10:00:00Z', 'live');
+      insert into claims (id, statement, stance, stance_entity_id, certainty, first_said_at, status) values
+        (1, 'live claim', 'bullish', 'cg:solana', 'likely', '2025-01-02T10:00:00Z', 'live'),
+        (2, 'merged claim', 'bullish', 'cg:solana', 'likely', '2025-01-02T10:05:00Z', 'merged'),
+        (3, 'other claim', null, null, 'possible', '2025-01-01T10:00:00Z', 'live');
       insert into edges (src_kind, src_id, rel, dst_kind, dst_id, meta, retracted_at) values
         ('claim', '1', 'about', 'entity', 'cg:solana', '{}', null),
         ('claim', '1', 'about', 'entity', 'p:powell', '{}', now()),
@@ -44,11 +44,12 @@ test("listClaims shapes claims with evidence, speakers and links; getClaim follo
                (1, 'cat:solana-ecosystem', '24h', 1000, 1100, 10, 'solana', 2, 'coins');
     `);
     const page = await listClaims({ db, limit: 1 });
-    assert.equal(page.schema_version, 1);
+    assert.equal(page.schema_version, 2);
     assert.equal(page.claims.length, 1);
     assert.deepEqual(page.claims[0].speakers, [{ entity_id: "p:powell", name: "Jerome Powell", image: null }]);
     assert.equal(page.claims[0].voices, 1);
-    assert.deepEqual(page.claims[0].entities, [{ id: "cg:solana", name: "Solana", type: "asset", image: null }]);
+    assert.deepEqual(page.claims[0].entities, [{ id: "cg:solana", name: "Solana", type: "asset", image: null, tradable: true }]);
+    assert.deepEqual(page.claims[0].stance, { value: "bullish", entity_id: "cg:solana" });
     assert.deepEqual((await listClaims({ db, q: "powell" })).claims.map((c) => c.id), ["1"], "search matches a speaker's name");
     assert.deepEqual((await listClaims({ db, source: "crypto" })).claims.map((c) => c.id), ["1"], "only claims with evidence in the group");
     assert.deepEqual((await listClaims({ db, source: "live" })).claims, []);
@@ -58,6 +59,7 @@ test("listClaims shapes claims with evidence, speakers and links; getClaim follo
     assert.deepEqual((await listVoices(["person"], db)).map((v) => [v.id, v.said, v.about]), [["p:powell", 1, 0]]);
     await db.query(`insert into memories (agent_id, scope_kind, scope_id, body, origin) values ('arguments', 'entity', 'cg:solana', 'name the chain', 'review')`);
     const graph = await memoryGraph(db);
+    assert.deepEqual(["c:1", "c:3"].map((id) => graph.nodes.find((n) => n.id === id)!.detail), ["bullish on cg:solana · likely", "no stance · possible"]);
     assert.deepEqual(graph.nodes.map((n) => n.id).sort(), ["c:1", "c:3", "e:cg:solana", "e:p:powell", "l:1", "v:1"], "live claims, linked entities, events and lessons; no merged claim");
     assert.deepEqual(
       graph.links.map((l) => `${l.source} ${l.rel} ${l.target}`).sort(),
@@ -81,6 +83,7 @@ test("listClaims shapes claims with evidence, speakers and links; getClaim follo
     assert.notEqual(page.next_cursor, null, "claim 3 is still to come");
     const next = await listClaims({ db, limit: 1, cursor: page.next_cursor });
     assert.deepEqual(next.claims.map((c) => c.id), ["3"]);
+    assert.equal(next.claims[0].stance, null, "a claim with no stance has none");
     assert.deepEqual(next.claims[0].attacks, ["1"]);
     assert.deepEqual(next.claims[0].supported_by, ["1"], "claim 1 supports claim 3");
     assert.deepEqual(next.claims[0].attacked_by, []);
@@ -88,6 +91,8 @@ test("listClaims shapes claims with evidence, speakers and links; getClaim follo
     const merged = await getClaim("2", db);
     assert.equal(merged!.claim.id, "1");
     assert.equal(merged!.claim.merged_into, "1");
+    await db.query(`update edges set retracted_at = now() where src_id = '1' and rel = 'about' and dst_id = 'cg:solana'`);
+    assert.equal((await getClaim("1", db))!.claim.stance, null, "a stance whose instrument lost its about edge is not shown");
     assert.equal(await getClaim("999999", db), null);
     assert.equal(await getClaim("99999999999999999999", db), null, "an id beyond bigint is not found");
     assert.deepEqual((await listClaims({ db, cursor: "1|1" })).claims.map((c) => c.id), ["1", "3"], "a malformed cursor gives the first page");

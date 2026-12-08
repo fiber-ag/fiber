@@ -5,7 +5,7 @@ export const dynamic = "force-dynamic";
 const pct = (n: number) => `${n >= 0 ? "+" : ""}${n.toFixed(1)}%`;
 const tone = (n: number) => (n > 0 ? "text-bull" : n < 0 ? "text-bear" : "text-ink-soft");
 const BENCHMARK: Record<string, string> = { bitcoin: "BTC", ethereum: "ETH", solana: "SOL" };
-const STANCE = { bullish: "text-bull", bearish: "text-bear", neutral: "text-ink-soft" } as Record<string, string>;
+const STANCE = { bullish: "text-bull", bearish: "text-bear", neutral: "text-ink-soft" };
 
 function Claim({ claim }: { claim: ClaimView }) {
   const sources = new Set(claim.evidence.map((e) => e.episode.id)).size;
@@ -14,7 +14,11 @@ function Claim({ claim }: { claim: ClaimView }) {
     <li className="space-y-2 border-b border-line py-4">
       <p className="text-[15px] font-medium leading-snug">{claim.statement}</p>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px] text-ink-faint">
-        <span className={`font-medium uppercase tracking-wide ${STANCE[claim.stance] ?? "text-ink-soft"}`}>{claim.stance}</span>
+        {claim.stance && (
+          <span className={`font-medium uppercase tracking-wide ${STANCE[claim.stance.value]}`}>
+            {claim.stance.value} on {names.get(claim.stance.entity_id) ?? claim.stance.entity_id}
+          </span>
+        )}
         <span>{claim.speakers.map((s) => s.name).join(", ") || "unknown speaker"}</span>
         {claim.voices > 1 && <span>said by {claim.voices} people</span>}
         {sources > 1 && <span>in {sources} sources</span>}

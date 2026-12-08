@@ -16,7 +16,7 @@ const entityHref = (id: string, type: string) => `/${type === "person" ? "people
  */
 export async function memoryGraph(db: pg.Pool = pool): Promise<MemoryGraph> {
   const [claims, edges, lessons, lessonClaims] = await Promise.all([
-    db.query(`select id::text, statement, stance, certainty from claims where status = 'live'`),
+    db.query(`select id::text, statement, stance, stance_entity_id, certainty from claims where status = 'live'`),
     db.query(
       `select e.rel, e.src_kind, e.src_id, e.dst_kind, e.dst_id from edges e
        where e.retracted_at is null and e.rel in ('about', 'voices', 'supports', 'attacks', 'refers_to', 'alias_of')
@@ -48,7 +48,7 @@ export async function memoryGraph(db: pg.Pool = pool): Promise<MemoryGraph> {
 
   const nodes: GraphNode[] = [
     ...entities.rows.map((e) => ({ id: `e:${e.id}`, kind: ENTITY_KIND[e.type] ?? ("org" as GraphKind), label: e.name, detail: e.type, href: entityHref(e.id, e.type) })),
-    ...claims.rows.map((c) => ({ id: `c:${c.id}`, kind: "claim" as GraphKind, label: c.statement, detail: `${c.stance} · ${c.certainty}`, href: null })),
+    ...claims.rows.map((c) => ({ id: `c:${c.id}`, kind: "claim" as GraphKind, label: c.statement, detail: `${c.stance ? `${c.stance} on ${c.stance_entity_id}` : "no stance"} · ${c.certainty}`, href: null })),
     ...events.rows.map((v) => ({ id: `v:${v.id}`, kind: "event" as GraphKind, label: v.name, detail: `${v.kind} · ${v.occurs_on}`, href: null })),
     ...lessons.rows.map((l) => ({ id: `l:${l.id}`, kind: "lesson" as GraphKind, label: l.body, detail: `${l.agent_id} agent lesson`, href: null })),
   ];

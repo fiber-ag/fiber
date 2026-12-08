@@ -21,7 +21,7 @@ export function ClaimTimeline({ claims }: { claims: ClaimView[] }) {
             <li key={c.id} className="relative pl-5">
               <span
                 className={`absolute top-[7px] left-0 size-2 rounded-full border ${
-                  i === 0 ? `border-transparent ${STANCE_DOT[c.stance] ?? "bg-ink"}` : "border-ink-faint bg-bg"
+                  i === 0 ? `border-transparent ${STANCE_DOT[c.stance?.value ?? "neutral"]}` : "border-ink-faint bg-bg"
                 }`}
                 aria-hidden
               />

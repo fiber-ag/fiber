@@ -9,7 +9,7 @@ import type { SignalMove } from "@/lib/signal-moves";
 const ago = (iso: string) => formatAgo(iso, Date.now()).replace(" ago", "");
 const BENCHMARK: Record<string, string> = { bitcoin: "BTC", ethereum: "ETH", solana: "SOL" };
 const clock = (iso: string) => new Date(iso).toISOString().slice(11, 16) + " UTC";
-const STANCE: Record<string, { label: string; text: string; box: string }> = {
+const STANCE: Record<NonNullable<ClaimView["stance"]>["value"], { label: string; text: string; box: string }> = {
   bullish: { label: "▲ Bullish", text: "text-bull", box: "bg-bull/10" },
   bearish: { label: "▼ Bearish", text: "text-bear", box: "bg-bear/10" },
   neutral: { label: "● Neutral", text: "text-ink-soft", box: "bg-sunk" },
@@ -26,6 +26,10 @@ function movesOf(c: ClaimView): SignalMove[] {
     benchmarkPct: m.benchmark_pct,
     via: m.via,
   }));
+}
+
+function Chip({ e }: { e: ClaimView["entities"][number] }) {
+  return <EntityChip id={e.id} name={e.name} image={e.image} person={e.type === "person"} href={entityHref({ id: e.id, type: idType(e.id) })} />;
 }
 
 /** A verbatim quote linked to where it was said: the source, and the clock time for a stream or the title otherwise. */
@@ -56,10 +60,11 @@ export function ClaimCard({ claim: c, detail = false }: { claim: ClaimView; deta
   const href = headId ? entityHref({ id: headId, type: idType(headId) }) : null;
   const outlets = new Set(c.evidence.map((e) => sourceName(e.episode.source_id, e.episode.url)));
   const live = first?.episode.kind === "stream";
-  // The stance is about what the claim names, so the speaker is never among them.
-  const about = c.entities.filter((e) => e.id !== speaker?.entity_id).slice(0, detail ? 5 : 3);
+  const stanceEntity = c.stance ? c.entities.find((e) => e.id === c.stance!.entity_id && e.tradable) : undefined;
+  const stance = c.stance && stanceEntity ? STANCE[c.stance.value] : null;
+  // The speaker is never among what the claim is about; the stance's instrument has its own place in the footer.
+  const contextEntities = c.entities.filter((e) => e.id !== speaker?.entity_id && e.id !== stanceEntity?.id).slice(0, detail ? 5 : 3);
   const prediction = c.prediction && typeof c.prediction === "object" ? (c.prediction as { resolves_if?: string | null }) : null;
-  const stance = STANCE[c.stance] ?? STANCE.neutral;
   const quotes = c.evidence.filter((e) => e.quote);
   const statement = withoutSpeaker(c.statement, speaker?.name);
 
@@ -99,14 +104,17 @@ export function ClaimCard({ claim: c, detail = false }: { claim: ClaimView; deta
 
       <MoveStrip moves={movesOf(c)} />
 
-      {/* The stance belongs to the names beside it: one line reads "Bearish on Anthropic, OpenAI". */}
+      {/* "Bullish on" names only its instrument; what else the claim is about follows after a dot, never under the stance. */}
       <footer className="relative z-10 mt-3 flex flex-wrap items-center gap-1.5 text-[12px]">
-        <span className={`font-medium ${stance.text}`}>
-          {stance.label}
-          {about.length > 0 && " on"}
-        </span>
-        {about.map((e) => (
-          <EntityChip key={e.id} id={e.id} name={e.name} image={e.image} person={e.type === "person"} href={entityHref({ id: e.id, type: idType(e.id) })} />
+        {stance && stanceEntity && (
+          <>
+            <span className={`font-medium ${stance.text}`}>{stance.label} on</span>
+            <Chip e={stanceEntity} />
+          </>
+        )}
+        {stance && contextEntities.length > 0 && <span className="text-ink-faint">·</span>}
+        {contextEntities.map((e) => (
+          <Chip key={e.id} e={e} />
         ))}
         {(first || c.voices > 1) && (
           <span className="ml-auto flex items-center gap-3 text-ink-faint">
