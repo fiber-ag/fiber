@@ -15,7 +15,8 @@ export function ClaimTimeline({ claims }: { claims: ClaimView[] }) {
       <h2 className="pb-3 text-[15px] text-ink">Latest claims</h2>
       <ol className="relative space-y-4 before:absolute before:top-2 before:bottom-2 before:left-[3.5px] before:w-px before:bg-line">
         {claims.map((c, i) => {
-          const source = c.evidence[0]?.episode.source_id;
+          const ep = c.evidence[0]?.episode;
+          const source = ep && sourceName(ep.source_id, ep.url);
           return (
             <li key={c.id} className="relative pl-5">
               <span
@@ -25,7 +26,7 @@ export function ClaimTimeline({ claims }: { claims: ClaimView[] }) {
                 aria-hidden
               />
               <div className="flex items-center justify-between gap-2">
-                {source && <span className="truncate rounded-[3px] border border-line px-1.5 py-px text-[11.5px] text-ink-soft">{sourceName(source)}</span>}
+                {source && <span className="truncate rounded-[3px] border border-line px-1.5 py-px text-[11.5px] text-ink-soft">{source}</span>}
                 <time dateTime={c.first_said_at} className="shrink-0 text-[12px] text-ink-faint" suppressHydrationWarning>
                   {formatAgo(c.first_said_at, now)}
                 </time>

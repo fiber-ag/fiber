@@ -128,7 +128,7 @@ type SignalRow = {
 
 function toView(r: SignalRow): SignalView {
   const id = Number(r.id);
-  const source = { id: r.source_id, kind: r.source_kind, name: sourceName(r.source_id) };
+  const source = { id: r.source_id, kind: r.source_kind, name: sourceName(r.source_id, r.url) };
   let speaker: Omit<SignalView["speaker"], "image" | "evidence">;
   let watch: SignalView["watch"] = null;
 
@@ -181,7 +181,7 @@ function toView(r: SignalRow): SignalView {
     status: r.status,
     attribution: r.attribution,
     label: r.label,
-    alsoReportedBy: r.repeats.map((x) => ({ name: sourceName(x.source_id), url: x.url })),
+    alsoReportedBy: r.repeats.map((x) => ({ name: sourceName(x.source_id, x.url), url: x.url })),
     markets: [],
     moves: [],
   };

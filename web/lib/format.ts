@@ -52,7 +52,41 @@ const SOURCE_NAMES: Record<string, string> = {
   bea: "BEA",
 };
 
-export function sourceName(id: string): string {
+// CoinGecko News relays other outlets' articles; these name the outlet from the article's host.
+const OUTLETS: Record<string, string> = {
+  "cryptobriefing.com": "Crypto Briefing",
+  "panewslab.com": "PANews",
+  "coin-turk.com": "Coin-Turk",
+  "thedefiant.io": "The Defiant",
+  "u.today": "U.Today",
+  "cryptopotato.com": "CryptoPotato",
+  "crypto.news": "crypto.news",
+  "blockonomi.com": "Blockonomi",
+  "bitcoinsistemi.com": "Bitcoin Sistemi",
+  "cointribune.com": "Cointribune",
+  "blockchainreporter.net": "Blockchain Reporter",
+  "altcoinbuzz.io": "Altcoin Buzz",
+  "lookonchain.com": "Lookonchain",
+  "coindoo.com": "Coindoo",
+  "crypto-news-flash.com": "Crypto News Flash",
+};
+
+/** The outlet that published an article, from its URL; an unlisted host shows as the host itself. */
+export function outletName(url: string): string | null {
+  try {
+    const host = new URL(url).hostname.replace(/^(www|en)\./, "");
+    return OUTLETS[host] ?? host;
+  } catch {
+    return null;
+  }
+}
+
+/** A source's display name. For CoinGecko News, pass the article URL to name the outlet behind it. */
+export function sourceName(id: string, url?: string | null): string {
+  if (id === "coingecko-news" && url) {
+    const outlet = outletName(url);
+    if (outlet) return outlet;
+  }
   return SOURCE_NAMES[id] ?? id.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 

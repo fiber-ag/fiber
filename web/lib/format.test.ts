@@ -147,3 +147,12 @@ test("dayLabel names today and yesterday, then weekday and date, with the year o
   assert.equal(dayLabel(new Date(2026, 11, 3, 12).toISOString(), now), "Thu, Dec 3");
   assert.equal(dayLabel(new Date(2025, 11, 31, 12).toISOString(), now), "Wed, Dec 31, 2025");
 });
+
+test("CoinGecko News articles show the outlet behind them", async () => {
+  const { sourceName } = await import("./format.ts");
+  assert.equal(sourceName("coingecko-news", "https://cryptobriefing.com/some-story/"), "Crypto Briefing");
+  assert.equal(sourceName("coingecko-news", "https://en.coin-turk.com/x"), "Coin-Turk");
+  assert.equal(sourceName("coingecko-news", "https://www.newoutlet.io/x"), "newoutlet.io");
+  assert.equal(sourceName("coingecko-news"), "CoinGecko News");
+  assert.equal(sourceName("decrypt", "https://decrypt.co/x"), "Decrypt");
+});

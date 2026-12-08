@@ -37,10 +37,10 @@ export function ClaimCard({ claim: c }: { claim: ClaimView }) {
   const first = c.evidence[0];
   const subject = !speaker ? c.entities[0] : undefined;
   const image = speaker?.image ?? subject?.image ?? null;
-  const name = speaker?.name ?? subject?.name ?? (first ? sourceName(first.episode.source_id) : "Fiber");
+  const name = speaker?.name ?? subject?.name ?? (first ? sourceName(first.episode.source_id, first.episode.url) : "Fiber");
   const headId = speaker?.entity_id ?? subject?.id ?? null;
   const href = headId ? entityHref({ id: headId, type: idType(headId) }) : null;
-  const outlets = new Set(c.evidence.map((e) => e.episode.source_id));
+  const outlets = new Set(c.evidence.map((e) => sourceName(e.episode.source_id, e.episode.url)));
   const live = first?.episode.kind === "stream";
   // The stance is about what the claim names, so the speaker is never among them.
   const about = c.entities.filter((e) => e.id !== speaker?.entity_id).slice(0, 5);
@@ -66,7 +66,7 @@ export function ClaimCard({ claim: c }: { claim: ClaimView }) {
             {c.speakers.length > 1 && <span className="shrink-0 text-[13px] text-ink-faint">+{c.speakers.length - 1}</span>}
           </p>
           <p className="flex items-center gap-1 text-[13px] text-ink-faint">
-            {first && <span className="min-w-0 truncate">{sourceName(first.episode.source_id)}</span>}
+            {first && <span className="min-w-0 truncate">{sourceName(first.episode.source_id, first.episode.url)}</span>}
             {live && <span className="shrink-0 rounded-[3px] border border-bear/40 px-1 text-[10.5px] tracking-wide text-bear">LIVE</span>}
             <span>·</span>
             <time dateTime={c.first_said_at} title={new Date(c.first_said_at).toUTCString()} suppressHydrationWarning>
@@ -88,7 +88,7 @@ export function ClaimCard({ claim: c }: { claim: ClaimView }) {
         >
           <p className="line-clamp-4 text-[14px] leading-relaxed text-ink-soft">“{first.quote}”</p>
           <p className="mt-1.5 flex items-center gap-1.5 text-[12px] text-ink-faint">
-            <span className="shrink-0 text-ink-soft group-hover:underline">{sourceName(first.episode.source_id)}</span>
+            <span className="shrink-0 text-ink-soft group-hover:underline">{sourceName(first.episode.source_id, first.episode.url)}</span>
             {live ? <span className="shrink-0">· at {clock(first.said_at)}</span> : <span className="min-w-0 truncate">· {first.episode.title}</span>}
           </p>
         </a>
@@ -129,7 +129,7 @@ export function ClaimCard({ claim: c }: { claim: ClaimView }) {
             </span>
           ))}
           <span className="ml-auto flex items-center gap-3 text-ink-faint">
-          {outlets.size > 1 && <span title={[...outlets].map(sourceName).join(", ")}>{outlets.size} sources</span>}
+          {outlets.size > 1 && <span title={[...outlets].join(", ")}>{outlets.size} sources</span>}
           {c.voices > 1 && <span>{c.voices} voices</span>}
           {c.supported_by.length + c.attacked_by.length > 0 && (
             <span>
