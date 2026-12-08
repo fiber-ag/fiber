@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { filterParams, parseFilter } from "./filters.ts";
-import { KIND_LABEL, entityHref, formatClock, idType, initials, mergeTurns, speakerFromQuote, streamSpeaker, streamStart, withStart, dayLabel } from "./format.ts";
+import { KIND_LABEL, entityHref, formatClock, idType, initials, mergeTurns, speakerFromQuote, streamSpeaker, streamStart, withStart, dayLabel, withoutSpeaker } from "./format.ts";
 
 test("mergeTurns joins consecutive segments from the same speaker", () => {
   const turns = mergeTurns([
@@ -155,4 +155,14 @@ test("CoinGecko News articles show the outlet behind them", async () => {
   assert.equal(sourceName("coingecko-news", "https://www.newoutlet.io/x"), "newoutlet.io");
   assert.equal(sourceName("coingecko-news"), "CoinGecko News");
   assert.equal(sourceName("decrypt", "https://decrypt.co/x"), "Decrypt");
+});
+
+test("withoutSpeaker drops the speaker's own reporting lead and nothing else", () => {
+  const moulin = "ECB Governing Council member Emmanuel Moulin says the ECB will probably need to raise its policy rate.";
+  assert.equal(withoutSpeaker(moulin, "Emmanuel Moulin"), "The ECB will probably need to raise its policy rate.");
+  assert.equal(withoutSpeaker("Powell said that the Fed will cut in December.", "Jerome Powell"), "The Fed will cut in December.");
+  assert.equal(withoutSpeaker("Crypto Michael predicts a major XRP rally.", "Crypto Michael"), "Crypto Michael predicts a major XRP rally.");
+  assert.equal(withoutSpeaker("Elon Musk says Bitcoin is safe.", "Michael Saylor"), "Elon Musk says Bitcoin is safe.");
+  assert.equal(withoutSpeaker("Bitcoin rebounded 16% to $47,267.", null), "Bitcoin rebounded 16% to $47,267.");
+  assert.equal(withoutSpeaker("Binance says, without detail, it paid.", "Binance"), "Binance says, without detail, it paid.");
 });

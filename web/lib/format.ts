@@ -200,3 +200,20 @@ export function dayLabel(iso: string, now: number): string {
   if (diff === 1) return "Yesterday";
   return d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", ...(d.getFullYear() === n.getFullYear() ? {} : { year: "numeric" }) });
 }
+
+const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * A statement without its "<speaker> says" lead, for a card whose header already names the speaker. The pipeline files
+ * claims attributed ("Emmanuel Moulin says the ECB will…") so review can check the speaker; the card shows the speaker
+ * once, above. Only reporting verbs that take a clause are dropped, and only when the lead names this speaker (full name
+ * or surname, with a title before it), so "Crypto Michael predicts a rally" and other speakers' leads stay as filed.
+ */
+export function withoutSpeaker(statement: string, speaker: string | null | undefined): string {
+  const parts = speaker?.trim().split(/\s+/) ?? [];
+  if (!parts.length) return statement;
+  const names = [...new Set([parts.join(" "), parts[parts.length - 1]])].map(escapeRe).join("|");
+  const lead = new RegExp(`^[^.,;:!?]{0,80}?\\b(?:${names})(?:'s?)?\\s+(?:says|said|thinks|believes|argues|claims)\\s+(?:that\\s+)?`, "i");
+  const rest = statement.replace(lead, "");
+  return rest === statement || !rest ? statement : rest[0].toUpperCase() + rest.slice(1);
+}
