@@ -4,7 +4,7 @@ import { mkdtemp, readdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { acceptImage, findAvatar, pendingAvatars } from '../src/avatar.ts';
+import { acceptImage, AVATAR_TOOLS, findAvatar, pendingAvatars, type AvatarSession } from '../src/avatar.ts';
 import { fetchImage, setProfile } from '../src/profile.ts';
 import { enrich } from '../src/enrich.ts';
 import type { RunClaude } from '../src/llm.ts';
@@ -82,7 +82,8 @@ test('give up retry policy, dry run, image acceptance and manual race guard', ()
   await findAvatar(db, 'p:none', { run: scripted([giveUp]) });
   assert.deepEqual((await db.query(`select status, attempts from entity_avatars where entity_id = 'p:none'`)).rows[0], { status: 'none', attempts: 1 });
   assert.equal((await findAvatar(db, 'p:none')).kind, 'skipped');
-  assert.equal((await pendingAvatars(db, { ids: ['p:none'], force: true })).length, 0);
+  assert.deepEqual(await pendingAvatars(db, { ids: ['p:none'] }), []);
+  assert.deepEqual(await pendingAvatars(db, { ids: ['p:none'], force: true }), ['p:none']);
   await db.query(`update entity_avatars set updated_at = now() - interval '31 days' where entity_id = 'p:none'`);
   assert.deepEqual(await pendingAvatars(db, { ids: ['p:none'] }), ['p:none']);
   await findAvatar(db, 'p:dry', { photoDir: dir, fetch: async () => new Response(png()), run: scripted([choose]) }, { dryRun: true });
@@ -118,3 +119,143 @@ test('person favicons cannot be chosen and errors obey retry delays', () => with
   await db.query(`update entity_avatars set attempts = 5 where entity_id = 'p:error'`);
   assert.deepEqual(await pendingAvatars(db, { ids: ['p:error'] }), []);
 }));
+
+test('web search surfaces official pages and X avatars, then chooses a verified image', () => withSchema('avatar_web', async (db) => {
+  await db.query(`insert into entities (id, type, name) values ('o:web', 'org', 'Web Org')`);
+  const fake: typeof fetch = async (raw, init) => {
+    const url = new URL(String(raw));
+    if (url.hostname === 'www.bing.com') {
+      assert.equal(url.searchParams.get('q'), 'Web Org official');
+      assert.equal(init?.redirect, 'error'); assert.ok(init?.signal);
+      return new Response(`<rss><channel>
+        <item><title>Web &amp; Org</title><link>https://official.example/</link><description>Official &amp; verified</description></item>
+        <item><title>X</title><link>https://x.com/web_org</link><description>Official profile</description></item>
+      </channel></rss>`);
+    }
+    if (url.hostname === 'official.example') return new Response('<meta property="og:image" content="/logo.png">', { headers: { 'content-type': 'text/html' } });
+    assert.equal(url.href, 'https://unavatar.io/x/web_org?fallback=false');
+    return new Response(png());
+  };
+  const dir = pathToFileURL((await mkdtemp(join(tmpdir(), 'avatar-web-'))) + '/');
+  const result = await findAvatar(db, 'o:web', { photoDir: dir, fetch: fake, run: scripted([
+    step('web_search', { query: 'Web Org official' }), step('site_images', { url: 'https://official.example/' }),
+    step('inspect_image', { url: 'https://unavatar.io/x/web_org?fallback=false' }), choose,
+  ], (user, n) => {
+    if (n === 1) { assert.match(user, /Web & Org/); assert.match(user, /Official & verified/); }
+    if (n === 2) assert.match(user, /https:\/\/official.example\/logo.png/);
+  }) });
+  assert.equal(result.kind, 'done');
+  const row = (await db.query(`select status, provenance from entity_avatars where entity_id = 'o:web'`)).rows[0];
+  assert.equal(row.status, 'found');
+  assert.deepEqual(JSON.parse(row.provenance), { kind: 'x', source: 'web_org', grounded: true });
+}));
+
+test('Wikidata pageimages and Commons search supply verified fallback images', () => withSchema('avatar_wiki_images', async (db) => {
+  await db.query(`insert into entities (id, type, name, meta) values ('p:wiki', 'person', 'Wiki Person', '{"qid":"Q123"}')`);
+  const commonsUrl = 'https://commons.wikimedia.org/wiki/Special:FilePath/Wiki%20Person.jpg?width=512';
+  const fake: typeof fetch = async (raw, init) => {
+    const url = new URL(String(raw));
+    if (url.pathname === '/w/api.php') {
+      assert.deepEqual(init?.headers, { 'user-agent': 'Fiber/0.1 (https://github.com/fiber; profile-images)', accept: 'application/json' });
+      if (url.hostname === 'www.wikidata.org') {
+        assert.equal(url.searchParams.get('props'), 'labels|descriptions|claims|sitelinks');
+        return Response.json({ entities: { Q123: { labels: { en: { value: 'Wiki Person' } }, sitelinks: { enwiki: { title: 'Wiki Person' } } } } });
+      }
+      if (url.hostname === 'en.wikipedia.org') {
+        assert.equal(url.searchParams.get('titles'), 'Wiki Person');
+        assert.equal(url.searchParams.get('piprop'), 'thumbnail|original');
+        assert.equal(url.searchParams.get('pithumbsize'), '512');
+        return Response.json({ query: { pages: { 123: { thumbnail: { source: 'https://upload.wikimedia.org/thumb.jpg' }, original: { source: 'https://upload.wikimedia.org/original.jpg' } } } } });
+      }
+      assert.equal(url.hostname, 'commons.wikimedia.org');
+      assert.equal(url.searchParams.get('srnamespace'), '6'); assert.equal(url.searchParams.get('srlimit'), '5');
+      return Response.json({ query: { search: [{ title: 'File:Wiki Person.jpg', snippet: 'Official portrait' }, { title: 'Category:People' }] } });
+    }
+    assert.ok(['https://upload.wikimedia.org/thumb.jpg', 'https://upload.wikimedia.org/original.jpg', commonsUrl].includes(url.href));
+    return new Response(png());
+  };
+  const dir = pathToFileURL((await mkdtemp(join(tmpdir(), 'avatar-wiki-'))) + '/');
+  const result = await findAvatar(db, 'p:wiki', { photoDir: dir, fetch: fake, run: scripted([
+    step('wikidata_entity', { qid: 'Q123' }), step('inspect_image', { url: 'https://upload.wikimedia.org/thumb.jpg' }),
+    step('inspect_image', { url: 'https://upload.wikimedia.org/original.jpg' }), step('search_commons', { query: 'Wiki Person portrait' }),
+    step('inspect_image', { url: commonsUrl }), step('choose', { ref: 'img3', reason: 'Official portrait matches Wiki Person' }),
+  ], (user, n) => {
+    if (n === 1) { assert.match(user, /thumb.jpg/); assert.match(user, /original.jpg/); }
+    if (n === 4) { assert.match(user, /Special:FilePath\/Wiki%20Person.jpg/); assert.match(user, /Official portrait/); }
+    if (n === 5) assert.match(user, /ref img3/);
+  }) });
+  assert.equal(result.kind, 'done');
+  const row = (await db.query(`select status, provenance from entity_avatars where entity_id = 'p:wiki'`)).rows[0];
+  assert.equal(row.status, 'found');
+  assert.deepEqual(JSON.parse(row.provenance), { kind: 'wikidata', source: 'File:Wiki Person.jpg', grounded: true });
+}));
+
+for (const scenario of [
+  { type: 'org', rel: 'apple-touch-icon', size: 120, accepted: true },
+  { type: 'org', rel: 'apple-touch-icon-precomposed', size: 180, accepted: true },
+  { type: 'org', rel: 'icon', size: 180, accepted: true },
+  { type: 'org', rel: 'icon', size: 64, accepted: false },
+  { type: 'person', rel: 'apple-touch-icon', size: 180, accepted: false },
+]) test(`${scenario.type} ${scenario.size}px ${scenario.rel} choice is ${scenario.accepted ? 'accepted' : 'rejected'}`, () => withSchema('avatar_icon_sizes', async (db) => {
+  await db.query(`insert into entities (id, type, name) values ('e:icon', $1, 'Icon Entity')`, [scenario.type]);
+  await db.query(`insert into entity_profiles (entity_id, source, website) values ('e:icon', 'wikipedia', 'https://official.example/')`);
+  const dir = pathToFileURL((await mkdtemp(join(tmpdir(), 'avatar-icon-size-'))) + '/');
+  const actions = [step('site_images', { url: 'https://official.example/' }), step('inspect_image', { url: 'https://official.example/icon.png' }), choose];
+  if (!scenario.accepted) actions.push(step('give_up', { reason: 'No acceptable portrait or logo' }));
+  const result = await findAvatar(db, 'e:icon', { photoDir: dir,
+    fetch: async (url) => String(url).endsWith('icon.png') ? new Response(png(scenario.size, scenario.size)) : new Response(`<link rel="${scenario.rel}" href="/icon.png">`, { headers: { 'content-type': 'text/html' } }),
+    run: scripted(actions, (user, n) => {
+      if (n === 1) assert.match(user, scenario.rel.startsWith('apple') ? /site-touch-icon/ : /site-icon/);
+      if (n === 3) assert.match(user, /rejected: image lacks authoritative identity grounding/);
+    }),
+  });
+  assert.equal(result.kind, 'done');
+  const row = (await db.query(`select status, provenance from entity_avatars where entity_id = 'e:icon'`)).rows[0];
+  assert.equal(row.status, scenario.accepted ? 'found' : 'none');
+  if (scenario.accepted) assert.equal(JSON.parse(row.provenance).kind, scenario.rel.startsWith('apple') ? 'site-touch-icon' : 'site-icon');
+}));
+
+function toolSession(fetcher: typeof fetch): AvatarSession {
+  return {
+    dossier: { id: 'o:test', name: 'Test', type: 'org', aliases: [], headline: null, summary: null, website: null, profileUrl: null, qid: 'Q123', context: [], seeds: [] },
+    surfaced: new Map(), surfacedPages: new Map(), qids: new Set(['Q123']), verified: new Map(), deps: { fetch: fetcher }, dryRun: true,
+  };
+}
+async function avatarTool(name: string, session: AvatarSession, args: Record<string, string>) {
+  const tool = AVATAR_TOOLS.find((tool) => tool.name === name);
+  assert.ok(tool);
+  return tool.execute(session, args);
+}
+
+test('web search handles one RSS item, limits results and excludes non-profile X paths', async () => {
+  const single = toolSession(async () => new Response('<rss><channel><item><title>Test</title><link>https://twitter.com/test_org</link><description>Official</description></item></channel></rss>'));
+  assert.deepEqual(JSON.parse(await avatarTool('web_search', single, { query: 'Test' })), [{ title: 'Test', url: 'https://twitter.com/test_org', snippet: 'Official' }]);
+  assert.deepEqual(single.surfaced.get('https://unavatar.io/x/test_org?fallback=false'), { kind: 'x', source: 'test_org', grounded: true });
+  const urls = ['https://x.com/home', 'https://x.com/person/status', 'http://example.com/', 'https://x.com/handle_too_long_123', 'https://official.example/', 'https://x.com/valid_handle', 'https://omitted.example/'];
+  const session = toolSession(async () => new Response(`<rss><channel>${urls.map((url) => `<item><title>Test</title><link>${url}</link><description>Result</description></item>`).join('')}</channel></rss>`));
+  assert.equal(JSON.parse(await avatarTool('web_search', session, { query: 'Test' })).length, 6);
+  assert.deepEqual([...session.surfaced.keys()], ['https://unavatar.io/x/valid_handle?fallback=false']);
+  assert.equal(session.surfacedPages.has('http://example.com/'), false);
+  assert.equal(session.surfacedPages.has('https://omitted.example/'), false);
+  assert.deepEqual(session.surfacedPages.get('https://official.example/'), { kind: 'web', source: 'https://official.example/', grounded: true });
+});
+
+test('search responses enforce byte limits and injected MediaWiki fetches do not retry 429', async () => {
+  for (const name of ['web_search', 'search_commons']) {
+    const session = toolSession(async () => new Response('x'.repeat(512 * 1024 + 1)));
+    await assert.rejects(() => avatarTool(name, session, { query: 'Test' }), /response too large/);
+  }
+  let calls = 0;
+  const session = toolSession(async () => { calls++; return new Response('', { status: 429, headers: { 'retry-after': '5' } }); });
+  await assert.rejects(() => avatarTool('search_commons', session, { query: 'Test' }), /HTTP 429/);
+  assert.equal(calls, 1);
+});
+
+test('Wikipedia pageimages failures preserve Wikidata image evidence', async () => {
+  const session = toolSession(async (raw) => new URL(String(raw)).hostname === 'en.wikipedia.org'
+    ? new Response('', { status: 503 })
+    : Response.json({ entities: { Q123: { sitelinks: { enwiki: { title: 'Test' } }, claims: { P154: [{ mainsnak: { datavalue: { value: 'Test.svg' } } }] } } } }));
+  const result = JSON.parse(await avatarTool('wikidata_entity', session, { qid: 'Q123' }));
+  assert.deepEqual(result.images, ['https://commons.wikimedia.org/wiki/Special:FilePath/Test.svg?width=512']);
+  assert.deepEqual(session.surfaced.get(result.images[0]), { kind: 'wikidata', source: 'Q123', grounded: true });
+});

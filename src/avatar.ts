@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
+import { XMLParser } from 'fast-xml-parser';
 import { loadPrompt } from './agent.ts';
 import type { Db } from './db/pool.ts';
 import { runClaude, type Model, type RunClaude } from './llm.ts';
@@ -10,7 +11,7 @@ import { runToolLoop, type Budget, type Final, type Step, type Tool } from './to
 export const AVATAR_VERSION = 'avatar-v1';
 export const AVATAR_BUDGET: Budget = { turns: 8, fetches: 16, costUsd: 0.05 };
 type EntityType = 'person' | 'org';
-type Provenance = { kind: 'profile' | 'metadata' | 'x' | 'wikidata' | 'site-image' | 'site-icon'; source: string; grounded: boolean };
+type Provenance = { kind: 'profile' | 'metadata' | 'x' | 'wikidata' | 'site-image' | 'site-icon' | 'site-touch-icon' | 'web'; source: string; grounded: boolean };
 type Dossier = {
   id: string; name: string; type: EntityType; aliases: string[];
   headline: string | null; summary: string | null; website: string | null; profileUrl: string | null; qid: string | null;
@@ -96,8 +97,8 @@ function claims(entity: Record<string, unknown>, property: string): unknown[] {
   return list(record(entity.claims)[property]).map((c) => record(record(record(c).mainsnak).datavalue).value);
 }
 
-async function wikidata(session: AvatarSession, params: Record<string, string>): Promise<Record<string, unknown>> {
-  const url = new URL('https://www.wikidata.org/w/api.php');
+async function mediawikiJson(session: AvatarSession, host: string, params: Record<string, string>): Promise<Record<string, unknown>> {
+  const url = new URL(`https://${host}/w/api.php`);
   url.search = new URLSearchParams({ format: 'json', language: 'en', ...params }).toString();
   const headers = { 'user-agent': 'Fiber/0.1 (https://github.com/fiber; profile-images)', accept: 'application/json' };
   const fetcher = session.deps.fetch ?? fetch;
@@ -107,7 +108,11 @@ async function wikidata(session: AvatarSession, params: Record<string, string>):
     await new Promise((resolve) => setTimeout(resolve, wait * 1000));
     response = await fetcher(url.href, { redirect: 'error', headers, signal: AbortSignal.timeout(20_000) });
   }
-  if (!response.ok) throw new Error(`Wikidata HTTP ${response.status}`);
+  return record(JSON.parse(await responseText(response)));
+}
+
+async function responseText(response: Response): Promise<string> {
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const chunks: Uint8Array[] = [];
   let size = 0;
   const reader = response.body?.getReader();
@@ -116,11 +121,11 @@ async function wikidata(session: AvatarSession, params: Record<string, string>):
       const chunk = await reader.read();
       if (chunk.done) break;
       size += chunk.value.length;
-      if (size > 512 * 1024) throw new Error('Wikidata response too large');
+      if (size > 512 * 1024) throw new Error('response too large');
       chunks.push(chunk.value);
     }
   } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
-  return record(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+  return Buffer.concat(chunks).toString('utf8');
 }
 
 const decode = (value: string) => value.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&#(x[0-9a-f]+|\d+);/gi, (_m, n: string) => {
@@ -135,9 +140,47 @@ function attributes(tag: string): Record<string, string> {
 
 export const AVATAR_TOOLS: readonly Tool<AvatarSession>[] = [
   {
+    name: 'web_search', description: 'Search the web for an official website or X profile when Wikidata is incomplete.', args: ['query'],
+    execute: async (s, args) => {
+      const response = await (s.deps.fetch ?? fetch)(`https://www.bing.com/search?format=rss&q=${encodeURIComponent(args.query)}`, {
+        redirect: 'error', headers: { 'user-agent': 'Fiber/0.1 (https://github.com/fiber; profile-images)' }, signal: AbortSignal.timeout(20_000),
+      });
+      const parsed: unknown = new XMLParser().parse(await responseText(response));
+      const items = record(record(record(parsed).rss).channel).item;
+      const hits = (Array.isArray(items) ? items : items ? [items] : []).slice(0, 6).map((item) => {
+        const hit = record(item);
+        return { title: text(hit.title), url: text(hit.link), snippet: text(hit.description) };
+      });
+      for (const hit of hits) if (remote(hit.url)) {
+        surface(s, hit.url, { kind: 'web', source: hit.url, grounded: true }, true);
+        const url = new URL(hit.url);
+        const handle = url.pathname.slice(1);
+        if (['x.com', 'twitter.com'].includes(url.hostname) && /^[A-Za-z0-9_]{1,15}$/.test(handle)
+          && !['home', 'explore', 'search', 'i', 'intent', 'settings', 'login', 'signup', 'share'].includes(handle.toLowerCase())) {
+          surface(s, xUrl(handle), { kind: 'x', source: handle, grounded: true });
+        }
+      }
+      return JSON.stringify(hits);
+    },
+  },
+  {
+    name: 'search_commons', description: 'Search Wikimedia Commons for portraits or logos when Wikidata has no image.', args: ['query'],
+    execute: async (s, args) => {
+      const result = await mediawikiJson(s, 'commons.wikimedia.org', { action: 'query', list: 'search', srnamespace: '6', srlimit: '5', srsearch: args.query });
+      const hits = list(record(result.query).search).slice(0, 5).flatMap((item) => {
+        const hit = record(item); const title = text(hit.title);
+        if (!title?.startsWith('File:')) return [];
+        const url = `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(title.slice(5))}?width=512`;
+        surface(s, url, { kind: 'wikidata', source: title, grounded: true });
+        return [{ title, snippet: text(hit.snippet), url }];
+      });
+      return JSON.stringify(hits);
+    },
+  },
+  {
     name: 'search_wikidata', description: 'Search entity names, returning up to 7 QIDs and descriptions. Compare with the dossier.', args: ['query'],
     execute: async (s, args) => {
-      const result = await wikidata(s, { action: 'wbsearchentities', search: args.query, limit: '7' });
+      const result = await mediawikiJson(s, 'www.wikidata.org', { action: 'wbsearchentities', search: args.query, limit: '7' });
       const hits = list(result.search).slice(0, 7).map((h) => {
         const hit = record(h); const qid = text(hit.id);
         if (qid && /^Q\d+$/.test(qid)) s.qids.add(qid);
@@ -150,7 +193,7 @@ export const AVATAR_TOOLS: readonly Tool<AvatarSession>[] = [
     name: 'wikidata_entity', description: 'Read a previously surfaced QID, including identity, portrait, logo, website and X handle.', args: ['qid'],
     execute: async (s, args) => {
       if (!/^Q\d+$/.test(args.qid) || !s.qids.has(args.qid)) return 'refused: QID was not surfaced';
-      const result = await wikidata(s, { action: 'wbgetentities', ids: args.qid, props: 'labels|descriptions|claims', languages: 'en' });
+      const result = await mediawikiJson(s, 'www.wikidata.org', { action: 'wbgetentities', ids: args.qid, props: 'labels|descriptions|claims|sitelinks', languages: 'en' });
       const entity = record(record(result.entities)[args.qid]);
       const label = text(record(record(entity.labels).en).value);
       const description = text(record(record(entity.descriptions).en).value);
@@ -164,6 +207,16 @@ export const AVATAR_TOOLS: readonly Tool<AvatarSession>[] = [
         const url = `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(file)}?width=512`;
         surface(s, url, provenance); urls.push(url);
       }
+      const enwikiTitle = text(record(record(entity.sitelinks).enwiki).title);
+      if (enwikiTitle) try {
+        const result = await mediawikiJson(s, 'en.wikipedia.org', { action: 'query', prop: 'pageimages', piprop: 'thumbnail|original', pithumbsize: '512', titles: enwikiTitle });
+        for (const page of Object.values(record(record(result.query).pages))) {
+          for (const image of [record(page).thumbnail, record(page).original]) {
+            const url = record(image).source;
+            if (remote(url)) { surface(s, url, provenance); urls.push(url); }
+          }
+        }
+      } catch { /* Wikipedia outages must not discard Wikidata images or identity evidence. */ }
       for (const handle of claims(entity, 'P2002')) if (typeof handle === 'string') {
         const url = xUrl(handle); surface(s, url, { ...provenance, kind: 'x' }); urls.push(url);
       }
@@ -191,7 +244,8 @@ export const AVATAR_TOOLS: readonly Tool<AvatarSession>[] = [
         const a = attributes(match[0]); const name = (a.property ?? a.name ?? '').toLowerCase();
         if (['og:image', 'og:image:url', 'twitter:image', 'twitter:image:src'].includes(name) && a.content) add(a.content, 'site-image');
         if (name === 'twitter:site' && a.content && /^@?[\w]{1,30}$/.test(a.content)) add(xUrl(a.content), 'x');
-        if (/^(apple-touch-icon(?:-precomposed)?|icon|shortcut icon)$/i.test(a.rel ?? '') && a.href) add(a.href, 'site-icon');
+        if (/^apple-touch-icon(?:-precomposed)?$/i.test(a.rel ?? '') && a.href) add(a.href, 'site-touch-icon');
+        if (/^(icon|shortcut icon)$/i.test(a.rel ?? '') && a.href) add(a.href, 'site-icon');
       }
       const images = (value: unknown): void => {
         if (typeof value === 'string') { add(value, 'site-image'); return; }
@@ -231,7 +285,8 @@ export const AVATAR_FINALS: readonly Final<AvatarSession, Done>[] = [
       if (!v) return { rejected: 'unknown image ref' };
       const rejection = acceptImage(v.image, s.dossier.type);
       if (rejection) return { rejected: rejection };
-      if (!v.provenance.grounded || (s.dossier.type === 'person' && v.provenance.kind === 'site-icon')) return { rejected: 'image lacks authoritative identity grounding' };
+      const siteIcon = v.provenance.kind === 'site-icon' || v.provenance.kind === 'site-touch-icon';
+      if (!v.provenance.grounded || (siteIcon && (s.dossier.type === 'person' || Math.min(v.image.width, v.image.height) < 120))) return { rejected: 'image lacks authoritative identity grounding' };
       if (!(await lockEntity(tx, s.dossier.id))) return { rejected: 'profile is manually pinned' };
       if (s.dryRun) return { done: { kind: 'found', ref: args.ref, imageUrl: null, reason: args.reason } };
       const imageUrl = await savePhoto(s.dossier.id, v.image, s.deps.photoDir, '/api/profile-images');
@@ -257,7 +312,7 @@ export async function pendingAvatars(db: Db, opts: AvatarOptions = {}): Promise<
      left join entity_avatars a on a.entity_id = e.id left join entity_images ei on ei.entity_id = e.id
      where e.type in ('person', 'org') and (p.source is null or p.source <> 'manual')
        and ($1::text[] is null or e.id = any($1))
-       and (a.entity_id is null or ($2 and a.status = 'found')
+       and (a.entity_id is null or $2
          or (a.status = 'none' and a.attempts < 3 and a.updated_at < now() - interval '30 days')
          or (a.status = 'error' and a.attempts < 5 and a.updated_at < now() - interval '1 hour'))
      order by (ei.image_url is null) desc,
