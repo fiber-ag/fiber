@@ -70,3 +70,151 @@ test('childEnv hands an OAuth token in ANTHROPIC_API_KEY to the CLI', () => {
   assert.deepEqual(childEnv({ ANTHROPIC_API_KEY: 'sk-ant-oat01-x', PATH: '/bin' }), { PATH: '/bin', CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat01-x' });
   assert.deepEqual(childEnv({ ANTHROPIC_API_KEY: 'sk-ant-oat01-x', CLAUDE_CODE_OAUTH_TOKEN: 't' }), { CLAUDE_CODE_OAUTH_TOKEN: 't' });
 });
+
+test('buildRequest includes Anthropic tools only when provided', async () => {
+  const { buildRequest } = await import('../src/llm.ts');
+  const schema = { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'], additionalProperties: false };
+  const tool = {
+    name: 'sample_tool',
+    description: 'Sample tool',
+    input_schema: { type: 'object', properties: { q: { type: 'string' } }, required: ['q'] },
+    execute: async () => ({}),
+  };
+
+  assert.equal('tools' in buildRequest({ system: 's', schema, user: 'u', tools: [] }), false);
+  const withTools = buildRequest({ system: 's', schema, user: 'u', tools: [tool] });
+  assert.deepEqual(withTools.tools, [
+    { name: 'sample_tool', description: 'Sample tool', input_schema: tool.input_schema },
+  ]);
+});
+
+test('buildCliArgs stays unchanged without tools and wires inline MCP config with tools', async () => {
+  const { buildCliArgs } = await import('../src/llm.ts');
+  const schema = { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] };
+
+  const withoutTools = buildCliArgs({ system: 'sys', schema, user: 'hi' });
+  assert.equal(withoutTools.includes('--mcp-config'), false);
+  assert.equal(withoutTools.includes('--allowedTools'), false);
+
+  const saved = { ...process.env };
+  try {
+    process.env.COINGECKO_API_KEY = 'cg-key';
+    process.env.COINGECKO_API_PLAN = 'pro';
+    const withTools = buildCliArgs({
+      system: 'sys',
+      schema,
+      user: 'hi',
+      tools: [
+        { name: 'coingecko_simple_price', description: 'price', input_schema: { type: 'object' }, execute: async () => ({}) },
+      ],
+    });
+    const mcpIdx = withTools.indexOf('--mcp-config');
+    assert.ok(mcpIdx >= 0);
+    const cfg = JSON.parse(withTools[mcpIdx + 1]);
+    assert.equal(cfg.mcpServers.fiber.command, process.execPath);
+    assert.ok(cfg.mcpServers.fiber.args[0].endsWith('/src/tools/mcp-server.ts'));
+    assert.equal(cfg.mcpServers.fiber.env.FIBER_MCP_TOOLS, 'coingecko_simple_price');
+    assert.equal(cfg.mcpServers.fiber.env.COINGECKO_API_KEY, 'cg-key');
+    assert.equal(cfg.mcpServers.fiber.env.COINGECKO_API_PLAN, 'pro');
+    assert.equal(withTools[withTools.indexOf('--allowedTools') + 1], 'mcp__fiber__*');
+    assert.equal(withTools[withTools.indexOf('--tools') + 1], '');
+  } finally {
+    process.env = saved;
+  }
+});
+
+test('runClaude executes multi-turn HTTP tool_use loops, handles tool errors, and enforces maxToolTurns', async () => {
+  const { runClaude } = await import('../src/llm.ts');
+  const schema = { type: 'object', properties: { price: { type: 'number' } }, required: ['price'] };
+  const tools = [
+    {
+      name: 'get_price',
+      description: 'Get price',
+      input_schema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
+      async execute(input: Record<string, unknown>) {
+        if (input.id === 'bad') throw new Error('coin not found');
+        return { usd: 150 };
+      },
+    },
+  ];
+
+  const savedKey = process.env.ANTHROPIC_API_KEY;
+  const savedFetch = globalThis.fetch;
+  try {
+    process.env.ANTHROPIC_API_KEY = 'sk-ant-api-test';
+    const sentBodies: any[] = [];
+    let callNum = 0;
+    globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+      sentBodies.push(JSON.parse(String(init?.body)));
+      callNum++;
+      if (callNum === 1) {
+        return new Response(
+          JSON.stringify({
+            model: 'claude-sonnet-5-5',
+            stop_reason: 'tool_use',
+            content: [
+              { type: 'tool_use', id: 'tu_1', name: 'get_price', input: { id: 'solana' } },
+              { type: 'tool_use', id: 'tu_2', name: 'get_price', input: { id: 'bad' } },
+            ],
+            usage: { input_tokens: 1_000_000, output_tokens: 100_000, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
+          }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          model: 'claude-sonnet-5-5',
+          stop_reason: 'end_turn',
+          content: [{ type: 'text', text: '{"price":150}' }],
+          usage: { input_tokens: 500_000, output_tokens: 50_000, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }) as typeof globalThis.fetch;
+
+    const res = await runClaude({ system: 'sys', schema, user: 'price?', tools });
+    assert.deepEqual(res.output, { price: 150 });
+    assert.equal(res.meta.error, null);
+    assert.deepEqual(res.meta.usage, {
+      input_tokens: 1_500_000,
+      output_tokens: 150_000,
+      cache_creation_input_tokens: 0,
+      cache_read_input_tokens: 0,
+    });
+    assert.equal(res.meta.cost_usd, 3 + 1.5);
+    assert.equal(res.meta.tool_calls?.length, 2);
+    assert.equal(res.meta.tool_calls?.[0].id, 'tu_1');
+    assert.deepEqual(res.meta.tool_calls?.[0].output, { usd: 150 });
+    assert.equal(res.meta.tool_calls?.[1].id, 'tu_2');
+    assert.equal(res.meta.tool_calls?.[1].error, 'coin not found');
+
+    assert.equal(sentBodies.length, 2);
+    const toolResultMsg = sentBodies[1].messages[2];
+    assert.equal(toolResultMsg.role, 'user');
+    assert.deepEqual(toolResultMsg.content, [
+      { type: 'tool_result', tool_use_id: 'tu_1', content: '{"usd":150}' },
+      { type: 'tool_result', tool_use_id: 'tu_2', content: 'coin not found', is_error: true },
+    ]);
+
+    // Guard against infinite tool_use loops when maxToolTurns is exceeded.
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          model: 'claude-sonnet-5-5',
+          stop_reason: 'tool_use',
+          content: [{ type: 'tool_use', id: 'tu_loop', name: 'get_price', input: { id: 'solana' } }],
+          usage: { input_tokens: 100, output_tokens: 50 },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      )) as typeof globalThis.fetch;
+
+    const guarded = await runClaude({ system: 'sys', schema, user: 'loop?', tools, maxToolTurns: 1 });
+    assert.equal(guarded.output, null);
+    assert.match(guarded.meta.error ?? '', /exceeded maxToolTurns \(1\)/);
+    assert.equal(guarded.meta.tool_calls?.length, 1);
+  } finally {
+    globalThis.fetch = savedFetch;
+    if (savedKey === undefined) delete process.env.ANTHROPIC_API_KEY;
+    else process.env.ANTHROPIC_API_KEY = savedKey;
+  }
+});

@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import type pg from 'pg';
 import { transaction, type Db } from './db/pool.ts';
 import { runClaude, type ClaudeMeta, type Model, type RunClaude } from './llm.ts';
+import type { AgentTool } from './tools/types.ts';
 
 export type Prompt = { version: string; body: string };
 
@@ -21,6 +22,8 @@ export type Agent<In, Out, Result> = {
   store: (tx: pg.PoolClient, callId: string, input: In, output: Out) => Promise<Result>;
   // What went into the call besides the prompt (lesson and graph row ids), stored as llm_calls.context.
   trace?: (input: In) => object | null;
+  tools?: readonly AgentTool[] | ((input: In) => readonly AgentTool[]);
+  maxToolTurns?: number;
 };
 
 export async function loadPrompt(dir: string, version: string, vars: Record<string, string> = {}): Promise<Prompt> {
@@ -33,7 +36,7 @@ export async function loadPrompt(dir: string, version: string, vars: Record<stri
 }
 
 // What a call was about. `itemId` is set only for subjects that are one item, so item-keyed queries still find them.
-export type Subject = { kind: 'item' | 'episode' | 'span' | 'pair' | 'window' | 'claim' | 'call' | 'eval'; id: string; itemId?: string | null };
+export type Subject = { kind: 'item' | 'episode' | 'span' | 'pair' | 'window' | 'claim' | 'call' | 'eval' | 'entity'; id: string; itemId?: string | null };
 
 const insertCall = (tx: pg.PoolClient | Db, agent: Agent<any, any, any>, subject: Subject, user: string, context: object | null, output: unknown, meta: ClaudeMeta, error: string | null) =>
   tx.query(
@@ -51,7 +54,16 @@ export async function runAgent<In, Out, Result>(
 ): Promise<AgentRun<Result>> {
   const user = agent.message(input);
   const context = agent.trace?.(input) ?? null;
-  const { output, meta } = await run({ system: agent.prompt.body, schema: agent.schema(input), user, model: agent.model, thinking: agent.thinking });
+  const tools = typeof agent.tools === 'function' ? agent.tools(input) : agent.tools;
+  const { output, meta } = await run({
+    system: agent.prompt.body,
+    schema: agent.schema(input),
+    user,
+    model: agent.model,
+    thinking: agent.thinking,
+    ...(tools?.length ? { tools, toolContext: { db }, maxToolTurns: agent.maxToolTurns } : {}),
+  });
+  const callContext = meta.tool_calls?.length ? { ...(context ?? {}), tool_calls: meta.tool_calls } : context;
   let parsed: Out | null = null;
   let error = meta.error;
   if (!error) {
@@ -61,14 +73,14 @@ export async function runAgent<In, Out, Result>(
       error = `bad answer: ${(err as Error).message}`;
     }
   }
-  if (error) return { callId: await insertCall(db, agent, subject, user, context, output, meta, error), error, result: null, meta };
+  if (error) return { callId: await insertCall(db, agent, subject, user, callContext, output, meta, error), error, result: null, meta };
   try {
     return await transaction(db, async (tx) => {
-      const callId = await insertCall(tx, agent, subject, user, context, output, meta, null);
+      const callId = await insertCall(tx, agent, subject, user, callContext, output, meta, null);
       return { callId, error: null, result: await agent.store(tx, callId, input, parsed!), meta };
     });
   } catch (err) {
     error = `store failed: ${(err as Error).message}`;
-    return { callId: await insertCall(db, agent, subject, user, context, output, meta, error), error, result: null, meta };
+    return { callId: await insertCall(db, agent, subject, user, callContext, output, meta, error), error, result: null, meta };
   }
 }
