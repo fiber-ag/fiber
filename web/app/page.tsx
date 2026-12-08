@@ -2,12 +2,10 @@ import Link from "next/link";
 import { Column, Tabs } from "@/components/Column";
 import { ClaimFeed } from "@/components/ClaimFeed";
 import { ClaimTimeline } from "@/components/ClaimTimeline";
-import { PageIntro } from "@/components/PageIntro";
 import { PageRail, SearchBox } from "@/components/Rail";
 import { marketBoard } from "@/lib/coingecko";
 import { filterParams, parseFilter } from "@/lib/filters";
-import { claimStats, listClaims } from "@/lib/claims";
-import { formatAgo } from "@/lib/format";
+import { listClaims } from "@/lib/claims";
 import { signalsInWindow } from "@/lib/queries";
 import { SOURCE_GROUPS, SOURCE_GROUP_LABEL } from "@/lib/sources";
 
@@ -16,10 +14,9 @@ export const dynamic = "force-dynamic";
 /** The home feed: every resolved claim from the agent pipeline, newest first and endless, beside the day's news, topics and events. */
 export default async function Home({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const filter = parseFilter(await searchParams);
-  const [feed, latest, stats, day, board] = await Promise.all([
+  const [feed, latest, day, board] = await Promise.all([
     listClaims({ source: filter.source, q: filter.q }),
     listClaims({ limit: 6 }),
-    claimStats(),
     signalsInWindow(),
     marketBoard().catch(() => []),
   ]);
@@ -31,20 +28,6 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
 
   return (
     <Column
-      intro={
-        !filter.q && (
-          <PageIntro
-            section="Fiber"
-            title="What the market is saying, and what it did next."
-            facts={[
-              { label: "Live claims", value: stats.claims.toLocaleString("en-US") },
-              { label: "Sources", value: stats.sources },
-              { label: "Voices", value: stats.voices },
-              { label: "Last claim", value: stats.latest ? <span suppressHydrationWarning>{formatAgo(stats.latest, Date.now())}</span> : "none yet" },
-            ]}
-          />
-        )
-      }
       header={
         <>
           <div className="lg:hidden">

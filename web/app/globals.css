@@ -1,19 +1,20 @@
 @import "tailwindcss";
 
 :root {
-  /* Paper and ink: one warm paper for every surface, a teal-black ink, warm greys, hairline rules and no shadows.
+  /* White paper and ink: a white page, faint neutral greys for raised and sunk surfaces, a teal-black ink, hairline rules
+     and no shadows.
      Bullish and bearish are the only colours on a page, muted so they read as marks in the margin, not alarms. */
   color-scheme: light;
-  --bg: #efebe5;
-  --canvas: #efebe5;
-  --surface: #e8e3dc;
-  --sunk: #e2dcd3;
-  --line: #d2cbc1;
+  --bg: #ffffff;
+  --canvas: #ffffff;
+  --surface: #f6f6f5;
+  --sunk: #efefed;
+  --line: #e5e5e2;
   --ink: #1d2827;
   --ink-soft: #4d5350;
-  --ink-faint: #878580;
+  --ink-faint: #858a88;
   --accent: #2c4f4a;
-  --accent-chip: #dde2da;
+  --accent-chip: #e4ecea;
   --bull: #3b7350;
   --bear: #a3433a;
   --live: #a3433a;
@@ -23,7 +24,7 @@
   --kind-roadmap: #5d5470;
   --kind-opinion: #8a6a35;
   --kind-fact: #5f625d;
-  --flash: #e2dcd3;
+  --flash: #efefed;
 }
 
 @theme inline {

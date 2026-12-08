@@ -14,7 +14,7 @@ const KINDS: { kind: GraphKind; label: string; color: string }[] = [
 ];
 const COLOR = Object.fromEntries(KINDS.map((k) => [k.kind, k.color])) as Record<GraphKind, string>;
 const ACCENT = "#a3433a";
-const BG = "#efebe5";
+const BG = "#ffffff";
 
 type Sim = { x: number; y: number; vx: number; vy: number; r: number; fixed: boolean };
 type View = { x: number; y: number; k: number };
