@@ -2,6 +2,7 @@
   { "id": "coindesk", "kind": "rss", "url": "https://www.coindesk.com/arc/outboundfeeds/rss/", "tier": 1 },
   { "id": "theblock", "kind": "rss", "url": "https://www.theblock.co/rss.xml", "tier": 1 },
   { "id": "decrypt", "kind": "rss", "url": "https://decrypt.co/feed", "tier": 2 },
+  { "id": "watcherguru", "kind": "telegram", "url": "https://t.me/s/WatcherGuru", "tier": 3 },
   { "id": "coingecko-treasury", "kind": "treasury", "url": "https://pro-api.coingecko.com/api/v3/public_treasury", "tier": 1 },
   { "id": "coingecko-news", "kind": "coingecko", "url": "https://pro-api.coingecko.com/api/v3/news?per_page=20", "tier": 3 },
   { "id": "helius", "kind": "rss", "url": "https://www.helius.dev/blog/rss.xml", "tier": 2 },

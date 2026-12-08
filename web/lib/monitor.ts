@@ -86,8 +86,8 @@ with d as (select now() - interval '24 hours' as since),
 -- Reviews of production calls. Eval runs key all their calls as subject_kind 'eval' and are scored in eval_runs.
 production_reviews as (select * from llm_calls where step = 'review' and subject_kind = 'call')
 select
-  (select count(*) from items i where i.triage = 'in' and i.story_of is null and i.source_id in (select id from sources where kind in ('rss', 'coingecko')))::int as items,
-  (select count(*) from items i, d where i.triage = 'in' and i.story_of is null and i.ingested_at > since and i.source_id in (select id from sources where kind in ('rss', 'coingecko')))::int as items_day,
+  (select count(*) from items i where i.triage = 'in' and i.story_of is null and i.source_id in (select id from sources where kind in ('rss', 'coingecko', 'telegram')))::int as items,
+  (select count(*) from items i, d where i.triage = 'in' and i.story_of is null and i.ingested_at > since and i.source_id in (select id from sources where kind in ('rss', 'coingecko', 'telegram')))::int as items_day,
   (select count(*) from episodes)::int as episodes,
   (select count(*) from episodes, d where created_at > since)::int as episodes_day,
   (select count(*) from spans)::int as spans,
@@ -110,7 +110,7 @@ select
   (select count(*) from llm_calls, unnest(dropped) where subject_kind is distinct from 'eval')::int as drops,
   (select count(*) from llm_calls, unnest(dropped), d where subject_kind is distinct from 'eval' and created_at > since)::int as drops_day,
   (select count(*) from claims)::int as filed,
-  (select extract(epoch from max(ingested_at)) * 1000 from items where triage = 'in' and source_id in (select id from sources where kind in ('rss', 'coingecko')))::float8 as last_item_at,
+  (select extract(epoch from max(ingested_at)) * 1000 from items where triage = 'in' and source_id in (select id from sources where kind in ('rss', 'coingecko', 'telegram')))::float8 as last_item_at,
   (select extract(epoch from max(created_at)) * 1000 from episodes)::float8 as last_episode_at,
   (select extract(epoch from max(created_at)) * 1000 from llm_calls where subject_kind is distinct from 'eval' and step <> 'review')::float8 as last_call_at,
   (select count(*) from production_reviews r, jsonb_array_elements(r.output->'reviews') v where r.error is null)::int as reviewed,

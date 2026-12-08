@@ -244,16 +244,17 @@ No pair depends on its partner, so either order works on a fresh database. Howev
 
 #### 3.1 `registry/sources.json`
 
-There are 45 entries. Fields: `id`, `kind`, `url`, `tier`, and the optional `about` and `extract`. **There is no per-source poll interval or schedule field.**
+There are 46 entries. Fields: `id`, `kind`, `url`, `tier`, and the optional `about` and `extract`. **There is no per-source poll interval or schedule field.**
 
 | kind | count | handled by |
 |---|---|---|
 | `rss` | 34 | `fetchFeed` in `pollOnce` |
 | `coingecko` | 1 (`coingecko-news`, `…/news?per_page=20`, tier 3) | `fetchNews` in `pollOnce` |
+| `telegram` | 1 (`watcherguru`, the public preview page `t.me/s/WatcherGuru`, tier 3) | `fetchChannel` in `pollOnce` |
 | `treasury` | 1 (`coingecko-treasury`, `…/public_treasury`, tier 1) | `pollTreasury` (hourly) |
 | `stream` | 9 (YouTube watch URLs or `/@channel/live` pages) | `watchStreams` / `pullStreams` / `windowStreams` |
 
-- `extract`: 12 sources set `"gate"` (for example `goldman-sachs-yt`, `bloomberg-economics`, `wsj-markets`, `marketwatch`, `nikkei-asia`, `businesswire`, `prnewswire`, `sec-form4`, `fed-speeches`, `ecb-press`, `boj`, `boe`). The other 33 omit it, and seed writes `'always'` for them (`src/registry.ts:190`). Extract reads it as `policy` (`src/extract.ts:172`). Only `'gate'` sources go through the cheap gate model, and only when the gate lever is on (`src/extract.ts:250`).
+- `extract`: 12 sources set `"gate"` (for example `goldman-sachs-yt`, `bloomberg-economics`, `wsj-markets`, `marketwatch`, `nikkei-asia`, `businesswire`, `prnewswire`, `sec-form4`, `fed-speeches`, `ecb-press`, `boj`, `boe`). The other 34 omit it, and seed writes `'always'` for them (`src/registry.ts:190`). Extract reads it as `policy` (`src/extract.ts:172`). Only `'gate'` sources go through the cheap gate model, and only when the gate lever is on (`src/extract.ts:250`).
 - `about`: 12 sources name a publisher entity: `sec-press`→`o:sec`; `fed-press` and `fed-speeches`→`o:federal-reserve`; `ecb-press`→`o:ecb`; `boj`→`o:bank-of-japan`; `boe`→`o:bank-of-england`; the five `bls-*` sources→`o:bls`; `bea`→`o:bea`.
 - `tier`: values 1 to 3. In code it is used **only** to order stream sources in `watchStreams` (`order by tier, id`, `src/speech.ts:113`). Poll does not read it.
 - CoinGecko URLs are stored as full Pro URLs. `cgUrl` rewrites them to the Demo host when needed (`src/coingecko-api.ts:7-11`).

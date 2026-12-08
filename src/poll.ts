@@ -5,6 +5,7 @@ import { fetchNews, ingestTreasury } from './coingecko.ts';
 import { loadAliases } from './registry.ts';
 import { fetchImages } from './images.ts';
 import { fetchFeed, itemId, type FeedItem } from './rss.ts';
+import { fetchChannel } from './telegram.ts';
 import { pullStreams, watchStreams } from './speech.ts';
 import { buildMatcher, withPublisher, type Matcher } from './triage.ts';
 
@@ -126,7 +127,7 @@ export async function windowStreams(db: Db, match: Matcher, spanS = windowSpan()
   }
 }
 
-const FETCHERS: Record<string, (url: string) => Promise<FeedItem[]>> = { rss: fetchFeed, coingecko: fetchNews };
+const FETCHERS: Record<string, (url: string) => Promise<FeedItem[]>> = { rss: fetchFeed, coingecko: fetchNews, telegram: fetchChannel };
 
 // Each fetch outcome is kept on the source row so the web status page can show when a feed last answered.
 async function markPolled(db: Db, sourceId: string, error: string | null) {
