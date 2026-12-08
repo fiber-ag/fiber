@@ -1,0 +1,316 @@
+import { randomUUID } from 'node:crypto';
+import type pg from 'pg';
+import { loadPrompt } from './agent.ts';
+import type { Db } from './db/pool.ts';
+import { runClaude, type Model, type RunClaude } from './llm.ts';
+import { eachConcurrent } from './pipeline/concurrent.ts';
+import { fetchImage, fetchPage, savePhoto, type ImageBytes } from './profile.ts';
+import { runToolLoop, type Budget, type Final, type Step, type Tool } from './tool-loop.ts';
+
+export const AVATAR_VERSION = 'avatar-v1';
+export const AVATAR_BUDGET: Budget = { turns: 8, fetches: 16, costUsd: 0.05 };
+type EntityType = 'person' | 'org';
+type Provenance = { kind: 'profile' | 'metadata' | 'x' | 'wikidata' | 'site-image' | 'site-icon'; source: string; grounded: boolean };
+type Dossier = {
+  id: string; name: string; type: EntityType; aliases: string[];
+  headline: string | null; summary: string | null; website: string | null; profileUrl: string | null; qid: string | null;
+  context: { statement: string; quote: string | null }[];
+  seeds: { url: string; provenance: Provenance }[];
+};
+type Verified = { image: ImageBytes; provenance: Provenance };
+export type AvatarDeps = { run?: RunClaude; fetch?: typeof fetch; photoDir?: URL; model?: Model; budget?: Budget };
+export type AvatarOptions = { ids?: string[]; limit?: number; concurrency?: number; force?: boolean; dryRun?: boolean };
+export type AvatarSession = {
+  dossier: Dossier; surfaced: Map<string, Provenance>; surfacedPages: Map<string, Provenance>; qids: Set<string>;
+  verified: Map<string, Verified>; deps: AvatarDeps; dryRun: boolean;
+};
+type Done = { kind: 'found'; ref: string; imageUrl: string | null; reason: string } | { kind: 'gave-up'; reason: string };
+
+export function acceptImage(image: ImageBytes, type: EntityType): string | null {
+  if (image.bytes.length > 5 * 1024 * 1024) return 'larger than 5 MB';
+  const min = type === 'person' ? 96 : 64;
+  if (Math.min(image.width, image.height) < min) return `smaller than ${min}px`;
+  const ratio = image.width / image.height;
+  if (!Number.isFinite(ratio) || ratio < (type === 'person' ? 0.55 : 0.25) || ratio > (type === 'person' ? 1.8 : 4)) return 'unsuitable aspect ratio';
+  return null;
+}
+
+const remote = (value: unknown): value is string => typeof value === 'string' && value.startsWith('https://') && URL.canParse(value);
+const xUrl = (handle: string) => `https://unavatar.io/x/${encodeURIComponent(handle.replace(/^@/, ''))}?fallback=false`;
+
+export async function loadDossier(db: Db, entityId: string): Promise<Dossier | null> {
+  const row = (await db.query(
+    `select e.*, p.source, p.headline, p.summary, p.image_url, p.url as profile_url, p.website,
+       (select coalesce(json_agg(alias), '[]') from entity_aliases where entity_id = e.id) as aliases
+     from entities e left join entity_profiles p on p.entity_id = e.id where e.id = $1`, [entityId],
+  )).rows[0];
+  if (!row || row.source === 'manual' || !['person', 'org'].includes(row.type)) return null;
+  const context = (await db.query(
+    `select c.statement, (select s.text from edges ev join spans s on s.id::text = ev.dst_id
+        where ev.src_kind = 'claim' and ev.src_id = c.id::text and ev.rel = 'evidenced_by' and ev.retracted_at is null limit 1) as quote
+     from claims c where exists (select 1 from edges ed where ed.retracted_at is null and
+       ((ed.src_kind = 'entity' and ed.src_id = $1 and ed.dst_kind = 'claim' and ed.dst_id = c.id::text)
+        or (ed.dst_kind = 'entity' and ed.dst_id = $1 and ed.src_kind = 'claim' and ed.src_id = c.id::text)))
+     order by c.first_said_at desc limit 5`, [entityId],
+  )).rows;
+  const seeds: Dossier['seeds'] = [];
+  if (remote(row.image_url)) seeds.push({ url: row.image_url, provenance: { kind: 'profile', source: row.profile_url ?? row.source, grounded: true } });
+  if (remote(row.meta.image)) seeds.push({ url: row.meta.image, provenance: { kind: 'metadata', source: entityId, grounded: true } });
+  if (typeof row.meta.x_handle === 'string' && row.meta.x_handle) seeds.push({ url: xUrl(row.meta.x_handle), provenance: { kind: 'x', source: row.meta.x_handle, grounded: true } });
+  return {
+    id: row.id, name: row.name, type: row.type, aliases: row.aliases, headline: row.headline, summary: row.summary,
+    website: remote(row.website) ? row.website : remote(row.meta.website) ? row.meta.website : null,
+    profileUrl: remote(row.profile_url) ? row.profile_url : null,
+    qid: /^Q\d+$/.test(row.meta.wikidata ?? row.meta.qid ?? '') ? row.meta.wikidata ?? row.meta.qid : null,
+    context, seeds,
+  };
+}
+
+function surface(session: AvatarSession, url: unknown, provenance: Provenance, page = false): void {
+  if (!remote(url)) return;
+  const target = page ? session.surfacedPages : session.surfaced;
+  const key = new URL(url).href;
+  const before = target.get(key);
+  if (!before || (!before.grounded && provenance.grounded)) target.set(key, provenance);
+}
+
+async function inspect(session: AvatarSession, url: string): Promise<string> {
+  const key = URL.canParse(url) ? new URL(url).href : url;
+  const provenance = session.surfaced.get(key);
+  if (!provenance) return 'refused: URL was not surfaced by a source';
+  const r = await fetchImage(key, { fetch: session.deps.fetch });
+  if (!r.ok) return `refused: ${r.error}`;
+  const rejection = acceptImage(r.image, session.dossier.type);
+  if (rejection) return `refused: ${rejection}`;
+  const ref = `img${session.verified.size + 1}`;
+  session.verified.set(ref, { image: r.image, provenance });
+  return `ref ${ref}: ${r.image.mime} ${r.image.width}x${r.image.height} ${Math.ceil(r.image.bytes.length / 1024)}KB via ${JSON.stringify(provenance)}`;
+}
+
+function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value)) : {};
+}
+const list = (value: unknown): unknown[] => Array.isArray(value) ? value : [];
+const text = (value: unknown): string | null => typeof value === 'string' ? value : null;
+function claims(entity: Record<string, unknown>, property: string): unknown[] {
+  return list(record(entity.claims)[property]).map((c) => record(record(record(c).mainsnak).datavalue).value);
+}
+
+async function wikidata(session: AvatarSession, params: Record<string, string>): Promise<Record<string, unknown>> {
+  const url = new URL('https://www.wikidata.org/w/api.php');
+  url.search = new URLSearchParams({ format: 'json', language: 'en', ...params }).toString();
+  const headers = { 'user-agent': 'Fiber/0.1 (https://github.com/fiber; profile-images)', accept: 'application/json' };
+  const fetcher = session.deps.fetch ?? fetch;
+  let response = await fetcher(url.href, { redirect: 'error', headers, signal: AbortSignal.timeout(20_000) });
+  if (response.status === 429 && !session.deps.fetch) {
+    const wait = Math.min(Number(response.headers.get('retry-after')) || 2, 5);
+    await new Promise((resolve) => setTimeout(resolve, wait * 1000));
+    response = await fetcher(url.href, { redirect: 'error', headers, signal: AbortSignal.timeout(20_000) });
+  }
+  if (!response.ok) throw new Error(`Wikidata HTTP ${response.status}`);
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const reader = response.body?.getReader();
+  if (reader) try {
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      size += chunk.value.length;
+      if (size > 512 * 1024) throw new Error('Wikidata response too large');
+      chunks.push(chunk.value);
+    }
+  } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
+  return record(JSON.parse(Buffer.concat(chunks).toString('utf8')));
+}
+
+const decode = (value: string) => value.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&#(x[0-9a-f]+|\d+);/gi, (_m, n: string) => {
+  const point = n[0].toLowerCase() === 'x' ? parseInt(n.slice(1), 16) : Number(n);
+  return point <= 0x10ffff ? String.fromCodePoint(point) : '';
+});
+function attributes(tag: string): Record<string, string> {
+  const result: Record<string, string> = {};
+  for (const match of tag.matchAll(/([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g)) result[match[1].toLowerCase()] = decode(match[2] ?? match[3] ?? match[4]);
+  return result;
+}
+
+export const AVATAR_TOOLS: readonly Tool<AvatarSession>[] = [
+  {
+    name: 'search_wikidata', description: 'Search entity names, returning up to 7 QIDs and descriptions. Compare with the dossier.', args: ['query'],
+    execute: async (s, args) => {
+      const result = await wikidata(s, { action: 'wbsearchentities', search: args.query, limit: '7' });
+      const hits = list(result.search).slice(0, 7).map((h) => {
+        const hit = record(h); const qid = text(hit.id);
+        if (qid && /^Q\d+$/.test(qid)) s.qids.add(qid);
+        return { qid, label: text(hit.label), description: text(hit.description) };
+      });
+      return JSON.stringify(hits);
+    },
+  },
+  {
+    name: 'wikidata_entity', description: 'Read a previously surfaced QID, including identity, portrait, logo, website and X handle.', args: ['qid'],
+    execute: async (s, args) => {
+      if (!/^Q\d+$/.test(args.qid) || !s.qids.has(args.qid)) return 'refused: QID was not surfaced';
+      const result = await wikidata(s, { action: 'wbgetentities', ids: args.qid, props: 'labels|descriptions|claims', languages: 'en' });
+      const entity = record(record(result.entities)[args.qid]);
+      const label = text(record(record(entity.labels).en).value);
+      const description = text(record(record(entity.descriptions).en).value);
+      const p31 = claims(entity, 'P31').map((x) => text(record(x).id));
+      const named = [s.dossier.name, ...s.dossier.aliases].some((name) => name.toLowerCase() === label?.toLowerCase());
+      const grounded = s.dossier.qid === args.qid || (named && (s.dossier.type === 'person' ? p31.includes('Q5') : !p31.includes('Q5')));
+      const provenance: Provenance = { kind: 'wikidata', source: args.qid, grounded };
+      const urls: string[] = [], pages: string[] = [];
+      for (const prop of ['P18', 'P154']) for (const file of claims(entity, prop)) {
+        if (typeof file !== 'string') continue;
+        const url = `https://commons.wikimedia.org/wiki/Special:FilePath/${encodeURIComponent(file)}?width=512`;
+        surface(s, url, provenance); urls.push(url);
+      }
+      for (const handle of claims(entity, 'P2002')) if (typeof handle === 'string') {
+        const url = xUrl(handle); surface(s, url, { ...provenance, kind: 'x' }); urls.push(url);
+      }
+      for (const url of claims(entity, 'P856')) if (remote(url)) { surface(s, url, provenance, true); pages.push(url); }
+      return JSON.stringify({ qid: args.qid, label, description, p31, grounded, images: urls, websites: pages });
+    },
+  },
+  {
+    name: 'site_images', description: 'Read a surfaced official website or profile for social images, JSON-LD images, icons and X handle.', args: ['url'],
+    execute: async (s, args) => {
+      const key = URL.canParse(args.url) ? new URL(args.url).href : args.url;
+      const parent = s.surfacedPages.get(key);
+      if (!parent) return 'refused: website was not surfaced';
+      const page = await fetchPage(key, { fetch: s.deps.fetch });
+      if (!page.ok) return `refused: ${page.error}`;
+      const found: { url: string; provenance: Provenance }[] = [];
+      const add = (raw: string, kind: Provenance['kind']) => {
+        if (!URL.canParse(raw, page.finalUrl)) return;
+        const url = new URL(raw, page.finalUrl).href;
+        if (!remote(url)) return;
+        const provenance = { ...parent, kind, source: key };
+        surface(s, url, provenance); found.push({ url, provenance });
+      };
+      for (const match of page.html.matchAll(/<(meta|link)\b[^>]*>/gi)) {
+        const a = attributes(match[0]); const name = (a.property ?? a.name ?? '').toLowerCase();
+        if (['og:image', 'og:image:url', 'twitter:image', 'twitter:image:src'].includes(name) && a.content) add(a.content, 'site-image');
+        if (name === 'twitter:site' && a.content && /^@?[\w]{1,30}$/.test(a.content)) add(xUrl(a.content), 'x');
+        if (/^(apple-touch-icon(?:-precomposed)?|icon|shortcut icon)$/i.test(a.rel ?? '') && a.href) add(a.href, 'site-icon');
+      }
+      const images = (value: unknown): void => {
+        if (typeof value === 'string') { add(value, 'site-image'); return; }
+        if (Array.isArray(value)) { value.forEach(images); return; }
+        const obj = record(value);
+        if (typeof obj.url === 'string') add(obj.url, 'site-image');
+        if (typeof obj.contentUrl === 'string') add(obj.contentUrl, 'site-image');
+      };
+      const visit = (value: unknown, depth = 0): void => {
+        if (depth > 15) return;
+        if (Array.isArray(value)) { value.forEach((v) => visit(v, depth + 1)); return; }
+        for (const [key, v] of Object.entries(record(value))) {
+          if (key === 'logo' || key === 'image') images(v);
+          else if (typeof v === 'object') visit(v, depth + 1);
+        }
+      };
+      for (const match of page.html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)) {
+        if (attributes(match[1]).type?.toLowerCase() !== 'application/ld+json') continue;
+        try { visit(JSON.parse(match[2])); } catch { /* Sites sometimes emit invalid JSON-LD alongside valid metadata. */ }
+      }
+      return JSON.stringify(found);
+    },
+  },
+  { name: 'inspect_image', description: 'Fetch a surfaced image, validate bytes and dimensions, and mint an opaque ref for choose.', args: ['url'], execute: (s, args) => inspect(s, args.url) },
+];
+
+async function lockEntity(tx: pg.PoolClient, id: string): Promise<boolean> {
+  await tx.query('select id from entities where id = $1 for update', [id]);
+  return (await tx.query(`select 1 from entity_profiles where entity_id = $1 and source = 'manual'`, [id])).rowCount === 0;
+}
+
+export const AVATAR_FINALS: readonly Final<AvatarSession, Done>[] = [
+  {
+    name: 'choose', description: 'Choose a verified ref only when it depicts the dossier identity. Explain the identity match.', args: ['ref', 'reason'],
+    commit: async (tx, callId, s, args) => {
+      const v = s.verified.get(args.ref);
+      if (!v) return { rejected: 'unknown image ref' };
+      const rejection = acceptImage(v.image, s.dossier.type);
+      if (rejection) return { rejected: rejection };
+      if (!v.provenance.grounded || (s.dossier.type === 'person' && v.provenance.kind === 'site-icon')) return { rejected: 'image lacks authoritative identity grounding' };
+      if (!(await lockEntity(tx, s.dossier.id))) return { rejected: 'profile is manually pinned' };
+      if (s.dryRun) return { done: { kind: 'found', ref: args.ref, imageUrl: null, reason: args.reason } };
+      const imageUrl = await savePhoto(s.dossier.id, v.image, s.deps.photoDir, '/api/profile-images');
+      await tx.query(
+        `insert into entity_avatars (entity_id, status, image_url, origin_url, provenance, sha256, mime, width, height, reason, call_id)
+         values ($1, 'found', $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         on conflict (entity_id) do update set status = 'found', image_url = excluded.image_url, origin_url = excluded.origin_url,
+           provenance = excluded.provenance, sha256 = excluded.sha256, mime = excluded.mime, width = excluded.width, height = excluded.height,
+           reason = excluded.reason, call_id = excluded.call_id, attempts = entity_avatars.attempts + 1, updated_at = now()`,
+        [s.dossier.id, imageUrl, v.image.origin, JSON.stringify(v.provenance), v.image.sha256, v.image.mime, v.image.width, v.image.height, args.reason, callId],
+      );
+      return { done: { kind: 'found', ref: args.ref, imageUrl, reason: args.reason } };
+    },
+  },
+  { name: 'give_up', description: 'Stop when no identity-grounded usable image exists, or namesakes remain ambiguous.', args: ['reason'], commit: async (_tx, _id, _s, args) => ({ done: { kind: 'gave-up', reason: args.reason } }) },
+];
+
+export async function pendingAvatars(db: Db, opts: AvatarOptions = {}): Promise<string[]> {
+  const limit = opts.limit ?? 20;
+  if (!Number.isInteger(limit) || limit < 1) throw new Error('avatar limit must be a positive integer');
+  const { rows } = await db.query(
+    `select e.id from entities e left join entity_profiles p on p.entity_id = e.id
+     left join entity_avatars a on a.entity_id = e.id left join entity_images ei on ei.entity_id = e.id
+     where e.type in ('person', 'org') and (p.source is null or p.source <> 'manual')
+       and ($1::text[] is null or e.id = any($1))
+       and (a.entity_id is null or ($2 and a.status = 'found')
+         or (a.status = 'none' and a.attempts < 3 and a.updated_at < now() - interval '30 days')
+         or (a.status = 'error' and a.attempts < 5 and a.updated_at < now() - interval '1 hour'))
+     order by (ei.image_url is null) desc,
+       ((select count(*) from signal_entities se where se.entity_id = e.id) +
+        (select count(*) from edges ed where ed.retracted_at is null and ((ed.src_kind = 'entity' and ed.src_id = e.id) or (ed.dst_kind = 'entity' and ed.dst_id = e.id)))) desc, e.id
+     limit $3`, [opts.ids?.length ? opts.ids : null, opts.force ?? false, limit],
+  );
+  return rows.map((r) => r.id);
+}
+
+async function recordFailure(db: Db, id: string, status: 'none' | 'error', reason: string, callId: string | null) {
+  const client = await db.connect();
+  try {
+    await client.query('begin');
+    if (await lockEntity(client, id)) await client.query(
+      `insert into entity_avatars (entity_id, status, reason, call_id) values ($1, $2, $3, $4)
+       on conflict (entity_id) do update set status = excluded.status, reason = excluded.reason, call_id = excluded.call_id,
+         image_url = null, sha256 = null, origin_url = null, provenance = null, mime = null, width = null, height = null,
+         attempts = entity_avatars.attempts + 1, updated_at = now()
+       where entity_avatars.status <> 'found'`, [id, status, reason, callId],
+    );
+    await client.query('commit');
+  } catch (err) { await client.query('rollback'); throw err; }
+  finally { client.release(); }
+}
+
+export async function findAvatar(db: Db, entityId: string, deps: AvatarDeps = {}, opts: AvatarOptions = {}) {
+  if (!(await pendingAvatars(db, { ...opts, ids: [entityId], limit: 1 })).length) return { kind: 'skipped' as const, entityId };
+  const dossier = await loadDossier(db, entityId);
+  if (!dossier) return { kind: 'skipped' as const, entityId };
+  const budget = deps.budget ?? AVATAR_BUDGET;
+  const session: AvatarSession = { dossier, deps, dryRun: opts.dryRun ?? false, surfaced: new Map(), surfacedPages: new Map(), qids: new Set(dossier.qid ? [dossier.qid] : []), verified: new Map() };
+  if (dossier.website) surface(session, dossier.website, { kind: 'profile', source: dossier.id, grounded: true }, true);
+  if (dossier.profileUrl) surface(session, dossier.profileUrl, { kind: 'profile', source: dossier.id, grounded: true }, true);
+  const initial: Step[] = [];
+  for (const seed of dossier.seeds) surface(session, seed.url, seed.provenance);
+  for (const url of [...session.surfaced.keys()].slice(0, budget.fetches)) initial.push({ action: { note: 'Known dossier image', tool: 'inspect_image', args: { url } }, observation: await inspect(session, url), fetches: 1 });
+  const result = await runToolLoop(db, {
+    id: 'avatar', prompt: await loadPrompt('avatar', AVATAR_VERSION), subject: { kind: 'entity', id: entityId },
+    dossier: JSON.stringify(dossier), attempt: randomUUID(), budget, tools: AVATAR_TOOLS, finals: AVATAR_FINALS, model: deps.model ?? 'haiku', thinking: false,
+  }, session, deps.run ?? runClaude, initial);
+  if (!opts.dryRun && (result.kind !== 'done' || result.value.kind === 'gave-up')) {
+    const reason = result.kind === 'done' ? result.value.reason : result.kind === 'error' ? result.error : 'budget exhausted';
+    await recordFailure(db, entityId, result.kind === 'done' ? 'none' : 'error', reason, result.callId);
+  }
+  return { ...result, entityId };
+}
+
+export async function findAvatars(db: Db, opts: AvatarOptions = {}, deps: AvatarDeps = {}) {
+  const concurrency = opts.concurrency ?? 2;
+  if (!Number.isInteger(concurrency) || concurrency < 1) throw new Error('avatar concurrency must be a positive integer');
+  const ids = await pendingAvatars(db, opts);
+  const results: Awaited<ReturnType<typeof findAvatar>>[] = [];
+  await eachConcurrent(ids, concurrency, async (id) => { results.push(await findAvatar(db, id, deps, opts)); }, (id) => [id]);
+  return results;
+}
