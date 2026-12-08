@@ -36,7 +36,7 @@ export const ARTICLE_SQL = `
 
 const speaker = (entity_id: string | null) => ({ entity_id, name: null, role: null });
 export const draftClaim = (key: string, about: string, span: number, quote: string, who: string | null) => ({
-  key, statement: key, stance: 'neutral', certainty: 'likely', condition: null, target: null, prediction: null, about: [about],
+  key, statement: key, stance: null, certainty: 'likely', condition: null, target: null, prediction: null, about: [about],
   evidence: [{ span, quote, attribution: 'reported', speaker: speaker(who) }],
 });
 // Files c1 and c2, drops c3 (its quote is not in span 2).

@@ -60,7 +60,7 @@ export function reviewMessage({ input, claims }: ReviewInput): string {
       '',
       `key: ${c.key}`,
       `statement: ${c.statement}`,
-      `stance: ${c.stance}`,
+      `stance: ${c.stance ? `${c.stance.value} on ${c.stance.entity_id}` : 'none'}`,
       `target: ${c.target ?? 'none'}`,
       `prediction: ${c.prediction ? JSON.stringify(c.prediction) : 'none'}`,
       `about: ${c.about.map((id) => `${id} (${names.get(id) ?? '?'})`).join(', ')}`,

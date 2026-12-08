@@ -161,6 +161,6 @@ test('a call with context renders the block and records what went in; without co
   assert.match(row.input, /\n\nContext from earlier work\. It is not evidence/);
   assert.equal(row.context.claims.length, 2);
   assert.equal(row.context.lessons.length, 12);
-  const off = (await db.query(`select context from llm_calls where step = 'arguments' and prompt_version = 'v4'`)).rows;
+  const off = (await db.query(`select context from llm_calls where step = 'arguments' and prompt_version = 'v5'`)).rows;
   assert.deepEqual(off.map((r) => r.context), [null, null], 'context off records nothing');
 }));

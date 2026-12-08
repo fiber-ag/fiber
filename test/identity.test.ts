@@ -24,7 +24,7 @@ async function seed(db: Db, person = 'p:parmi-olson', name = 'Parmi Olson') {
     insert into stream_speakers (session_id, label, name, entity_id, evidence, method, confidence) values ('${S}', 'S1', '${name}', '${person}', 'I''m ${name}', 'transcript', 0.7);
     insert into session_voices (session_id, label, embedding, n) values ('${S}', 'S1', '{1,0}', 9);
     insert into voiceprints (person_id, embedding, session, label, n) values ('${person}', '{1,0}', '${S}', 'S1', 9);
-    insert into claims (id, statement, stance, certainty, first_said_at) values (1, 'AI stocks fall', 'bearish', 'likely', now()), (2, 'BTC fell', 'bearish', 'certain', now());
+    insert into claims (id, statement, stance, certainty, first_said_at) values (1, 'AI stocks fall', null, 'likely', now()), (2, 'BTC fell', null, 'certain', now());
     insert into edges (src_kind, src_id, rel, dst_kind, dst_id, meta) values
       ('claim', '1', 'evidenced_by', 'span', '10', '{"attribution":"primary"}'),
       ('claim', '2', 'evidenced_by', 'span', '11', '{"attribution":"reported"}'),

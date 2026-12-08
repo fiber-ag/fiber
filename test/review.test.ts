@@ -18,7 +18,7 @@ const input: EpisodeInput = {
 const fixture: ReviewInput = {
   input,
   claims: [{
-    key: 'c1', statement: 'Powell says the Fed will cut rates in March 2027', stance: 'neutral', certainty: 'certain', condition: null, target: 'rates', prediction: null,
+    key: 'c1', statement: 'Powell says the Fed will cut rates in March 2027', stance: null, certainty: 'certain', condition: null, target: 'rates', prediction: null,
     first_said_at: new Date('2026-12-01T10:00:00Z'), about: ['t:rates' as EntityId],
     evidence: [{ span: 1, span_id: 's1', quote: 'Powell said a rate cut is coming in March', attribution: 'reported', speaker: { entity_id: null, name: 'Powell', role: null } }],
   }],

@@ -60,6 +60,8 @@ test('checkEdit drops edits outside the case or the rules', () => withSchema('cl
   assert.deepEqual(checkEdit(c, edit({ edit: 'retract_edge', edge_id: await aboutEdge(db, c1, 't:rates') })), ['retract_edge: edge not in case']);
   assert.deepEqual(checkEdit({ ...c, edges: c.edges.filter((e) => e.id !== rates) }, edit({ edit: 'retract_edge', edge_id: solana })), ['retract_edge: last about of the claim']);
   assert.deepEqual(checkEdit({ ...c, failed: ['target'] }, edit({ edit: 'retract_edge', edge_id: rates })), ['retract_edge: about retracted but entities did not fail']);
+  assert.deepEqual(checkEdit({ ...c, card: { ...c.card, stance: 'bullish', stance_entity_id: 'cg:solana' } }, edit({ edit: 'retract_edge', edge_id: solana })),
+    ['retract_edge: cannot retract stance entity']);
   assert.deepEqual(checkEdit(c, edit({ edit: 'merge_claims', claim_id: c1 })), ['merge_claims: claim not in case']);
   assert.match(checkEdit(c, edit({ edit: 'mark_span_noise', span_id: c.spans[0].id, label: 'conversation' }))[0], /mark_span_noise: .*conversation/);
   assert.deepEqual(checkEdit(c, edit({ edit: 'reextract_claim' })), []);
@@ -106,7 +108,7 @@ test('two edits on one claim each apply against fresh state', () => withSchema('
   const c2 = await claimId(db, 'c2');
   await db.query(`
     insert into llm_calls (id, step, prompt_version, model, input, subject_kind, subject_id) values (900, 'arguments', 'v4', 't', '', 'episode', '900');
-    insert into claims (id, statement, stance, certainty, first_said_at, call_id) values (900, 'c2', 'neutral', 'likely', '2026-12-01T11:00:00Z', 900);
+    insert into claims (id, statement, stance, certainty, first_said_at, call_id) values (900, 'c2', null, 'likely', '2026-12-01T11:00:00Z', 900);
     insert into edges (src_kind, src_id, rel, dst_kind, dst_id) values ('claim', '900', 'about', 'entity', 'cg:solana');
   `);
   const s = await cleanOnce(db, { run: stub([edit({ edit: 'merge_claims', claim_id: '900' }), edit({ edit: 'retract_edge', edge_id: await aboutEdge(db, c2, 't:rates') })]) });

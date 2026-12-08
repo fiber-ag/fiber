@@ -3,6 +3,7 @@ import type pg from 'pg';
 import type { Db } from './db/pool.ts';
 import { fetchSolanaAssets } from './solana-registry.ts';
 import { cgHeaders, cgUrl } from './coingecko-api.ts';
+import type { EntityType } from './claim.ts';
 
 export type Mode = 'word_ci' | 'exact_cs';
 export type AliasRow = { entity_id: string; alias: string; mode: Mode };
@@ -13,6 +14,12 @@ export type Entity = {
   meta: Record<string, unknown>;
   aliases: { alias: string; mode: Mode }[];
 };
+// What a claim can take a stance on: a coin, or a company listed on a US exchange.
+export const TRADABLE_SQL = "(e.type = 'asset' or (e.type = 'org' and nullif(e.meta->>'us_ticker', '') is not null))";
+export function isTradable(e: { type: EntityType; meta?: Record<string, unknown> }): boolean {
+  return e.type === 'asset' || (e.type === 'org' && typeof e.meta?.us_ticker === 'string' && e.meta.us_ticker.length > 0);
+}
+
 export type Coin = { id: string; symbol: string; name: string; market_cap_rank: number | null; image?: string | null };
 
 // Keyed by lowercase alias text; applies to coin names and symbols alike.
@@ -109,7 +116,8 @@ export function holderEntity(h: TreasuryHolder): Entity {
     id: `o:${h.id}`,
     type: 'org',
     name: h.symbol ? name : cleanName(h.name),
-    meta: { coingecko_treasury_id: h.id, ticker: h.symbol, country: h.country },
+    // Only a ".US" symbol is a US listing: a bare one ("SPCX") or another market's ("DGX.V") is not.
+    meta: { coingecko_treasury_id: h.id, ticker: h.symbol, country: h.country, ...(h.symbol?.endsWith('.US') ? { us_ticker: h.symbol.slice(0, -3) } : {}) },
     aliases,
   };
 }

@@ -11,12 +11,13 @@ import type { ClaudeRequest } from '../src/llm.ts';
 
 const speaker = (entity_id: string | null) => ({ entity_id, name: null, role: null });
 const claim = (key: string, about: string, span: number, quote: string, who: string | null) => ({
-  key, statement: key, stance: 'neutral', certainty: 'likely', condition: null, target: null, prediction: null, about: [about],
+  key, statement: key, stance: null, certainty: 'likely', condition: null, target: null, prediction: null, about: [about],
   evidence: [{ span, quote, attribution: 'reported', speaker: speaker(who) }],
 });
 const run: RunClaude = async () => ({
   output: {
-    claims: [claim('c1', 't:rates', 1, 'Powell said rate cut ahead', 'p:powell'), claim('c2', 'cg:solana', 2, 'SOL rallied', null), claim('c3', 'cg:solana', 2, 'SOL crashed', null)],
+    claims: [claim('c1', 't:rates', 1, 'Powell said rate cut ahead', 'p:powell'), { ...claim('c2', 'cg:solana', 2, 'SOL rallied', null), stance: { value: 'bullish', entity_id: 'cg:solana' } },
+      claim('c3', 'cg:solana', 2, 'SOL crashed', null)],
     links: [{ from: 'c2', rel: 'supports', to: 'c1' }],
   },
   meta: { model: 'test', duration_ms: 1, usage: null, cost_usd: 0.01, error: null },
@@ -50,7 +51,11 @@ test('pipelineOnce builds episodes, files claims with edges, and is idempotent',
     assert.deepEqual(edges.map((e) => e.rel), ['about', 'about', 'evidenced_by', 'evidenced_by', 'supports', 'voices']);
     assert.equal(edges.find((e) => e.rel === 'voices').src_kind, 'entity');
     assert.deepEqual((await db.query(`select step, subject_kind, prompt_version, dropped from llm_calls`)).rows,
-      [{ step: 'arguments', subject_kind: 'episode', prompt_version: 'v4', dropped: ['quote not in span 2', 'claim c3: no evidence'] }], 'drop reasons are stored on the call');
+      [{ step: 'arguments', subject_kind: 'episode', prompt_version: 'v5', dropped: ['quote not in span 2', 'claim c3: no evidence'] }], 'drop reasons are stored on the call');
+    assert.deepEqual((await db.query(`select statement, stance, stance_entity_id from claims order by statement`)).rows, [
+      { statement: 'c1', stance: null, stance_entity_id: null },
+      { statement: 'c2', stance: 'bullish', stance_entity_id: 'cg:solana' },
+    ], 'a coin candidate is tradable, so its stance is filed with it');
 
     console.log = () => {};
     assert.equal((await pipelineOnce(db, { run, streams: false, version: 'v2', prompt: { version: 'v2', body: 'test' } })).filed, 2);
@@ -59,7 +64,7 @@ test('pipelineOnce builds episodes, files claims with edges, and is idempotent',
       `select l.prompt_version, c.status, count(*)::int as n from claims c join llm_calls l on l.id = c.call_id group by 1, 2 order by 1, 2`)).rows;
     assert.deepEqual(byVersion, [
       { prompt_version: 'v2', status: 'live', n: 2 },
-      { prompt_version: 'v4', status: 'retracted', n: 2 },
+      { prompt_version: 'v5', status: 'retracted', n: 2 },
     ], 'a new prompt version retracts the earlier version\'s claims');
     assert.equal((await db.query(`select 1 from edges where rel = 'supports'`)).rowCount, 2, 'edges are kept');
   } finally {
@@ -116,7 +121,7 @@ test('a stream session reaches claims: spans, noise, speakers, windows, and is i
   const said = (await db.query(`
     select to_char(c.first_said_at at time zone 'UTC', 'HH24:MI:SS') as t from claims c order by 1`)).rows.map((r) => r.t);
   assert.deepEqual(said, ['10:00:10', '12:00:00'], 'claims sit on the global clock: session start plus t0');
-  assert.deepEqual((await db.query(`select distinct subject_kind, prompt_version from llm_calls where step = 'arguments'`)).rows, [{ subject_kind: 'window', prompt_version: 'stream-v3' }]);
+  assert.deepEqual((await db.query(`select distinct subject_kind, prompt_version from llm_calls where step = 'arguments'`)).rows, [{ subject_kind: 'window', prompt_version: 'stream-v4' }]);
 
   const again = await pipelineOnce(db, { run, streams: 'only' });
   assert.deepEqual([again.calls, again.filed, again.streams!.spans, again.streams!.noise.calls, again.streams!.speaker.calls], [0, 0, 0, 0, 0]);
@@ -169,7 +174,7 @@ test('reextractOnce re-reads a stream window without the span marked noise', () 
       (2, 1, 1, 'Buy our Bitcoin course today, link below.', 0, 1, 10, 14, '2026-12-01T10:00:10Z', 'conversation');
     insert into span_mentions (span_id, entity_id, alias) values (1, 'cg:bitcoin', 'Bitcoin'), (2, 'cg:bitcoin', 'Bitcoin');
     insert into llm_calls (id, step, prompt_version, model, input, subject_kind, subject_id) values (7, 'arguments', 'stream-v3', 't', '', 'window', '1:0');
-    insert into claims (id, statement, stance, certainty, first_said_at, call_id) values (1, 'Buy the course', 'bullish', 'likely', '2026-12-01T10:00:10Z', 7);
+    insert into claims (id, statement, stance, certainty, first_said_at, call_id) values (1, 'Buy the course', null, 'likely', '2026-12-01T10:00:10Z', 7);
     insert into edges (src_kind, src_id, rel, dst_kind, dst_id, meta) values ('claim', '1', 'evidenced_by', 'span', '2', '{"attribution":"primary"}'), ('claim', '1', 'about', 'entity', 'cg:bitcoin', '{}');
   `);
   await markNoise(db, '2', 'promo', { actor: 'human:test', reason: 'an ad' });
@@ -180,7 +185,7 @@ test('reextractOnce re-reads a stream window without the span marked noise', () 
   assert.match(user, /goes to the moon/);
   assert.doesNotMatch(user, /course/);
   assert.deepEqual((await db.query(`select status from claims`)).rows, [{ status: 'retracted' }]);
-  assert.deepEqual((await db.query(`select subject_id, prompt_version from llm_calls where id <> 7`)).rows, [{ subject_id: '1:0', prompt_version: 'stream-v3' }]);
+  assert.deepEqual((await db.query(`select subject_id, prompt_version from llm_calls where id <> 7`)).rows, [{ subject_id: '1:0', prompt_version: 'stream-v4' }]);
 }));
 
 test('a re-extracted merge survivor gives its loser back', () => withSchema('reextract_survivor', async (db) => {
@@ -191,7 +196,7 @@ test('a re-extracted merge survivor gives its loser back', () => withSchema('ree
     insert into episodes (id, source_id, kind, url, title, published_at) values (99, 's-rss', 'article', 'u2', 'b', '2026-12-01T11:00:00Z');
     insert into spans (id, episode_id, ord, text, char_start, char_end, said_at) values (99, 99, 0, 'SOL rallied again.', 0, 1, '2026-12-01T11:00:00Z');
     insert into llm_calls (id, step, prompt_version, model, input, subject_kind, subject_id) values (900, 'arguments', 'v4', 't', '', 'episode', '99');
-    insert into claims (id, statement, stance, certainty, first_said_at, call_id) values (900, 'c2', 'neutral', 'likely', '2026-12-01T11:00:00Z', 900);
+    insert into claims (id, statement, stance, certainty, first_said_at, call_id) values (900, 'c2', null, 'likely', '2026-12-01T11:00:00Z', 900);
     insert into edges (src_kind, src_id, rel, dst_kind, dst_id, meta) values ('claim', '900', 'evidenced_by', 'span', '99', '{"attribution":"reported"}'), ('claim', '900', 'about', 'entity', 'cg:solana', '{}');
   `);
   const survivor = (await db.query(`select id::text from claims where statement = 'c2' and id <> 900`)).rows[0].id;
@@ -212,7 +217,7 @@ test('a window left with no conversation is retracted, not argued, and does not 
     insert into spans (id, episode_id, ord, text, char_start, char_end, t0, t1, said_at, noise) values
       (1, 1, 0, 'Buy our Bitcoin course today.', 0, 1, 5, 9, '2026-12-01T10:00:05Z', 'conversation');
     insert into llm_calls (id, step, prompt_version, model, input, subject_kind, subject_id) values (7, 'arguments', 'stream-v3', 't', '', 'window', '1:0');
-    insert into claims (id, statement, stance, certainty, first_said_at, call_id) values (1, 'Buy the course', 'bullish', 'likely', '2026-12-01T10:00:05Z', 7);
+    insert into claims (id, statement, stance, certainty, first_said_at, call_id) values (1, 'Buy the course', null, 'likely', '2026-12-01T10:00:05Z', 7);
     insert into edges (src_kind, src_id, rel, dst_kind, dst_id, meta) values ('claim', '1', 'evidenced_by', 'span', '1', '{"attribution":"primary"}');
   `);
   await markNoise(db, '1', 'promo', { actor: 'human:test', reason: 'an ad' });

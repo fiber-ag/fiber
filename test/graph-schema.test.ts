@@ -23,7 +23,8 @@ test('graph schema enforces relations, single active edges and claim status', as
     await db.query(`insert into episode_items (episode_id, item_id) values ($1, 'i1')`, [ep.rows[0].id]);
     await assert.rejects(() => db.query(`insert into episode_items (episode_id, item_id) values ($1, 'i1')`, [ep.rows[0].id]), /episode_items_item_id_key|duplicate key/);
     const span = await db.query(`insert into spans (episode_id, ord, text, char_start, char_end, said_at) values ($1, 0, 'x', 0, 1, now()) returning id`, [ep.rows[0].id]);
-    const c = await db.query(`insert into claims (statement, stance, certainty, first_said_at) values ('s','bullish','certain',now()) returning id, status`);
+    const c = await db.query(`insert into claims (statement, stance, stance_entity_id, certainty, first_said_at) values ('s','bullish','cg:solana','certain',now()) returning id, status`);
+    await assert.rejects(() => db.query(`insert into claims (statement, stance, certainty, first_said_at) values ('s','bullish','certain',now())`), /claims_stance_pair/);
     assert.equal(c.rows[0].status, 'live');
     await db.query(`insert into edges (src_kind, src_id, rel, dst_kind, dst_id) values ('claim',$1,'about','entity','cg:solana')`, [c.rows[0].id]);
     await assert.rejects(() => db.query(`insert into edges (src_kind, src_id, rel, dst_kind, dst_id) values ('claim',$1,'about','entity','cg:solana')`, [c.rows[0].id]), /edges_active/);

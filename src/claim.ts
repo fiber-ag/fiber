@@ -11,6 +11,8 @@ export type EntityType = (typeof ENTITY_TYPES)[number];
 export type Target = (typeof TARGETS)[number];
 export type Stance = (typeof STANCES)[number];
 export type Certainty = (typeof CERTAINTIES)[number];
+// A lean is only ever on a tradable instrument (see isTradable in registry.ts), never on a person, regulator or topic.
+export type ClaimStance = { value: Stance; entity_id: EntityId };
 
 export type Threshold = { direction: (typeof DIRECTIONS)[number]; value: number | null; unit: (typeof UNITS)[number] | null };
 

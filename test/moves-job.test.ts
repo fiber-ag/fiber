@@ -23,11 +23,11 @@ test('moves save linked assets and classifier proxies with benchmarks, once per 
         (2, 'moves-test', 'article', 'https://example.com/b', 'B', null);
       insert into spans (id, episode_id, ord, text, char_start, char_end, said_at) values (1, 1, 0, 'x', 0, 1, '2025-01-02T10:00:00Z'), (2, 2, 0, 'y', 0, 1, '2025-01-02T10:00:00Z');
       insert into claims (id, statement, stance, certainty, first_said_at) values
-        (1, 'timed', 'neutral', 'likely', '2025-01-02T10:00:00Z'),
-        (2, 'macro', 'neutral', 'likely', '2025-01-02T10:00:00Z'),
-        (3, 'midnight', 'neutral', 'likely', '2025-01-02T00:00:00Z'),
-        (4, 'retracted', 'neutral', 'likely', '2025-01-02T10:00:00Z'),
-        (5, 'untimed', 'neutral', 'likely', '2025-01-02T10:00:00Z');
+        (1, 'timed', null, 'likely', '2025-01-02T10:00:00Z'),
+        (2, 'macro', null, 'likely', '2025-01-02T10:00:00Z'),
+        (3, 'midnight', null, 'likely', '2025-01-02T00:00:00Z'),
+        (4, 'retracted', null, 'likely', '2025-01-02T10:00:00Z'),
+        (5, 'untimed', null, 'likely', '2025-01-02T10:00:00Z');
       insert into edges (src_kind, src_id, rel, dst_kind, dst_id, retracted_at) values
         ('claim', '1', 'about', 'entity', 'cg:solana', null),
         ('claim', '2', 'about', 'entity', 't:rates', null),

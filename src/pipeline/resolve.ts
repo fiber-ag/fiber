@@ -2,6 +2,7 @@ import { eachConcurrent } from './concurrent.ts';
 import type pg from 'pg';
 import { loadPrompt, runAgent, type Agent, type Prompt } from '../agent.ts';
 import { transaction, type Db } from '../db/pool.ts';
+import type { Stance } from '../claim.ts';
 import { addEdge } from '../graph.ts';
 import type { RunClaude } from '../llm.ts';
 
@@ -49,7 +50,8 @@ type PredictionJson = { type: string; threshold: Threshold; target_time: string 
 export type ClaimCard = {
   id: string;
   statement: string;
-  stance: string;
+  stance: Stance | null;
+  stance_entity_id: string | null;
   certainty: string;
   condition: string | null;
   target: string | null;
@@ -65,7 +67,7 @@ const VERDICTS = ['same', 're_report', 'different'] as const;
 
 export async function loadCard(db: Db | pg.PoolClient, id: string): Promise<ClaimCard | null> {
   const { rows } = await db.query(
-    `select id::text, statement, stance, certainty, condition, target, prediction, first_said_at, status from claims where id = $1`, [id]);
+    `select id::text, statement, stance, stance_entity_id, certainty, condition, target, prediction, first_said_at, status from claims where id = $1`, [id]);
   if (!rows.length) return null;
   const entities = await db.query(
     `select en.name from edges e join entities en on en.id = e.dst_id
@@ -90,7 +92,7 @@ export function checkPair(v: Verdict, a: ClaimCard, b: ClaimCard): string[] {
   if (v.verdict === 'different') return [];
   const out: string[] = [];
   const pa = a.prediction, pb = b.prediction;
-  if (a.stance !== b.stance) out.push('stance differs');
+  if (a.stance !== b.stance || a.stance_entity_id !== b.stance_entity_id) out.push('stance differs');
   if (!pa !== !pb) out.push('only one has a prediction');
   else if (pa && pb) {
     if (pa.type !== pb.type) out.push('prediction type differs');
@@ -183,10 +185,12 @@ export async function undoMerge(db: Db, callId: string): Promise<boolean> {
   });
 }
 
+export const stanceLine = (c: ClaimCard) => (c.stance ? `${c.stance} on ${c.stance_entity_id}` : 'none');
+
 const fmtCard = (label: string, c: ClaimCard) => [
   `${label} (claim ${c.id}, first said ${c.first_said_at.toISOString()})`,
   `Statement: ${c.statement}`,
-  `Stance: ${c.stance}; certainty: ${c.certainty}; target: ${c.target ?? 'none'}; condition: ${c.condition ?? 'none'}`,
+  `Stance: ${stanceLine(c)}; certainty: ${c.certainty}; target: ${c.target ?? 'none'}; condition: ${c.condition ?? 'none'}`,
   `Prediction: ${c.prediction ? JSON.stringify(c.prediction) : 'none'}`,
   `Entities: ${c.entities.join(', ')}`,
   'Evidence:',

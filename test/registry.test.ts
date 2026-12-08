@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canonical, holderEntity, loadAliases, loadHandWritten } from '../src/registry.ts';
+import { canonical, holderEntity, isTradable, loadAliases, loadHandWritten } from '../src/registry.ts';
 import { buildMatcher } from '../src/triage.ts';
 import { withSchema } from './schema.ts';
 import { MACRO_MARKETS } from '../src/classify.ts';
@@ -11,11 +11,27 @@ test('a treasury company drops legal suffixes and notes, and matches case-sensit
     id: 'o:galaxy-digital-holdings-ltd',
     type: 'org',
     name: 'Galaxy Digital',
-    meta: { coingecko_treasury_id: 'galaxy-digital-holdings-ltd', ticker: 'GLXY.US', country: 'US' },
+    meta: { coingecko_treasury_id: 'galaxy-digital-holdings-ltd', ticker: 'GLXY.US', country: 'US', us_ticker: 'GLXY' },
     aliases: [{ alias: 'Galaxy Digital', mode: 'exact_cs' }],
   });
   assert.equal(holderEntity({ id: 'semler-scientific', symbol: 'SMLR.US', name: 'Semler Scientific (acquired by Strive)', country: 'US' }).name, 'Semler Scientific');
   assert.equal(holderEntity({ id: 'x', symbol: 'X', name: 'TORICO Co.,Ltd.', country: 'JP' }).name, 'TORICO');
+});
+
+test('only a .US symbol gives a holder a US ticker', () => {
+  const us = (symbol: string | null) => holderEntity({ id: 'x', symbol, name: 'X Corp', country: null }).meta.us_ticker;
+  assert.equal(us('MSTR.US'), 'MSTR');
+  assert.deepEqual([us('3350.T'), us('DGX.V'), us('LIT.AX'), us('SPCX'), us(null)], [undefined, undefined, undefined, undefined, undefined]);
+});
+
+test('isTradable: a coin, or an org with a US ticker', () => {
+  assert.equal(isTradable({ type: 'asset' }), true);
+  assert.equal(isTradable({ type: 'org', meta: { us_ticker: 'COIN' } }), true);
+  assert.equal(isTradable({ type: 'org', meta: { us_ticker: '' } }), false);
+  assert.equal(isTradable({ type: 'org', meta: { ticker: '3350.T' } }), false);
+  assert.equal(isTradable({ type: 'person', meta: {} }), false);
+  assert.equal(isTradable({ type: 'person', meta: { us_ticker: 'COIN' } }), false);
+  assert.equal(isTradable({ type: 'topic' }), false);
 });
 
 test('ordinary-word company names keep only their extra aliases', () => {

@@ -567,7 +567,8 @@
     "name": "BlackRock",
     "meta": {
       "x_handle": "BlackRock",
-      "wikidata": "Q219635"
+      "wikidata": "Q219635",
+      "us_ticker": "BLK"
     },
     "aliases": {
       "word_ci": [
@@ -582,7 +583,8 @@
     "meta": {
       "x_handle": "Strategy",
       "coingecko_treasury_id": "strategy",
-      "wikidata": "Q1192211"
+      "wikidata": "Q1192211",
+      "us_ticker": "MSTR"
     },
     "aliases": {
       "word_ci": [
@@ -601,7 +603,8 @@
     "meta": {
       "x_handle": "coinbase",
       "coingecko_treasury_id": "coinbase-global",
-      "wikidata": "Q16972754"
+      "wikidata": "Q16972754",
+      "us_ticker": "COIN"
     },
     "aliases": {
       "word_ci": [
@@ -647,7 +650,8 @@
     "meta": {
       "x_handle": "circle",
       "coingecko_treasury_id": "circle-internet-group",
-      "wikidata": "Q17007851"
+      "wikidata": "Q17007851",
+      "us_ticker": "CRCL"
     },
     "aliases": {
       "exact_cs": [
@@ -745,7 +749,8 @@
     "name": "Robinhood",
     "meta": {
       "x_handle": "RobinhoodApp",
-      "wikidata": "Q18155123"
+      "wikidata": "Q18155123",
+      "us_ticker": "HOOD"
     },
     "aliases": {
       "word_ci": [
@@ -949,7 +954,8 @@
     "type": "org",
     "name": "CME Group",
     "meta": {
-      "wikidata": "Q1023876"
+      "wikidata": "Q1023876",
+      "us_ticker": "CME"
     },
     "aliases": {
       "word_ci": [
@@ -965,7 +971,8 @@
     "type": "org",
     "name": "JPMorgan",
     "meta": {
-      "wikidata": "Q192314"
+      "wikidata": "Q192314",
+      "us_ticker": "JPM"
     },
     "aliases": {
       "word_ci": [
@@ -1025,7 +1032,8 @@
     "name": "BitMine",
     "meta": {
       "coingecko_treasury_id": "bitmine",
-      "wikidata": "Q137983503"
+      "wikidata": "Q137983503",
+      "us_ticker": "BMNR"
     },
     "aliases": {
       "word_ci": [
@@ -1042,7 +1050,8 @@
     "name": "Trump Media",
     "meta": {
       "coingecko_treasury_id": "trump-media-technology-group-corp",
-      "wikidata": "Q109030760"
+      "wikidata": "Q109030760",
+      "us_ticker": "DJT"
     },
     "aliases": {
       "word_ci": [

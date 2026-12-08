@@ -2,6 +2,7 @@ import { loadPrompt, runAgent, type Agent, type Prompt } from '../agent.ts';
 import type { Db } from '../db/pool.ts';
 import { addEdge } from '../graph.ts';
 import type { RunClaude } from '../llm.ts';
+import { TRADABLE_SQL } from '../registry.ts';
 import { ARGUMENTS_PROMPT, STREAM_PROMPT, argumentsMessage, argumentsSchema, parseArguments, type ArgumentsDraft, type EpisodeInput } from './arguments.ts';
 import { buildArticleEpisodes } from './episodes.ts';
 import { insertClaim, mergeArguments } from './merge.ts';
@@ -52,7 +53,7 @@ export async function loadEpisodeInput(db: Db, episodeId: string): Promise<Episo
   const spans = (await db.query(
     `select id::text, ord, text, char_start, char_end, said_at from spans where episode_id = $1 and (noise is null or noise = 'conversation') order by ord`, [episodeId])).rows;
   const candidates = (await db.query(
-    `select e.id, e.name, e.type from entities e where e.id in (
+    `select e.id, e.name, e.type, ${TRADABLE_SQL} as tradable from entities e where e.id in (
        select m.entity_id from span_mentions m join spans s on s.id = m.span_id where s.episode_id = $1
        union
        select im.entity_id from item_mentions im join episode_items ei on ei.item_id = im.item_id where ei.episode_id = $1)
@@ -118,7 +119,7 @@ export async function loadWindowInput(db: Db, episodeId: string, bucket: number)
      order by sp.ord`, [episodeId, WINDOW_S, bucket])).rows;
   if (!spans.length) throw new Error(`window ${episodeId}:${bucket} has no conversation turns`);
   const candidates = (await db.query(
-    `select e.id, e.name, e.type from entities e where e.id in (
+    `select e.id, e.name, e.type, ${TRADABLE_SQL} as tradable from entities e where e.id in (
        select m.entity_id from span_mentions m where m.span_id = any($1::bigint[])
        union
        select sp.person_id from spans sp where sp.id = any($1::bigint[]) and sp.person_id is not null)

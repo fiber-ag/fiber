@@ -1,13 +1,14 @@
 import { ATTRIBUTIONS, CERTAINTIES, DIRECTIONS, STANCES, TARGETS, UNITS } from '../claim.ts';
-import type { Certainty, EntityId, EntityType, Prediction, Stance, Target } from '../claim.ts';
+import type { Certainty, ClaimStance, EntityId, EntityType, Prediction, Target } from '../claim.ts';
 import type { SpanText } from './episodes.ts';
 import { contextBlock, type Context } from './memory.ts';
 
-export const ARGUMENTS_PROMPT = 'v4';
+export const ARGUMENTS_PROMPT = 'v5';
 // Stream windows use their own instructions: a transcript of speaker turns, not an article.
-export const STREAM_PROMPT = 'stream-v3';
+export const STREAM_PROMPT = 'stream-v4';
 
-export type Candidate = { id: EntityId; name: string; type: EntityType };
+// tradable: a coin or a US-listed stock, the only kind of candidate a stance may name.
+export type Candidate = { id: EntityId; name: string; type: EntityType; tradable?: boolean };
 
 export type EpisodeInput = {
   episode: { id: string; source_id: string; kind: 'article' | 'stream'; title: string; url: string; published_at: Date };
@@ -28,7 +29,7 @@ export type EvidenceDraft = {
 export type ClaimDraft = {
   key: string;
   statement: string;
-  stance: Stance;
+  stance: ClaimStance | null;
   certainty: Certainty;
   condition: string | null;
   target: Target | null;
@@ -53,7 +54,15 @@ const threshold = {
 };
 const date = { type: 'string', format: 'date' };
 
-export function argumentsSchema(): object {
+// With an input, a stance can only name one of its tradable candidates, and is null when it has none.
+export function argumentsSchema(input?: EpisodeInput): object {
+  const tradableIds = input?.candidates.filter((c) => c.tradable).map((c) => c.id);
+  const stance = tradableIds?.length === 0 ? { type: 'null' } : nullable({
+    type: 'object',
+    additionalProperties: false,
+    required: ['value', 'entity_id'],
+    properties: { value: { type: 'string', enum: STANCES }, entity_id: tradableIds ? { type: 'string', enum: tradableIds } : { type: 'string' } },
+  });
   return {
     type: 'object',
     additionalProperties: false,
@@ -68,7 +77,7 @@ export function argumentsSchema(): object {
           properties: {
             key: { type: 'string', minLength: 1 },
             statement: { type: 'string', minLength: 1, maxLength: 199 },
-            stance: { type: 'string', enum: STANCES },
+            stance,
             certainty: { type: 'string', enum: CERTAINTIES },
             condition: nullable({ type: 'string' }),
             target: nullable({ type: 'string', enum: TARGETS }),
@@ -141,7 +150,7 @@ export function argumentsMessage(input: EpisodeInput): string {
     ...spans.map((s) => `[${s.ord}] ${voice(s)}${s.text}`),
     '',
     'Candidate entities:',
-    ...candidates.map((c) => `- ${c.id} | ${c.name} | ${c.type}`),
+    ...candidates.map((c) => `- ${c.id} | ${c.name} | ${c.type}${c.tradable ? ' | tradable' : ''}`),
     ...(block ? ['', block] : []),
   ].join('\n');
 }
@@ -150,5 +159,7 @@ export function parseArguments(output: unknown): ArgumentsDraft {
   const o = output as { claims?: unknown; links?: unknown } | null;
   if (!Array.isArray(o?.claims)) throw new Error('no claims array');
   if (!Array.isArray(o?.links)) throw new Error('no links array');
-  return { claims: o.claims as ClaimDraft[], links: o.links as LinkDraft[] };
+  // Calls before v5 (replayed by evals and review) gave stance as a bare string with no instrument; it carries no lean now.
+  const claims = (o.claims as ClaimDraft[]).map((c) => (c.stance !== null && typeof c.stance === 'object' ? c : { ...c, stance: null }));
+  return { claims, links: o.links as LinkDraft[] };
 }

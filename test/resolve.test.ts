@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { makePool, type Db } from '../src/db/pool.ts';
 import { migrate } from '../src/db/migrate.ts';
+import type { Stance } from '../src/claim.ts';
 import type { RunClaude } from '../src/llm.ts';
 import { transaction } from '../src/db/pool.ts';
 import { checkEvents, checkPair, loadCard, mergePair, pendingPairs, resolveOnce, undoMerge, unmerge, type ClaimCard } from '../src/pipeline/resolve.ts';
@@ -33,7 +34,7 @@ const T0 = Date.parse('2026-12-01T10:00:00Z');
 const at = (days: number) => new Date(T0 + days * DAY).toISOString();
 
 // One arguments call, one episode per claim unless shared; evidence span carries `spanText`.
-async function seedClaim(db: Db, o: { id: number; statement: string; day: number; call: number; about?: string[]; spanText?: string; source?: string; stance?: string; voice?: string }) {
+async function seedClaim(db: Db, o: { id: number; statement: string; day: number; call: number; about?: string[]; spanText?: string; source?: string; stance?: Stance; voice?: string }) {
   await db.query(
     `insert into llm_calls (id, step, prompt_version, model, input, subject_kind, subject_id) values ($1::bigint, 'arguments', 'v1', 'test', '', 'episode', $1::text)
      on conflict (id) do nothing`, [o.call]);
@@ -45,8 +46,8 @@ async function seedClaim(db: Db, o: { id: number; statement: string; day: number
     `insert into spans (episode_id, ord, text, char_start, char_end, said_at) values ($1, 0, $2, 0, $3, $4) returning id`,
     [ep, text, text.length, at(o.day)])).rows[0].id;
   await db.query(
-    `insert into claims (id, statement, stance, certainty, first_said_at, call_id) values ($1, $2, $3, 'likely', $4, $5)`,
-    [o.id, o.statement, o.stance ?? 'neutral', at(o.day), o.call]);
+    `insert into claims (id, statement, stance, stance_entity_id, certainty, first_said_at, call_id) values ($1, $2, $3, $4, 'likely', $5, $6)`,
+    [o.id, o.statement, o.stance ?? null, o.stance ? (o.about ?? ['cg:bitcoin'])[0] : null, at(o.day), o.call]);
   for (const e of o.about ?? ['cg:bitcoin']) {
     await db.query(`insert into edges (src_kind, src_id, rel, dst_kind, dst_id, call_id) values ('claim', $1, 'about', 'entity', $2, $3)`, [String(o.id), e, o.call]);
   }
@@ -88,7 +89,7 @@ test('pendingPairs finds same-entity pairs within 7 days and skips same-call, li
 });
 
 const card = (o: Partial<ClaimCard>): ClaimCard => ({
-  id: '1', statement: 's', stance: 'neutral', certainty: 'likely', condition: null, target: null, prediction: null,
+  id: '1', statement: 's', stance: null, stance_entity_id: null, certainty: 'likely', condition: null, target: null, prediction: null,
   first_said_at: new Date(T0), status: 'live', entities: [], evidence: [], ...o,
 });
 const price = (direction: string, value: number | null, target_time: string | null) =>
@@ -99,8 +100,12 @@ test('checkPair drops merges that break the same-claim rule', () => {
   const same = { verdict: 'same' as const, reason: 'r' };
   const reasons = (b: Partial<ClaimCard>, a2: Partial<ClaimCard> = {}) => checkPair(same, { ...a, ...a2 }, card({ id: '2', ...b }));
   assert.deepEqual(reasons({}), []);
-  assert.deepEqual(checkPair({ verdict: 'different', reason: 'r' }, a, card({ id: '2', stance: 'bearish' })), []);
-  assert.deepEqual(reasons({ stance: 'bearish' }), ['pair 1:2: stance differs']);
+  const on = (stance: Stance, stance_entity_id: string) => ({ stance, stance_entity_id });
+  assert.deepEqual(checkPair({ verdict: 'different', reason: 'r' }, a, card({ id: '2', ...on('bearish', 'cg:bitcoin') })), []);
+  assert.deepEqual(reasons(on('bearish', 'cg:bitcoin')), ['pair 1:2: stance differs'], 'a stance against none');
+  assert.deepEqual(reasons(on('bearish', 'cg:bitcoin'), on('bullish', 'cg:bitcoin')), ['pair 1:2: stance differs'], 'value differs');
+  assert.deepEqual(reasons(on('bullish', 'cg:ethereum'), on('bullish', 'cg:bitcoin')), ['pair 1:2: stance differs'], 'instrument differs');
+  assert.deepEqual(reasons(on('bullish', 'cg:bitcoin'), on('bullish', 'cg:bitcoin')), []);
   assert.deepEqual(reasons({ target: 'price' }, { target: 'adoption' }), [], 'target is a label the arguments agent guesses; it does not block a merge');
   assert.deepEqual(reasons({ prediction: price('up', 100000, null) }), ['pair 1:2: only one has a prediction']);
   assert.deepEqual(reasons({ prediction: { type: 'event', resolves_if: 'x', threshold: null, target_time: null } }, { prediction: price('up', null, null) }),

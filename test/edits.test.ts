@@ -26,10 +26,10 @@ async function seed(db: Db) {
     insert into stream_speakers (session_id, label, name, entity_id, evidence, method, confidence) values ('${S}', 'S1', 'Old', 'p:old', 'I am Old', 'transcript', 0.7);
     insert into llm_calls (id, step, prompt_version, model, input, subject_kind, subject_id) values
       (101, 'arguments', 'v4', 't', '', 'episode', '1'), (102, 'arguments', 'stream-v3', 't', '', 'window', '2:0'), (103, 'arguments', 'v4', 't', '', 'episode', '9');
-    insert into claims (id, statement, stance, certainty, first_said_at, call_id) values
-      (1, 'SOL will rally', 'bullish', 'likely', '2026-12-01T10:00Z', 101), (2, 'Solana will rally', 'bullish', 'likely', '2026-12-01T11:00Z', 103),
-      (3, 'SOL will crash', 'bearish', 'likely', '2026-12-01T10:00Z', 101), (4, 'Rates will fall', 'bearish', 'likely', '2026-12-01T10:00Z', 102),
-      (5, 'Rates fall', 'bearish', 'likely', '2026-12-01T10:00Z', 102), (6, 'Rates are falling', 'bearish', 'likely', '2026-12-01T09:00Z', 102);
+    insert into claims (id, statement, stance, stance_entity_id, certainty, first_said_at, call_id) values
+      (1, 'SOL will rally', 'bullish', 'cg:solana', 'likely', '2026-12-01T10:00Z', 101), (2, 'Solana will rally', 'bullish', 'cg:solana', 'likely', '2026-12-01T11:00Z', 103),
+      (3, 'SOL will crash', 'bearish', 'cg:solana', 'likely', '2026-12-01T10:00Z', 101), (4, 'Rates will fall', null, null, 'likely', '2026-12-01T10:00Z', 102),
+      (5, 'Rates fall', null, null, 'likely', '2026-12-01T10:00Z', 102), (6, 'Rates are falling', null, null, 'likely', '2026-12-01T09:00Z', 102);
     insert into edges (src_kind, src_id, rel, dst_kind, dst_id, meta) values
       ('claim', '1', 'about', 'entity', 'cg:solana', '{}'), ('claim', '1', 'about', 'entity', 't:rates', '{}'),
       ('claim', '2', 'about', 'entity', 'cg:solana', '{}'), ('claim', '3', 'about', 'entity', 'cg:solana', '{}'),
@@ -127,7 +127,7 @@ test('reassignSpan moves the voice on a merged claim too, and keeps a voice the 
 
 test('undoing a merge takes back what the loser had absorbed from an earlier merge', () => withSchema('edits_chain', async (db) => {
   await seed(db);
-  await db.query(`insert into claims (id, statement, stance, certainty, first_said_at, call_id) values (7, 'SOL to rally', 'bullish', 'likely', '2026-12-01T12:00Z', 103);
+  await db.query(`insert into claims (id, statement, stance, stance_entity_id, certainty, first_said_at, call_id) values (7, 'SOL to rally', 'bullish', 'cg:solana', 'likely', '2026-12-01T12:00Z', 103);
     insert into edges (src_kind, src_id, rel, dst_kind, dst_id, meta) values ('claim', '7', 'about', 'entity', 'cg:solana', '{}'), ('claim', '7', 'evidenced_by', 'span', '11', '{"attribution":"reported"}')`);
   await mergeClaims(db, '2', '7', human);
   const top = (await mergeClaims(db, '1', '2', human)).revisionId;

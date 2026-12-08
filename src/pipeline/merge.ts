@@ -1,6 +1,6 @@
 import type pg from 'pg';
-import { TARGETS, checkPrediction } from '../claim.ts';
-import type { Certainty, EntityId, EntityType, Prediction, Stance, Target } from '../claim.ts';
+import { STANCES, TARGETS, checkPrediction } from '../claim.ts';
+import type { Certainty, ClaimStance, EntityId, EntityType, Prediction, Target } from '../claim.ts';
 import { isGrounded } from '../extract.ts';
 import { addEdge } from '../graph.ts';
 import type { ArgumentsDraft, EpisodeInput, EvidenceDraft, LinkDraft } from './arguments.ts';
@@ -8,7 +8,7 @@ import type { ArgumentsDraft, EpisodeInput, EvidenceDraft, LinkDraft } from './a
 export type ReadyClaim = {
   key: string;
   statement: string;
-  stance: Stance;
+  stance: ClaimStance | null;
   certainty: Certainty;
   condition: string | null;
   target: Target | null;
@@ -23,6 +23,7 @@ export function mergeArguments(draft: ArgumentsDraft, input: EpisodeInput): { cl
   const dropped: string[] = [];
   const spans = new Map(input.spans.map((s) => [s.ord, s]));
   const types = new Map<EntityId, EntityType>(input.candidates.map((c) => [c.id, c.type]));
+  const tradable = new Set(input.candidates.filter((c) => c.tradable).map((c) => c.id));
   const claims: ReadyClaim[] = [];
 
   for (const c of draft.claims) {
@@ -43,7 +44,17 @@ export function mergeArguments(draft: ArgumentsDraft, input: EpisodeInput): { cl
     const first_said_at = new Date(Math.min(...evidence.map((e) => spans.get(e.span)!.said_at.getTime())));
     const bad = checkPrediction(c.prediction, first_said_at.toISOString(), types);
     if (bad) { dropped.push(`claim ${c.key}: ${bad}`); continue; }
-    claims.push({ key: c.key, statement: c.statement, stance: c.stance, certainty: c.certainty, condition: c.condition, target: c.target, prediction: c.prediction, first_said_at, about, evidence });
+    // A bad stance loses only the lean: the claim, its evidence and its links stand without one.
+    let stance = c.stance ?? null;
+    if (stance !== null) {
+      const id = stance.entity_id;
+      const bad = typeof stance !== 'object' || !(STANCES as readonly string[]).includes(stance.value) ? 'stance is not a known value'
+        : !tradable.has(id) ? `stance on non-tradable ${id}`
+        : !about.includes(id) ? `stance entity ${id} not in about`
+        : null;
+      if (bad) { dropped.push(`claim ${c.key}: ${bad}`); stance = null; }
+    }
+    claims.push({ key: c.key, statement: c.statement, stance, certainty: c.certainty, condition: c.condition, target: c.target, prediction: c.prediction, first_said_at, about, evidence });
   }
 
   const kept = new Set(claims.map((c) => c.key));
@@ -57,9 +68,9 @@ export function mergeArguments(draft: ArgumentsDraft, input: EpisodeInput): { cl
 
 export async function insertClaim(tx: pg.PoolClient, c: ReadyClaim, callId: string): Promise<string> {
   const { rows } = await tx.query(
-    `insert into claims (statement, stance, certainty, condition, target, prediction, target_time, first_said_at, call_id)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9) returning id`,
-    [c.statement, c.stance, c.certainty, c.condition, c.target, c.prediction && JSON.stringify(c.prediction), c.prediction?.target_time ?? null, c.first_said_at, callId]);
+    `insert into claims (statement, stance, stance_entity_id, certainty, condition, target, prediction, target_time, first_said_at, call_id)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id`,
+    [c.statement, c.stance?.value ?? null, c.stance?.entity_id ?? null, c.certainty, c.condition, c.target, c.prediction && JSON.stringify(c.prediction), c.prediction?.target_time ?? null, c.first_said_at, callId]);
   const id = String(rows[0].id);
   for (const entity of c.about) await addEdge(tx, { src_kind: 'claim', src_id: id, rel: 'about', dst_kind: 'entity', dst_id: entity, call_id: callId });
   for (const e of c.evidence) {

@@ -3,7 +3,7 @@ import type { Db } from '../db/pool.ts';
 import { NOISE_LABELS, RETRACTABLE, markNoise, markReextract, mergeClaims, reassignSpan, renameEntity, retractEdge } from '../edits.ts';
 import { addAlias, type Actor } from '../identity.ts';
 import type { RunClaude } from '../llm.ts';
-import { MIN_STATEMENT_SIM, WINDOW_DAYS, checkPair, loadCard, type ClaimCard } from './resolve.ts';
+import { MIN_STATEMENT_SIM, WINDOW_DAYS, checkPair, loadCard, stanceLine, type ClaimCard } from './resolve.ts';
 import { MAX_ATTEMPTS, reextractOnce, type ReextractSummary } from './run.ts';
 
 // The cleaning agent. Code finds cases (claims whose review failed, look-alike entities an agent or a person made), the
@@ -139,7 +139,8 @@ export function checkEdit(c: Case, e: ProposedEdit): string[] {
         if (!edge) no('edge not in case');
         else if (!RETRACTABLE.includes(edge.rel)) no(`${edge.rel} edges are not retracted this way`);
         else if (edge.rel === 'about') {
-          if (!c.failed.includes('entities')) no('about retracted but entities did not fail');
+          if (edge.other === `entity:${c.card.stance_entity_id}`) no('cannot retract stance entity');
+          else if (!c.failed.includes('entities')) no('about retracted but entities did not fail');
           else if (c.edges.filter((x) => x.rel === 'about').length < 2) no('last about of the claim');
         }
         break;
@@ -183,7 +184,7 @@ export function checkEdit(c: Case, e: ProposedEdit): string[] {
 const day = (d: Date) => d.toISOString().slice(0, 10);
 const cardLines = (c: ClaimCard) => [
   `Statement: ${c.statement}`,
-  `Stance: ${c.stance}; certainty: ${c.certainty}; target: ${c.target ?? 'none'}; condition: ${c.condition ?? 'none'}; first said ${day(c.first_said_at)}`,
+  `Stance: ${stanceLine(c)}; certainty: ${c.certainty}; target: ${c.target ?? 'none'}; condition: ${c.condition ?? 'none'}; first said ${day(c.first_said_at)}`,
   `Prediction: ${c.prediction ? JSON.stringify(c.prediction) : 'none'}`,
 ];
 

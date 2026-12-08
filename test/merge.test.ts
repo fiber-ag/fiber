@@ -21,7 +21,7 @@ const fixture: EpisodeInput = {
 const ev = (span: number, quote: string, speaker: string | null = null): EvidenceDraft =>
   ({ span, quote, attribution: 'reported', speaker: { entity_id: speaker && id(speaker), name: null, role: null } });
 const claim = (key: string, o: Partial<ClaimDraft>): ClaimDraft =>
-  ({ key, statement: key, stance: 'neutral', certainty: 'likely', condition: null, target: null, prediction: null, about: [], evidence: [], ...o });
+  ({ key, statement: key, stance: null, certainty: 'likely', condition: null, target: null, prediction: null, about: [], evidence: [], ...o });
 
 test('mergeArguments keeps grounded evidence, drops each broken part with a reason', () => {
   const out = mergeArguments({
@@ -70,4 +70,43 @@ test('mergeArguments drops primary evidence credited to someone other than the v
   const out = mergeArguments({ claims: [primary('p:x'), primary('p:guy'), primary(null), primary('p:x', 'reported')], links: [] }, stream);
   assert.deepEqual(out.claims.map((c) => c.key), ['p:guy', 'none', 'p:x']);
   assert.deepEqual(out.dropped, ['speaker p:x is not the voice of span 0', 'claim p:x: no evidence']);
+});
+
+test('mergeArguments keeps a stance only on a tradable it is about, and keeps the claim either way', () => {
+  const input: EpisodeInput = {
+    ...fixture,
+    candidates: [
+      { id: id('cg:solana'), name: 'Solana', type: 'asset', tradable: true },
+      { id: id('o:coinbase'), name: 'Coinbase', type: 'org', tradable: true },
+      { id: id('p:vitalik-buterin'), name: 'Vitalik Buterin', type: 'person' },
+      { id: id('o:sec'), name: 'SEC', type: 'org', tradable: false },
+    ],
+  };
+  const on = (key: string, entity: string, about: string[]) =>
+    claim(key, { about: about.map(id), stance: { value: 'bullish', entity_id: id(entity) }, evidence: [ev(2, 'SOL rallied')] });
+  const out = mergeArguments({
+    claims: [
+      on('coin', 'cg:solana', ['cg:solana']),
+      on('stock', 'o:coinbase', ['o:coinbase', 'o:sec']),
+      on('person', 'p:vitalik-buterin', ['p:vitalik-buterin', 'cg:solana']),
+      on('regulator', 'o:sec', ['o:sec']),
+      on('elsewhere', 'cg:solana', ['o:coinbase']),
+      claim('none', { about: [id('o:sec')], evidence: [ev(2, 'SOL rallied')] }),
+    ],
+    links: [{ from: 'person', rel: 'supports', to: 'coin' }],
+  }, input);
+  assert.deepEqual(out.claims.map((c) => [c.key, c.stance]), [
+    ['coin', { value: 'bullish', entity_id: 'cg:solana' }],
+    ['stock', { value: 'bullish', entity_id: 'o:coinbase' }],
+    ['person', null],
+    ['regulator', null],
+    ['elsewhere', null],
+    ['none', null],
+  ]);
+  assert.deepEqual(out.links, [{ from: 'person', rel: 'supports', to: 'coin' }]);
+  assert.deepEqual(out.dropped, [
+    'claim person: stance on non-tradable p:vitalik-buterin',
+    'claim regulator: stance on non-tradable o:sec',
+    'claim elsewhere: stance entity cg:solana not in about',
+  ]);
 });

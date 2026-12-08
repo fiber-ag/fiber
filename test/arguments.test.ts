@@ -29,3 +29,29 @@ test('argumentsSchema closes targets and relations; parseArguments rejects missi
   assert.throws(() => parseArguments({ links: [] }), /no claims array/);
   assert.deepEqual(parseArguments({ claims: [], links: [] }), { claims: [], links: [] });
 });
+
+test('argumentsSchema lets a stance name only a tradable candidate', () => {
+  const stanceOf = (candidates: EpisodeInput['candidates']) => (argumentsSchema({ ...fixture, candidates }) as any).properties.claims.items.properties.stance;
+  const tradable = stanceOf([
+    { id: 'cg:solana' as EntityId, name: 'Solana', type: 'asset', tradable: true },
+    { id: 'o:coinbase' as EntityId, name: 'Coinbase', type: 'org', tradable: true },
+    { id: 'p:vitalik-buterin' as EntityId, name: 'Vitalik Buterin', type: 'person', tradable: false },
+    { id: 'o:sec' as EntityId, name: 'SEC', type: 'org' },
+  ]);
+  assert.deepEqual(tradable.anyOf[0].properties.entity_id, { type: 'string', enum: ['cg:solana', 'o:coinbase'] });
+  assert.deepEqual(tradable.anyOf[1], { type: 'null' });
+  assert.deepEqual(stanceOf(fixture.candidates), { type: 'null' }, 'no tradable candidate, no stance');
+  assert.deepEqual((argumentsSchema() as any).properties.claims.items.properties.stance.anyOf[0].properties.entity_id, { type: 'string' });
+});
+
+test('argumentsMessage marks tradable candidates', () => {
+  const msg = argumentsMessage({ ...fixture, candidates: [...fixture.candidates, { id: 'o:coinbase' as EntityId, name: 'Coinbase', type: 'org', tradable: true }] });
+  assert.ok(msg.includes('- o:coinbase | Coinbase | org | tradable'));
+  assert.ok(msg.includes('- t:rates | Interest rates | topic\n'));
+});
+
+test('parseArguments clears a pre-v5 string stance and keeps an object one', () => {
+  const claim = (stance: unknown) => ({ key: 'c1', stance });
+  const out = parseArguments({ claims: [claim('bullish'), claim({ value: 'bearish', entity_id: 'cg:solana' }), claim(null)], links: [] });
+  assert.deepEqual(out.claims.map((c) => c.stance), [null, { value: 'bearish', entity_id: 'cg:solana' }, null]);
+});
