@@ -354,7 +354,8 @@ export async function enrich(db: Db, opts: { all?: boolean; force?: boolean; ids
           `insert into entity_profiles (entity_id, source, headline, summary, image_url, url, website, roles)
            values ($1, $2, $3, $4, $5, $6, $7, $8)
            on conflict (entity_id) do update set source = excluded.source, headline = excluded.headline, summary = excluded.summary,
-             image_url = excluded.image_url, url = excluded.url, website = excluded.website, roles = excluded.roles, fetched_at = now()`,
+             image_url = excluded.image_url, url = excluded.url, website = excluded.website, roles = excluded.roles, fetched_at = now()
+           where entity_profiles.source <> 'manual'`,
           [t.id, p.source, p.headline, p.summary, p.image_url, p.url, p.website, JSON.stringify(roles)],
         );
         (p.source === 'none' ? missed : found).push(t.id);

@@ -41,3 +41,53 @@ test('a pinned profile stores the photo, survives enrichment, and undoes to what
     assert.deepEqual(back, { source: 'stream', headline: 'Bloomberg Intelligence' });
     await assert.rejects(setProfile(db, 'p:nobody', { headline: 'x' }, human, out), /no entity/);
   }));
+
+import { imageInfo, isPrivateIp, fetchImage, fetchPage, savePhoto } from '../src/profile.ts';
+
+export function raster(width = 128, height = 128) {
+  const b = Buffer.alloc(45);
+  Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]).copy(b);
+  b.writeUInt32BE(13, 8); b.write('IHDR', 12); b.writeUInt32BE(width, 16); b.writeUInt32BE(height, 20); b.write('IEND', 37);
+  return b;
+}
+
+test('raster headers and completeness', () => {
+  assert.deepEqual(imageInfo(raster(), 'image/png'), { width: 128, height: 128 });
+  const gif = Buffer.from('474946383961800080000000003b', 'hex');
+  assert.deepEqual(imageInfo(gif, 'image/gif'), { width: 128, height: 128 });
+  const jpeg = Buffer.from('ffd8ffc00008000080008000ffd9', 'hex');
+  assert.deepEqual(imageInfo(jpeg, 'image/jpeg'), { width: 128, height: 128 });
+  const webp = Buffer.alloc(30); webp.write('RIFF'); webp.writeUInt32LE(22, 4); webp.write('WEBPVP8X', 8); webp.writeUInt32LE(10, 16); webp.writeUIntLE(127, 24, 3); webp.writeUIntLE(63, 27, 3);
+  assert.deepEqual(imageInfo(webp, 'image/webp'), { width: 128, height: 64 });
+  const lossless = Buffer.alloc(26); lossless.write('RIFF'); lossless.writeUInt32LE(18, 4); lossless.write('WEBPVP8L', 8); lossless.writeUInt32LE(5, 16); lossless[20] = 47; lossless.writeUInt32LE(127 | (63 << 14), 21);
+  assert.deepEqual(imageInfo(lossless, 'image/webp'), { width: 128, height: 64 });
+  const lossy = Buffer.alloc(30); lossy.write('RIFF'); lossy.writeUInt32LE(22, 4); lossy.write('WEBPVP8 ', 8); lossy.writeUInt32LE(10, 16); lossy.set([157, 1, 42], 23); lossy.writeUInt16LE(128, 26); lossy.writeUInt16LE(64, 28);
+  assert.deepEqual(imageInfo(lossy, 'image/webp'), { width: 128, height: 64 });
+  for (const [b, mime] of [[raster(), 'image/png'], [gif, 'image/gif'], [jpeg, 'image/jpeg'], [webp, 'image/webp']] as const) assert.equal(imageInfo(b.subarray(0, b.length - 1), mime), null);
+});
+
+test('private addresses include IPv4 mapped IPv6', () => {
+  for (const ip of ['0.0.0.0', '127.0.0.1', '10.1.2.3', '172.16.2.1', '192.168.0.1', '169.254.0.1', '100.64.0.1', '::', '::1', 'fc00::1', 'fe80::1', '::ffff:127.0.0.1', '::ffff:ac10:1']) assert.equal(isPrivateIp(ip), true, ip);
+  for (const ip of ['8.8.8.8', '1.1.1.1', '2606:4700:4700::1111', '::ffff:8.8.8.8']) assert.equal(isPrivateIp(ip), false, ip);
+});
+
+test('image fetch checks every redirect, DNS answer, byte cap, and raster header', async () => {
+  let calls = 0;
+  const fake: typeof fetch = async () => { calls++; return new Response(raster()); };
+  for (const url of ['http://example.com/a', 'https://user:pass@example.com/a', 'https://127.0.0.1/a', 'https://[::1]/a']) assert.equal((await fetchImage(url, { fetch: fake })).ok, false);
+  assert.equal(calls, 0);
+  assert.equal((await fetchImage('https://example.com/a', { fetch: fake, lookup: async () => [{ address: '8.8.8.8', family: 4 }, { address: '10.0.0.1', family: 4 }] })).ok, false);
+  assert.equal((await fetchImage('https://example.com/a', { fetch: async () => new Response(null, { status: 302, headers: { location: 'https://127.0.0.1/a' } }) })).ok, false);
+  assert.equal((await fetchImage('https://example.com/a', { fetch: fake, maxBytes: 10 })).ok, false);
+  assert.equal((await fetchImage('https://example.com/a', { fetch: async () => new Response('<html>') })).ok, false);
+  const result = await fetchImage('https://example.com/a', { fetch: fake });
+  assert.equal(result.ok, true);
+  if (!result.ok) throw new Error(result.error);
+  const dir = pathToFileURL((await mkdtemp(join(tmpdir(), 'photo-'))) + '/');
+  const url = await savePhoto('Person:TEST', result.image, dir, '/api/profile-images');
+  assert.match(url, /^\/api\/profile-images\/person-test-[a-f0-9]{8}\.png$/);
+  assert.equal(await savePhoto('Person:TEST', result.image, dir, '/api/profile-images'), url);
+  assert.equal((await readdir(dir)).length, 1);
+  assert.equal((await fetchPage('https://example.com', { fetch: fake })).ok, false);
+  assert.deepEqual(await fetchPage('https://example.com', { fetch: async () => new Response('hello', { headers: { 'content-type': 'text/html' } }) }), { ok: true, finalUrl: 'https://example.com/', html: 'hello' });
+});
