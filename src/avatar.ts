@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import type pg from 'pg';
-import { XMLParser } from 'fast-xml-parser';
 import { loadPrompt } from './agent.ts';
 import type { Db } from './db/pool.ts';
 import { runClaude, type Model, type RunClaude } from './llm.ts';
@@ -37,6 +36,7 @@ export function acceptImage(image: ImageBytes, type: EntityType): string | null 
 }
 
 const remote = (value: unknown): value is string => typeof value === 'string' && value.startsWith('https://') && URL.canParse(value);
+const domainIconUrl = (host: string) => `https://www.google.com/s2/favicons?domain=${encodeURIComponent(host)}&sz=256`;
 const xUrl = (handle: string) => `https://unavatar.io/x/${encodeURIComponent(handle.replace(/^@/, ''))}?fallback=false`;
 
 export async function loadDossier(db: Db, entityId: string): Promise<Dossier | null> {
@@ -140,25 +140,21 @@ function attributes(tag: string): Record<string, string> {
 
 export const AVATAR_TOOLS: readonly Tool<AvatarSession>[] = [
   {
-    name: 'web_search', description: 'Search the web for an official website or X profile when Wikidata is incomplete.', args: ['query'],
+    name: 'lookup_company', description: 'Search company names to find official domains and high-res domain icons (returns up to 5 {name, domain, website, iconUrl}).', args: ['query'],
     execute: async (s, args) => {
-      const response = await (s.deps.fetch ?? fetch)(`https://www.bing.com/search?format=rss&q=${encodeURIComponent(args.query)}`, {
-        redirect: 'error', headers: { 'user-agent': 'Fiber/0.1 (https://github.com/fiber; profile-images)' }, signal: AbortSignal.timeout(20_000),
+      const response = await (s.deps.fetch ?? fetch)(`https://autocomplete.clearbit.com/v1/companies/suggest?query=${encodeURIComponent(args.query)}`, {
+        redirect: 'error', signal: AbortSignal.timeout(20_000),
       });
-      const parsed: unknown = new XMLParser().parse(await responseText(response));
-      const items = record(record(record(parsed).rss).channel).item;
-      const hits = (Array.isArray(items) ? items : items ? [items] : []).slice(0, 6).map((item) => {
+      const parsed: unknown = JSON.parse(await responseText(response));
+      const hits = list(parsed).flatMap((item) => {
         const hit = record(item);
-        return { title: text(hit.title), url: text(hit.link), snippet: text(hit.description) };
-      });
-      for (const hit of hits) if (remote(hit.url)) {
-        surface(s, hit.url, { kind: 'web', source: hit.url, grounded: true }, true);
-        const url = new URL(hit.url);
-        const handle = url.pathname.slice(1);
-        if (['x.com', 'twitter.com'].includes(url.hostname) && /^[A-Za-z0-9_]{1,15}$/.test(handle)
-          && !['home', 'explore', 'search', 'i', 'intent', 'settings', 'login', 'signup', 'share'].includes(handle.toLowerCase())) {
-          surface(s, xUrl(handle), { kind: 'x', source: handle, grounded: true });
-        }
+        const name = text(hit.name)?.trim(), domain = text(hit.domain)?.trim().toLowerCase();
+        if (!name || !domain || domain.length > 253 || !domain.split('.').every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(label))) return [];
+        return [{ name, domain, website: `https://${domain}/`, iconUrl: domainIconUrl(domain) }];
+      }).slice(0, 5);
+      for (const hit of hits) {
+        surface(s, hit.website, { kind: 'web', source: hit.website, grounded: true }, true);
+        surface(s, hit.iconUrl, { kind: 'site-touch-icon', source: hit.website, grounded: true });
       }
       return JSON.stringify(hits);
     },
@@ -220,7 +216,13 @@ export const AVATAR_TOOLS: readonly Tool<AvatarSession>[] = [
       for (const handle of claims(entity, 'P2002')) if (typeof handle === 'string') {
         const url = xUrl(handle); surface(s, url, { ...provenance, kind: 'x' }); urls.push(url);
       }
-      for (const url of claims(entity, 'P856')) if (remote(url)) { surface(s, url, provenance, true); pages.push(url); }
+      for (const url of claims(entity, 'P856')) if (remote(url)) {
+        surface(s, url, provenance, true); pages.push(url);
+        if (s.dossier.type === 'org') {
+          const icon = domainIconUrl(new URL(url).hostname);
+          surface(s, icon, { ...provenance, kind: 'site-touch-icon' }); urls.push(icon);
+        }
+      }
       return JSON.stringify({ qid: args.qid, label, description, p31, grounded, images: urls, websites: pages });
     },
   },
@@ -286,7 +288,7 @@ export const AVATAR_FINALS: readonly Final<AvatarSession, Done>[] = [
       const rejection = acceptImage(v.image, s.dossier.type);
       if (rejection) return { rejected: rejection };
       const siteIcon = v.provenance.kind === 'site-icon' || v.provenance.kind === 'site-touch-icon';
-      if (!v.provenance.grounded || (siteIcon && (s.dossier.type === 'person' || Math.min(v.image.width, v.image.height) < 120))) return { rejected: 'image lacks authoritative identity grounding' };
+      if (!v.provenance.grounded || (siteIcon && s.dossier.type === 'person')) return { rejected: 'image lacks authoritative identity grounding' };
       if (!(await lockEntity(tx, s.dossier.id))) return { rejected: 'profile is manually pinned' };
       if (s.dryRun) return { done: { kind: 'found', ref: args.ref, imageUrl: null, reason: args.reason } };
       const imageUrl = await savePhoto(s.dossier.id, v.image, s.deps.photoDir, '/api/profile-images');
@@ -350,6 +352,7 @@ export async function findAvatar(db: Db, entityId: string, deps: AvatarDeps = {}
   const initial: Step[] = [];
   for (const seed of dossier.seeds) surface(session, seed.url, seed.provenance);
   for (const url of [...session.surfaced.keys()].slice(0, budget.fetches)) initial.push({ action: { note: 'Known dossier image', tool: 'inspect_image', args: { url } }, observation: await inspect(session, url), fetches: 1 });
+  if (dossier.type === 'org' && dossier.website) surface(session, domainIconUrl(new URL(dossier.website).hostname), { kind: 'site-touch-icon', source: dossier.website, grounded: true });
   const result = await runToolLoop(db, {
     id: 'avatar', prompt: await loadPrompt('avatar', AVATAR_VERSION), subject: { kind: 'entity', id: entityId },
     dossier: JSON.stringify(dossier), attempt: randomUUID(), budget, tools: AVATAR_TOOLS, finals: AVATAR_FINALS, model: deps.model ?? 'haiku', thinking: false,
