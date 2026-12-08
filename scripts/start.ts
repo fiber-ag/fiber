@@ -12,8 +12,14 @@ const TASKS: Record<string, string[]> = {
   // Small passes, so an article that arrives mid-backlog is argued within a pass or two, not after the whole backlog.
   pipeline: ['fiber', 'pipeline', '--limit', '20', '--concurrency', '4'],
   moves: ['fiber', 'moves', '--watch'],
+  // One-shot passes over their own pending queues, rerun every EVERY seconds once they exit cleanly.
+  classify: ['fiber', 'classify'],
+  review: ['fiber', 'review'],
+  clean: ['fiber', 'clean'],
+  enrich: ['fiber', 'enrich'],
 };
-const COLORS = [36, 33, 35, 32];
+const EVERY: Record<string, number> = { classify: 60, review: 3600, clean: 3600, enrich: 3600 };
+const COLORS = [36, 33, 35, 32, 34, 31, 96, 93];
 const children = new Map<string, ChildProcess>();
 let stopping = false;
 const LOGS = new URL('../logs/', import.meta.url);
@@ -44,8 +50,9 @@ function start(name: string, i: number) {
   prefix(name, i, child.stderr!);
   child.on('exit', (code) => {
     if (stopping) return;
-    console.log(`${name} exited (${code}); restarting in 10 s`);
-    setTimeout(() => start(name, i), 10_000);
+    const wait = code === 0 && EVERY[name] ? EVERY[name] : 10;
+    if (!EVERY[name] || code !== 0) console.log(`${name} exited (${code}); restarting in ${wait} s`);
+    setTimeout(() => start(name, i), wait * 1000);
   });
 }
 
