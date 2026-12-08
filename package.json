@@ -9,11 +9,20 @@
     "fiber": "node --env-file=.env src/cli.ts",
     "test": "node --test --test-concurrency=1 'test/**/*.test.ts'",
     "web": "pnpm --dir web dev",
-    "start": "node scripts/start.ts"
+    "start": "node scripts/start.ts",
+    "dev": "turbo run svc:web svc:poll svc:pipeline svc:moves",
+    "svc:web": "node scripts/start.ts web",
+    "svc:poll": "node scripts/start.ts poll",
+    "svc:pipeline": "node scripts/start.ts pipeline",
+    "svc:moves": "node scripts/start.ts moves"
   },
   "dependencies": {
     "compromise": "^14.21.0",
     "fast-xml-parser": "^5.12.1",
     "pg": "^8.23.1"
+  },
+  "packageManager": "pnpm@10.28.2",
+  "devDependencies": {
+    "turbo": "2.11.14"
   }
 }

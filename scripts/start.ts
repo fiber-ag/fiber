@@ -1,5 +1,6 @@
 // One command for the whole app: the web app plus the poll, pipeline and price loops, with prefixed logs.
-// A loop that exits is restarted after 10 s; Ctrl-C stops them all.  Usage: pnpm start
+// A loop that exits is restarted after 10 s; Ctrl-C stops them all.  Usage: pnpm start [task ...]
+// `pnpm dev` runs each task through this script in its own turbo pane.
 // Each task's output also goes to logs/<task>.log, which the monitor page shows when you hover a stage.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createWriteStream, mkdirSync, type WriteStream } from 'node:fs';
@@ -18,10 +19,13 @@ let stopping = false;
 const LOGS = new URL('../logs/', import.meta.url);
 mkdirSync(LOGS, { recursive: true });
 // ponytail: truncated each start, unbounded while running; rotate if a long run fills the disk.
-const files = new Map<string, WriteStream>(Object.keys(TASKS).map((t) => [t, createWriteStream(new URL(`${t}.log`, LOGS))]));
+const picked = process.argv.length > 2 ? process.argv.slice(2) : Object.keys(TASKS);
+for (const t of picked) if (!TASKS[t]) throw new Error(`unknown task ${t}; known: ${Object.keys(TASKS).join(', ')}`);
+// Only the picked tasks' logs: opening a stream truncates its file.
+const files = new Map<string, WriteStream>(picked.map((t) => [t, createWriteStream(new URL(`${t}.log`, LOGS))]));
 
 function prefix(name: string, i: number, stream: NodeJS.ReadableStream) {
-  const tag = `\x1b[${COLORS[i % COLORS.length]}m${name.padEnd(8)}\x1b[0m│ `;
+  const tag = picked.length === 1 ? '' : `\x1b[${COLORS[i % COLORS.length]}m${name.padEnd(8)}\x1b[0m│ `;
   let rest = '';
   stream.on('data', (chunk) => {
     const lines = (rest + chunk).split('\n');
@@ -55,4 +59,4 @@ function stop() {
 process.on('SIGINT', stop);
 process.on('SIGTERM', stop);
 
-Object.keys(TASKS).forEach(start);
+picked.forEach(start);

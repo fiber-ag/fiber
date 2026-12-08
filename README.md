@@ -33,7 +33,7 @@ pnpm web                                   # http://localhost:3100
 
 Drop the `--limit` flags to work through the whole backlog; that takes longer and costs more.
 
-To keep it live, run `pnpm fiber poll`, `pnpm fiber extract` and `pnpm fiber moves --watch` side by side. Each loops on its own. Sector moves need `moves --watch`: it snapshots CoinGecko's category market caps every pass, and a fresh database has no earlier snapshots to measure from.
+To keep it live, run `pnpm dev`. Turbo starts the web app and the poll, pipeline and moves loops, one pane each: arrow keys pick a service, `i` attaches to it, Ctrl-C stops all of them. One service alone is `pnpm svc:poll`. Each loops on its own. Sector moves need `moves --watch`: it snapshots CoinGecko's category market caps every pass, and a fresh database has no earlier snapshots to measure from.
 
 Without `ANTHROPIC_API_KEY`, the extraction and classification steps call a logged-in `claude` CLI. The treasury pages and the price moves on existing claims need only the CoinGecko key.
 
