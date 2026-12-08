@@ -89,9 +89,9 @@ export async function serveMcpStdio(tools: readonly AgentTool[], ctx: ToolContex
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { coingeckoTools } = await import('./coingecko.ts');
+  const { allTools } = await import('./index.ts');
   const filter = process.env.FIBER_MCP_TOOLS?.split(',').map((s) => s.trim()).filter(Boolean);
-  const selected = filter?.length ? coingeckoTools.filter((t) => filter.includes(t.name)) : coingeckoTools;
+  const selected = filter?.length ? allTools.filter((t) => filter.includes(t.name)) : allTools;
   const db = process.env.DATABASE_URL ? (await import('../db/pool.ts')).makePool() : undefined;
   try {
     await serveMcpStdio(selected, db ? { db } : {});

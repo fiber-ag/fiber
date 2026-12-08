@@ -25,7 +25,7 @@ import { markNoise, markReextract, mergeClaims, reassignSpan, renameEntity, retr
 import { seedArgumentsSet, STAGE_EVALS } from './pipeline/evals.ts';
 import { setProfile } from './profile.ts';
 import { addLesson, listLessons, mineLessons, parseScope, scopeLabel, setLessonStatus, type Lesson } from './pipeline/memory.ts';
-import { coingeckoProTools, coingeckoTools, serveMcpStdio } from './tools/index.ts';
+import { allTools, coingeckoProTools, coingeckoTools, serveMcpStdio, webTools, wikiTools } from './tools/index.ts';
 
 const C: Record<string, string> = {
   reset: '\x1b[0m', dim: '\x1b[2m', bold: '\x1b[1m', asset: '\x1b[33m', person: '\x1b[35m', org: '\x1b[36m',
@@ -647,13 +647,26 @@ try {
     }
     case 'mcp': {
       const [target] = positional(args);
-      if (target && target !== 'coingecko') throw new Error('usage: fiber mcp [coingecko] [--pro]');
-      const tools = args.includes('--pro') ? coingeckoProTools : coingeckoTools;
+      const pro = args.includes('--pro');
+      let tools;
+      if (!target) {
+        tools = pro ? coingeckoProTools : allTools;
+      } else if (target === 'all') {
+        tools = allTools;
+      } else if (target === 'coingecko') {
+        tools = pro ? coingeckoProTools : coingeckoTools;
+      } else if (target === 'wiki') {
+        tools = wikiTools;
+      } else if (target === 'web') {
+        tools = webTools;
+      } else {
+        throw new Error('usage: fiber mcp [all | coingecko | wiki | web] [--pro]');
+      }
       await serveMcpStdio(tools, { db });
       break;
     }
     default:
-      console.log('usage: fiber <migrate | seed | avatars [ID...] [--limit N] [--concurrency N] [--force] [--dry-run] | images [--limit N] | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | pipeline [--once] [--streams] [--limit N] [--max-age-days N] [--concurrency N] [--prompt vN] [--context | --no-context] | unmerge CALL_ID | lessons <list [--agent A] [--status S] | add --agent A --scope SCOPE --body TEXT | retire ID --reason TEXT | promote ID --to TEXT | mine> | review [--limit N] [--prompt vN] | review-set arguments [--n N] | review-eval <arguments | review> --prompt vN [--judge vN] [--context] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | alias <add FROM TO --reason TEXT [--name NAME] | retract FROM --reason TEXT | list> | speaker retract SESSION LABEL --reason TEXT [--to PERSON] | clean [--limit N] [--prompt vN] | clean pending | clean <approve | reject> ID --reason TEXT | edit <merge CLAIM CLAIM | retract-edge EDGE | rename ENTITY NAME | span-speaker SPAN PERSON|none | noise SPAN LABEL | reextract CLAIM> --reason TEXT | revisions [--limit N] [--actor A] | undo REVISION --reason TEXT | profile set ENTITY [--image URL|PATH] [--headline TEXT] [--url URL] | identity | stream <start URL | stop ID | status> | treasury backfill [ID...] | mcp [coingecko] [--pro] | eval <set | v2 | report> [--n N]>');
+      console.log('usage: fiber <migrate | seed | avatars [ID...] [--limit N] [--concurrency N] [--force] [--dry-run] | images [--limit N] | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | pipeline [--once] [--streams] [--limit N] [--max-age-days N] [--concurrency N] [--prompt vN] [--context | --no-context] | unmerge CALL_ID | lessons <list [--agent A] [--status S] | add --agent A --scope SCOPE --body TEXT | retire ID --reason TEXT | promote ID --to TEXT | mine> | review [--limit N] [--prompt vN] | review-set arguments [--n N] | review-eval <arguments | review> --prompt vN [--judge vN] [--context] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | alias <add FROM TO --reason TEXT [--name NAME] | retract FROM --reason TEXT | list> | speaker retract SESSION LABEL --reason TEXT [--to PERSON] | clean [--limit N] [--prompt vN] | clean pending | clean <approve | reject> ID --reason TEXT | edit <merge CLAIM CLAIM | retract-edge EDGE | rename ENTITY NAME | span-speaker SPAN PERSON|none | noise SPAN LABEL | reextract CLAIM> --reason TEXT | revisions [--limit N] [--actor A] | undo REVISION --reason TEXT | profile set ENTITY [--image URL|PATH] [--headline TEXT] [--url URL] | identity | stream <start URL | stop ID | status> | treasury backfill [ID...] | mcp [all | coingecko | wiki | web] [--pro] | eval <set | v2 | report> [--n N]>');
       process.exitCode = cmd ? 1 : 0;
   }
 } finally {
