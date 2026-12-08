@@ -24,6 +24,7 @@ const I = {
   monitor: "M4 5h16v11H4zM8 20h8M12 16v4",
   status: "M3 12h4l3-8 4 16 3-8h4",
   profiles: "M4 5h16v14H4zM9 10a2 2 0 1 0 0 .01M7 16c.5-2 3.5-2 4 0M14 10h4M14 14h3",
+  database: "M4 6c0-2 16-2 16 0v12c0 2-16 2-16 0zM4 6c0 2 16 2 16 0M4 12c0 2 16 2 16 0",
   agents: "M12 3v3M8 9h8a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2zM10 13h.01M14 13h.01M3 13v2M21 13v2",
 };
 
@@ -54,6 +55,7 @@ const TREE: { title: string; items: Item[] }[] = [
       { href: "/agents", label: "Agents", icon: I.agents },
       { href: "/status", label: "Status", icon: I.status },
       { href: "/profiles", label: "Profiles", icon: I.profiles },
+      { href: "/database", label: "Database", icon: I.database },
     ],
   },
 ];
