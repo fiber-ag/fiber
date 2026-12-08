@@ -22,7 +22,7 @@ export default async function DatabasePage({ searchParams }: { searchParams: Pro
   const href = (p: number) => `/database?table=${encodeURIComponent(table.name)}${p ? `&page=${p}` : ""}`;
 
   return (
-    <div className="space-y-4">
+    <div data-full className="flex h-[calc(100dvh-6rem)] min-h-[560px] flex-col gap-4 lg:h-[calc(100dvh-3rem)]">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-[30px] leading-tight font-light tracking-tight text-ink">Database</h1>
@@ -50,7 +50,7 @@ export default async function DatabasePage({ searchParams }: { searchParams: Pro
       {erd ? (
         <SchemaGraph schema={db} />
       ) : (
-        <div className="flex h-[calc(100dvh-150px)] min-h-[520px] overflow-hidden rounded-md border border-line">
+        <div className="flex min-h-0 flex-1 overflow-hidden rounded-md border border-line">
           <aside className="w-[220px] shrink-0 overflow-y-auto border-r border-line bg-surface py-2">
             {db.tables.map((t) => (
               <Link

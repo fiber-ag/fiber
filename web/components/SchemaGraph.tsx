@@ -114,7 +114,7 @@ export function SchemaGraph({ schema }: { schema: Schema }) {
   });
 
   return (
-    <div className="h-[calc(100dvh-150px)] min-h-[520px] overflow-hidden rounded-md border border-line bg-surface">
+    <div className="min-h-0 flex-1 overflow-hidden rounded-md border border-line bg-surface">
       <ReactFlow
         nodes={nodes}
         edges={edges}
