@@ -80,7 +80,6 @@ export function ClaimCard({ claim: c, detail = false }: { claim: ClaimView; deta
             <span className="truncate font-medium text-ink">{name}</span>
           )}
           {c.speakers.length > 1 && <span className="shrink-0 text-ink-faint">+{c.speakers.length - 1}</span>}
-          {first && <span className="min-w-0 truncate text-ink-faint">· {sourceName(first.episode.source_id, first.episode.url)}</span>}
           {live && <span className="shrink-0 rounded-[3px] border border-bear/40 px-1 text-[10.5px] tracking-wide text-bear">LIVE</span>}
           <span className="shrink-0 text-ink-faint">·</span>
           <time className="shrink-0 text-ink-faint" dateTime={c.first_said_at} title={new Date(c.first_said_at).toUTCString()} suppressHydrationWarning>
@@ -109,10 +108,15 @@ export function ClaimCard({ claim: c, detail = false }: { claim: ClaimView; deta
         {about.map((e) => (
           <EntityChip key={e.id} id={e.id} name={e.name} image={e.image} person={e.type === "person"} href={entityHref({ id: e.id, type: idType(e.id) })} />
         ))}
-        {(outlets.size > 1 || c.voices > 1) && (
+        {(first || c.voices > 1) && (
           <span className="ml-auto flex items-center gap-3 text-ink-faint">
-            {outlets.size > 1 && <span title={[...outlets].join(", ")}>{outlets.size} sources</span>}
             {c.voices > 1 && <span>{c.voices} voices</span>}
+            {first && (
+              <span title={[...outlets].join(", ")}>
+                {sourceName(first.episode.source_id, first.episode.url)}
+                {outlets.size > 1 && ` +${outlets.size - 1}`}
+              </span>
+            )}
           </span>
         )}
       </footer>
