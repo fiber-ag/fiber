@@ -28,6 +28,8 @@ test('isTradable: a coin, or an org with a US ticker', () => {
   assert.equal(isTradable({ type: 'asset' }), true);
   assert.equal(isTradable({ type: 'org', meta: { us_ticker: 'COIN' } }), true);
   assert.equal(isTradable({ type: 'org', meta: { us_ticker: '' } }), false);
+  assert.equal(isTradable({ type: 'org', meta: { coingecko_stock_id: 'nvidia-xstock' } }), true);
+  assert.equal(isTradable({ type: 'org', meta: { coingecko_stock_id: '' } }), false);
   assert.equal(isTradable({ type: 'org', meta: { ticker: '3350.T' } }), false);
   assert.equal(isTradable({ type: 'person', meta: {} }), false);
   assert.equal(isTradable({ type: 'person', meta: { us_ticker: 'COIN' } }), false);

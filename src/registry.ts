@@ -14,10 +14,11 @@ export type Entity = {
   meta: Record<string, unknown>;
   aliases: { alias: string; mode: Mode }[];
 };
-// What a claim can take a stance on: a coin, or a company listed on a US exchange.
-export const TRADABLE_SQL = "(e.type = 'asset' or (e.type = 'org' and nullif(e.meta->>'us_ticker', '') is not null))";
+// What a claim can take a stance on: a coin, or a company listed on a US exchange or as a backed tokenized stock.
+export const TRADABLE_SQL = "(e.type = 'asset' or (e.type = 'org' and (nullif(e.meta->>'us_ticker', '') is not null or nullif(e.meta->>'coingecko_stock_id', '') is not null)))";
 export function isTradable(e: { type: EntityType; meta?: Record<string, unknown> }): boolean {
-  return e.type === 'asset' || (e.type === 'org' && typeof e.meta?.us_ticker === 'string' && e.meta.us_ticker.length > 0);
+  const set = (k: string) => typeof e.meta?.[k] === 'string' && (e.meta[k] as string).length > 0;
+  return e.type === 'asset' || (e.type === 'org' && (set('us_ticker') || set('coingecko_stock_id')));
 }
 
 export type Coin = { id: string; symbol: string; name: string; market_cap_rank: number | null; image?: string | null };

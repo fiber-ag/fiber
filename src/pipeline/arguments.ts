@@ -55,8 +55,9 @@ const threshold = {
 const date = { type: 'string', format: 'date' };
 
 // With an input, a stance can only name one of its tradable candidates, and is null when it has none.
-export function argumentsSchema(input?: EpisodeInput): object {
-  const tradableIds = input?.candidates.filter((c) => c.tradable).map((c) => c.id);
+// allowUnverifiedOrgs also admits orgs not yet known to be tradable; store verifies them before anything is filed.
+export function argumentsSchema(input?: EpisodeInput, opts?: { allowUnverifiedOrgs?: boolean }): object {
+  const tradableIds = input?.candidates.filter((c) => c.tradable || (opts?.allowUnverifiedOrgs && c.type === 'org')).map((c) => c.id);
   const stance = tradableIds?.length === 0 ? { type: 'null' } : nullable({
     type: 'object',
     additionalProperties: false,

@@ -3,7 +3,9 @@ import { test } from 'node:test';
 import { makePool } from '../src/db/pool.ts';
 import { migrate } from '../src/db/migrate.ts';
 import type { RunClaude } from '../src/llm.ts';
-import { pipelineOnce, reextractOnce } from '../src/pipeline/run.ts';
+import { argumentsAgent, loadEpisodeInput, pipelineOnce, reextractOnce } from '../src/pipeline/run.ts';
+import { buildArticleEpisodes } from '../src/pipeline/episodes.ts';
+import { runAgent } from '../src/agent.ts';
 import { resolveOnce } from '../src/pipeline/resolve.ts';
 import { markNoise, markReextract, mergeClaims } from '../src/edits.ts';
 import { ARTICLE_SQL, GOOD_DRAFT, draftClaim, meta, withSchema } from './schema.ts';
@@ -244,4 +246,49 @@ test('pipelineOnce with concurrency argues every episode once, never more than N
   assert.equal(s.calls, 6);
   assert.equal(new Set(seen).size, 6, 'each episode argued once');
   assert.equal(peak, 3);
+}));
+
+test('an org not yet known to be tradable keeps a stance only once the verifier finds its listing', () => withSchema('arguments_verify', async (db) => {
+  await db.query(`
+    insert into sources (id, kind, url, tier) values ('s-rss', 'rss', 'https://example.com/feed', 1);
+    insert into items (id, source_id, url, title, body, published_at, triage) values
+      ('a1', 's-rss', 'https://example.com/a1', 'Chip news', E'Nvidia beat earnings.\\n\\nThe SEC sued a broker.', '2026-12-01T10:00:00Z', 'in');
+    insert into entities (id, type, name) values ('o:nvidia', 'org', 'Nvidia'), ('o:sec', 'org', 'SEC');
+    insert into entity_aliases (entity_id, alias, mode) values ('o:nvidia', 'Nvidia', 'word_ci'), ('o:sec', 'SEC', 'exact_cs');
+  `);
+  await buildArticleEpisodes(db);
+  const { rows: [ep] } = await db.query('select id::text from episodes');
+  const input = await loadEpisodeInput(db, ep.id);
+  assert.deepEqual(input.candidates.map((c) => [c.id, c.tradable]), [['o:nvidia', false], ['o:sec', false]]);
+
+  const checked: string[] = [];
+  const agent = await argumentsAgent('v5', { version: 'v5', body: 'test' }, {
+    enableCoinGeckoTools: false,
+    verifyTradable: async (org) => { checked.push(org.name); return org.id === 'o:nvidia' ? { coingecko_stock_id: 'nvidia-xstock' } : null; },
+  });
+  const run: RunClaude = async (req) => {
+    assert.deepEqual((req.schema as any).properties.claims.items.properties.stance.anyOf[0].properties.entity_id.enum, ['o:nvidia', 'o:sec']);
+    return {
+      output: {
+        claims: [
+          { ...draftClaim('c1', 'o:nvidia', 1, 'Nvidia beat earnings', null), stance: { value: 'bullish', entity_id: 'o:nvidia' } },
+          { ...draftClaim('c2', 'o:sec', 2, 'The SEC sued a broker', null), stance: { value: 'bearish', entity_id: 'o:sec' } },
+        ],
+        links: [],
+      },
+      meta: meta(),
+    };
+  };
+  const r = await runAgent(db, agent, { kind: 'episode', id: ep.id }, input, run);
+  assert.equal(r.error, null);
+  assert.deepEqual(checked.sort(), ['Nvidia', 'SEC']);
+  assert.deepEqual((await db.query(`select id, meta from entities order by id`)).rows, [
+    { id: 'o:nvidia', meta: { coingecko_stock_id: 'nvidia-xstock' } },
+    { id: 'o:sec', meta: {} },
+  ], 'a found listing is saved on the entity');
+  assert.deepEqual((await db.query(`select statement, stance, stance_entity_id from claims order by statement`)).rows, [
+    { statement: 'c1', stance: 'bullish', stance_entity_id: 'o:nvidia' },
+    { statement: 'c2', stance: null, stance_entity_id: null },
+  ], 'an unverified org loses the stance, not the claim');
+  assert.deepEqual((await db.query(`select dropped from llm_calls`)).rows, [{ dropped: ['claim c2: stance on non-tradable o:sec'] }]);
 }));

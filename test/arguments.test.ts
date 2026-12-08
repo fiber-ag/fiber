@@ -44,6 +44,19 @@ test('argumentsSchema lets a stance name only a tradable candidate', () => {
   assert.deepEqual((argumentsSchema() as any).properties.claims.items.properties.stance.anyOf[0].properties.entity_id, { type: 'string' });
 });
 
+test('argumentsSchema with allowUnverifiedOrgs lets a stance name any org, never a person or topic', () => {
+  const candidates: EpisodeInput['candidates'] = [
+    { id: 'cg:solana' as EntityId, name: 'Solana', type: 'asset', tradable: true },
+    { id: 'o:nvidia' as EntityId, name: 'Nvidia', type: 'org', tradable: false },
+    { id: 'p:vitalik-buterin' as EntityId, name: 'Vitalik Buterin', type: 'person', tradable: false },
+    { id: 't:rates' as EntityId, name: 'Interest rates', type: 'topic' },
+  ];
+  const stance = (argumentsSchema({ ...fixture, candidates }, { allowUnverifiedOrgs: true }) as any).properties.claims.items.properties.stance;
+  assert.deepEqual(stance.anyOf[0].properties.entity_id, { type: 'string', enum: ['cg:solana', 'o:nvidia'] });
+  const strict = (argumentsSchema({ ...fixture, candidates }) as any).properties.claims.items.properties.stance;
+  assert.deepEqual(strict.anyOf[0].properties.entity_id, { type: 'string', enum: ['cg:solana'] }, 'strict by default');
+});
+
 test('argumentsMessage marks tradable candidates', () => {
   const msg = argumentsMessage({ ...fixture, candidates: [...fixture.candidates, { id: 'o:coinbase' as EntityId, name: 'Coinbase', type: 'org', tradable: true }] });
   assert.ok(msg.includes('- o:coinbase | Coinbase | org | tradable'));

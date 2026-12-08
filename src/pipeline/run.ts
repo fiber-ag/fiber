@@ -1,8 +1,10 @@
 import { loadPrompt, runAgent, type Agent, type Prompt } from '../agent.ts';
 import type { Db } from '../db/pool.ts';
 import { addEdge } from '../graph.ts';
+import type { EntityId } from '../claim.ts';
 import type { RunClaude } from '../llm.ts';
 import { TRADABLE_SQL } from '../registry.ts';
+import { STANCE_COINGECKO_TOOLS, verifyOrgTradableViaCoinGecko, type TradableCheck } from '../tradable.ts';
 import { ARGUMENTS_PROMPT, STREAM_PROMPT, argumentsMessage, argumentsSchema, parseArguments, type ArgumentsDraft, type EpisodeInput } from './arguments.ts';
 import { buildArticleEpisodes } from './episodes.ts';
 import { insertClaim, mergeArguments } from './merge.ts';
@@ -14,16 +16,39 @@ import { FINAL_SQL, buildStreamEpisodes } from './streams.ts';
 
 type Filed = { filed: number; links: number; dropped: string[] };
 
-export async function argumentsAgent(version: string = ARGUMENTS_PROMPT, prompt?: Prompt): Promise<Agent<EpisodeInput, ArgumentsDraft, Filed>> {
+export async function argumentsAgent(
+  version: string = ARGUMENTS_PROMPT, prompt?: Prompt,
+  opts?: { verifyTradable?: (org: { id: string; name: string }) => Promise<TradableCheck>; enableCoinGeckoTools?: boolean },
+): Promise<Agent<EpisodeInput, ArgumentsDraft, Filed>> {
+  const useCgTools = (input: EpisodeInput) =>
+    (opts?.enableCoinGeckoTools ?? Boolean(process.env.COINGECKO_API_KEY)) && input.candidates.some((c) => c.type === 'org' && !c.tradable);
+  const verify = opts?.verifyTradable ?? (process.env.COINGECKO_API_KEY ? verifyOrgTradableViaCoinGecko : undefined);
   return {
     id: 'arguments',
     prompt: prompt ?? await loadPrompt('arguments', version),
-    schema: argumentsSchema,
+    schema: (input) => argumentsSchema(input, { allowUnverifiedOrgs: useCgTools(input) || Boolean(opts?.verifyTradable) }),
     message: argumentsMessage,
     parse: parseArguments,
     trace: (input) => (input.context ? contextTrace(input.context) : null),
+    tools: (input) => (useCgTools(input) ? STANCE_COINGECKO_TOOLS : []),
+    maxToolTurns: 4,
     store: async (tx, callId, input, draft) => {
-      const { claims, links, dropped } = mergeArguments(draft, input);
+      // The model's own CoinGecko lookups are advice: an org's stance stands only once the verifier finds its listing,
+      // which is saved on the entity so later calls see it as tradable.
+      let candidates = input.candidates;
+      const unverified = new Map(candidates.filter((c) => c.type === 'org' && !c.tradable).map((c) => [c.id, c.name]));
+      const named = new Set(draft.claims.map((c) => c.stance?.entity_id).filter((id): id is EntityId => id !== undefined && unverified.has(id)));
+      if (verify && named.size) {
+        const verified = new Set<string>();
+        for (const id of named) {
+          const check = await verify({ id, name: unverified.get(id)! });
+          if (!check?.us_ticker && !check?.coingecko_stock_id) continue;
+          await tx.query('update entities set meta = meta || $2::jsonb where id = $1', [id, JSON.stringify(check)]);
+          verified.add(id);
+        }
+        candidates = candidates.map((c) => (verified.has(c.id) ? { ...c, tradable: true } : c));
+      }
+      const { claims, links, dropped } = mergeArguments(draft, { ...input, candidates });
       // A new prompt version re-reads the subject (an article episode or a stream window); its claims replace the
       // earlier calls' on that subject (edges stay as history).
       await tx.query(

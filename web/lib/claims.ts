@@ -74,7 +74,7 @@ async function shape(db: pg.Pool, rows: Row[]): Promise<ClaimView[]> {
        order by e.id`, [ids]),
     db.query(
       `select e.src_id as claim_id, en.id, en.name, en.type, ei.image_url as image,
-              (en.type = 'asset' or (en.type = 'org' and nullif(en.meta->>'us_ticker', '') is not null)) as tradable from edges e join entities en on en.id = e.dst_id left join entity_images ei on ei.entity_id = en.id
+              (en.type = 'asset' or (en.type = 'org' and (nullif(en.meta->>'us_ticker', '') is not null or nullif(en.meta->>'coingecko_stock_id', '') is not null))) as tradable from edges e join entities en on en.id = e.dst_id left join entity_images ei on ei.entity_id = en.id
        where e.rel = 'about' and e.src_kind = 'claim' and e.dst_kind = 'entity' and e.src_id = any($1) and e.retracted_at is null
        order by e.id`, [ids]),
     db.query(
