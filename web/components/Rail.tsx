@@ -7,7 +7,7 @@ import { Avatar } from "./Avatar";
 import { RailCards } from "./Column";
 import { StoryImage } from "./StoryImage";
 
-export const TREND_TOPIC: Record<EntityType, string> = { asset: "Crypto", org: "Companies", person: "People" };
+export const TREND_TOPIC: Record<EntityType, string> = { asset: "Crypto", org: "Companies", person: "People", topic: "Topics" };
 export const tag = (e: { name: string; symbol: string | null }) => (e.symbol ? `$${e.symbol}` : e.name);
 const claimCount = (n: number) => `${n} claim${n === 1 ? "" : "s"}`;
 

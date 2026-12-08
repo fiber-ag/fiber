@@ -68,11 +68,11 @@ async function shape(db: pg.Pool, rows: Row[]): Promise<ClaimView[]> {
   const ids = rows.map((r) => String(r.id));
   const [voices, about, evidence, links, incoming, moves, mergedFrom, events] = await Promise.all([
     db.query(
-      `select e.dst_id as claim_id, en.id, en.name, coalesce((select pr.image_url from entity_profiles pr where pr.entity_id = en.id), en.meta->>'image') as image from edges e join entities en on en.id = e.src_id
+      `select e.dst_id as claim_id, en.id, en.name, ei.image_url as image from edges e join entities en on en.id = e.src_id left join entity_images ei on ei.entity_id = en.id
        where e.rel = 'voices' and e.src_kind = 'entity' and e.dst_kind = 'claim' and e.dst_id = any($1) and e.retracted_at is null
        order by e.id`, [ids]),
     db.query(
-      `select e.src_id as claim_id, en.id, en.name, en.type, coalesce((select pr.image_url from entity_profiles pr where pr.entity_id = en.id), en.meta->>'image') as image from edges e join entities en on en.id = e.dst_id
+      `select e.src_id as claim_id, en.id, en.name, en.type, ei.image_url as image from edges e join entities en on en.id = e.dst_id left join entity_images ei on ei.entity_id = en.id
        where e.rel = 'about' and e.src_kind = 'claim' and e.dst_kind = 'entity' and e.src_id = any($1) and e.retracted_at is null
        order by e.id`, [ids]),
     db.query(
@@ -301,12 +301,13 @@ export async function listVoices(types: string[], db: pg.Pool = pool): Promise<V
        count(distinct h.id) filter (where not h.said)::int as about,
        to_char(max(h.at) at time zone 'UTC', ${ISO}) as last_at,
        (array_agg(h.statement order by h.said desc, h.at desc, h.id desc))[1] as latest,
-       coalesce(p.image_url, en.meta->>'image') as image, p.headline, coalesce(p.roles, '[]') as roles, p.source as profile_source, p.url as profile_url
+       ei.image_url as image, p.headline, coalesce(p.roles, '[]') as roles, p.source as profile_source, p.url as profile_url
      from hits h join entities en on en.id = h.entity_id
      left join entity_profiles p on p.entity_id = en.id and p.source <> 'none'
+     left join entity_images ei on ei.entity_id = en.id
      where en.type = any($1::text[])
        and not exists (select 1 from edges al where al.rel = 'alias_of' and al.src_kind = 'entity' and al.src_id = en.id and al.retracted_at is null)
-     group by en.id, p.entity_id
+     group by en.id, p.entity_id, ei.image_url
      order by max(h.at) desc, en.name`,
     [types],
   );

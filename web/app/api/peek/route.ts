@@ -18,8 +18,8 @@ export async function GET(req: Request) {
   const id = new URL(req.url).searchParams.get("id") ?? "";
   if (!/^[a-z]{1,3}:[\w.-]{1,120}$/.test(id)) return Response.json({ error: "bad id" }, { status: 400 });
   const { rows } = await pool.query(
-    `select e.id, e.name, e.type, e.meta->>'coingecko_id' as coin, coalesce(p.image_url, e.meta->>'image') as image, p.headline
-     from entities e left join entity_profiles p on p.entity_id = e.id and p.source <> 'none' where e.id = $1`,
+    `select e.id, e.name, e.type, e.meta->>'coingecko_id' as coin, ei.image_url as image, p.headline
+     from entities e left join entity_profiles p on p.entity_id = e.id and p.source <> 'none' left join entity_images ei on ei.entity_id = e.id where e.id = $1`,
     [id],
   );
   const e = rows[0];

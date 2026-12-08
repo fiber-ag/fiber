@@ -45,13 +45,13 @@ const SIGNAL_COLUMNS = `
   sp.id as speaker_id, sp.name as speaker_name, sp.type as speaker_type,
   v.speaker_label, ss.name as voice_name, ss.role as voice_role, ss.entity_id as voice_entity_id, ss.evidence as voice_evidence,
   coalesce((
-    select json_agg(json_build_object('id', e.id, 'name', e.name, 'type', e.type, 'symbol', e.meta->>'symbol', 'role', se.role, 'image', coalesce(p.image_url, e.meta->>'image'), 'headline', p.headline, 'roles', coalesce(p.roles, '[]')) order by se.role desc, e.name)
-    from signal_entities se join entities e on e.id = se.entity_id left join entity_profiles p on p.entity_id = e.id
+    select json_agg(json_build_object('id', e.id, 'name', e.name, 'type', e.type, 'symbol', e.meta->>'symbol', 'role', se.role, 'image', ei.image_url, 'headline', p.headline, 'roles', coalesce(p.roles, '[]')) order by se.role desc, e.name)
+    from signal_entities se join entities e on e.id = se.entity_id left join entity_profiles p on p.entity_id = e.id left join entity_images ei on ei.entity_id = e.id
     where se.signal_id = v.id
   ), '[]') as entities,
   coalesce((
-    select json_object_agg(p.entity_id, p.image_url) from entity_profiles p
-    where p.image_url is not null and p.entity_id in (sp.id, ss.entity_id)
+    select json_object_agg(ei.entity_id, ei.image_url) from entity_images ei
+    where ei.image_url is not null and ei.entity_id in (sp.id, ss.entity_id)
   ), '{}') as speaker_images
 from extracted v
 join items i on i.id = v.item_id
@@ -271,11 +271,12 @@ export async function listEntities(types: EntityType[]): Promise<EntitySummary[]
        max(h.at) as last_at,
        (array_agg(h.statement order by h.said desc, h.at desc, h.id desc))[1] as latest,
        bool_or(h.said) as latest_said,
-       p.image_url, p.headline, p.roles
+       ei.image_url, p.headline, p.roles
      from hits h join entities e on e.id = h.entity_id
      left join entity_profiles p on p.entity_id = e.id and p.source <> 'none'
+     left join entity_images ei on ei.entity_id = e.id
      where e.type = any($1::text[])
-     group by e.id, p.entity_id
+     group by e.id, p.entity_id, ei.image_url
      order by last_at desc, e.name`,
     [types],
   );
@@ -298,11 +299,11 @@ export async function listEntities(types: EntityType[]): Promise<EntitySummary[]
 type ProfileRow = { source: Profile["source"]; headline: string | null; summary: string | null; image_url: string | null; url: string | null; website: string | null; roles: Role[] };
 
 export async function getEntity(id: string): Promise<EntityDetail | null> {
-  const { rows } = await pool.query<{ id: string; name: string; type: EntityType; meta: { x_handle?: string; symbol?: string; image?: string }; aliases: number; profile: ProfileRow | null }>(
-    `select e.id, e.name, e.type, e.meta,
+  const { rows } = await pool.query<{ id: string; name: string; type: EntityType; meta: { x_handle?: string; symbol?: string; image?: string }; image: string | null; aliases: number; profile: ProfileRow | null }>(
+    `select e.id, e.name, e.type, e.meta, ei.image_url as image,
        (select count(*) from entity_aliases a where a.entity_id = e.id)::int as aliases,
        (select row_to_json(p) from entity_profiles p where p.entity_id = e.id and p.source <> 'none') as profile
-     from entities e where id = $1`,
+     from entities e left join entity_images ei on ei.entity_id = e.id where e.id = $1`,
     [id],
   );
   const r = rows[0];
@@ -313,10 +314,10 @@ export async function getEntity(id: string): Promise<EntityDetail | null> {
     name: r.name,
     type: r.type,
     symbol: r.type === "asset" ? (r.meta?.symbol?.toUpperCase() ?? null) : null,
-    image: p?.image_url ?? r.meta?.image ?? null,
+    image: r.image,
     aliases: r.aliases,
     xHandle: r.meta?.x_handle ?? null,
-    profile: p && { source: p.source, headline: p.headline, summary: p.summary, image: p.image_url, url: p.url, website: p.website, roles: p.roles },
+    profile: p && { source: p.source, headline: p.headline, summary: p.summary, image: r.image, url: p.url, website: p.website, roles: p.roles },
   };
 }
 

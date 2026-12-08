@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { initials } from "@/lib/format";
 
 type Props = { name: string; image: string | null; fallback?: string; person?: boolean; className?: string };
@@ -9,6 +9,7 @@ type Props = { name: string; image: string | null; fallback?: string; person?: b
 /** A portrait fills a circle; a logo sits inside a light tile so dark marks stay visible in the dark theme. */
 export function Avatar({ name, image, fallback, person = true, className = "size-10 text-[13px]" }: Props) {
   const [failed, setFailed] = useState(false);
+  useEffect(() => { setFailed(false); }, [image]);
   const shape = person ? "rounded-full" : "rounded-lg";
   if (!image || failed) {
     return (

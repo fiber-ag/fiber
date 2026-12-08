@@ -6,7 +6,7 @@ import type { LiveState } from "./live.ts";
 export const KINDS = ["announcement", "metric", "roadmap", "opinion", "fact"] as const;
 export type Kind = (typeof KINDS)[number];
 export type Polarity = "bullish" | "bearish" | "neutral" | "none";
-export type EntityType = "asset" | "person" | "org";
+export type EntityType = "asset" | "person" | "org" | "topic";
 export type SourceKind = "rss" | "stream" | "coingecko" | "treasury";
 export type Status = "ok" | "unverified" | "duplicate";
 export type Attribution = "primary" | "reported";
@@ -18,7 +18,7 @@ export type Role = { title: string; org: string | null };
 
 /** Who or what an entity is, from Wikipedia/Wikidata (people, organisations) or CoinGecko (assets). */
 export type Profile = {
-  source: "wikipedia" | "coingecko" | "stream";
+  source: "wikipedia" | "coingecko" | "stream" | "manual";
   headline: string | null;
   summary: string | null;
   image: string | null;

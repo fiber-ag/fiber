@@ -3,7 +3,7 @@ import { Roles } from "./Roles";
 import { ENTITY_TYPE_LABEL } from "@/lib/format";
 import type { EntityDetail } from "@/lib/types";
 
-const SOURCE_LABEL = { wikipedia: "Wikipedia", coingecko: "CoinGecko", stream: "the live stream" } as const;
+const SOURCE_LABEL = { wikipedia: "Wikipedia", coingecko: "CoinGecko", stream: "the live stream", manual: "a manual edit" } as const;
 
 const hostOf = (url: string) => {
   try {

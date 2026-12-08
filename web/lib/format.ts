@@ -90,7 +90,7 @@ export function sourceName(id: string, url?: string | null): string {
   return SOURCE_NAMES[id] ?? id.replace(/[-_]+/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-export const ENTITY_TYPE_LABEL: Record<EntityType, string> = { asset: "Asset", org: "Organization", person: "Person" };
+export const ENTITY_TYPE_LABEL: Record<EntityType, string> = { asset: "Asset", org: "Organization", person: "Person", topic: "Topic" };
 
 /** Registry ids carry their type: `p:` person, `o:` organisation, `cg:` asset. */
 export function idType(id: string): EntityType {
