@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { claimTokens, fitInterval, groupByBar } from "./terminal.ts";
+import { claimTokens, fitInterval, groupByBar, placeCallouts } from "./terminal.ts";
 import type { EntityRef } from "./types.ts";
 
 const ent = (type: EntityRef["type"], symbol: string | null): EntityRef => ({
@@ -31,4 +31,19 @@ test("claims in the same bar share one group, newest first; groups run oldest ba
     { time: Date.parse("2026-12-04T09:00:00Z") / 1000, claims: [claims[1]] },
     { time: Date.parse("2026-12-04T10:00:00Z") / 1000, claims: [claims[2], claims[0]] },
   ]);
+});
+
+test("callouts take the roomier side, stack clear of each other and the line, and drop when no room is left", () => {
+  const area = { x: 0, y: 0, w: 400, h: 300 };
+  const size = { w: 100, h: 40 };
+  // A flat line across the middle; two points on it at the same x.
+  const line = Array.from({ length: 101 }, (_, i) => ({ x: i * 4, y: 150 }));
+  const [a, b] = placeCallouts([{ x: 200, y: 150 }, { x: 200, y: 150 }], line, area, size);
+  assert.deepEqual(a, { x: 150, y: 150 - 10 - 40, w: 100, h: 40 });
+  assert.ok(b && b.y > 150, "second goes to the other side");
+  // A point near the top edge goes below; one at the right edge is clamped inside.
+  assert.equal(placeCallouts([{ x: 390, y: 10 }], [], area, size)[0]?.x, 300);
+  assert.ok(placeCallouts([{ x: 390, y: 10 }], [], area, size)[0]!.y > 10);
+  // A plot too short for any callout.
+  assert.deepEqual(placeCallouts([{ x: 50, y: 20 }], [], { x: 0, y: 0, w: 400, h: 50 }, size), [null]);
 });

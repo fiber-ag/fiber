@@ -5,8 +5,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { IChartApi, ISeriesApi, UTCTimestamp } from "lightweight-charts";
 import { Avatar } from "./Avatar";
 import type { Bar } from "./PriceChart";
-import { formatAgo } from "@/lib/format";
-import { groupByBar } from "@/lib/terminal";
+import { KIND_LABEL, formatAgo } from "@/lib/format";
+import { groupByBar, placeCallouts } from "@/lib/terminal";
 import type { SignalView } from "@/lib/types";
 
 type Props = {
@@ -27,6 +27,10 @@ const POPOVER_W = 300;
 const PIN_GAP = 30;
 const HOVER_CLOSE_MS = 150;
 const BORDER: Record<string, string> = { bullish: "border-bull", bearish: "border-bear" };
+const TONE: Record<string, string> = { bullish: "text-bull", bearish: "text-bear" };
+const CALLOUT = { w: 216, h: 64 };
+/** Header row above the plot, kept free of callouts. */
+const HEADER_H = 40;
 
 export function ClaimPins({ api, bars, last, barMs, claims, selected, onSelect, sinceAt }: Props) {
   const [open, setOpen] = useState<Open | null>(null);
@@ -83,38 +87,86 @@ export function ClaimPins({ api, bars, last, barMs, claims, selected, onSelect, 
     } else pins.push(p);
   }
 
+  // Callouts go to major claims first, then the newest; the rest stay avatar pins.
+  const rank = pins
+    .map((p, i) => ({ i, major: p.claims.some((c) => c.major), at: Date.parse(p.claims[0].at) }))
+    .sort((a, b) => Number(b.major) - Number(a.major) || b.at - a.at)
+    .map((r) => r.i);
+  const line = lineSamples(api, bars, plotW);
+  const area = { x: 4, y: HEADER_H, w: plotW - 8, h: boxH - ts.height() - HEADER_H - 4 };
+  const boxes = placeCallouts(
+    rank.map((i) => pins[i]),
+    [...line, ...pins],
+    area,
+    CALLOUT,
+  );
+  const callout = new Map(rank.map((i, k) => [i, boxes[k]]));
+
   const openPin = pins.find((p) => p.time === open?.time);
   const claim = openPin && open?.id != null ? openPin.claims.find((c) => c.id === open.id) : undefined;
 
+  const trigger = (p: (typeof pins)[number]) => {
+    const single = p.claims.length === 1 ? p.claims[0].id : null;
+    return {
+      "data-pin": true,
+      onPointerEnter: () => {
+        keep();
+        if (!open?.pinned) setOpen({ time: p.time, id: single, pinned: false });
+      },
+      onPointerLeave: leave,
+      onClick: () => {
+        keep();
+        setOpen(open?.pinned && open.time === p.time ? null : { time: p.time, id: single, pinned: true });
+        if (single !== null) onSelect(single);
+      },
+    };
+  };
+
   return (
     <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
-      {pins.map((p) => {
+      {pins.map((p, i) => {
         const top = p.claims[0];
         const on = p.claims.some((c) => c.id === selected) || p.time === open?.time;
-        const single = p.claims.length === 1 ? top.id : null;
+        const b = callout.get(i);
+        const more = p.claims.length - 1;
+        if (b) {
+          return (
+            <button
+              key={p.time}
+              type="button"
+              {...trigger(p)}
+              aria-label={more ? `${p.claims.length} claims` : `Claim: ${top.statement}`}
+              style={{ left: b.x, top: b.y, width: b.w, height: b.h }}
+              className={`pointer-events-auto absolute flex gap-2 overflow-hidden rounded-lg border bg-bg/95 px-2 py-1.5 text-left shadow-sm transition-shadow hover:z-20 hover:shadow-md ${
+                on ? "z-10 border-accent" : "border-line"
+              }`}
+            >
+              <Avatar name={top.speaker.name} image={top.speaker.image} fallback={top.speaker.avatar} className="size-6 shrink-0 text-[9px]" />
+              <span className="min-w-0 flex-1">
+                <span className="flex items-baseline gap-1.5 text-[10px] leading-tight">
+                  <span className={`shrink-0 font-semibold tracking-wider uppercase ${TONE[top.polarity] ?? "text-ink-faint"}`}>{KIND_LABEL[top.kind]}</span>
+                  {/* Nobody named: the name line is the subject, which this chart already is, so credit the outlet. */}
+                  <span className="truncate font-semibold text-ink">{top.speaker.said ? top.speaker.name : top.source.name}</span>
+                  {more > 0 && <span className="ml-auto shrink-0 text-ink-faint">+{more}</span>}
+                </span>
+                <span className="mt-0.5 line-clamp-2 text-[11.5px] leading-snug text-ink-soft">{top.statement}</span>
+              </span>
+            </button>
+          );
+        }
         return (
           <button
             key={p.time}
             type="button"
-            data-pin
-            aria-label={p.claims.length > 1 ? `${p.claims.length} claims` : `Claim: ${top.statement}`}
-            onPointerEnter={() => {
-              keep();
-              if (!open?.pinned) setOpen({ time: p.time, id: single, pinned: false });
-            }}
-            onPointerLeave={leave}
-            onClick={() => {
-              keep();
-              setOpen(open?.pinned && open.time === p.time ? null : { time: p.time, id: single, pinned: true });
-              if (single !== null) onSelect(single);
-            }}
+            {...trigger(p)}
+            aria-label={more ? `${p.claims.length} claims` : `Claim: ${top.statement}`}
             style={{ left: p.x, top: Math.max(4, p.y - 8) }}
-            className={`pointer-events-auto absolute size-8 -translate-x-1/2 -translate-y-full rounded-full border-2 bg-bg shadow-md shadow-black/40 transition-transform hover:z-20 hover:scale-110 ${
+            className={`pointer-events-auto absolute size-7 -translate-x-1/2 -translate-y-full rounded-full border-2 bg-bg shadow-md shadow-black/20 transition-transform hover:z-20 hover:scale-110 ${
               on ? "z-10 border-accent" : (BORDER[top.polarity] ?? "border-line")
             }`}
           >
             <Avatar name={top.speaker.name} image={top.speaker.image} fallback={top.speaker.avatar} className="size-full text-[10px]" />
-            {p.claims.length > 1 && (
+            {more > 0 && (
               <span className="absolute -right-1.5 -bottom-1 grid size-4 place-items-center rounded-full border border-bg bg-ink text-[10px] font-semibold text-bg tabular-nums">
                 {p.claims.length}
               </span>
@@ -189,7 +241,11 @@ function ClaimDetail({ claim, since, back, count }: { claim: SignalView; since: 
   return (
     <div>
       {back && (
-        <button type="button" onClick={back} className="flex w-full items-center gap-1.5 border-b border-line px-3 py-2 text-left text-[13px] text-ink-soft hover:text-ink">
+        <button
+          type="button"
+          onClick={back}
+          className="flex w-full items-center gap-1.5 border-b border-line px-3 py-2 text-left text-[13px] text-ink-soft hover:text-ink"
+        >
           ‹ Back to {count} claims
         </button>
       )}
@@ -229,4 +285,23 @@ function ClaimDetail({ claim, since, back, count }: { claim: SignalView; since: 
       </div>
     </div>
   );
+}
+
+/** The price line as on-screen points every few pixels, so callouts can keep off it. */
+function lineSamples(api: Props["api"], bars: Bar[], plotW: number) {
+  const pts: { x: number; y: number }[] = [];
+  let prev: { x: number; y: number } | null = null;
+  for (const b of bars) {
+    const x = api.chart.timeScale().timeToCoordinate(b.time);
+    const y = api.price.priceToCoordinate(b.close);
+    if (x === null || y === null || x < -50 || x > plotW + 50) continue;
+    const at = { x: x as number, y: y as number };
+    if (prev) {
+      const steps = Math.ceil(Math.hypot(at.x - prev.x, at.y - prev.y) / 4);
+      for (let k = 1; k < steps; k++) pts.push({ x: prev.x + ((at.x - prev.x) * k) / steps, y: prev.y + ((at.y - prev.y) * k) / steps });
+    }
+    pts.push(at);
+    prev = at;
+  }
+  return pts;
 }

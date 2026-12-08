@@ -42,3 +42,38 @@ export function groupByBar<T extends { at: string }>(claims: T[], barMs: number)
     .sort((a, b) => a[0] - b[0])
     .map(([time, list]) => ({ time, claims: list.sort((a, b) => Date.parse(b.at) - Date.parse(a.at)) }));
 }
+
+export type Box = { x: number; y: number; w: number; h: number };
+type Point = { x: number; y: number };
+
+/** Gaps a bubble tries between itself and its point, nearest first; no leader line, so it stays close. */
+const REACH = [10, 30, 56, 90];
+const PAD = 6;
+
+/**
+ * Callout boxes for chart points, like an annotated news chart: each tries above and below its point (centred or
+ * hanging to one side) at growing distances (the roomier half of the plot first), inside `area`, clear of earlier callouts and of every `obstacle`
+ * (the price line, the points). Earlier points win; a point that finds no room gets null.
+ */
+export function placeCallouts(points: Point[], obstacles: Point[], area: Box, size: { w: number; h: number }): (Box | null)[] {
+  const taken: Box[] = [];
+  const overlaps = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  return points.map((p) => {
+    const clamp = (x: number) => Math.min(Math.max(area.x, x), area.x + area.w - size.w);
+    // Centred on the point, else hanging left or right of it.
+    const xs = [clamp(p.x - size.w / 2), clamp(p.x - size.w + 16), clamp(p.x - 16)];
+    const sides = p.y < area.y + area.h / 2 ? [true, false] : [false, true];
+    for (const d of REACH) {
+      for (const [below, x] of sides.flatMap((s) => xs.map((x) => [s, x] as const))) {
+        const b = { x, y: below ? p.y + d : p.y - d - size.h, w: size.w, h: size.h };
+        if (b.y < area.y || b.y + b.h > area.y + area.h) continue;
+        const g = { x: b.x - PAD, y: b.y - PAD, w: b.w + 2 * PAD, h: b.h + 2 * PAD };
+        if (taken.some((t) => overlaps(g, t))) continue;
+        if (obstacles.some((q) => q.x >= g.x && q.x <= g.x + g.w && q.y >= g.y && q.y <= g.y + g.h)) continue;
+        taken.push(b);
+        return b;
+      }
+    }
+    return null;
+  });
+}

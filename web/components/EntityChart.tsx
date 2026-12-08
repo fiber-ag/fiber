@@ -22,7 +22,7 @@ export function EntityChart({ symbol, logo, claims }: { symbol: string; logo: st
 
   return (
     <section className="grid overflow-hidden rounded-2xl border border-line bg-surface lg:grid-cols-[minmax(0,1fr)_340px]" aria-label={`${symbol} price`}>
-      <div className="flex h-[460px] min-w-0 flex-col">
+      <div className="flex h-[520px] min-w-0 flex-col">
         <div className="flex items-center justify-end border-b border-line px-2 py-1.5">
           <Dropdown label="Interval" value={interval} onChange={setInterval} width={160} align="right" options={INTERVALS.map((i) => ({ value: i.id, label: i.label }))}>
             {interval}
@@ -35,11 +35,12 @@ export function EntityChart({ symbol, logo, claims }: { symbol: string; logo: st
           claims={claims}
           selected={selected}
           onSelect={select}
-          focus={null}
+          // Open on the stretch the page's claims cover, so each gets room for a callout.
+          focus={oldest?.at ?? null}
           onPrice={setLive}
         />
       </div>
-      <aside className="flex max-h-[460px] min-h-0 flex-col border-t border-line lg:border-t-0 lg:border-l">
+      <aside className="flex max-h-[520px] min-h-0 flex-col border-t border-line lg:border-t-0 lg:border-l">
         <TokenDetails symbol={symbol} logo={logo ?? undefined} live={live} />
       </aside>
     </section>
