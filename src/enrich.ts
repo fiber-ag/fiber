@@ -2,8 +2,8 @@ import { readFile } from 'node:fs/promises';
 import type { Db } from './db/pool.ts';
 import { runClaude, type RunClaude } from './llm.ts';
 import { cleanText } from './rss.ts';
+import type { EntityType } from './claim.ts';
 
-type EntityType = 'asset' | 'person' | 'org';
 export type Profile = {
   source: 'wikipedia' | 'coingecko' | 'stream' | 'none';
   headline: string | null;
@@ -318,7 +318,12 @@ async function fromPerson(db: Db, t: Target, run: RunClaude): Promise<Profile> {
   return streamProfile(t.name, ctx, handle);
 }
 
-const SOURCE: Record<Exclude<EntityType, 'person'>, (t: Target) => Promise<Profile>> = { asset: fromCoinGecko, org: fromWikidata };
+const SOURCE: Record<Exclude<EntityType, 'person'>, (t: Target) => Promise<Profile>> = {
+  asset: fromCoinGecko,
+  org: fromWikidata,
+  // Topics (t:rates, t:oil) have no reference page; NONE is stored so they are not retried every pass.
+  topic: async () => NONE,
+};
 
 /** Profiles for entities without one; by default only entities that have a signal or a live claim edge. Misses are stored as 'none' so they are not retried. */
 export async function enrich(db: Db, opts: { all?: boolean; force?: boolean; ids?: string[]; run?: RunClaude } = {}) {
