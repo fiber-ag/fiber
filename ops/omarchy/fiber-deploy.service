@@ -1,0 +1,10 @@
+# One deploy pass (deploy.sh). Started by fiber-deploy.timer; logs: journalctl --user -u fiber-deploy
+[Unit]
+Description=Deploy Fiber from origin when it moves
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=@ROOT@
+Environment=PATH=@PATH@
+ExecStart=@ROOT@/ops/omarchy/deploy.sh
