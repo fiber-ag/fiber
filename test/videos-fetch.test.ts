@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,8 +15,10 @@ const seed = (ids: string[], title = 'Talk - Greg Osuri (Akash)') => `
   insert into videos (video_id, source_id, title) values ${ids.map((i) => `('${i}', 'yt', '${title}')`).join(',')};`;
 
 // A yt-dlp stub that writes an info json (and optionally a caption file) for the video id in the watch url.
+const dirs: string[] = [];
 const stubFetch = (opts: { caps?: string | null; info?: object } = {}): YtDlp => async (args) => {
   const dir = mkdtempSync(join(tmpdir(), 'ytstub-'));
+  dirs.push(dir);
   const id = args[args.length - 1].split('v=')[1];
   writeFileSync(join(dir, `${id}.info.json`), JSON.stringify(opts.info ?? { id, timestamp: 1700000000, title: 'Talk - Greg Osuri (Akash)' }));
   if (opts.caps !== null) writeFileSync(join(dir, `${id}${opts.caps ?? '.en.json3'}`), JSON.stringify(fixture));
@@ -44,6 +46,7 @@ test('fetchVideos stores one session per video and is idempotent', async () => {
     assert.equal(v.published_at.toISOString(), '2023-11-14T22:13:20.000Z');
     const again = await fetchVideos(db, { limit: 5, ytdlp: stubFetch(), sleep: noSleep });
     assert.equal(again.fetched, 0);
+    assert.equal(existsSync(dirs[0]), false);
     assert.equal((await db.query('select count(*)::int n from stream_sessions')).rows[0].n, 1);
   });
 });
@@ -58,10 +61,37 @@ test('fetchVideos uses the auto captions when no manual file exists, and the upl
   });
 });
 
+test('fetchVideos prefers a manual en-US track over an auto en track', async () => {
+  await withSchema('vf_manual', async (db) => {
+    await db.query(seed(['abc']));
+    const ytdlp: YtDlp = async (args) => {
+      const dir = mkdtempSync(join(tmpdir(), 'ytstub-'));
+      const id = args[args.length - 1].split('v=')[1];
+      writeFileSync(join(dir, `${id}.info.json`), JSON.stringify({ id, timestamp: 1700000000, subtitles: { 'en-US': [{}] }, automatic_captions: { en: [{}] } }));
+      writeFileSync(join(dir, `${id}.en-US.json3`), JSON.stringify(fixture));
+      writeFileSync(join(dir, `${id}.en.json3`), JSON.stringify({ events: [{ tStartMs: 0, segs: [{ utf8: 'AUTO ONLY words here.' }] }] }));
+      return { code: 0, stdout: '', stderr: '', dir };
+    };
+    await fetchVideos(db, { limit: 1, ytdlp, sleep: noSleep });
+    const s = (await db.query('select id, asr_model from stream_sessions')).rows[0];
+    assert.equal(s.asr_model, 'youtube-captions:manual');
+    const n = (await db.query(`select count(*)::int n from stream_segments where session_id = $1 and text like '%AUTO ONLY%'`, [s.id])).rows[0].n;
+    assert.equal(n, 0);
+  });
+});
+
+test('fetchVideos labels an auto-only track as auto', async () => {
+  await withSchema('vf_autoonly', async (db) => {
+    await db.query(seed(['abc']));
+    await fetchVideos(db, { limit: 1, ytdlp: stubFetch({ caps: '.en.json3', info: { id: 'abc', timestamp: 1700000000, subtitles: { fr: [{}] }, automatic_captions: { en: [{}] } } }), sleep: noSleep });
+    assert.equal((await db.query('select asr_model from stream_sessions')).rows[0].asr_model, 'youtube-captions:auto');
+  });
+});
+
 test('fetchVideos stops at a bot check', async () => {
   await withSchema('vf_block', async (db) => {
     await db.query(seed(['a1', 'a2']));
-    const ytdlp: YtDlp = async () => ({ code: 1, stdout: '', stderr: "ERROR: Sign in to confirm you're not a bot", dir: tmpdir() });
+    const ytdlp: YtDlp = async () => ({ code: 1, stdout: '', stderr: "ERROR: Sign in to confirm you're not a bot", dir: mkdtempSync(join(tmpdir(), 'ytstub-')) });
     const r = await fetchVideos(db, { limit: 5, ytdlp, sleep: noSleep });
     assert.match(r.blocked ?? '', /Sign in/);
     assert.deepEqual((await db.query('select video_id, status from videos order by video_id')).rows.map((x) => x.status), ['blocked', 'pending']);
@@ -73,6 +103,7 @@ test('fetchVideos marks videos without English captions', async () => {
     await db.query(seed(['abc']));
     const r = await fetchVideos(db, { limit: 1, ytdlp: stubFetch({ caps: null }), sleep: noSleep });
     assert.equal(r.noCaptions, 1);
+    assert.equal((await db.query('select error from videos')).rows[0].error, null);
     assert.equal((await db.query('select status from videos')).rows[0].status, 'no_captions');
   });
 });
@@ -80,7 +111,7 @@ test('fetchVideos marks videos without English captions', async () => {
 test('fetchVideos retries errors up to 3 attempts', async () => {
   await withSchema('vf_err', async (db) => {
     await db.query(seed(['abc']));
-    const ytdlp: YtDlp = async () => ({ code: 1, stdout: '', stderr: 'ERROR: boom', dir: tmpdir() });
+    const ytdlp: YtDlp = async () => ({ code: 1, stdout: '', stderr: 'ERROR: boom', dir: mkdtempSync(join(tmpdir(), 'ytstub-')) });
     for (let i = 0; i < 4; i++) await fetchVideos(db, { limit: 1, ytdlp, sleep: noSleep });
     const v = (await db.query('select status, attempts, error from videos')).rows[0];
     assert.deepEqual([v.status, v.attempts], ['error', 3]);
@@ -122,7 +153,7 @@ test('listVideos upserts both tabs', async () => {
       const url = args[args.length - 1];
       urls.push(url);
       const tab = url.endsWith('/streams') ? 's' : 'v';
-      return { code: 0, stdout: `${tab}1|120|First | pipe title\n${tab}2|NA|Second\n`, stderr: '', dir: tmpdir() };
+      return { code: 0, stdout: `${tab}1|120|First | pipe title\n${tab}2|NA|Second\n`, stderr: '', dir: mkdtempSync(join(tmpdir(), 'ytstub-')) };
     };
     assert.deepEqual(await listVideos(db, 'yt', 'https://www.youtube.com/@solana', ytdlp), { listed: 4, added: 4 });
     assert.deepEqual(urls, ['https://www.youtube.com/@solana/videos', 'https://www.youtube.com/@solana/streams']);

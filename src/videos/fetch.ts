@@ -1,7 +1,8 @@
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { transaction, type Db } from '../db/pool.ts';
 import { speakerEntity } from '../pipeline/speaker.ts';
 import { captionSegments, titleSpeaker } from './captions.ts';
@@ -12,10 +13,12 @@ export type YtDlp = (args: string[]) => Promise<{ code: number; stdout: string; 
 // at FIBER_YT_COOKIES, never from a browser. YouTube needs a JS runtime for its player, and node is the one installed.
 export const defaultYtDlp: YtDlp = async (args) => {
   const dir = mkdtempSync(join(tmpdir(), 'fiber-ytdlp-'));
-  const cookies = process.env.FIBER_YT_COOKIES;
+  // The child runs in the temp dir, so relative paths from the env are resolved against our own cwd first. An empty value counts as unset.
+  const cookies = process.env.FIBER_YT_COOKIES ? resolve(process.cwd(), process.env.FIBER_YT_COOKIES) : null;
+  const bin = process.env.FIBER_YTDLP ? resolve(process.cwd(), process.env.FIBER_YTDLP) : 'yt-dlp';
   const full = ['--js-runtimes', 'node', ...(cookies ? ['--cookies', cookies] : []), ...args];
   return new Promise((resolve, reject) => {
-    const child = spawn(process.env.FIBER_YTDLP ?? 'yt-dlp', full, { cwd: dir });
+    const child = spawn(bin, full, { cwd: dir });
     let stdout = '';
     let stderr = '';
     child.stdout.on('data', (d) => { stdout += d; });
@@ -33,6 +36,7 @@ export async function listVideos(db: Db, sourceId: string, channelUrl: string, y
   let added = 0;
   for (const tab of ['videos', 'streams']) {
     const r = await ytdlp(['--flat-playlist', '--print', '%(id)s|%(duration)s|%(title)s', `${channelUrl.replace(/\/$/, '')}/${tab}`]);
+    await rm(r.dir, { recursive: true, force: true });
     if (r.code !== 0) throw new Error(`yt-dlp list ${tab} failed: ${r.stderr.trim().split('\n').pop()}`);
     for (const line of r.stdout.split('\n')) {
       const m = /^([^|]+)\|([^|]*)\|(.*)$/.exec(line.trim());
@@ -49,7 +53,7 @@ export async function listVideos(db: Db, sourceId: string, channelUrl: string, y
   return { listed, added };
 }
 
-type Info = { timestamp?: number; release_timestamp?: number; upload_date?: string; subtitles?: Record<string, unknown> };
+type Info = { timestamp?: number; release_timestamp?: number; upload_date?: string; subtitles?: Record<string, unknown>; automatic_captions?: Record<string, unknown> };
 
 function publishedAt(info: Info): Date | null {
   for (const t of [info.timestamp, info.release_timestamp]) if (typeof t === 'number' && Number.isFinite(t)) return new Date(t * 1000);
@@ -63,12 +67,21 @@ async function fetchOne(db: Db, row: { video_id: string; title: string }, r: Awa
   const id = row.video_id;
   const files = readdirSync(r.dir);
   const info: Info = JSON.parse(readFileSync(join(r.dir, `${id}.info.json`), 'utf8'));
-  const lang = SUB_LANGS.find((l) => files.includes(`${id}.${l}.json3`)) ?? files.map((f) => new RegExp(`^${id}\\.(en[^.]*)\\.json3$`).exec(f)?.[1]).find(Boolean);
+  const has = (l: string) => files.includes(`${id}.${l}.json3`);
+  const english = (m?: Record<string, unknown>) => Object.keys(m ?? {}).filter((k) => /^en(-|$)/.test(k) && has(k));
+  const pick = (keys: string[]) => SUB_LANGS.find((l) => keys.includes(l)) ?? keys[0];
+  // Manual English track first, then auto; the info json says which map a track came from. A stub without either map
+  // is judged by file name (en-orig is the auto track).
+  let lang = pick(english(info.subtitles));
+  let manual = lang !== undefined;
+  if (!lang) lang = pick(english(info.automatic_captions));
+  if (!lang && !info.subtitles && !info.automatic_captions) {
+    lang = SUB_LANGS.find(has) ?? files.map((f) => new RegExp(`^${id}\\.(en[^.]*)\\.json3$`).exec(f)?.[1]).find(Boolean);
+    manual = lang !== 'en-orig';
+  }
   if (!lang) return 'no_captions';
   const segs = captionSegments(JSON.parse(readFileSync(join(r.dir, `${id}.${lang}.json3`), 'utf8')));
   if (segs.length === 0) return 'no_captions';
-  // The info json says which tracks are manual; a stub without it is judged by the file name (en-orig is the auto track).
-  const manual = info.subtitles ? Object.keys(info.subtitles).some((k) => k.startsWith('en')) : lang !== 'en-orig';
   const at = publishedAt(info);
 
   const sessionId = await transaction(db, async (c) => {
@@ -113,10 +126,12 @@ export async function fetchVideos(db: Db, opts: {
   const out = { fetched: 0, noCaptions: 0, errors: 0, blocked: null as string | null };
   for (const [i, v] of todo.entries()) {
     if (i > 0) await sleep(10000 + random() * 10000);
+    let dir: string | null = null;
     try {
       const r = await ytdlp([
         '--skip-download', '--write-info-json', '--write-subs', '--write-auto-subs', '--sub-langs', 'en,en-orig,en-US',
         '--sub-format', 'json3', '-o', '%(id)s', `https://www.youtube.com/watch?v=${v.video_id}`]);
+      dir = r.dir;
       const blocked = BLOCKED.exec(r.stderr);
       if (blocked) {
         out.blocked = r.stderr.trim().split('\n').find((l) => BLOCKED.test(l)) ?? blocked[0];
@@ -128,11 +143,14 @@ export async function fetchVideos(db: Db, opts: {
       if (status === 'fetched') out.fetched++;
       else {
         out.noCaptions++;
-        await db.query(`update videos set status = 'no_captions' where video_id = $1`, [v.video_id]);
+        await db.query(`update videos set status = 'no_captions', error = null where video_id = $1`, [v.video_id]);
       }
     } catch (e) {
       out.errors++;
       await db.query(`update videos set status = 'error', attempts = attempts + 1, error = $2 where video_id = $1`, [v.video_id, String((e as Error).message ?? e).slice(0, 500)]);
+    } finally {
+      // Each yt-dlp run leaves its own temp dir; clear it once its files are read.
+      if (dir) await rm(dir, { recursive: true, force: true });
     }
   }
   return out;
