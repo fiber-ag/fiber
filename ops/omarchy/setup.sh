@@ -9,7 +9,7 @@ DOMAIN=${1:?usage: ops/omarchy/setup.sh <domain, e.g. fiber.example.com>}
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$ROOT"
 # The local DB below; set here (and in fiber.service) so it wins over whatever DATABASE_URL .env carries.
-export DATABASE_URL=postgres:///fiber
+export DATABASE_URL=postgres:///fiber?host=/run/postgresql
 [ -f .env ] || { echo "no .env in $ROOT: copy it from your Mac first"; exit 1; }
 
 echo "== packages"

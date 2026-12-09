@@ -4,7 +4,7 @@
 set -euo pipefail
 BRANCH=${FIBER_DEPLOY_BRANCH:-main}
 cd "$(dirname "$0")/../.."
-export CI=true DATABASE_URL=postgres:///fiber
+export CI=true DATABASE_URL=postgres:///fiber?host=/run/postgresql
 # The last commit that finished a deploy, not HEAD: a failed build leaves HEAD moved, and the next pass must retry it.
 DEPLOYED=.git/fiber-deployed
 git fetch -q origin "$BRANCH"
