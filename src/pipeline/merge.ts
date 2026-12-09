@@ -3,7 +3,7 @@ import { STANCES, TARGETS, checkPrediction } from '../claim.ts';
 import type { Certainty, ClaimStance, EntityId, EntityType, Prediction, Target } from '../claim.ts';
 import { isGrounded } from '../extract.ts';
 import { addEdge } from '../graph.ts';
-import type { ArgumentsDraft, EpisodeInput, EvidenceDraft, LinkDraft } from './arguments.ts';
+import { CLAIM_KINDS, type ArgumentsDraft, type EpisodeInput, type EvidenceDraft, type LinkDraft } from './arguments.ts';
 
 export type ReadyClaim = {
   key: string;
@@ -45,8 +45,11 @@ export function mergeArguments(draft: ArgumentsDraft, input: EpisodeInput): { cl
     if (about.length === 0) { dropped.push(`claim ${c.key}: no entity`); continue; }
     if (evidence.length === 0) { dropped.push(`claim ${c.key}: no evidence`); continue; }
     if (c.target !== null && !(TARGETS as readonly string[]).includes(c.target)) { dropped.push(`claim ${c.key}: target ${c.target} not allowed`); continue; }
-    // Video drafts carry a kind, and it must agree with the prediction: a prediction is exactly a claim with a forecast.
-    if (c.kind !== undefined && (c.kind === 'prediction') !== (c.prediction !== null)) { dropped.push(`claim ${c.key}: kind ${c.kind} does not match prediction`); continue; }
+    // Video drafts carry a kind: it must be a known one and agree with the prediction (a prediction is exactly a claim with a forecast).
+    if (c.kind != null) {
+      if (!(CLAIM_KINDS as readonly string[]).includes(c.kind)) { dropped.push(`claim ${c.key}: kind ${c.kind} not allowed`); continue; }
+      if ((c.kind === 'prediction') !== (c.prediction !== null)) { dropped.push(`claim ${c.key}: kind ${c.kind} does not match prediction`); continue; }
+    }
     const first_said_at = new Date(Math.min(...evidence.map((e) => spans.get(e.span)!.said_at.getTime())));
     const bad = checkPrediction(c.prediction, first_said_at.toISOString(), types);
     if (bad) { dropped.push(`claim ${c.key}: ${bad}`); continue; }

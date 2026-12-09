@@ -147,16 +147,36 @@ test('kind must agree with prediction', () => {
   assert.deepEqual(out.dropped, ['claim c1: kind prediction does not match prediction']);
 });
 
+test('kind must be a known value; a null kind is left alone', () => {
+  const out = mergeArguments({
+    claims: [
+      claim('c1', { about: [id('t:rates')], evidence: [ev(2, 'SOL rallied')], kind: 'rumor' as never }),
+      claim('c2', { about: [id('t:rates')], evidence: [ev(2, 'SOL rallied')], kind: null as never }),
+      claim('c3', { about: [id('t:rates')], evidence: [ev(2, 'SOL rallied')], kind: 'fact' }),
+    ],
+    links: [],
+  }, fixture);
+  assert.deepEqual(out.claims.map((c) => [c.key, c.kind]), [['c2', null], ['c3', 'fact']]);
+  assert.deepEqual(out.dropped, ['claim c1: kind rumor not allowed']);
+});
+
 test('evidence records where its speaker came from', () => {
   const input: EpisodeInput = {
     ...fixture,
     episode: { ...fixture.episode, title_speaker: { id: 'p:greg-osuri', name: 'Greg Osuri' } },
-    spans: [{ ...fixture.spans[1], person_id: 'p:powell' }],
+    // Captions carry no voice (person_id null); span 3 is a turn whose voice is a known person.
+    spans: [
+      { ...fixture.spans[1], person_id: null },
+      { id: '13', ord: 3, text: 'Rates stay put.', char_start: 0, char_end: 0, said_at: new Date('2026-12-01T12:00:00Z'), person_id: 'p:powell' },
+    ],
     candidates: [...fixture.candidates, { id: id('p:greg-osuri'), name: 'Greg Osuri', type: 'person' }],
   };
+  const primary = (span: number, quote: string, speaker: string): EvidenceDraft => ({ ...ev(span, quote, speaker), attribution: 'primary' });
   const out = mergeArguments({
-    claims: [claim('c1', { about: [id('t:rates')], kind: 'opinion', evidence: [ev(2, 'SOL rallied', 'p:greg-osuri'), ev(2, 'SOL rallied', 'p:powell'), ev(2, 'SOL rallied', null)] })],
+    claims: [claim('c1', { about: [id('t:rates')], kind: 'opinion', evidence: [
+      primary(2, 'SOL rallied', 'p:greg-osuri'), primary(2, 'rallied 5%', 'p:powell'), primary(3, 'Rates stay put', 'p:powell')] })],
     links: [],
   }, input);
-  assert.deepEqual(out.claims[0].evidence.map((e) => e.speaker_source), ['title', 'transcript', null]);
+  assert.deepEqual(out.dropped, []);
+  assert.deepEqual(out.claims[0].evidence.map((e) => e.speaker_source), ['title', null, 'transcript']);
 });
