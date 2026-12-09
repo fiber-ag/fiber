@@ -274,7 +274,7 @@ export async function pipelineOnce(
   if (streams !== 'only') {
     if (limit !== 0) {
       // No cutoff here means the gate's own default, not every historical item.
-      sum.cost_usd += (await gateUntriaged(db, { limit, maxAgeDays: maxAgeDays ?? undefined, run })).cost_usd;
+      sum.cost_usd += (await gateUntriaged(db, { limit, maxAgeDays: maxAgeDays ?? undefined, run, concurrency })).cost_usd;
       await fetchArticleText(db, { maxAgeDays, lookUp });
     }
     sum.episodes += (await buildArticleEpisodes(db, { limit, maxAgeDays })).episodes;

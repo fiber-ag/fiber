@@ -1,12 +1,13 @@
 import { readFile } from 'node:fs/promises';
 import type { Db } from './db/pool.ts';
 import { runClaude, type ClaudeMeta, type RunClaude } from './llm.ts';
+import { eachConcurrent } from './pipeline/concurrent.ts';
 import type { ExtractInput } from './prompt.ts';
 
 export const GATE_VERSION = 'gate-v1';
-export const WIDE_GATE_VERSION = 'gate-v2';
+export const WIDE_GATE_VERSION = 'gate-v3';
 const PROMPT = new URL('../prompts/gate/v1.md', import.meta.url);
-const WIDE_PROMPT = new URL('../prompts/gate/v2.md', import.meta.url);
+const WIDE_PROMPT = new URL('../prompts/gate/v3.md', import.meta.url);
 const BODY_CHARS = 1200;
 const MAX_ATTEMPTS = 3;
 
@@ -72,9 +73,9 @@ export async function gateItem(
 
 export async function gateUntriaged(
   db: Db,
-  opts: { limit?: number | null; maxAgeDays?: number | null; run?: RunClaude } = {},
+  opts: { limit?: number | null; maxAgeDays?: number | null; run?: RunClaude; concurrency?: number } = {},
 ): Promise<{ checked: number; admitted: number; cost_usd: number }> {
-  const { limit = null, maxAgeDays = 7, run = runClaude } = opts;
+  const { limit = null, maxAgeDays = 7, run = runClaude, concurrency = 4 } = opts;
   const { rows } = await db.query<{ id: string; source_id: string; title: string; body: string }>(
     `select i.id, i.source_id, i.title, i.body
      from items i
@@ -99,7 +100,7 @@ export async function gateUntriaged(
   let checked = 0;
   let admitted = 0;
   let cost_usd = 0;
-  for (const item of rows) {
+  await eachConcurrent(rows, concurrency, async (item) => {
     const g = await gateItem(db, { ...item, candidates: [] }, run, { prompt: WIDE_PROMPT, version: WIDE_GATE_VERSION });
     checked++;
     cost_usd += g.meta.cost_usd ?? 0;
@@ -108,6 +109,6 @@ export async function gateUntriaged(
       await db.query(`update items set triage = 'in' where id = $1`, [item.id]);
       admitted++;
     }
-  }
+  });
   return { checked, admitted, cost_usd };
 }

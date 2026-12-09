@@ -23,7 +23,7 @@ test('gateUntriaged admits a market-relevant unmatched item', () => withSchema('
   assert.equal(calls.length, 1);
   assert.equal(calls[0].model, 'haiku');
   assert.equal(calls[0].thinking, false);
-  assert.match(calls[0].system, /financial markets, a listed company, a crypto asset, or the economy/);
+  assert.match(calls[0].system, /listed company/);
   assert.match(calls[0].user, /Jensen Huang testifies before Senate on AI chip exports/);
 
   assert.equal((await db.query(`select triage from items where id = 'i1'`)).rows[0].triage, 'in');
@@ -154,4 +154,43 @@ test('pipelineOnce gates unmatched items before fetching full text and includes 
   assert.equal(sum.episodes, 1);
   assert.equal(sum.calls, 1);
   assert.ok(Math.abs(sum.cost_usd - 0.012) < 1e-9, `expected 0.012, got ${sum.cost_usd}`);
+}));
+
+test('gateUntriaged gates with the given concurrency', () => withSchema('gate_concurrent', async (db) => {
+  await db.query(`insert into sources (id, kind, url, tier) values ('s-rss', 'rss', 'https://example.com/feed', 1)`);
+  for (let n = 0; n < 6; n++) {
+    await db.query(
+      `insert into items (id, source_id, url, title, body, published_at, triage) values ($1, 's-rss', $2, $3, 'body', now() - interval '1 hour', 'out')`,
+      [`i${n}`, `https://example.com/${n}`, `Headline ${n}`],
+    );
+  }
+  let inFlight = 0;
+  let max = 0;
+  const run: RunClaude = async () => {
+    max = Math.max(max, ++inFlight);
+    await new Promise((r) => setTimeout(r, 20));
+    inFlight--;
+    return { output: { extract: true, reason: 'x' }, meta: meta(0.001) };
+  };
+
+  const res = await gateUntriaged(db, { run, concurrency: 3 });
+  assert.equal(max, 3);
+  assert.deepEqual(res, { checked: 6, admitted: 6, cost_usd: 0.006 });
+}));
+
+test('a stored gate-v2 decision does not satisfy gate-v3', () => withSchema('gate_version_bump', async (db) => {
+  await db.query(`
+    insert into sources (id, kind, url, tier) values ('s-rss', 'rss', 'https://example.com/feed', 1);
+    insert into items (id, source_id, url, title, body, published_at, triage) values
+      ('i1', 's-rss', 'https://example.com/i1', 'Fed holds', 'Rates unchanged.', now() - interval '1 hour', 'out');
+    insert into llm_calls (item_id, subject_kind, subject_id, step, prompt_version, model, input, output)
+      values ('i1', 'item', 'i1', 'gate', 'gate-v2', 'haiku', 'x', '{"extract":true,"reason":"old"}');
+  `);
+  let calls = 0;
+  const run: RunClaude = async () => {
+    calls++;
+    return { output: { extract: false, reason: 'no' }, meta: meta(0.001) };
+  };
+  assert.deepEqual(await gateUntriaged(db, { run }), { checked: 1, admitted: 0, cost_usd: 0.001 });
+  assert.equal(calls, 1);
 }));
