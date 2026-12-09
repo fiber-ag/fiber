@@ -1,5 +1,6 @@
 import { loadPrompt, runAgent, type Agent, type Prompt } from '../agent.ts';
 import type { Db } from '../db/pool.ts';
+import { gateUntriaged } from '../gate.ts';
 import { addEdge } from '../graph.ts';
 import { fetchArticleText, type Page } from '../images.ts';
 import type { EntityId } from '../claim.ts';
@@ -251,7 +252,10 @@ export async function pipelineOnce(
   };
 
   if (streams !== 'only') {
-    if (limit !== 0) await fetchArticleText(db, { maxAgeDays, lookUp });
+    if (limit !== 0) {
+      sum.cost_usd += (await gateUntriaged(db, { limit, maxAgeDays, run })).cost_usd;
+      await fetchArticleText(db, { maxAgeDays, lookUp });
+    }
     sum.episodes += (await buildArticleEpisodes(db, { limit, maxAgeDays })).episodes;
     const agent = await argumentsAgent(version, prompt);
     // `concurrency` workers pull from one queue. Episodes argued side by side do not see each other's new claims in their
