@@ -247,6 +247,15 @@ export async function listClaims(
   };
 }
 
+/** The live claims among `ids`, newest first. */
+export async function claimsByIds(ids: string[], db: pg.Pool = pool): Promise<ClaimView[]> {
+  const valid = ids.filter((id) => ID.test(id));
+  if (!valid.length) return [];
+  const { rows } = await db.query(
+    `select ${CLAIM_COLS} from claims c where c.status = 'live' and c.id = any($1::bigint[]) order by c.first_said_at desc, c.id desc`, [valid]);
+  return shape(db, rows);
+}
+
 /** One claim; a merged claim resolves through its same_as edge to the live one, which carries merged_into. */
 export async function getClaim(id: string, db: pg.Pool = pool) {
   if (!ID.test(id)) return null;

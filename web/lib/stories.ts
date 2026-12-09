@@ -1,0 +1,129 @@
+import type pg from "pg";
+import type { Brief } from "../../src/pipeline/brief.ts";
+import { claimsByIds, type ClaimView } from "./claims.ts";
+import { pool } from "./db.ts";
+
+export type StoryMove = { target: string; label: string | null; pct_move: number; benchmark: string; benchmark_pct: number };
+
+export type StoryRowView = {
+  id: string;
+  title: string;
+  heat: number;
+  heat_prev: number;
+  day: number;
+  claims: number;
+  sources: number;
+  headline: string | null;
+  moves: StoryMove[];
+};
+
+const LIMIT = 15;
+const ID = /^\d{1,18}$/;
+
+/**
+ * Per story, over its live claims: totals, and the heat inputs for the last 24h and the 24h before it. A claim with no
+ * evidence still counts as a claim; it just adds no source.
+ */
+const ROWS = `
+  with member as (
+    select e.dst_id::bigint as story_id, c.id as claim_id, c.first_said_at
+    from edges e join claims c on c.id::text = e.src_id
+    where e.rel = 'in_story' and e.src_kind = 'claim' and e.dst_kind = 'story' and e.retracted_at is null and c.status = 'live'
+  ), pair as (
+    select m.story_id, m.claim_id, m.first_said_at, ep.source_id
+    from member m
+    left join edges ev on ev.rel = 'evidenced_by' and ev.src_kind = 'claim' and ev.src_id = m.claim_id::text and ev.retracted_at is null
+    left join spans sp on sp.id::text = ev.dst_id
+    left join episodes ep on ep.id = sp.episode_id
+  ), agg as (
+    select story_id,
+      count(distinct claim_id) as claims,
+      count(distinct source_id) as sources,
+      count(distinct source_id) filter (where first_said_at > now() - interval '24 hours') as sources_now,
+      count(distinct claim_id) filter (where first_said_at > now() - interval '24 hours') as claims_now,
+      count(distinct source_id) filter (where first_said_at <= now() - interval '24 hours' and first_said_at > now() - interval '48 hours') as sources_prev,
+      count(distinct claim_id) filter (where first_said_at <= now() - interval '24 hours' and first_said_at > now() - interval '48 hours') as claims_prev
+    from pair group by story_id
+  )
+  select s.id::text as id, s.title, extract(epoch from now() - s.opened_at) as age_s,
+    a.claims::int, a.sources::int,
+    (a.sources_now * ln(1 + a.claims_now))::float8 as heat,
+    (a.sources_prev * ln(1 + a.claims_prev))::float8 as heat_prev,
+    (select b.body->>'headline' from story_briefs b where b.story_id = s.id order by b.version desc limit 1) as headline
+  from stories s join agg a on a.story_id = s.id`;
+
+async function movesFor(db: pg.Pool, ids: string[]): Promise<Map<string, StoryMove[]>> {
+  const out = new Map<string, StoryMove[]>();
+  if (!ids.length) return out;
+  const { rows } = await db.query(
+    `select story_id::text as story_id, target, label, pct_move, benchmark, benchmark_pct from story_moves
+     where story_id = any($1::bigint[]) order by abs(pct_move) desc, target`, [ids]);
+  for (const r of rows) {
+    const list = out.get(r.story_id) ?? [];
+    list.push({ target: r.target, label: r.label, pct_move: r.pct_move, benchmark: r.benchmark, benchmark_pct: r.benchmark_pct });
+    out.set(r.story_id, list);
+  }
+  return out;
+}
+
+async function shape(db: pg.Pool, rows: Record<string, any>[]): Promise<StoryRowView[]> {
+  const moves = await movesFor(db, rows.map((r) => r.id));
+  return rows.map((r) => ({
+    id: r.id,
+    title: r.title,
+    heat: r.heat,
+    heat_prev: r.heat_prev,
+    day: Math.floor(Number(r.age_s) / 86400) + 1,
+    claims: r.claims,
+    sources: r.sources,
+    headline: r.headline,
+    moves: moves.get(r.id) ?? [],
+  }));
+}
+
+/** Open stories that are worth a reader's time (3+ live claims from 2+ sources), hottest first. */
+export async function listStories(db: pg.Pool = pool): Promise<StoryRowView[]> {
+  const { rows } = await db.query(
+    `${ROWS} where s.status = 'open' and a.claims >= 3 and a.sources >= 2 order by heat desc, s.last_claim_at desc, s.id limit $1`, [LIMIT]);
+  return shape(db, rows);
+}
+
+/** Drops a brief item whose cited claims are all no longer live; an item citing nothing stays. */
+function visibleBrief(brief: Brief, live: Set<string>): Brief {
+  const keep = (item: { claims: string[] }) => !item.claims.length || item.claims.some((id) => live.has(id));
+  return {
+    headline: brief.headline,
+    timeline: brief.timeline.filter(keep),
+    views: brief.views.filter(keep),
+    open_questions: brief.open_questions.filter(keep),
+  };
+}
+
+/** One story with its brief, claims and moves. A merged story resolves to its survivor, whose id the caller redirects to. */
+export async function getStory(id: string, db: pg.Pool = pool) {
+  if (!ID.test(id)) return null;
+  let current = id;
+  const hops = new Set([id]);
+  for (;;) {
+    const { rows } = await db.query(`select status, merged_into::text as merged_into from stories where id = $1`, [current]);
+    if (!rows.length) return null;
+    if (rows[0].status !== "merged") break;
+    current = rows[0].merged_into;
+    if (hops.has(current)) return null;
+    hops.add(current);
+  }
+  const { rows } = await db.query(`${ROWS} where s.id = $1`, [current]);
+  const [story] = await shape(db, rows);
+  if (!story) return null;
+  const members = await db.query(
+    `select src_id from edges where rel = 'in_story' and src_kind = 'claim' and dst_kind = 'story' and dst_id = $1 and retracted_at is null`, [current]);
+  const claims = await claimsByIds(members.rows.map((r) => r.src_id), db);
+  const latest = await db.query(`select body from story_briefs where story_id = $1 order by version desc limit 1`, [current]);
+  let brief: Brief | null = latest.rows[0]?.body ?? null;
+  if (brief) {
+    const cited = [...brief.timeline, ...brief.views, ...brief.open_questions].flatMap((i) => i.claims).filter((c) => ID.test(c));
+    const live = await db.query(`select id::text from claims where status = 'live' and id = any($1::bigint[])`, [cited]);
+    brief = visibleBrief(brief, new Set(live.rows.map((r) => r.id)));
+  }
+  return { story, brief, claims, moves: story.moves };
+}
