@@ -85,3 +85,17 @@ test('handleMcpMessage handles tools/call success, tool error with isError, and 
   assert.equal((unknown as any).error.code, -32601);
   assert.equal((unknown as any).id, 6);
 });
+
+test('the server starts as its own process and lists the selected tools', async () => {
+  const { spawn } = await import('node:child_process');
+  const child = spawn(process.execPath, [new URL('../src/tools/mcp-server.ts', import.meta.url).pathname], {
+    env: { ...process.env, FIBER_MCP_TOOLS: 'fetch_article_text', DATABASE_URL: '' },
+  });
+  let out = '';
+  child.stdout.on('data', (b) => { out += b; });
+  child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' })}\n`);
+  child.stdin.end();
+  const code = await new Promise((r) => child.on('close', r));
+  assert.equal(code, 0);
+  assert.deepEqual(JSON.parse(out.trim().split('\n')[0]).result.tools.map((t: { name: string }) => t.name), ['fetch_article_text']);
+});

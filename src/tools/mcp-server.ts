@@ -89,7 +89,12 @@ export async function serveMcpStdio(tools: readonly AgentTool[], ctx: ToolContex
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const { allTools } = await import('./index.ts');
+  // Not './index.ts': it re-exports this module, and awaiting it from here deadlocks the entry point.
+  const allTools = [
+    ...(await import('./coingecko.ts')).coingeckoTools,
+    ...(await import('./wiki.ts')).wikiTools,
+    ...(await import('./web.ts')).webTools,
+  ];
   const filter = process.env.FIBER_MCP_TOOLS?.split(',').map((s) => s.trim()).filter(Boolean);
   const selected = filter?.length ? allTools.filter((t) => filter.includes(t.name)) : allTools;
   const db = process.env.DATABASE_URL ? (await import('../db/pool.ts')).makePool() : undefined;
