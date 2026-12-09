@@ -493,7 +493,7 @@ try {
           if (s.reextract) console.log(`  ${reextractLine(s.reextract)}`);
           const r = await resolveOnce(db, { limit, concurrency });
           console.log(`${C.bold}resolve${C.reset}: ${r.pairs} pairs, ${r.merged} merged, ${r.re_reports} re-reports, ${r.refers} refers (${r.events} new events), ${r.dropped} dropped, ${r.errors} errors, cost_usd ${r.cost_usd.toFixed(4)}`);
-          for (const line of storyStageLines(await storyStagesOnce(db, { limit }), C.bold, C.reset)) console.log(line);
+          for (const line of storyStageLines(await storyStagesOnce(db, { limit, holdForArguments: { maxAgeDays, ...(version ? { version } : {}) } }), C.bold, C.reset)) console.log(line);
         } catch (err) {
           if (args.includes('--once')) throw err;
           console.error(`pipeline: ${(err as Error).message}`);

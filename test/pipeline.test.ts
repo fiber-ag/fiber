@@ -353,3 +353,32 @@ test('pipelineOnce fetches full text before building episodes and skips items th
   assert.equal(s.calls, 1);
   assert.deepEqual((await db.query('select title from episodes')).rows.map((r) => r.title), ['Fetched story']);
 }));
+
+test('a new prompt version does not re-argue an episode built from a bare headline', () => withSchema('pipeline_headline_episode', async (db) => {
+  await db.query(`
+    insert into sources (id, kind, url, tier) values ('s-rss', 'rss', 'https://example.com/feed', 1);
+    insert into items (id, source_id, url, title, body, article_text, published_at, triage) values
+      ('h', 's-rss', 'https://example.com/h', 'Headline only', 'Short.', $1, now(), 'in'),
+      ('f', 's-rss', 'https://example.com/f', 'Full story', $1, null, now(), 'in');
+    insert into episodes (id, source_id, kind, url, title, published_at) values (1, 's-rss', 'article', 'u-h', 'Headline only', now()), (2, 's-rss', 'article', 'u-f', 'Full story', now());
+    insert into episode_items (episode_id, item_id) values (1, 'h'), (2, 'f');
+    insert into spans (episode_id, ord, text, char_start, char_end, said_at) values
+      (1, 0, 'Headline only', 0, 13, now()), (1, 1, 'Short.', 15, 21, now()), (2, 0, 'Full story', 0, 10, now()), (2, 1, $1, 12, 412, now());
+  `.replaceAll('$1', `'${'x'.repeat(400)}'`));
+  const s = await pipelineOnce(db, { run: answer({ claims: [], links: [] }), streams: false, context: false, limit: 0 });
+  assert.equal(s.calls, 0);
+  const argued = await pipelineOnce(db, { run: answer({ claims: [], links: [] }), streams: false, context: false });
+  assert.equal(argued.calls, 1, 'only the full episode is argued, though the headline item has full text now');
+  assert.deepEqual((await db.query(`select subject_id from llm_calls where step = 'arguments'`)).rows, [{ subject_id: '2' }]);
+}));
+
+test('pipelineOnce with no age cutoff keeps the gate to its own 7-day default', () => withSchema('pipeline_gate_default', async (db) => {
+  await db.query(`
+    insert into sources (id, kind, url, tier) values ('s-rss', 'rss', 'https://example.com/feed', 1);
+    insert into items (id, source_id, url, title, body, published_at, triage) values
+      ('old', 's-rss', 'https://example.com/old', 'Old item', 'Old.', now() - interval '30 days', 'out'),
+      ('new', 's-rss', 'https://example.com/new', 'New item', 'New.', now() - interval '1 day', 'out');
+  `);
+  await pipelineOnce(db, { run: answer({ extract: false, reason: 'no' }), streams: false, context: false, maxAgeDays: null, lookUp: async () => ({ outcome: 'retry', image: null, text: null }) });
+  assert.deepEqual((await db.query(`select item_id from llm_calls where step = 'gate' order by item_id`)).rows, [{ item_id: 'new' }]);
+}));

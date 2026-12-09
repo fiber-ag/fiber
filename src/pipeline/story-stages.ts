@@ -1,21 +1,36 @@
 import type { Db } from '../db/pool.ts';
 import type { RunClaude } from '../llm.ts';
+import { ARGUMENTS_PROMPT } from './arguments.ts';
 import { briefsOnce, type BriefsSummary } from './brief.ts';
+import { pendingEpisodeCount } from './run.ts';
 import { retireStories, storiesOnce, storyMergeOnce, type StoriesSummary, type StoryMergeSummary } from './stories.ts';
 
-export type StoryStagesSummary = { stories: StoriesSummary; retired: number; merge: StoryMergeSummary | null; briefs: BriefsSummary };
+// held: article episodes still waiting for the arguments prompt; when above zero no story stage ran and the rest is null.
+export type StoryStagesSummary = { held: number; stories: StoriesSummary | null; retired: number; merge: StoryMergeSummary | null; briefs: BriefsSummary | null };
 
-/** Files claims into stories, retires idle ones, merges duplicates at most once a day, then writes briefs. */
-export async function storyStagesOnce(db: Db, { limit = null, run, since }: { limit?: number | null; run?: RunClaude; since?: Date } = {}): Promise<StoryStagesSummary> {
+/**
+ * Files claims into stories, retires idle ones, merges duplicates at most once a day, then writes briefs.
+ * With `holdForArguments`, nothing runs while an article episode in that window waits for the current arguments prompt:
+ * its claims are about to be retracted and replaced, and filing them first would file them twice.
+ */
+export async function storyStagesOnce(
+  db: Db, { limit = null, run, since, holdForArguments }:
+    { limit?: number | null; run?: RunClaude; since?: Date; holdForArguments?: { maxAgeDays: number | null; version?: string } } = {},
+): Promise<StoryStagesSummary> {
+  if (holdForArguments) {
+    const held = await pendingEpisodeCount(db, holdForArguments.version ?? ARGUMENTS_PROMPT, holdForArguments.maxAgeDays);
+    if (held) return { held, stories: null, retired: 0, merge: null, briefs: null };
+  }
   const stories = await storiesOnce(db, { limit, run, since });
   const retired = await retireStories(db);
   const ranToday = (await db.query(`select exists (select 1 from llm_calls where step = 'story-merge' and error is null and created_at > now() - interval '24 hours') as ran`)).rows[0].ran as boolean;
   const merge = ranToday ? null : await storyMergeOnce(db, { run });
   const briefs = await briefsOnce(db, { run, limit });
-  return { stories, retired, merge, briefs };
+  return { held: 0, stories, retired, merge, briefs };
 }
 
 export function storyStageLines(s: StoryStagesSummary, bold: string, reset: string): string[] {
+  if (!s.stories || !s.briefs) return [`${bold}stories${reset}: held, ${s.held} article episodes still wait for the arguments prompt`];
   const m = s.merge;
   return [
     `${bold}stories${reset}: ${s.stories.calls} calls, ${s.stories.filed} filed, ${s.stories.created} new, ${s.stories.none} none, ${s.stories.errors} errors, ${s.retired} retired, cost_usd ${s.stories.cost_usd.toFixed(4)}`,

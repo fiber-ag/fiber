@@ -3,7 +3,7 @@ import { loadPrompt, runAgent, type Agent, type Prompt } from '../agent.ts';
 import type { Db } from '../db/pool.ts';
 import { addEdge } from '../graph.ts';
 import type { RunClaude } from '../llm.ts';
-import { MIN_ARTICLE_CHARS } from './episodes.ts';
+import { SHORT_EPISODE_SQL } from './episodes.ts';
 import { loadCard, MAX_ATTEMPTS, type ClaimCard } from './resolve.ts';
 
 export const STORY_PROMPT = 'v1';
@@ -14,14 +14,15 @@ const RETIRE_AFTER_MS = 72 * 3_600_000;
 const MERGE_PROMPT = 'v1';
 const MIN_SHARED = 2;
 const MERGE_CLAIMS = 5;
+const MAX_REOFFERS = 2;
+const REOFFER_SHARED = 2;
+const REOPEN_WITHIN = '7 days';
 
-// Evidence of claim `c` from an item that is a bare headline ('short') or from anything else ('full'): a claim merged with a headline re-report stays eligible on its full source.
+// Evidence of claim `c` from an episode built from a bare headline ('short') or from anything else ('full'): a claim merged with a headline re-report stays eligible on its full source.
 const evidence = (kind: 'short' | 'full') => `
     select 1 from edges ev join spans sp on sp.id::text = ev.dst_id
     where ev.rel = 'evidenced_by' and ev.src_kind = 'claim' and ev.src_id = c.id::text and ev.retracted_at is null
-      and ${kind === 'short' ? '' : 'not '}exists (
-        select 1 from episode_items ei join items it on it.id = ei.item_id join sources so on so.id = it.source_id
-        where ei.episode_id = sp.episode_id and so.kind in ('rss', 'coingecko') and length(coalesce(it.article_text, it.body)) < ${MIN_ARTICLE_CHARS})`;
+      and ${kind === 'short' ? '' : 'not '}${SHORT_EPISODE_SQL('sp.episode_id')}`;
 
 // Over alias `c`, a claims row. The first three are the skeptic rules of the design; the last keeps out claims read from a bare headline.
 export const ELIGIBLE_SQL = `(
@@ -42,12 +43,17 @@ type StoryInput = { claim: ClaimCard; candidates: StoryCandidate[] };
 type Filed = { story_id: string | null; created: boolean; none: boolean };
 
 const about = (alias: string) => `select dst_id from edges where rel = 'about' and src_kind = 'claim' and src_id = ${alias} and retracted_at is null`;
+// Alias `m` is an in_story edge whose claim is still live: retracted and merged claims say nothing about a story.
+const liveMember = (m: string) => `exists (select 1 from claims k where k.id = ${m}.src_id::bigint and k.status = 'live')`;
 
 async function pendingStoryClaims(db: Db, since: Date, limit: number | null): Promise<string[]> {
   const { rows } = await db.query(
     `select c.id::text from claims c
      left join lateral (
-       select l.id, l.created_at, coalesce((l.output->>'none') = 'true', false) as none from llm_calls l
+       select l.id, l.created_at, coalesce((l.output->>'none') = 'true', false) as none,
+         (select count(*) from llm_calls n where n.step = 'story' and n.subject_kind = 'claim' and n.subject_id = c.id::text and n.prompt_version = $1
+            and n.error is null and (n.output->>'none') = 'true') as nones
+       from llm_calls l
        where l.step = 'story' and l.subject_kind = 'claim' and l.subject_id = c.id::text and l.prompt_version = $1 and l.error is null
        order by l.id desc limit 1) ok on true
      where c.status = 'live' and c.first_said_at >= $2 and ${ELIGIBLE_SQL}
@@ -56,30 +62,35 @@ async function pendingStoryClaims(db: Db, since: Date, limit: number | null): Pr
             and l.prompt_version = $1 and l.error is not null and l.id > coalesce(ok.id, 0)) < $3
        and (
          ok.id is null
-         or (ok.none and exists (
+         -- A claim answered none is asked again only a few times, and only when a later story shares several of its entities:
+         -- one hub asset such as bitcoin is on most claims and would re-offer nearly all of them.
+         or (ok.none and ok.nones <= $5 and exists (
            select 1 from stories s
            where s.status = 'open' and s.created_at > ok.created_at
-             and exists (select 1 from edges m join edges a on a.rel = 'about' and a.src_kind = 'claim' and a.src_id = m.src_id and a.retracted_at is null
-                         where m.rel = 'in_story' and m.dst_id = s.id::text and m.retracted_at is null
-                           and a.dst_id in (${about('c.id::text')})))))
-     order by c.id limit $4`, [STORY_PROMPT, since, MAX_ATTEMPTS, limit]);
+             and (select count(distinct a.dst_id) from edges m join edges a on a.rel = 'about' and a.src_kind = 'claim' and a.src_id = m.src_id and a.retracted_at is null
+                  where m.rel = 'in_story' and m.dst_id = s.id::text and m.retracted_at is null and ${liveMember('m')}
+                    and a.dst_id in (${about('c.id::text')})) >= $6)))
+     -- Claims never asked come first, so re-offers cannot starve today's claims; then oldest said first, so a story opens on its first claim.
+     order by (ok.id is null) desc, c.first_said_at, c.id limit $4`, [STORY_PROMPT, since, MAX_ATTEMPTS, limit, MAX_REOFFERS, REOFFER_SHARED]);
   return rows.map((r) => r.id);
 }
 
-/** Up to 20 open stories for a claim: most shared entities first, then shared events, then title similarity to the statement. */
+/** Up to 20 open or recently closed stories for a claim: most shared entities first, then shared events, then title similarity to the statement. */
 export async function storyCandidates(db: Db, claimId: string): Promise<StoryCandidate[]> {
   const { rows } = await db.query(
     `with me as (select statement from claims where id = $1)
      select s.id::text, s.title,
        array(select k.statement from edges m join claims k on k.id::text = m.src_id
-             where m.rel = 'in_story' and m.dst_id = s.id::text and m.retracted_at is null order by k.first_said_at desc, k.id desc limit 3) as recent
+             where m.rel = 'in_story' and m.dst_id = s.id::text and m.retracted_at is null and k.status = 'live'
+             order by k.first_said_at desc, k.id desc limit 3) as recent
      from stories s, me
-     where s.status = 'open'
+     -- A story closed after a quiet spell stays on offer for a while, so its next claim reopens it instead of forking a new id.
+     where s.status = 'open' or (s.status = 'closed' and s.last_claim_at > now() - interval '${REOPEN_WITHIN}')
      order by
        (select count(distinct a.dst_id) from edges m join edges a on a.rel = 'about' and a.src_kind = 'claim' and a.src_id = m.src_id and a.retracted_at is null
-        where m.rel = 'in_story' and m.dst_id = s.id::text and m.retracted_at is null and a.dst_id in (${about('$1::text')})) desc,
+        where m.rel = 'in_story' and m.dst_id = s.id::text and m.retracted_at is null and ${liveMember('m')} and a.dst_id in (${about('$1::text')})) desc,
        (select count(distinct a.dst_id) from edges m join edges a on a.rel = 'refers_to' and a.src_kind = 'claim' and a.src_id = m.src_id and a.retracted_at is null
-        where m.rel = 'in_story' and m.dst_id = s.id::text and m.retracted_at is null
+        where m.rel = 'in_story' and m.dst_id = s.id::text and m.retracted_at is null and ${liveMember('m')}
           and a.dst_id in (select dst_id from edges where rel = 'refers_to' and src_kind = 'claim' and src_id = $1::text and retracted_at is null)) desc,
        word_similarity(s.title, me.statement) desc, s.id
      limit ${MAX_CANDIDATES}`, [claimId]);
@@ -135,7 +146,7 @@ export async function storyAgent(version: string = STORY_PROMPT, prompt?: Prompt
           id = s.merged_into;
         }
         await tx.query(
-          `update stories set last_claim_at = greatest(last_claim_at, $2), status = case when status = 'closed' then 'open' else status end where id = $1`,
+          `update stories set opened_at = least(opened_at, $2), last_claim_at = greatest(last_claim_at, $2), status = case when status = 'closed' then 'open' else status end where id = $1`,
           [id, claim.first_said_at]);
       } else {
         id = (await tx.query(
@@ -183,7 +194,7 @@ export async function mergeStories(tx: pg.PoolClient, survivorId: string, loserI
     await addEdge(tx, { src_kind: 'claim', src_id: r.src_id, rel: 'in_story', dst_kind: 'story', dst_id: survivorId, call_id: callId, meta: { merged_from_story: loserId } });
   }
   await tx.query(
-    `update stories s set last_claim_at = greatest(s.last_claim_at, l.last_claim_at) from stories l where s.id = $1 and l.id = $2`, [survivorId, loserId]);
+    `update stories s set opened_at = least(s.opened_at, l.opened_at), last_claim_at = greatest(s.last_claim_at, l.last_claim_at) from stories l where s.id = $1 and l.id = $2`, [survivorId, loserId]);
   await tx.query(`update stories set status = 'merged', merged_into = $2 where id = $1`, [loserId, survivorId]);
   return moved.rowCount ?? 0;
 }
@@ -201,11 +212,12 @@ export type StoryMergeAnswer = { same: boolean; reason: string };
 const storyView = async (db: Db, id: string): Promise<StoryView> => (await db.query(
   `select s.id::text, s.title, s.opened_at,
      array(select k.statement from edges m join claims k on k.id::text = m.src_id
-           where m.rel = 'in_story' and m.dst_id = s.id::text and m.retracted_at is null order by k.first_said_at desc, k.id desc limit ${MERGE_CLAIMS}) as recent
+           where m.rel = 'in_story' and m.dst_id = s.id::text and m.retracted_at is null and k.status = 'live'
+           order by k.first_said_at desc, k.id desc limit ${MERGE_CLAIMS}) as recent
    from stories s where s.id = $1`, [id])).rows[0];
 
 const storyEntities = (alias: string) => `select distinct ab.dst_id from edges mb join edges ab on ab.rel = 'about' and ab.src_kind = 'claim' and ab.src_id = mb.src_id and ab.retracted_at is null
-  where mb.rel = 'in_story' and mb.dst_id = ${alias}.id::text and mb.retracted_at is null`;
+  where mb.rel = 'in_story' and mb.dst_id = ${alias}.id::text and mb.retracted_at is null and ${liveMember('mb')}`;
 
 async function pendingStoryPairs(db: Db, minShared: number): Promise<[string, string][]> {
   const { rows } = await db.query(

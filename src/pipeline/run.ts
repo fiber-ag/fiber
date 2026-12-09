@@ -8,7 +8,7 @@ import type { RunClaude } from '../llm.ts';
 import { TRADABLE_SQL } from '../registry.ts';
 import { STANCE_COINGECKO_TOOLS, verifyOrgTradableViaCoinGecko, type TradableCheck } from '../tradable.ts';
 import { ARGUMENTS_PROMPT, STREAM_PROMPT, VIDEO_PROMPT, argumentsMessage, argumentsSchema, parseArguments, type ArgumentsDraft, type EpisodeInput } from './arguments.ts';
-import { buildArticleEpisodes } from './episodes.ts';
+import { SHORT_EPISODE_SQL, buildArticleEpisodes } from './episodes.ts';
 import { insertClaim, mergeArguments } from './merge.ts';
 import { MEMORY_CONTEXT, assembleContext, contextTrace, lessonAgent } from './memory.ts';
 import { createAgentEntities, rewriteNew } from './new-entities.ts';
@@ -99,17 +99,26 @@ export async function loadEpisodeInput(db: Db, episodeId: string): Promise<Episo
   return { episode, spans, candidates };
 }
 
-async function pendingEpisodes(db: Db, version: string, limit: number | null, maxAgeDays: number | null): Promise<EpisodeInput[]> {
-  const { rows } = await db.query(
-    `select e.id::text
+// Article episodes not yet argued at `version` ($1), younger than $3 days. An episode built from a bare headline is
+// never argued again: a new prompt version must not re-extract what the spec says not to extract.
+const PENDING_EPISODES_SQL = `
      from episodes e
      where e.kind = 'article' and exists (select 1 from spans s where s.episode_id = e.id)
+       and not ${SHORT_EPISODE_SQL('e.id')}
        and not exists (select 1 from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text and c.prompt_version = $1 and c.error is null)
        and (select count(*) from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text and c.prompt_version = $1) < $2
-       and ($4::int is null or coalesce(e.published_at, e.created_at) > now() - make_interval(days => $4::int))
+       and ($3::int is null or coalesce(e.published_at, e.created_at) > now() - make_interval(days => $3::int))`;
+
+export async function pendingEpisodeCount(db: Db, version: string, maxAgeDays: number | null): Promise<number> {
+  return (await db.query(`select count(*)::int n ${PENDING_EPISODES_SQL}`, [version, MAX_ATTEMPTS, maxAgeDays])).rows[0].n;
+}
+
+async function pendingEpisodes(db: Db, version: string, limit: number | null, maxAgeDays: number | null): Promise<EpisodeInput[]> {
+  const { rows } = await db.query(
+    `select e.id::text ${PENDING_EPISODES_SQL}
      -- Newest first: with a backlog, today's news must not wait behind weeks-old articles.
      order by e.id desc
-     limit $3`, [version, MAX_ATTEMPTS, limit, maxAgeDays]);
+     limit $4`, [version, MAX_ATTEMPTS, maxAgeDays, limit]);
   const out: EpisodeInput[] = [];
   for (const { id } of rows) out.push(await loadEpisodeInput(db, id));
   return out;
@@ -264,7 +273,8 @@ export async function pipelineOnce(
 
   if (streams !== 'only') {
     if (limit !== 0) {
-      sum.cost_usd += (await gateUntriaged(db, { limit, maxAgeDays, run })).cost_usd;
+      // No cutoff here means the gate's own default, not every historical item.
+      sum.cost_usd += (await gateUntriaged(db, { limit, maxAgeDays: maxAgeDays ?? undefined, run })).cost_usd;
       await fetchArticleText(db, { maxAgeDays, lookUp });
     }
     sum.episodes += (await buildArticleEpisodes(db, { limit, maxAgeDays })).episodes;

@@ -15,7 +15,7 @@ export type { Brief, BriefItem };
 export type BriefClaim = { id: string; statement: string; quote: string; speaker: string | null; stance: string | null; source_id: string; first_said_at: Date };
 type BriefInput = { story: { id: string; title: string }; claims: BriefClaim[] };
 
-const NUMBER_WORDS = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand million billion trillion half quarter double triple dozen';
+const NUMBER_WORDS = 'zero two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand million billion trillion half quarter double triple dozen';
 const NUMBER_RE = new RegExp(`\\.\\d+|\\d[\\d,]*(?:\\.\\d+)?|\\b(?:${NUMBER_WORDS.replaceAll(' ', '|')})\\b`, 'gi');
 
 /** Numeric tokens and number words in `text`, normalised: `$48,000` is `48000`, `.5` is `0.5`, `Twenty` is `twenty`. */

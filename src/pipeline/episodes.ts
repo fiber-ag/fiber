@@ -8,6 +8,13 @@ export const MAX_SPANS = 40;
 const MAX_SPAN_CHARS = 600;
 export const MIN_ARTICLE_CHARS = 300;
 
+// True when episode `ep` was built from a bare rss/coingecko headline: what it holds is measured, not the item's
+// text today, because a later full-text fetch never rebuilds an episode.
+export const SHORT_EPISODE_SQL = (ep: string) => `(
+  exists (select 1 from episode_items ei join items it on it.id = ei.item_id join sources so on so.id = it.source_id
+          where ei.episode_id = ${ep} and so.kind in ('rss', 'coingecko'))
+  and (select coalesce(sum(length(x.text)), 0) from spans x where x.episode_id = ${ep}) < ${MIN_ARTICLE_CHARS})`;
+
 // Offsets index `${title}\n\n${text}`, the string later stages ground quotes against.
 export function articleSpans(title: string, text: string): SpanText[] {
   const spans: SpanText[] = [];

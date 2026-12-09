@@ -9,7 +9,8 @@ export function entityId(type: 'person' | 'org', name: string): EntityId {
 }
 
 // Code owns identity: the agent proposes a name, an existing entity of the same type with that name or alias is reused,
-// and only otherwise is one created. A new entity gets its name as an alias so triage finds it in later text.
+// and only otherwise is one created. A new entity gets its name as a case-sensitive alias so triage finds it in later text
+// without matching the ordinary word (Block, Circle) the way the registry's curated names avoid it.
 export async function createAgentEntities(tx: pg.PoolClient, drafts: NewEntityDraft[], callId: string): Promise<Map<string, EntityId>> {
   const out = new Map<string, EntityId>();
   const created = new Set<string>();
@@ -30,7 +31,7 @@ export async function createAgentEntities(tx: pg.PoolClient, drafts: NewEntityDr
       target = id;
     }
     if (created.has(target)) {
-      await tx.query(`insert into entity_aliases (entity_id, alias, mode) values ($1, $2, 'word_ci') on conflict do nothing`, [target, name]);
+      await tx.query(`insert into entity_aliases (entity_id, alias, mode) values ($1, $2, 'exact_cs') on conflict do nothing`, [target, name]);
     }
     out.set(`new:${d.key}`, target as EntityId);
   }

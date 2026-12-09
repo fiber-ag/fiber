@@ -46,6 +46,11 @@ test('checkBrief rejects rounded numbers', () => {
 
 const tl = (text: string, claimIds = ['1'], date = '2026-12-01') => brief({ timeline: [{ date, text, claims: claimIds }], views: [] });
 
+test('"one" is prose, not a number', () => {
+  assert.deepEqual(numbersIn('One of the largest holders sold two of its wallets'), ['two']);
+  assert.deepEqual(checkBrief(tl('Bitcoin fell 17.94% in one of its worst months'), claims), []);
+});
+
 test('checkBrief rejects number words that are not in the claims', () => {
   assert.match(checkBrief(tl('Bitcoin fell twenty percent'), claims)[0], /twenty/);
 });

@@ -39,3 +39,15 @@ test('createAgentEntities reuses an exact_cs alias whatever the casing', () => w
   } finally { tx.release(); }
   assert.equal((await db.query('select 1 from entities')).rowCount, 1);
 }));
+
+test('createAgentEntities files the new alias case-sensitive, so an ordinary word does not match it', () => withSchema('new_entities_alias_mode', async (db) => {
+  const tx = await db.connect();
+  try {
+    await createAgentEntities(tx, [{ key: 'b', name: 'Block', type: 'org' }], '1');
+  } finally { tx.release(); }
+  assert.deepEqual((await db.query('select entity_id, alias, mode from entity_aliases')).rows, [{ entity_id: 'o:block', alias: 'Block', mode: 'exact_cs' }]);
+  const tx2 = await db.connect();
+  try {
+    assert.deepEqual([...await createAgentEntities(tx2, [{ key: 'b', name: 'BLOCK', type: 'org' }], '2')], [['new:b', 'o:block']], 'reuse stays case-insensitive');
+  } finally { tx2.release(); }
+}));
