@@ -20,9 +20,23 @@ export type Brief = {
 export type BriefClaim = { id: string; statement: string; quote: string; speaker: string | null; stance: string | null; source_id: string; first_said_at: Date };
 type BriefInput = { story: { id: string; title: string }; claims: BriefClaim[] };
 
+const NUMBER_WORDS = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand million billion trillion half quarter double triple dozen';
+const NUMBER_RE = new RegExp(`\\.\\d+|\\d[\\d,]*(?:\\.\\d+)?|\\b(?:${NUMBER_WORDS.replaceAll(' ', '|')})\\b`, 'gi');
+
+/** Numeric tokens and number words in `text`, normalised: `$48,000` is `48000`, `.5` is `0.5`, `Twenty` is `twenty`. */
 export function numbersIn(text: string): string[] {
-  return (text.match(/\d[\d,]*(?:\.\d+)?/g) ?? []).map((n) => n.replace(/,/g, '').replace(/\.$/, ''));
+  return (text.match(NUMBER_RE) ?? []).map((n) => {
+    if (/^[a-z]/i.test(n)) return n.toLowerCase();
+    const d = n.replace(/,/g, '').replace(/\.$/, '');
+    return d.startsWith('.') ? `0${d}` : d;
+  });
 }
+
+const isDate = (d: string) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
+  const t = new Date(`${d}T00:00:00Z`);
+  return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === d;
+};
 
 const SECTIONS = ['timeline', 'views', 'open_questions'] as const;
 
@@ -41,6 +55,11 @@ export function checkBrief(brief: Brief, claims: BriefClaim[]): string[] {
       for (const id of item.claims) {
         const c = byId.get(id);
         if (c) cited.push(c); else out.push(`${where} cites ${id}, not in story`);
+      }
+      const date = (item as { date?: string }).date;
+      if (date !== undefined) {
+        if (!isDate(date)) out.push(`${where} date ${date} is not a valid YYYY-MM-DD date`);
+        else if (cited.length && date > cited.map((c) => c.first_said_at.toISOString().slice(0, 10)).reduce((a, b) => (a > b ? a : b))) out.push(`${where} date ${date} is after its cited claims`);
       }
       const have = new Set(cited.flatMap((c) => [...known(c)]));
       for (const n of new Set(numbersIn(item.text))) if (!have.has(n)) out.push(`${where} states ${n}, not in its cited claims`);
@@ -75,7 +94,7 @@ export function briefAgent(prompt: Prompt, claims: BriefClaim[]): Agent<BriefInp
       type: 'object', additionalProperties: false, required: ['headline', 'timeline', 'views', 'open_questions'],
       properties: {
         headline: { type: 'string', minLength: 1 },
-        timeline: { type: 'array', maxItems: MAX_TIMELINE, items: itemSchema({ date: { type: 'string' } }) },
+        timeline: { type: 'array', maxItems: MAX_TIMELINE, items: itemSchema({ date: { type: 'string', format: 'date' } }) },
         views: { type: 'array', maxItems: MAX_VIEWS, items: itemSchema({ stance: { enum: [...STANCES] } }) },
         open_questions: { type: 'array', maxItems: MAX_QUESTIONS, items: itemSchema() },
       },

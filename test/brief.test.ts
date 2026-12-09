@@ -44,6 +44,35 @@ test('checkBrief rejects rounded numbers', () => {
   assert.match(r[0], /17\.9\b/);
 });
 
+const tl = (text: string, claimIds = ['1'], date = '2026-12-01') => brief({ timeline: [{ date, text, claims: claimIds }], views: [] });
+
+test('checkBrief rejects number words that are not in the claims', () => {
+  assert.match(checkBrief(tl('Bitcoin fell twenty percent'), claims)[0], /twenty/);
+});
+
+test('checkBrief rejects a leading-dot decimal against an integer', () => {
+  const five = [bc('1', 'Bitcoin fell 5% today')];
+  assert.deepEqual(numbersIn('up .5% and 1.5%'), ['0.5', '1.5']);
+  assert.match(checkBrief(tl('Bitcoin fell .5%'), five)[0], /0\.5/);
+  assert.deepEqual(checkBrief(tl('Bitcoin fell 5%'), five), []);
+});
+
+test('checkBrief accepts a number word the claim uses', () => {
+  const half = [bc('1', 'Bitcoin lost half its value')];
+  assert.deepEqual(checkBrief(tl('Bitcoin lost Half of its value'), half), []);
+  assert.match(checkBrief(tl('Bitcoin lost double its value'), half)[0], /double/);
+});
+
+test('checkBrief rejects an impossible date', () => {
+  assert.match(checkBrief(tl('Bitcoin fell 17.94%', ['1'], '2026-13-01'), claims)[0], /timeline 0 date 2026-13-01/);
+  assert.equal(checkBrief(tl('Bitcoin fell 17.94%', ['1'], '2026-12-1'), claims).length, 1);
+});
+
+test('checkBrief rejects a date after the cited claims', () => {
+  assert.match(checkBrief(tl('Bitcoin fell 17.94%', ['1'], '2026-12-02'), claims)[0], /after its cited claims/);
+  assert.deepEqual(checkBrief(tl('Bitcoin fell 17.94%', ['1'], '2026-12-01'), claims), []);
+});
+
 test('checkBrief checks the headline against all claims', () => {
   assert.deepEqual(checkBrief(brief({ headline: 'Bitcoin down 17.94% as Strategy pays $48,000' }), claims), []);
   assert.match(checkBrief(brief({ headline: 'Bitcoin down 25%' }), claims)[0], /headline.*\b25\b/);
