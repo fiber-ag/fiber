@@ -156,7 +156,7 @@ export async function reviewOnce(db: Db, { limit = 10, dir, subjects = 'episode'
   const { rows } = await db.query(
     `select c.id::text, c.subject_id, c.output from llm_calls c
      where c.step = 'arguments' and c.subject_kind = $4 and c.error is null
-       and exists (select 1 from claims k ${video ? 'join video_claims vc on vc.claim_id = k.id ' : ''}where k.call_id = c.id)
+       and exists (select 1 from claims k ${video ? 'join video_claims vc on vc.claim_id = k.id ' : ''}where k.call_id = c.id and k.status <> 'retracted')
        and not exists (select 1 from llm_calls r where r.step = 'review' and r.subject_kind = 'call' and r.subject_id = c.id::text and r.prompt_version = $1 and r.error is null)
        and (select count(*) from llm_calls r where r.step = 'review' and r.subject_kind = 'call' and r.subject_id = c.id::text and r.prompt_version = $1) < $2
      order by c.id desc limit $3`, [version, MAX_ATTEMPTS, limit, subjects]);
@@ -165,8 +165,21 @@ export async function reviewOnce(db: Db, { limit = 10, dir, subjects = 'episode'
     // ponytail: re-merges the stored draft against today's candidates; differs from what was filed only if aliases changed since. A call that
     // then keeps no claims is skipped without a row and reselected each run; record a skip if that ever crowds the limit.
     const [ep, bucket] = String(call.subject_id).split(':');
-    const input = video ? await loadWindowInput(db, ep, Number(bucket)) : await loadEpisodeInput(db, call.subject_id);
-    const r = await reviewClaims(db, { kind: 'call', id: call.id }, input, parseArguments(call.output), opts);
+    let input: EpisodeInput;
+    let r: Reviewed;
+    try {
+      input = video ? await loadWindowInput(db, ep, Number(bucket)) : await loadEpisodeInput(db, call.subject_id);
+      r = await reviewClaims(db, { kind: 'call', id: call.id }, input, parseArguments(call.output), opts);
+    } catch (err) {
+      // One subject that cannot be read does not stop the others. The failure is recorded as a failed review attempt,
+      // so it counts toward MAX_ATTEMPTS and a run does not pick it again forever.
+      const message = (err as Error).message;
+      await db.query(
+        `insert into llm_calls (step, prompt_version, model, input, error, subject_kind, subject_id) values ('review', $1, 'none', '', $2, 'call', $3)`, [version, message, call.id]);
+      console.log(`review ${call.subject_id} -> ERROR ${message}`);
+      done.push({ row: { drafted: 0, filed: 0, dropped: 0, verdicts: null, error: true }, error: message, cost_usd: 0, called: false });
+      continue;
+    }
     done.push(r);
     const v = r.row.verdicts ?? [];
     const notes = v.filter((x) => x.note).map((x) => `${x.key}: ${x.note}`);

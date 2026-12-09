@@ -152,3 +152,37 @@ test('reviewOnce reviews video window calls', () => withSchema('review_windows',
   assert.equal((await reviewOnce(db, { run, subjects: 'window' })).calls, 0, 'already reviewed');
   assert.equal((await db.query(`select passed from claim_reviews`)).rows[0].passed, true);
 }));
+
+test('reviewOnce skips a window that cannot be loaded and reviews the next one', () => withSchema('review_bad_window', async (db) => {
+  const VIDEO = '00000000-0000-0000-0000-0000000000c1';
+  await db.query(`
+    insert into sources (id, kind, url, tier) values ('bb', 'stream', 'u', 1);
+    insert into entities (id, type, name) values ('cg:bitcoin', 'asset', 'Bitcoin');
+    insert into entity_aliases (entity_id, alias, mode) values ('cg:bitcoin', 'Bitcoin', 'word_ci');
+    insert into stream_sessions (id, source_id, video_id, started_at, status, asr_model) values ('${VIDEO}', 'bb', 'yt1', '2024-09-01T10:00:00Z', 'stopped', 'youtube-captions:en');
+    insert into videos (video_id, source_id, title, status, session_id) values ('yt1', 'bb', 'Talk', 'fetched', '${VIDEO}');
+    insert into stream_segments (session_id, seq, t0, t1, text, speaker) values
+      ('${VIDEO}', 1, 0, 5, 'Bitcoin will be worth more next year.', 'A'),
+      ('${VIDEO}', 2, 200, 205, 'Bitcoin will double again.', 'B');`);
+  const argue: RunClaude = async (req) => {
+    const props = (req.schema as any).properties;
+    if (props.labels) return { output: { labels: [...req.user.matchAll(/^\[(\d+)\]/gm)].map((m) => ({ ord: Number(m[1]), noise: 'conversation' })) }, meta: meta() };
+    if (props.speakers) return { output: { speakers: [] }, meta: meta() };
+    const ord = Number(/^\[(\d+)\]/m.exec(req.user)![1]);
+    return { output: { claims: [{ ...draftClaim('c1', 'cg:bitcoin', ord, 'Bitcoin', null), kind: 'opinion' }], links: [] }, meta: meta() };
+  };
+  await pipelineOnce(db, { run: argue, streams: 'only' });
+  // The newest window (selected first) loses all its turns to noise after it was argued.
+  await db.query(`update spans set noise = 'promo' where floor(t0 / 180) = 1`);
+  const run: RunClaude = async (req) => {
+    const keys: string[] = (req.schema as any).properties.reviews.items.properties.key.enum;
+    return { output: { reviews: keys.map((k) => ({ ...verdict(k), prediction: true, speaker: true, kind: true })) }, meta: meta(0.02) };
+  };
+  const r = await reviewOnce(db, { run, subjects: 'window', limit: 1 });
+  assert.deepEqual([r.errors, r.calls], [1, 0], 'the broken window is an error, not a crash');
+  const second = await reviewOnce(db, { run, subjects: 'window', limit: 1 });
+  assert.deepEqual([second.errors, second.calls, second.reviewed], [1, 0, 0]);
+  assert.equal((await reviewOnce(db, { run, subjects: 'window', limit: 1 })).errors, 1);
+  const last = await reviewOnce(db, { run, subjects: 'window', limit: 1 });
+  assert.deepEqual([last.errors, last.calls, last.reviewed], [0, 1, 1], 'after MAX_ATTEMPTS the broken window stops crowding the limit');
+}));
