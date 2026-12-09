@@ -5,7 +5,7 @@ import type { EpisodeInput } from '../src/pipeline/arguments.ts';
 import { ARTICLE_SQL, GOOD_DRAFT, draftClaim, meta, withSchema } from './schema.ts';
 import type { RunClaude } from '../src/llm.ts';
 import { pipelineOnce } from '../src/pipeline/run.ts';
-import { parseReview, reviewAgent, reviewMessage, reviewOnce, reviewSchema, scoreReviews, type ReviewInput, type Verdict } from '../src/pipeline/review.ts';
+import { criteriaFor, parseReview, reviewAgent, reviewMessage, reviewOnce, reviewSchema, scoreReviews, type ReviewInput, type Verdict } from '../src/pipeline/review.ts';
 
 const input: EpisodeInput = {
   episode: { id: 'e1', source_id: 'rss:reuters', kind: 'article', title: 'Fed signals cut', url: 'https://x.test/a', published_at: new Date('2026-12-01T10:00:00Z') },
@@ -95,4 +95,60 @@ test('reviewOnce skips calls that filed nothing and stores a mismatched answer a
   const r = await reviewOnce(db, { run: reviewRun(['c1']), prompt });
   assert.deepEqual([r.calls, r.errors, r.scores.reviewed], [1, 1, 0]);
   assert.match((await db.query(`select error from llm_calls where step = 'review'`)).rows[0].error, /^store failed: reviews do not match claims/);
+}));
+
+test('criteriaFor gates new criteria by version', () => {
+  assert.deepEqual(criteriaFor('v1'), ['grounded', 'faithful', 'entities', 'target', 'no_outlet']);
+  assert.ok(!criteriaFor('v2').includes('speaker' as any) && !criteriaFor('v2').includes('kind' as any));
+  assert.ok(criteriaFor('v2').includes('prediction'));
+  assert.ok(criteriaFor('v3').includes('speaker') && criteriaFor('v3').includes('kind'));
+});
+
+test('claim_reviews picks the newest review and the claim\'s own key', () => withSchema('claim_reviews', async (db) => {
+  const all = { grounded: true, faithful: true, entities: true, target: true, no_outlet: true, prediction: true, note: '' };
+  await db.query(`
+    insert into llm_calls (id, step, prompt_version, model, input, subject_kind, subject_id) values (7, 'arguments', 'video-v1', 't', '', 'window', '1:0');
+    insert into claims (id, statement, stance, certainty, first_said_at, call_id, draft_key) values (1, 'a', null, 'likely', now(), 7, 'c1'), (2, 'b', null, 'likely', now(), 7, 'c2'), (3, 'c', null, 'likely', now(), 7, 'c3');`);
+  const review = (id: number, version: string, reviews: object[], error: string | null = null) => db.query(
+    `insert into llm_calls (id, step, prompt_version, model, input, subject_kind, subject_id, output, error) values ($1, 'review', $2, 't', '', 'call', '7', $3, $4)`,
+    [id, version, JSON.stringify({ reviews }), error]);
+  await review(10, 'v2', [{ key: 'c1', ...all }, { key: 'c2', ...all }]);
+  await review(11, 'v3', [{ key: 'c1', ...all, speaker: true, kind: true }, { key: 'c2', ...all, speaker: false, kind: true }]);
+  await review(12, 'v3', [{ key: 'c1', ...all, grounded: false }], 'boom');
+  const rows = (await db.query(`select claim_id::int, review_version, passed from claim_reviews order by claim_id`)).rows;
+  assert.deepEqual(rows, [
+    { claim_id: 1, review_version: 'v3', passed: true },
+    { claim_id: 2, review_version: 'v3', passed: false },
+  ], 'c3 has no verdict, so no row; the errored call is ignored');
+}));
+
+test('reviewOnce reviews video window calls', () => withSchema('review_windows', async (db) => {
+  const VIDEO = '00000000-0000-0000-0000-0000000000c1';
+  await db.query(`
+    insert into sources (id, kind, url, tier) values ('bb', 'stream', 'u', 1);
+    insert into entities (id, type, name) values ('cg:bitcoin', 'asset', 'Bitcoin'), ('p:greg-osuri', 'person', 'Greg Osuri');
+    insert into entity_aliases (entity_id, alias, mode) values ('cg:bitcoin', 'Bitcoin', 'word_ci');
+    insert into stream_sessions (id, source_id, video_id, started_at, status, asr_model) values ('${VIDEO}', 'bb', 'yt1', '2024-09-01T10:00:00Z', 'stopped', 'youtube-captions:en');
+    insert into videos (video_id, source_id, title, status, session_id, speaker_id) values ('yt1', 'bb', 'Greg Osuri: Keynote', 'fetched', '${VIDEO}', 'p:greg-osuri');
+    insert into stream_segments (session_id, seq, t0, t1, text, speaker) values ('${VIDEO}', 1, 0, 5, 'Bitcoin will be worth more next year.', null);`);
+  const argue: RunClaude = async (req) => {
+    const props = (req.schema as any).properties;
+    if (props.labels) return { output: { labels: [...req.user.matchAll(/^\[(\d+)\]/gm)].map((m) => ({ ord: Number(m[1]), noise: 'conversation' })) }, meta: meta() };
+    if (props.speakers) return { output: { speakers: [] }, meta: meta() };
+    return { output: { claims: [{ ...draftClaim('c1', 'cg:bitcoin', 0, 'Bitcoin', null), kind: 'opinion' }], links: [] }, meta: meta() };
+  };
+  await pipelineOnce(db, { run: argue, streams: 'only' });
+  const messages: string[] = [];
+  const run: RunClaude = async (req) => {
+    messages.push(req.user);
+    const keys: string[] = (req.schema as any).properties.reviews.items.properties.key.enum;
+    return { output: { reviews: keys.map((k) => ({ ...verdict(k), prediction: true, speaker: true, kind: true })) }, meta: meta(0.02) };
+  };
+  assert.equal((await reviewOnce(db, { run })).calls, 0, 'article mode ignores windows');
+  const r = await reviewOnce(db, { run, subjects: 'window' });
+  assert.deepEqual([r.reviewed, r.calls, r.errors], [1, 1, 0]);
+  assert.ok(messages[0].includes('Likely speaker (from title): Greg Osuri [p:greg-osuri]'));
+  assert.deepEqual((await db.query(`select subject_kind, prompt_version from llm_calls where step = 'review'`)).rows, [{ subject_kind: 'call', prompt_version: 'v3' }]);
+  assert.equal((await reviewOnce(db, { run, subjects: 'window' })).calls, 0, 'already reviewed');
+  assert.equal((await db.query(`select passed from claim_reviews`)).rows[0].passed, true);
 }));

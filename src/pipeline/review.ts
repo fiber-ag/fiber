@@ -4,15 +4,19 @@ import type { RunClaude } from '../llm.ts';
 import { parseArguments, type ArgumentsDraft, type EpisodeInput } from './arguments.ts';
 import { mergeArguments, type ReadyClaim } from './merge.ts';
 import { mineLessons } from './memory.ts';
-import { loadEpisodeInput, MAX_ATTEMPTS } from './run.ts';
+import { loadEpisodeInput, loadWindowInput, MAX_ATTEMPTS } from './run.ts';
 
 export const REVIEW_PROMPT = 'v2';
 
-export const CRITERIA = ['grounded', 'faithful', 'entities', 'target', 'no_outlet', 'prediction'] as const;
+export const VIDEO_REVIEW_PROMPT = 'v3';
+
+export const CRITERIA = ['grounded', 'faithful', 'entities', 'target', 'no_outlet', 'prediction', 'speaker', 'kind'] as const;
 export type Criterion = (typeof CRITERIA)[number];
-// Review v1 judged the prediction inside target; its verdicts have no prediction field.
-export type Verdict = { key: string } & Record<Exclude<Criterion, 'prediction'>, boolean> & { prediction?: boolean; note: string };
-export const criteriaFor = (version: string): readonly Criterion[] => version === 'v1' ? CRITERIA.filter((c) => c !== 'prediction') : CRITERIA;
+// Review v1 judged the prediction inside target, so its verdicts have no prediction field; speaker and kind arrive with v3 (videos).
+export type Verdict = { key: string } & Record<Exclude<Criterion, 'prediction' | 'speaker' | 'kind'>, boolean> & { prediction?: boolean; speaker?: boolean; kind?: boolean; note: string };
+const SINCE: Partial<Record<Criterion, string>> = { prediction: 'v2', speaker: 'v3', kind: 'v3' };
+const versionNo = (v: string) => Number(/^v(\d+)$/.exec(v)?.[1] ?? Infinity);
+export const criteriaFor = (version: string): readonly Criterion[] => CRITERIA.filter((c) => versionNo(version) >= versionNo(SINCE[c] ?? 'v1'));
 // A criterion the judge did not score does not fail the claim.
 export const passes = (v: Partial<Record<Criterion, boolean>>) => CRITERIA.every((c) => v[c] !== false);
 
@@ -49,6 +53,7 @@ export function reviewMessage({ input, claims }: ReviewInput): string {
     `Source: ${episode.source_id}`,
     `Published: ${episode.published_at.toISOString()}`,
     `Title: ${episode.title}`,
+    ...(episode.title_speaker ? [`Likely speaker (from title): ${episode.title_speaker.name} [${episode.title_speaker.id}]`] : []),
     'Spans:',
     ...spans.map((s) => `[${s.ord}] ${s.text}`),
     '',
@@ -63,6 +68,7 @@ export function reviewMessage({ input, claims }: ReviewInput): string {
       `stance: ${c.stance ? `${c.stance.value} on ${c.stance.entity_id}` : 'none'}`,
       `target: ${c.target ?? 'none'}`,
       `prediction: ${c.prediction ? JSON.stringify(c.prediction) : 'none'}`,
+      ...(c.kind ? [`kind: ${c.kind}`] : []),
       `about: ${c.about.map((id) => `${id} (${names.get(id) ?? '?'})`).join(', ')}`,
       'evidence:',
       ...c.evidence.map((e) => `[${e.span}] "${e.quote}" — ${e.speaker.name ?? e.speaker.entity_id ?? 'the outlet'}, ${e.attribution}`),
@@ -142,20 +148,24 @@ export async function reviewClaims(db: Db, subject: Subject, input: EpisodeInput
 export type ReviewSummary = { reviewed: number; calls: number; errors: number; scores: Scores; cost_usd: number; lessons: number };
 
 // Samples the newest production arguments calls that filed claims and have no review at this version yet.
-export async function reviewOnce(db: Db, { limit = 10, dir, ...opts }: ReviewOpts & { limit?: number; dir?: URL } = {}): Promise<ReviewSummary> {
-  const version = opts.prompt?.version ?? opts.version ?? REVIEW_PROMPT;
+// subjects 'window' reviews the windows of fetched videos instead, at the video review version.
+export async function reviewOnce(db: Db, { limit = 10, dir, subjects = 'episode', ...opts }: ReviewOpts & { limit?: number; dir?: URL; subjects?: 'episode' | 'window' } = {}): Promise<ReviewSummary> {
+  const version = opts.prompt?.version ?? opts.version ?? (subjects === 'window' ? VIDEO_REVIEW_PROMPT : REVIEW_PROMPT);
+  opts = { ...opts, version };
+  const video = subjects === 'window';
   const { rows } = await db.query(
     `select c.id::text, c.subject_id, c.output from llm_calls c
-     where c.step = 'arguments' and c.subject_kind = 'episode' and c.error is null
-       and exists (select 1 from claims k where k.call_id = c.id)
+     where c.step = 'arguments' and c.subject_kind = $4 and c.error is null
+       and exists (select 1 from claims k ${video ? 'join video_claims vc on vc.claim_id = k.id ' : ''}where k.call_id = c.id)
        and not exists (select 1 from llm_calls r where r.step = 'review' and r.subject_kind = 'call' and r.subject_id = c.id::text and r.prompt_version = $1 and r.error is null)
        and (select count(*) from llm_calls r where r.step = 'review' and r.subject_kind = 'call' and r.subject_id = c.id::text and r.prompt_version = $1) < $2
-     order by c.id desc limit $3`, [version, MAX_ATTEMPTS, limit]);
+     order by c.id desc limit $3`, [version, MAX_ATTEMPTS, limit, subjects]);
   const done: Reviewed[] = [];
   for (const call of rows) {
     // ponytail: re-merges the stored draft against today's candidates; differs from what was filed only if aliases changed since. A call that
     // then keeps no claims is skipped without a row and reselected each run; record a skip if that ever crowds the limit.
-    const input = await loadEpisodeInput(db, call.subject_id);
+    const [ep, bucket] = String(call.subject_id).split(':');
+    const input = video ? await loadWindowInput(db, ep, Number(bucket)) : await loadEpisodeInput(db, call.subject_id);
     const r = await reviewClaims(db, { kind: 'call', id: call.id }, input, parseArguments(call.output), opts);
     done.push(r);
     const v = r.row.verdicts ?? [];
