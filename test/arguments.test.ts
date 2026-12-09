@@ -120,3 +120,17 @@ test('claims about a new entity are filed', () => withSchema('arguments_new_enti
   assert.deepEqual((await db.query(`select c.status, e.dst_id from claims c join edges e on e.src_id = c.id::text and e.rel = 'about'`)).rows, [{ status: 'live', dst_id: 'o:nvidia' }]);
   assert.deepEqual((await db.query(`select dropped from llm_calls`)).rows, [{ dropped: [] }]);
 }));
+
+test('the stream schema has no new entities', () => {
+  const stream = { ...fixture, episode: { ...fixture.episode, kind: 'stream' as const } };
+  const s = argumentsSchema(stream, { allowUnverifiedOrgs: true }) as any;
+  assert.equal(s.properties.new_entities, undefined);
+  assert.deepEqual(s.required, ['claims', 'links']);
+  assert.ok(!JSON.stringify(s).includes('new:'));
+  assert.ok((argumentsSchema(fixture, { allowUnverifiedOrgs: true }) as any).properties.new_entities);
+});
+
+test('an article stance may name a new org whenever unverified orgs are allowed, even with no org candidate', () => {
+  const stance = (argumentsSchema(fixture, { allowUnverifiedOrgs: true }) as any).properties.claims.items.properties.stance;
+  assert.deepEqual(stance.anyOf[0].properties.entity_id, { type: 'string', pattern: '^new:' });
+});

@@ -67,13 +67,12 @@ const date = { type: 'string', format: 'date' };
 // allowUnverifiedOrgs also admits orgs not yet known to be tradable; store verifies them before anything is filed.
 export function argumentsSchema(input?: EpisodeInput, opts?: { allowUnverifiedOrgs?: boolean; withKind?: boolean }): object {
   const tradableIds = input?.candidates.filter((c) => c.tradable || (opts?.allowUnverifiedOrgs && c.type === 'org')).map((c) => c.id);
-  // A new org is verified like any unverified org, so a stance may name one wherever unverified orgs are allowed.
+  // New entities are for articles only. A new org is verified like any unverified org, so a stance may name one wherever unverified orgs are allowed.
+  const articles = input?.episode.kind !== 'stream';
   const newOrg = { type: 'string', pattern: '^new:' };
-  const stanceEntity = !tradableIds ? { type: 'string' }
-    : !opts?.allowUnverifiedOrgs ? { type: 'string', enum: tradableIds }
-    : tradableIds.length === 0 ? newOrg
-    : { anyOf: [{ type: 'string', enum: tradableIds }, newOrg] };
-  const stance = tradableIds?.length === 0 && !opts?.allowUnverifiedOrgs ? { type: 'null' } : nullable({
+  const named = !tradableIds ? { type: 'string' } : { type: 'string', enum: tradableIds };
+  const stanceEntity = tradableIds && articles && opts?.allowUnverifiedOrgs ? (tradableIds.length === 0 ? newOrg : { anyOf: [named, newOrg] }) : named;
+  const stance = tradableIds?.length === 0 && !(articles && opts?.allowUnverifiedOrgs) ? { type: 'null' } : nullable({
     type: 'object',
     additionalProperties: false,
     required: ['value', 'entity_id'],
@@ -82,8 +81,17 @@ export function argumentsSchema(input?: EpisodeInput, opts?: { allowUnverifiedOr
   return {
     type: 'object',
     additionalProperties: false,
-    required: ['claims', 'links', 'new_entities'],
+    required: articles ? ['claims', 'links', 'new_entities'] : ['claims', 'links'],
     properties: {
+      ...(articles ? { new_entities: {
+        type: 'array',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['key', 'name', 'type'],
+          properties: { key: { type: 'string', minLength: 1 }, name: { type: 'string', minLength: 1 }, type: { type: 'string', enum: ['person', 'org'] } },
+        },
+      } } : {}),
       claims: {
         type: 'array',
         items: {
@@ -136,15 +144,6 @@ export function argumentsSchema(input?: EpisodeInput, opts?: { allowUnverifiedOr
               },
             },
           },
-        },
-      },
-      new_entities: {
-        type: 'array',
-        items: {
-          type: 'object',
-          additionalProperties: false,
-          required: ['key', 'name', 'type'],
-          properties: { key: { type: 'string', minLength: 1 }, name: { type: 'string', minLength: 1 }, type: { type: 'string', enum: ['person', 'org'] } },
         },
       },
       links: {

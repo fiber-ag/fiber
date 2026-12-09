@@ -19,7 +19,7 @@ export async function createAgentEntities(tx: pg.PoolClient, drafts: NewEntityDr
     if (!name || id.length <= 2) continue;
     const found = (await tx.query(
       `select e.id from entities e where e.type = $2 and (e.id = $3 or lower(e.name) = lower($1)
-         or exists (select 1 from entity_aliases a where a.entity_id = e.id and ((a.mode = 'word_ci' and lower(a.alias) = lower($1)) or (a.mode = 'exact_cs' and a.alias = $1))))
+         or exists (select 1 from entity_aliases a where a.entity_id = e.id and lower(a.alias) = lower($1)))
        order by (e.id = $3) desc, e.id limit 1`, [name, d.type, id])).rows[0];
     let target: string;
     if (found) target = await canonical(tx, found.id);

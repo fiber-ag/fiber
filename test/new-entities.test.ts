@@ -29,3 +29,13 @@ test('createAgentEntities creates once', () => withSchema('new_entities_once', a
   assert.deepEqual((await db.query(`select id, type, name, meta->>'origin' as origin from entities`)).rows, [{ id: 'o:nvidia', type: 'org', name: 'Nvidia', origin: 'agent' }]);
   assert.deepEqual((await db.query(`select alias from entity_aliases`)).rows.map((r) => r.alias).sort(), ['NVIDIA', 'Nvidia']);
 }));
+
+test('createAgentEntities reuses an exact_cs alias whatever the casing', () => withSchema('new_entities_cs', async (db) => {
+  await db.query(`insert into entities (id, type, name) values ('o:sec', 'org', 'U.S. Securities and Exchange Commission');
+    insert into entity_aliases (entity_id, alias, mode) values ('o:sec', 'SEC', 'exact_cs')`);
+  const tx = await db.connect();
+  try {
+    assert.deepEqual([...await createAgentEntities(tx, [{ key: 's', name: 'Sec', type: 'org' }], '1')], [['new:s', 'o:sec']]);
+  } finally { tx.release(); }
+  assert.equal((await db.query('select 1 from entities')).rowCount, 1);
+}));
