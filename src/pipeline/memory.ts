@@ -63,16 +63,20 @@ export async function setLessonStatus(db: Db, id: string, status: 'retired' | 'p
 const EPISODE_CRITERIA: readonly Criterion[] = ['grounded', 'faithful'];
 
 // Turns each failing verdict of a production review into one lesson for the agent it reviewed. Reviews of eval work, and
-// of episodes in the eval set, never become lessons, so the eval never grades an agent on notes about its own answers.
+// of episodes or windows in the eval sets, never become lessons, so the eval never grades an agent on notes about its own answers.
 // Idempotent: one lesson per (reviewed call, claim key).
+const EVAL_SETS = ['arguments', 'arguments-video'] as const;
+
 export async function mineLessons(db: Db, { dir }: { dir?: URL } = {}): Promise<{ created: number; skipped: number }> {
-  const evalKeys = await readSet<{ key: string }>('arguments', dir).then((r) => new Set(r.set.examples.map((e) => e.key)), (err) => {
-    if (err.code !== 'ENOENT') throw err;
-    return new Set<string>();
-  });
+  const evalKeys = new Set((await Promise.all(EVAL_SETS.map((stage) =>
+    readSet<{ key: string }>(stage, dir).then((r) => r.set.examples.map((e) => e.key), (err) => {
+      if (err.code !== 'ENOENT') throw err;
+      return [];
+    }),
+  ))).flat());
   // The newest successful review of each reviewed call: a new review prompt version does not mine the same claim twice.
   const { rows } = await db.query(
-    `select distinct on (a.id) r.id::text as review_id, r.output as review, a.id::text as call_id, a.step, a.output as draft, e.id::text as episode_id, e.source_id
+    `select distinct on (a.id) r.id::text as review_id, r.output as review, a.id::text as call_id, a.step, a.subject_kind, a.subject_id, a.output as draft, e.id::text as episode_id, e.source_id
      from llm_calls r join llm_calls a on a.id::text = r.subject_id
      join episodes e on e.id::text = split_part(a.subject_id, ':', 1)
      where r.step = 'review' and r.subject_kind = 'call' and r.error is null and a.subject_kind in ('episode', 'window')
@@ -80,12 +84,13 @@ export async function mineLessons(db: Db, { dir }: { dir?: URL } = {}): Promise<
   let created = 0;
   let skipped = 0;
   for (const row of rows) {
+    const evalKey = row.subject_kind === 'window' ? `w${row.subject_id}` : `e${row.episode_id}`;
     const claims = new Map(parseArguments(row.draft).claims.map((c) => [c.key, c]));
     for (const v of parseReview(row.review)) {
       const failed = CRITERIA.filter((c) => v[c] === false);
       const claim = claims.get(v.key);
       if (!failed.length || !claim) continue;
-      if (evalKeys.has(`e${row.episode_id}`)) {
+      if (evalKeys.has(evalKey)) {
         skipped++;
         continue;
       }

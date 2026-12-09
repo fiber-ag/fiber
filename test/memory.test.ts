@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtemp } from 'node:fs/promises';
+import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -88,6 +88,74 @@ test('mineLessons skips reviews of eval-set episodes and uses the criteria when 
   assert.deepEqual(await mineLessons(db, { dir: await setDir([ep]) }), { created: 0, skipped: 1 });
   assert.deepEqual(await mineLessons(db, { dir: await setDir() }), { created: 1, skipped: 0 });
   assert.equal((await listLessons(db))[0].body, 'On "c2": fails no_outlet');
+}));
+
+const VIDEO_SESSION = '00000000-0000-0000-0000-0000000000f1';
+const VIDEO_SQL = `
+  insert into sources (id, kind, url, tier) values ('yt', 'stream', 'https://youtube.com/@solana', 2);
+  insert into entities (id, type, name) values ('cg:solana', 'asset', 'Solana');
+  insert into entity_aliases (entity_id, alias, mode) values ('cg:solana', 'Solana', 'word_ci');
+  insert into stream_sessions (id, source_id, video_id, started_at, status, asr_model) values
+    ('${VIDEO_SESSION}', 'yt', 'yt1', '2026-12-01T10:00:00Z', 'stopped', 'youtube-captions:manual');
+  insert into videos (video_id, source_id, title, status, duration_s, session_id) values
+    ('yt1', 'yt', 'Solana Talk', 'fetched', 600, '${VIDEO_SESSION}');
+  insert into stream_segments (session_id, seq, t0, t1, text, speaker) values
+    ('${VIDEO_SESSION}', 1, 0, 10, 'Solana will hit 100k TPS.', 'S1'),
+    ('${VIDEO_SESSION}', 2, 200, 210, 'Solana fees stay low.', 'S2');
+`;
+
+const videoRun: RunClaude = async (req) => {
+  const props = (req.schema as any).properties;
+  if (props.labels) return { output: { labels: [...req.user.matchAll(/^\[(\d+)\]/gm)].map((m) => ({ ord: Number(m[1]), noise: 'conversation' })) }, meta: meta(0.001) };
+  if (props.speakers) return { output: { speakers: [] }, meta: meta(0.001) };
+  const m = /^\[(\d+)\] (?:\([^)]+\) )?(.+)$/m.exec(req.user)!;
+  const quote = m[2].replace(/\.$/, '');
+  return {
+    output: {
+      claims: [{
+        key: 'c1', statement: quote, stance: null, certainty: 'likely', condition: null, target: null, prediction: null, kind: 'opinion',
+        about: ['cg:solana'], evidence: [{ span: Number(m[1]), quote, attribution: 'primary', speaker: { entity_id: null, name: null, role: null } }],
+      }],
+      links: [],
+    },
+    meta: meta(0.01),
+  };
+};
+
+const videoReviewFail: RunClaude = async (req) => {
+  const keys: string[] = (req.schema as any).properties.reviews.items.properties.key.enum;
+  return {
+    output: {
+      reviews: keys.map((key) => ({
+        key, grounded: true, faithful: true, entities: true, target: true, no_outlet: true, prediction: true,
+        speaker: false, kind: true, note: 'Speaker should be named.',
+      })),
+    },
+    meta: meta(0.02),
+  };
+};
+
+test('mineLessons skips frozen video eval windows while mining non-frozen windows', () => withSchema('memory_skip_video', async (db) => {
+  await db.query(VIDEO_SQL);
+  await pipelineOnce(db, { run: videoRun, streams: 'only' });
+  const ep = await episodeId(db);
+  const windows = (await db.query(`select subject_id from llm_calls where step = 'arguments' and subject_kind = 'window' order by subject_id`)).rows.map((r) => r.subject_id);
+  assert.deepEqual(windows, [`${ep}:0`, `${ep}:1`]);
+  const dir = await setDir();
+  await writeSet('arguments-video', { stage: 'arguments-video', created_at: '', examples: [{ key: `w${ep}:0` }] as any }, dir);
+
+  const r = await reviewOnce(db, { subjects: 'window', run: videoReviewFail, dir });
+  assert.equal(r.lessons, 1, 'only the non-frozen window produces a lesson');
+  assert.deepEqual((await listLessons(db)).map((l) => l.body), ['On "Solana fees stay low": Speaker should be named.']);
+  assert.deepEqual(await mineLessons(db, { dir }), { created: 0, skipped: 1 });
+
+  // A broken arguments-video.json still throws rather than silently mining frozen windows.
+  const broken = await setDir();
+  await writeFile(new URL('arguments-video.json', broken), '{ bad json');
+  await assert.rejects(mineLessons(db, { dir: broken }), SyntaxError);
+
+  // Without arguments-video.json, the previously skipped window can be mined.
+  assert.deepEqual(await mineLessons(db, { dir: await setDir() }), { created: 1, skipped: 0 });
 }));
 
 // A second article from the same source two days later, mentioning the same entities.
