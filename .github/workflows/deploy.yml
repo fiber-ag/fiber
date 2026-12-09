@@ -1,0 +1,64 @@
+# Tests every push to main; when they pass, fast-forwards the `deploy` branch.
+# The prod box (fiber-deploy.timer, FIBER_DEPLOY_BRANCH=deploy) pulls `deploy` every 5 min,
+# so GitHub never holds a credential for the server.
+name: test and promote
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: fiber_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/fiber_test
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/fiber_test
+      CI: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: pnpm
+          cache-dependency-path: |
+            pnpm-lock.yaml
+            web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --dir web install --frozen-lockfile
+      # cli.ts reads .env via --env-file; CI has none.
+      - run: touch .env
+      - run: pnpm test
+      - run: pnpm --dir web test
+      - run: pnpm fiber migrate
+      - run: pnpm --dir web build
+        env:
+          NODE_ENV: production
+
+  promote:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # Plain push, no force: it refuses anything but a fast-forward of deploy.
+      - run: git push origin "${GITHUB_SHA}:refs/heads/deploy"

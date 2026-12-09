@@ -7,4 +7,6 @@ After=network-online.target
 Type=oneshot
 WorkingDirectory=@ROOT@
 Environment=PATH=@PATH@
+# Deploys only what CI tested and promoted (.github/workflows/deploy.yml).
+Environment=FIBER_DEPLOY_BRANCH=deploy
 ExecStart=@ROOT@/ops/omarchy/deploy.sh
