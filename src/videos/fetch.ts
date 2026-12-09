@@ -1,0 +1,134 @@
+import { spawn } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { transaction, type Db } from '../db/pool.ts';
+import { speakerEntity } from '../pipeline/speaker.ts';
+import { captionSegments, titleSpeaker } from './captions.ts';
+
+export type YtDlp = (args: string[]) => Promise<{ code: number; stdout: string; stderr: string; dir: string }>;
+
+// Runs yt-dlp in a fresh temp dir (returned as `dir`, where it writes its files). Cookies come from the Netscape file
+// at FIBER_YT_COOKIES, never from a browser. YouTube needs a JS runtime for its player, and node is the one installed.
+export const defaultYtDlp: YtDlp = async (args) => {
+  const dir = mkdtempSync(join(tmpdir(), 'fiber-ytdlp-'));
+  const cookies = process.env.FIBER_YT_COOKIES;
+  const full = ['--js-runtimes', 'node', ...(cookies ? ['--cookies', cookies] : []), ...args];
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.env.FIBER_YTDLP ?? 'yt-dlp', full, { cwd: dir });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (d) => { stdout += d; });
+    child.stderr.on('data', (d) => { stderr += d; });
+    child.on('error', reject);
+    child.on('close', (code) => resolve({ code: code ?? 1, stdout, stderr, dir }));
+  });
+};
+
+const BLOCKED = /HTTP Error 429|Sign in to confirm/;
+const MAX_ATTEMPTS = 3;
+
+export async function listVideos(db: Db, sourceId: string, channelUrl: string, ytdlp: YtDlp = defaultYtDlp): Promise<{ listed: number; added: number }> {
+  let listed = 0;
+  let added = 0;
+  for (const tab of ['videos', 'streams']) {
+    const r = await ytdlp(['--flat-playlist', '--print', '%(id)s|%(duration)s|%(title)s', `${channelUrl.replace(/\/$/, '')}/${tab}`]);
+    if (r.code !== 0) throw new Error(`yt-dlp list ${tab} failed: ${r.stderr.trim().split('\n').pop()}`);
+    for (const line of r.stdout.split('\n')) {
+      const m = /^([^|]+)\|([^|]*)\|(.*)$/.exec(line.trim());
+      if (!m) continue;
+      listed++;
+      const duration = Number(m[2]);
+      const res = await db.query(
+        `insert into videos (video_id, source_id, title, duration_s, live_replay) values ($1, $2, $3, $4, $5)
+         on conflict (video_id) do nothing`,
+        [m[1], sourceId, m[3], Number.isFinite(duration) && m[2] !== '' ? Math.round(duration) : null, tab === 'streams']);
+      added += res.rowCount ?? 0;
+    }
+  }
+  return { listed, added };
+}
+
+type Info = { timestamp?: number; release_timestamp?: number; upload_date?: string; subtitles?: Record<string, unknown> };
+
+function publishedAt(info: Info): Date | null {
+  for (const t of [info.timestamp, info.release_timestamp]) if (typeof t === 'number' && Number.isFinite(t)) return new Date(t * 1000);
+  const d = /^(\d{4})(\d{2})(\d{2})$/.exec(info.upload_date ?? '');
+  return d ? new Date(`${d[1]}-${d[2]}-${d[3]}T00:00:00Z`) : null;
+}
+
+const SUB_LANGS = ['en', 'en-orig', 'en-US'];
+
+async function fetchOne(db: Db, row: { video_id: string; title: string }, r: Awaited<ReturnType<YtDlp>>): Promise<'fetched' | 'no_captions'> {
+  const id = row.video_id;
+  const files = readdirSync(r.dir);
+  const info: Info = JSON.parse(readFileSync(join(r.dir, `${id}.info.json`), 'utf8'));
+  const lang = SUB_LANGS.find((l) => files.includes(`${id}.${l}.json3`)) ?? files.map((f) => new RegExp(`^${id}\\.(en[^.]*)\\.json3$`).exec(f)?.[1]).find(Boolean);
+  if (!lang) return 'no_captions';
+  const segs = captionSegments(JSON.parse(readFileSync(join(r.dir, `${id}.${lang}.json3`), 'utf8')));
+  if (segs.length === 0) return 'no_captions';
+  // The info json says which tracks are manual; a stub without it is judged by the file name (en-orig is the auto track).
+  const manual = info.subtitles ? Object.keys(info.subtitles).some((k) => k.startsWith('en')) : lang !== 'en-orig';
+  const at = publishedAt(info);
+
+  const sessionId = await transaction(db, async (c) => {
+    const s = (await c.query(
+      `insert into stream_sessions (source_id, video_id, started_at, status, asr_model)
+       select source_id, video_id, $2, 'stopped', $3 from videos where video_id = $1 returning id`,
+      [id, at, manual ? 'youtube-captions:manual' : 'youtube-captions:auto'])).rows[0].id as string;
+    await c.query(
+      `insert into stream_segments (session_id, seq, t0, t1, text, speaker)
+       select $1, ord, t0, t1, text, null from unnest($2::float8[], $3::float8[], $4::text[]) with ordinality as u(t0, t1, text, ord)`,
+      [s, segs.map((x) => x.t0), segs.map((x) => x.t1), segs.map((x) => x.text)]);
+    await c.query(`update videos set status = 'fetched', session_id = $2, published_at = $3, error = null where video_id = $1`, [id, s, at]);
+    return s;
+  });
+
+  const who = titleSpeaker(row.title);
+  if (who) {
+    const e = await speakerEntity(db, who.name, sessionId, row.title);
+    if (e) await db.query(`update videos set speaker_id = $2 where video_id = $1`, [id, e.id]);
+  }
+  return 'fetched';
+}
+
+export async function fetchVideos(db: Db, opts: {
+  limit: number; match?: RegExp; ids?: string[]; withSpeaker?: boolean;
+  ytdlp?: YtDlp; sleep?: (ms: number) => Promise<void>; random?: () => number;
+}): Promise<{ fetched: number; noCaptions: number; errors: number; blocked: string | null }> {
+  const ytdlp = opts.ytdlp ?? defaultYtDlp;
+  const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  const random = opts.random ?? Math.random;
+  const rows = (await db.query(
+    `select video_id, title from videos
+     where (status = 'pending' or (status = 'error' and attempts < $1)) and ($2::text[] is null or video_id = any($2))
+     order by listed_at, video_id`, [MAX_ATTEMPTS, opts.ids ?? null])).rows as { video_id: string; title: string }[];
+  const todo = rows.filter((v) => (!opts.match || opts.match.test(v.title)) && (!opts.withSpeaker || titleSpeaker(v.title))).slice(0, opts.limit);
+
+  const out = { fetched: 0, noCaptions: 0, errors: 0, blocked: null as string | null };
+  for (const [i, v] of todo.entries()) {
+    if (i > 0) await sleep(10000 + random() * 10000);
+    try {
+      const r = await ytdlp([
+        '--skip-download', '--write-info-json', '--write-subs', '--write-auto-subs', '--sub-langs', 'en,en-orig,en-US',
+        '--sub-format', 'json3', '-o', '%(id)s', `https://www.youtube.com/watch?v=${v.video_id}`]);
+      const blocked = BLOCKED.exec(r.stderr);
+      if (blocked) {
+        out.blocked = r.stderr.trim().split('\n').find((l) => BLOCKED.test(l)) ?? blocked[0];
+        await db.query(`update videos set status = 'blocked', error = $2 where video_id = $1`, [v.video_id, out.blocked]);
+        return out;
+      }
+      if (r.code !== 0) throw new Error(r.stderr.trim().split('\n').pop() || `yt-dlp exited ${r.code}`);
+      const status = await fetchOne(db, v, r);
+      if (status === 'fetched') out.fetched++;
+      else {
+        out.noCaptions++;
+        await db.query(`update videos set status = 'no_captions' where video_id = $1`, [v.video_id]);
+      }
+    } catch (e) {
+      out.errors++;
+      await db.query(`update videos set status = 'error', attempts = attempts + 1, error = $2 where video_id = $1`, [v.video_id, String((e as Error).message ?? e).slice(0, 500)]);
+    }
+  }
+  return out;
+}

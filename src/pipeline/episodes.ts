@@ -45,6 +45,7 @@ export async function buildArticleEpisodes(db: Db, opts: { limit?: number | null
     from items i join sources s on s.id = i.source_id
     where i.triage = 'in' and i.story_of is null and i.stream_session_id is null
       and s.kind in ('rss', 'coingecko', 'telegram')
+      and not exists (select 1 from videos v where v.source_id = s.id)
       and not exists (select 1 from episode_items ei where ei.item_id = i.id)
       and ($2::int is null or coalesce(i.published_at, i.ingested_at) > now() - make_interval(days => $2::int))
     order by i.ingested_at desc, i.id desc

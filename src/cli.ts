@@ -635,6 +635,28 @@ try {
       else throw new Error('usage: fiber stream <start <youtube-url> | stop <session-id> | status>');
       break;
     }
+    case 'videos': {
+      const { listVideos, fetchVideos } = await import('./videos/fetch.ts');
+      const [sub] = args;
+      if (sub === 'list') {
+        const r = await listVideos(db, flag(args, '--source') ?? 'solana-foundation-yt', flag(args, '--url') ?? 'https://www.youtube.com/@solana');
+        console.log(`videos: ${r.listed} listed, ${r.added} new`);
+      } else if (sub === 'fetch') {
+        const limit = Number(flag(args, '--limit'));
+        if (!(limit > 0)) throw new Error('usage: fiber videos fetch --limit N [--match REGEX] [--ids a,b,c] [--with-speaker]');
+        const match = flag(args, '--match');
+        const r = await fetchVideos(db, {
+          limit, match: match ? new RegExp(match, 'i') : undefined, ids: flag(args, '--ids')?.split(',').filter(Boolean),
+          withSpeaker: args.includes('--with-speaker'),
+        });
+        console.log(`videos: ${r.fetched} fetched, ${r.noCaptions} without captions, ${r.errors} errors`);
+        if (r.blocked) {
+          console.log(`${C.red}blocked by YouTube: ${r.blocked}${C.reset}\nrefresh the cookies file at FIBER_YT_COOKIES and run again`);
+          process.exitCode = 2;
+        }
+      } else throw new Error('usage: fiber videos <list [--source ID] [--url URL] | fetch --limit N [--match REGEX] [--ids a,b,c] [--with-speaker]>');
+      break;
+    }
     case 'moves': {
       const { computeMoves } = await import('./moves.ts');
       for (;;) {

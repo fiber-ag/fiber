@@ -92,3 +92,27 @@ test('buildArticleEpisodes with maxAgeDays skips articles published before the c
     await admin.end();
   }
 });
+
+test('article episodes skip sources that have videos', async () => {
+  const url = new URL(process.env.TEST_DATABASE_URL ?? 'postgres://localhost:5432/fiber_test');
+  const admin = makePool(url.href);
+  const schema = 'episodes_video_test_' + process.pid;
+  await admin.query(`create schema ${schema}`);
+  url.searchParams.set('options', `-csearch_path=${schema}`);
+  const db = makePool(url.href);
+  try {
+    await migrate(db);
+    await db.query(`
+      insert into sources (id, kind, url, tier) values ('s-rss', 'rss', 'https://example.com/feed', 1), ('s-yt', 'rss', 'https://example.com/yt', 2);
+      insert into videos (video_id, source_id, title) values ('v1', 's-yt', 'Talk');
+      insert into items (id, source_id, url, title, body, published_at, triage) values
+        ('a', 's-rss', 'https://example.com/a', 'Article', 'Body.', now(), 'in'),
+        ('y', 's-yt', 'https://example.com/y', 'Video item', 'Body.', now(), 'in');`);
+    assert.equal((await buildArticleEpisodes(db)).episodes, 1);
+    assert.deepEqual((await db.query('select title from episodes')).rows.map((r) => r.title), ['Article']);
+  } finally {
+    await db.end();
+    await admin.query(`drop schema ${schema} cascade`);
+    await admin.end();
+  }
+});
