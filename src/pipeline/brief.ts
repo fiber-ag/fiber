@@ -1,6 +1,7 @@
 import { loadPrompt, runAgent, type Agent, type Prompt } from '../agent.ts';
 import type { Db } from '../db/pool.ts';
 import type { RunClaude } from '../llm.ts';
+import type { Brief, BriefItem } from '../brief-types.ts';
 import { MAX_ATTEMPTS } from './resolve.ts';
 
 export const BRIEF_PROMPT = 'v1';
@@ -10,13 +11,7 @@ const MAX_VIEWS = 4;
 const MAX_QUESTIONS = 3;
 const STANCES = ['bullish', 'bearish', 'neutral'] as const;
 
-export type BriefItem = { text: string; claims: string[] };
-export type Brief = {
-  headline: string;
-  timeline: (BriefItem & { date: string })[];
-  views: (BriefItem & { stance: 'bullish' | 'bearish' | 'neutral' })[];
-  open_questions: BriefItem[];
-};
+export type { Brief, BriefItem };
 export type BriefClaim = { id: string; statement: string; quote: string; speaker: string | null; stance: string | null; source_id: string; first_said_at: Date };
 type BriefInput = { story: { id: string; title: string }; claims: BriefClaim[] };
 

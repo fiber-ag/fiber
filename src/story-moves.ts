@@ -71,6 +71,7 @@ export async function computeStoryMoves(db: Db, now = Date.now()): Promise<{ sto
       [story.id],
     );
     const targets = storyTargets(entities).slice(0, MAX_TARGETS);
+    await db.query(`delete from story_moves where story_id = $1::bigint and target <> all($2::text[])`, [story.id, targets.map((t) => t.target)]);
     if (!targets.length) continue;
 
     const benchmarks = new Map<string, PriceMove | null>();

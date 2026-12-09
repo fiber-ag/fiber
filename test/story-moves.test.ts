@@ -147,6 +147,18 @@ test('computeStoryMoves upserts one row per target', async () => {
       { target: 'coin:solana', end_price: 150, pct_move: 50, benchmark_pct: 5 },
       { target: 'coin:tesla-xstock', end_price: 220, pct_move: 10, benchmark_pct: 5 },
     ]);
+
+    await db.query(`update edges set retracted_at = now() where rel = 'about' and src_id = '3'`);
+    assert.deepEqual(await computeStoryMoves(db, later), { stories: 1, moves: 1 });
+    assert.deepEqual(
+      (await db.query(`select target from story_moves where story_id = 1`)).rows,
+      [{ target: 'coin:solana' }],
+      'a target no live claim names any more loses its row',
+    );
+
+    await db.query(`update edges set retracted_at = now() where rel = 'about' and src_id in ('1', '2')`);
+    assert.deepEqual(await computeStoryMoves(db, later), { stories: 1, moves: 0 });
+    assert.equal((await db.query(`select 1 from story_moves where story_id = 1`)).rowCount, 0, 'no targets left, no rows left');
   });
 });
 

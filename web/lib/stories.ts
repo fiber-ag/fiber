@@ -1,5 +1,5 @@
 import type pg from "pg";
-import type { Brief } from "../../src/pipeline/brief.ts";
+import type { Brief } from "../../src/brief-types.ts";
 import { claimsByIds, type ClaimView } from "./claims.ts";
 import { pool } from "./db.ts";
 
