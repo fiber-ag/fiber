@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { makePool } from '../src/db/pool.ts';
 import { migrate } from '../src/db/migrate.ts';
 import { computeMoves } from '../src/moves.ts';
+import { withSchema } from './schema.ts';
 
 test('moves save linked assets and classifier proxies with benchmarks, once per window', async () => {
   const url = new URL(process.env.TEST_DATABASE_URL ?? 'postgres://localhost:5432/fiber_test');
@@ -90,3 +91,40 @@ test('moves save linked assets and classifier proxies with benchmarks, once per 
     }
   }
 });
+
+test('video claims get no moves', () => withSchema('moves_video', async (db) => {
+  const SESSION = '00000000-0000-0000-0000-0000000000d1';
+  await db.query(`
+    insert into sources (id, kind, url, tier) values ('moves-test', 'rss', 'https://example.com/feed', 1);
+    insert into entities (id, type, name, meta) values ('cg:solana', 'asset', 'Solana', '{"coingecko_id":"solana","symbol":"SOL"}');
+    insert into stream_sessions (id, source_id, video_id, started_at, status) values ('${SESSION}', 'moves-test', 'yt1', '2025-01-02T10:00:00Z', 'stopped');
+    insert into videos (video_id, source_id, title, status, session_id) values ('yt1', 'moves-test', 'Talk', 'fetched', '${SESSION}');
+    insert into episodes (id, source_id, kind, url, title, published_at, stream_session_id) values
+      (1, 'moves-test', 'article', 'https://example.com/a', 'A', '2025-01-02T10:00:00Z', null),
+      (2, 'moves-test', 'stream', 'https://example.com/v', 'V', '2025-01-02T10:00:00Z', '${SESSION}');
+    insert into spans (id, episode_id, ord, text, char_start, char_end, said_at) values
+      (1, 1, 0, 'x', 0, 1, '2025-01-02T10:00:00Z'), (2, 2, 0, 'y', 0, 1, '2025-01-02T10:00:00Z');
+    insert into llm_calls (id, step, prompt_version, model, input, subject_kind, subject_id) values
+      (1, 'arguments', 'v5', 't', '', 'episode', '1'), (2, 'arguments', 'video-v1', 't', '', 'window', '2:0');
+    insert into claims (id, statement, certainty, first_said_at, call_id) values
+      (1, 'article', 'likely', '2025-01-02T10:00:00Z', 1), (2, 'video', 'likely', '2025-01-02T10:00:00Z', 2);
+    insert into edges (src_kind, src_id, rel, dst_kind, dst_id) values
+      ('claim', '1', 'about', 'entity', 'cg:solana'), ('claim', '2', 'about', 'entity', 'cg:solana'),
+      ('claim', '1', 'evidenced_by', 'span', '1'), ('claim', '2', 'evidenced_by', 'span', '2');
+  `);
+  const start = Date.parse('2025-01-02T10:00:00Z');
+  const end = Date.parse('2025-01-02T11:00:00Z');
+  const now = Date.parse('2025-01-02T11:15:00Z');
+  const recentFrom = now / 1000 - 86_400 + 600;
+  for (const [coin, price] of [['bitcoin', 100], ['solana', 50], ['ethereum', 200]] as const) {
+    await db.query('insert into coingecko_cache (cache_key, payload, fetched_at) values ($1, $2, now())',
+      [`/coins/${coin}/market_chart/range?vs_currency=usd&from=${recentFrom}&to=${now / 1000}`, JSON.stringify({ prices: [[start, price], [end, 110]] })]);
+  }
+  for (const [at, cap] of [[start, 1000], [end, 1200]]) {
+    await db.query('insert into coingecko_cache (cache_key, payload, fetched_at) values ($1, $2, $3)',
+      ['/coins/categories:' + at, JSON.stringify([{ id: 'solana-ecosystem', market_cap: cap, updated_at: new Date(at) }]), new Date(at)]);
+  }
+  await computeMoves(db, now);
+  const saved = (await db.query(`select distinct claim_id from claim_moves`)).rows.map((r) => String(r.claim_id));
+  assert.deepEqual(saved, ['1'], 'only the article claim is measured');
+}));

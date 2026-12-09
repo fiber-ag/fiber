@@ -16,7 +16,7 @@ export type ReadyClaim = {
   kind: 'prediction' | 'fact' | 'opinion' | null;
   first_said_at: Date;
   about: EntityId[];
-  evidence: (EvidenceDraft & { span_id: string })[];
+  evidence: (EvidenceDraft & { span_id: string; speaker_source?: 'title' | 'transcript' | null })[];
 };
 
 // The boundary between the model's answer and the graph: each broken part is dropped with a reason, never repaired.
@@ -36,12 +36,17 @@ export function mergeArguments(draft: ArgumentsDraft, input: EpisodeInput): { cl
       else if (!isGrounded(ev.quote, '', span.text)) dropped.push(`quote not in span ${ev.span}`);
       else if (speaker !== null && !['person', 'org'].includes(types.get(speaker) ?? '')) dropped.push(`speaker ${speaker} is not a candidate person or org`);
       else if (ev.attribution === 'primary' && speaker !== null && span.person_id && speaker !== span.person_id) dropped.push(`speaker ${speaker} is not the voice of span ${ev.span}`);
-      else evidence.push({ ...ev, span_id: span.id });
+      else {
+        const source = speaker === null ? null : speaker === input.episode.title_speaker?.id ? 'title' : speaker === span.person_id ? 'transcript' : null;
+        evidence.push({ ...ev, span_id: span.id, speaker_source: source });
+      }
     }
     const about = c.about.filter((id) => types.has(id));
     if (about.length === 0) { dropped.push(`claim ${c.key}: no entity`); continue; }
     if (evidence.length === 0) { dropped.push(`claim ${c.key}: no evidence`); continue; }
     if (c.target !== null && !(TARGETS as readonly string[]).includes(c.target)) { dropped.push(`claim ${c.key}: target ${c.target} not allowed`); continue; }
+    // Video drafts carry a kind, and it must agree with the prediction: a prediction is exactly a claim with a forecast.
+    if (c.kind !== undefined && (c.kind === 'prediction') !== (c.prediction !== null)) { dropped.push(`claim ${c.key}: kind ${c.kind} does not match prediction`); continue; }
     const first_said_at = new Date(Math.min(...evidence.map((e) => spans.get(e.span)!.said_at.getTime())));
     const bad = checkPrediction(c.prediction, first_said_at.toISOString(), types);
     if (bad) { dropped.push(`claim ${c.key}: ${bad}`); continue; }
@@ -55,7 +60,7 @@ export function mergeArguments(draft: ArgumentsDraft, input: EpisodeInput): { cl
         : null;
       if (bad) { dropped.push(`claim ${c.key}: ${bad}`); stance = null; }
     }
-    claims.push({ key: c.key, statement: c.statement, stance, certainty: c.certainty, condition: c.condition, target: c.target, prediction: c.prediction, kind: (c as { kind?: ReadyClaim['kind'] }).kind ?? null, first_said_at, about, evidence });
+    claims.push({ key: c.key, statement: c.statement, stance, certainty: c.certainty, condition: c.condition, target: c.target, prediction: c.prediction, kind: c.kind ?? null, first_said_at, about, evidence });
   }
 
   const kept = new Set(claims.map((c) => c.key));
@@ -77,7 +82,7 @@ export async function insertClaim(tx: pg.PoolClient, c: ReadyClaim, callId: stri
   for (const e of c.evidence) {
     await addEdge(tx, {
       src_kind: 'claim', src_id: id, rel: 'evidenced_by', dst_kind: 'span', dst_id: e.span_id, call_id: callId,
-      meta: { quote: e.quote, attribution: e.attribution, speaker_name: e.speaker.name, speaker_role: e.speaker.role, speaker_id: e.speaker.entity_id, speaker_source: null },
+      meta: { quote: e.quote, attribution: e.attribution, speaker_name: e.speaker.name, speaker_role: e.speaker.role, speaker_id: e.speaker.entity_id, speaker_source: e.speaker_source ?? null },
     });
   }
   for (const speaker of new Set(c.evidence.map((e) => e.speaker.entity_id).filter((s): s is string => s !== null))) {

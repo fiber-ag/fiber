@@ -58,7 +58,7 @@ async function loadClaims(db: Db, now: number, backfill: boolean) {
        where ev.src_kind = 'claim' and ev.src_id = c.id::text and ev.rel = 'evidenced_by' and ev.dst_kind = 'span'
          and ev.retracted_at is null
        order by sp.said_at, sp.id limit 1) first on true
-     where c.status = 'live' and ($1 or c.first_said_at > $2::timestamptz - interval '1 day' * ${RETENTION_DAYS})
+     where c.status = 'live' and not exists (select 1 from video_claims v where v.claim_id = c.id) and ($1 or c.first_said_at > $2::timestamptz - interval '1 day' * ${RETENTION_DAYS})
      order by c.first_said_at desc, c.id desc`,
     [backfill, new Date(now)],
   );

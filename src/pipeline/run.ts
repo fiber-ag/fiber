@@ -5,7 +5,7 @@ import type { EntityId } from '../claim.ts';
 import type { RunClaude } from '../llm.ts';
 import { TRADABLE_SQL } from '../registry.ts';
 import { STANCE_COINGECKO_TOOLS, verifyOrgTradableViaCoinGecko, type TradableCheck } from '../tradable.ts';
-import { ARGUMENTS_PROMPT, STREAM_PROMPT, argumentsMessage, argumentsSchema, parseArguments, type ArgumentsDraft, type EpisodeInput } from './arguments.ts';
+import { ARGUMENTS_PROMPT, STREAM_PROMPT, VIDEO_PROMPT, argumentsMessage, argumentsSchema, parseArguments, type ArgumentsDraft, type EpisodeInput } from './arguments.ts';
 import { buildArticleEpisodes } from './episodes.ts';
 import { insertClaim, mergeArguments } from './merge.ts';
 import { MEMORY_CONTEXT, assembleContext, contextTrace } from './memory.ts';
@@ -26,7 +26,7 @@ export async function argumentsAgent(
   return {
     id: 'arguments',
     prompt: prompt ?? await loadPrompt('arguments', version),
-    schema: (input) => argumentsSchema(input, { allowUnverifiedOrgs: useCgTools(input) || Boolean(opts?.verifyTradable) }),
+    schema: (input) => argumentsSchema(input, { allowUnverifiedOrgs: useCgTools(input) || Boolean(opts?.verifyTradable), withKind: version.startsWith('video-') }),
     message: argumentsMessage,
     parse: parseArguments,
     trace: (input) => (input.context ? contextTrace(input.context) : null),
@@ -107,7 +107,8 @@ export const WINDOW_S = 180;
 // A stream window is the conversation turns of one episode whose t0 falls in one WINDOW_S bucket. It is ready when
 // none of its turns still waits for a noise label (a turn that gave up after 3 noise calls does not hold it back),
 // and either a later turn exists, so every turn starting in it has closed, or the session is final.
-export async function pendingWindows(db: Db, limit: number | null): Promise<(EpisodeInput & { windowId: string })[]> {
+// scope 'video' is the windows of fetched YouTube videos, argued with VIDEO_PROMPT; 'live' is every other stream.
+export async function pendingWindows(db: Db, limit: number | null, scope: 'live' | 'video' = 'live'): Promise<(EpisodeInput & { windowId: string })[]> {
   const { rows } = await db.query(
     `select e.id, e.source_id, e.kind, e.title, e.url, b.bucket, e.id || ':' || b.bucket as window_id
      from episodes e join stream_sessions s on s.id::text = e.stream_session_id
@@ -118,6 +119,7 @@ export async function pendingWindows(db: Db, limit: number | null): Promise<(Epi
        from spans sp join llm_calls n on n.id = sp.noise_call_id
        where sp.episode_id = e.id and sp.noise = 'conversation' group by 1) b
      where e.kind = 'stream'
+       and e.stream_session_id ${scope === 'video' ? '' : 'not '}in (select session_id::text from videos where session_id is not null)
        and not exists (
          select 1 from spans sp where sp.episode_id = e.id and floor(sp.t0 / $1) = b.bucket and sp.noise is null
            and (select count(*) from llm_calls c where c.step = 'noise' and c.subject_kind = 'span' and c.subject_id = sp.id::text) < $3)
@@ -125,7 +127,7 @@ export async function pendingWindows(db: Db, limit: number | null): Promise<(Epi
        and not exists (select 1 from llm_calls c where c.step = 'arguments' and c.subject_kind = 'window' and c.subject_id = e.id || ':' || b.bucket and c.prompt_version = $2 and c.error is null and c.created_at >= b.labelled_at)
        and (select count(*) from llm_calls c where c.step = 'arguments' and c.subject_kind = 'window' and c.subject_id = e.id || ':' || b.bucket and c.prompt_version = $2 and c.created_at >= b.labelled_at) < $3
      order by e.id, b.bucket
-     limit $4`, [WINDOW_S, STREAM_PROMPT, MAX_ATTEMPTS, limit]);
+     limit $4`, [WINDOW_S, scope === 'video' ? VIDEO_PROMPT : STREAM_PROMPT, MAX_ATTEMPTS, limit]);
   const out: (EpisodeInput & { windowId: string })[] = [];
   for (const w of rows) out.push(await loadWindowInput(db, String(w.id), w.bucket));
   return out;
@@ -143,13 +145,18 @@ export async function loadWindowInput(db: Db, episodeId: string, bucket: number)
      where sp.episode_id = $1 and floor(sp.t0 / $2) = $3 and sp.noise = 'conversation'
      order by sp.ord`, [episodeId, WINDOW_S, bucket])).rows;
   if (!spans.length) throw new Error(`window ${episodeId}:${bucket} has no conversation turns`);
+  // The speaker a video's title names, resolved when the video was fetched.
+  const titleSpeaker = (await db.query(
+    `select p.id, p.name from videos v join episodes e on e.stream_session_id = v.session_id::text join entities p on p.id = v.speaker_id where e.id = $1`, [episodeId])).rows[0] ?? null;
   const candidates = (await db.query(
     `select e.id, e.name, e.type, ${TRADABLE_SQL} as tradable from entities e where e.id in (
        select m.entity_id from span_mentions m where m.span_id = any($1::bigint[])
        union
-       select sp.person_id from spans sp where sp.id = any($1::bigint[]) and sp.person_id is not null)
-     order by e.id`, [spans.map((sp) => sp.id)])).rows;
-  return { episode: { ...w, published_at: spans[0].said_at }, spans, candidates, windowId: `${episodeId}:${bucket}` };
+       select sp.person_id from spans sp where sp.id = any($1::bigint[]) and sp.person_id is not null
+       union
+       select $2::text where $2::text is not null)
+     order by e.id`, [spans.map((sp) => sp.id), titleSpeaker?.id ?? null])).rows;
+  return { episode: { ...w, published_at: spans[0].said_at, ...(titleSpeaker ? { title_speaker: titleSpeaker } : {}) }, spans, candidates, windowId: `${episodeId}:${bucket}` };
 }
 
 type Argued = { error: string | null; filed: number; dropped: string[]; cost_usd: number };
@@ -185,7 +192,7 @@ export async function reextractOnce(
      order by max(l.id) limit $2`, [MAX_ATTEMPTS, limit]);
   sum.subjects = rows.length;
   if (!rows.length) return sum;
-  const agents = { episode: await argumentsAgent(ARGUMENTS_PROMPT), window: await argumentsAgent(STREAM_PROMPT) };
+  const agents = { episode: await argumentsAgent(ARGUMENTS_PROMPT), window: await argumentsAgent(STREAM_PROMPT), video: await argumentsAgent(VIDEO_PROMPT) };
   for (const r of rows) {
     const kind = r.subject_kind as 'episode' | 'window';
     const [ep, bucket] = String(r.subject_id).split(':');
@@ -200,7 +207,10 @@ export async function reextractOnce(
         console.log(`reextract window ${r.subject_id} -> no conversation left, claims retracted`);
       } else {
         const input = kind === 'episode' ? await loadEpisodeInput(db, ep) : await loadWindowInput(db, ep, Number(bucket));
-        const a = await argue(db, agents[kind], { kind, id: r.subject_id }, input, run, context);
+        // A window of a fetched video is argued with the video prompt, as pendingWindows does.
+        const video = kind === 'window' && (await db.query(
+          `select 1 from videos v join episodes e on e.stream_session_id = v.session_id::text where e.id = $1`, [ep])).rowCount! > 0;
+        const a = await argue(db, agents[video ? 'video' : kind], { kind, id: r.subject_id }, input, run, context);
         sum.calls++;
         sum.cost_usd += a.cost_usd;
         if (a.error) sum.errors++;
@@ -259,10 +269,14 @@ export async function pipelineOnce(
     const { assigned } = await assignSpeakers(db);
     const { stored } = await storeVoiceprints(db);
     sum.cost_usd += noise.cost_usd + speaker.cost_usd;
-    const windows = await pendingWindows(db, limit);
-    const agent = await argumentsAgent(STREAM_PROMPT);
-    for (const w of windows) await argueAndCount(agent, { kind: 'window', id: w.windowId }, w);
-    sum.streams = { spans: built.spans, noise, voices: { ...voices, stored }, speaker, assigned, windows: windows.length };
+    let windows = 0;
+    for (const [scope, version] of [['live', STREAM_PROMPT], ['video', VIDEO_PROMPT]] as const) {
+      const pending = await pendingWindows(db, limit, scope);
+      const agent = await argumentsAgent(version);
+      for (const w of pending) await argueAndCount(agent, { kind: 'window', id: w.windowId }, w);
+      windows += pending.length;
+    }
+    sum.streams = { spans: built.spans, noise, voices: { ...voices, stored }, speaker, assigned, windows };
   }
   const reextract = await reextractOnce(db, { limit, run, context });
   if (reextract.subjects) {

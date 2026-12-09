@@ -6,12 +6,17 @@ import { contextBlock, type Context } from './memory.ts';
 export const ARGUMENTS_PROMPT = 'v5';
 // Stream windows use their own instructions: a transcript of speaker turns, not an article.
 export const STREAM_PROMPT = 'stream-v4';
+// Recorded talks (YouTube captions): like stream-v4, but opinions are filed and every claim has a kind.
+export const VIDEO_PROMPT = 'video-v1';
+export const CLAIM_KINDS = ['prediction', 'fact', 'opinion'] as const;
 
 // tradable: a coin or a US-listed stock, the only kind of candidate a stance may name.
 export type Candidate = { id: EntityId; name: string; type: EntityType; tradable?: boolean };
 
 export type EpisodeInput = {
-  episode: { id: string; source_id: string; kind: 'article' | 'stream'; title: string; url: string; published_at: Date };
+  episode: { id: string; source_id: string; kind: 'article' | 'stream'; title: string; url: string; published_at: Date;
+    // The person the video's title names as its speaker (set for videos only).
+    title_speaker?: { id: string; name: string } | null };
   // Stream turns carry their voice: the diarizer label, the person identified for it, and how the session named it.
   spans: (SpanText & { id: string; said_at: Date; voice_label?: string | null; person_id?: string | null; speaker?: string | null })[];
   candidates: Candidate[];
@@ -34,6 +39,8 @@ export type ClaimDraft = {
   condition: string | null;
   target: Target | null;
   prediction: Prediction | null;
+  // Set by the video prompt only.
+  kind?: 'prediction' | 'fact' | 'opinion';
   about: EntityId[];
   evidence: EvidenceDraft[];
 };
@@ -56,7 +63,7 @@ const date = { type: 'string', format: 'date' };
 
 // With an input, a stance can only name one of its tradable candidates, and is null when it has none.
 // allowUnverifiedOrgs also admits orgs not yet known to be tradable; store verifies them before anything is filed.
-export function argumentsSchema(input?: EpisodeInput, opts?: { allowUnverifiedOrgs?: boolean }): object {
+export function argumentsSchema(input?: EpisodeInput, opts?: { allowUnverifiedOrgs?: boolean; withKind?: boolean }): object {
   const tradableIds = input?.candidates.filter((c) => c.tradable || (opts?.allowUnverifiedOrgs && c.type === 'org')).map((c) => c.id);
   const stance = tradableIds?.length === 0 ? { type: 'null' } : nullable({
     type: 'object',
@@ -74,7 +81,7 @@ export function argumentsSchema(input?: EpisodeInput, opts?: { allowUnverifiedOr
         items: {
           type: 'object',
           additionalProperties: false,
-          required: ['key', 'statement', 'stance', 'certainty', 'condition', 'target', 'prediction', 'about', 'evidence'],
+          required: ['key', 'statement', 'stance', 'certainty', 'condition', 'target', 'prediction', ...(opts?.withKind ? ['kind'] : []), 'about', 'evidence'],
           properties: {
             key: { type: 'string', minLength: 1 },
             statement: { type: 'string', minLength: 1, maxLength: 199 },
@@ -98,6 +105,7 @@ export function argumentsSchema(input?: EpisodeInput, opts?: { allowUnverifiedOr
                 },
               ],
             }),
+            ...(opts?.withKind ? { kind: { type: 'string', enum: CLAIM_KINDS } } : {}),
             about: { type: 'array', minItems: 1, items: { type: 'string' } },
             evidence: {
               type: 'array',
@@ -147,6 +155,7 @@ export function argumentsMessage(input: EpisodeInput): string {
     `Source: ${episode.source_id}`,
     `Published: ${episode.published_at.toISOString()}`,
     `Title: ${episode.title}`,
+    ...(episode.title_speaker ? [`Likely speaker (from title): ${episode.title_speaker.name} [${episode.title_speaker.id}]`] : []),
     episode.kind === 'stream' ? 'Turns:' : 'Spans:',
     ...spans.map((s) => `[${s.ord}] ${voice(s)}${s.text}`),
     '',

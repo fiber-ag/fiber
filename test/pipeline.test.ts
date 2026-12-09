@@ -292,3 +292,40 @@ test('an org not yet known to be tradable keeps a stance only once the verifier 
   ], 'an unverified org loses the stance, not the claim');
   assert.deepEqual((await db.query(`select dropped from llm_calls`)).rows, [{ dropped: ['claim c2: stance on non-tradable o:sec'] }]);
 }));
+
+test('video windows use video-v1 and live windows keep stream-v4', () => withSchema('pipeline_video_test', async (db) => {
+  const VIDEO = '00000000-0000-0000-0000-0000000000c1';
+  const LIVE = '00000000-0000-0000-0000-0000000000c2';
+  await db.query(`
+    insert into sources (id, kind, url, tier) values ('bb', 'stream', 'u', 1);
+    insert into entities (id, type, name) values ('cg:bitcoin', 'asset', 'Bitcoin'), ('p:greg-osuri', 'person', 'Greg Osuri');
+    insert into entity_aliases (entity_id, alias, mode) values ('cg:bitcoin', 'Bitcoin', 'word_ci');
+    insert into stream_sessions (id, source_id, video_id, started_at, status, asr_model) values
+      ('${VIDEO}', 'bb', 'yt1', '2024-09-01T10:00:00Z', 'stopped', 'youtube-captions:en'),
+      ('${LIVE}', 'bb', 'live1', '2026-12-01T12:00:00Z', 'stopped', null);
+    insert into videos (video_id, source_id, title, status, session_id, speaker_id) values ('yt1', 'bb', 'Greg Osuri: Keynote', 'fetched', '${VIDEO}', 'p:greg-osuri');
+    insert into stream_segments (session_id, seq, t0, t1, text, speaker) values
+      ('${VIDEO}', 1, 0, 5, 'Bitcoin will be worth more next year.', null),
+      ('${LIVE}', 1, 0, 3, 'Bitcoin is falling today.', null);
+  `);
+  const meta = { model: 'test', duration_ms: 1, usage: null, cost_usd: 0, error: null };
+  const messages: string[] = [];
+  const run: RunClaude = async (req) => {
+    const props = (req.schema as any).properties;
+    if (props.labels) {
+      const ords = [...req.user.matchAll(/^\[(\d+)\]/gm)].map((m) => Number(m[1]));
+      return { output: { labels: ords.map((ord) => ({ ord, noise: 'conversation' })) }, meta };
+    }
+    if (props.speakers) return { output: { speakers: [] }, meta };
+    messages.push(req.user);
+    const kind = props.claims.items.properties.kind;
+    return { output: { claims: [{ ...claim('c1', 'cg:bitcoin', 0, 'Bitcoin', null), ...(kind ? { kind: 'opinion' } : {}) }], links: [] }, meta };
+  };
+  await pipelineOnce(db, { run, streams: 'only' });
+  const rows = (await db.query(`select prompt_version, count(*)::int n from llm_calls where step = 'arguments' group by 1 order by 1`)).rows;
+  assert.deepEqual(rows, [{ prompt_version: 'stream-v4', n: 1 }, { prompt_version: 'video-v1', n: 1 }]);
+  assert.equal(messages.filter((m) => m.includes('Likely speaker (from title): Greg Osuri [p:greg-osuri]')).length, 1);
+  assert.deepEqual((await db.query(`select kind from claims order by id`)).rows.map((r) => r.kind).sort(), [null, 'opinion']);
+  assert.equal((await db.query(`select count(*)::int n from video_claims`)).rows[0].n, 1);
+  assert.equal((await pipelineOnce(db, { run, streams: 'only' })).calls, 0);
+}));

@@ -68,3 +68,19 @@ test('parseArguments clears a pre-v5 string stance and keeps an object one', () 
   const out = parseArguments({ claims: [claim('bullish'), claim({ value: 'bearish', entity_id: 'cg:solana' }), claim(null)], links: [] });
   assert.deepEqual(out.claims.map((c) => c.stance), [null, { value: 'bearish', entity_id: 'cg:solana' }, null]);
 });
+
+test('video schema requires kind, stream schema does not', () => {
+  const item = (opts?: { withKind?: boolean }) => (argumentsSchema(fixture, opts) as any).properties.claims.items;
+  assert.ok(item({ withKind: true }).required.includes('kind'));
+  assert.deepEqual(item({ withKind: true }).properties.kind, { type: 'string', enum: ['prediction', 'fact', 'opinion'] });
+  assert.ok(!item().required.includes('kind'));
+  assert.equal(item().properties.kind, undefined);
+});
+
+test('argumentsMessage shows the title speaker only when set', () => {
+  const plain = argumentsMessage(fixture);
+  assert.ok(!plain.includes('Likely speaker'));
+  const withSpeaker = argumentsMessage({ ...fixture, episode: { ...fixture.episode, title_speaker: { id: 'p:greg-osuri', name: 'Greg Osuri' } } });
+  assert.ok(withSpeaker.includes('Title: Fed signals cut\nLikely speaker (from title): Greg Osuri [p:greg-osuri]\n'));
+  assert.equal(argumentsMessage({ ...fixture, episode: { ...fixture.episode, title_speaker: null } }), plain);
+});

@@ -114,7 +114,7 @@ test('mergeArguments keeps a stance only on a tradable it is about, and keeps th
 
 test('merge writes draft_key and kind', async () => {
   await withSchema('merge_kind', async (db) => {
-    await db.query(`insert into entities (id, type, name) values ('t:rates', 'topic', 'Rates')`);
+    await db.query(`insert into entities (id, type, name) values ('t:rates', 'topic', 'Rates'), ('p:greg-osuri', 'person', 'Greg Osuri')`);
     await db.query(`insert into sources (id, kind, url, tier) values ('s', 'rss', 'https://example.com/f', 1)`);
     const ep = (await db.query(`insert into episodes (source_id, kind, url, title) values ('s', 'article', 'u', 't') returning id`)).rows[0].id;
     const span = (await db.query(`insert into spans (episode_id, ord, text, char_start, char_end, said_at) values ($1, 1, 'x', 0, 1, now()) returning id`, [ep])).rows[0].id;
@@ -123,9 +123,40 @@ test('merge writes draft_key and kind', async () => {
     const claimId = await insertClaim(tx, {
       key: 'c1', statement: 's', stance: null, certainty: 'likely', condition: null, target: null, prediction: null, kind: 'opinion',
       first_said_at: new Date(), about: [id('t:rates')],
-      evidence: [{ ...ev(1, 'x'), span_id: String(span) }],
+      evidence: [{ ...ev(1, 'x', 'p:greg-osuri'), span_id: String(span), speaker_source: 'title' }],
     }, String(call)).finally(() => tx.release());
     const { rows } = await db.query(`select draft_key, kind from claims where id = $1`, [claimId]);
     assert.deepEqual(rows[0], { draft_key: 'c1', kind: 'opinion' });
+    const edge = (await db.query(`select meta from edges where src_id = $1 and rel = 'evidenced_by'`, [claimId])).rows[0].meta;
+    assert.equal(edge.speaker_id, 'p:greg-osuri');
+    assert.equal(edge.speaker_source, 'title');
   });
+});
+
+test('kind must agree with prediction', () => {
+  const pred = { type: 'event' as const, resolves_if: 'x', threshold: null, target_time: '2027-01-01' };
+  const out = mergeArguments({
+    claims: [
+      claim('c1', { about: [id('t:rates')], evidence: [ev(2, 'SOL rallied')], kind: 'prediction' }),
+      claim('c2', { about: [id('t:rates')], evidence: [ev(2, 'SOL rallied')], kind: 'opinion' }),
+      claim('c3', { about: [id('t:rates')], evidence: [ev(2, 'SOL rallied')], kind: 'prediction', prediction: pred }),
+    ],
+    links: [],
+  }, fixture);
+  assert.deepEqual(out.claims.map((c) => [c.key, c.kind]), [['c2', 'opinion'], ['c3', 'prediction']]);
+  assert.deepEqual(out.dropped, ['claim c1: kind prediction does not match prediction']);
+});
+
+test('evidence records where its speaker came from', () => {
+  const input: EpisodeInput = {
+    ...fixture,
+    episode: { ...fixture.episode, title_speaker: { id: 'p:greg-osuri', name: 'Greg Osuri' } },
+    spans: [{ ...fixture.spans[1], person_id: 'p:powell' }],
+    candidates: [...fixture.candidates, { id: id('p:greg-osuri'), name: 'Greg Osuri', type: 'person' }],
+  };
+  const out = mergeArguments({
+    claims: [claim('c1', { about: [id('t:rates')], kind: 'opinion', evidence: [ev(2, 'SOL rallied', 'p:greg-osuri'), ev(2, 'SOL rallied', 'p:powell'), ev(2, 'SOL rallied', null)] })],
+    links: [],
+  }, input);
+  assert.deepEqual(out.claims[0].evidence.map((e) => e.speaker_source), ['title', 'transcript', null]);
 });
