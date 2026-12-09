@@ -6,6 +6,8 @@ After=network-online.target
 [Service]
 WorkingDirectory=@ROOT@
 Environment=NODE_ENV=production
+# Serves the read-only /database page in production (web/lib/database.ts).
+Environment=DB_VIEWER=1
 Environment=FIBER_PUBLIC_LOGS=1
 # The local DB; the environment wins over .env, so a .env copied from another machine needs no edit.
 Environment=DATABASE_URL=postgres:///fiber
