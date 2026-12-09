@@ -6,6 +6,7 @@ import { join, resolve, sep } from 'node:path';
 import { transaction, type Db } from '../db/pool.ts';
 import { speakerEntity } from '../pipeline/speaker.ts';
 import { captionSegments, titleSpeaker } from './captions.ts';
+export { formatVideosReport, videosReport, type Report, type VideoReport } from './report.ts';
 
 export type YtDlp = (args: string[]) => Promise<{ code: number; stdout: string; stderr: string; dir: string }>;
 

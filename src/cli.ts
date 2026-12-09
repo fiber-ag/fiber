@@ -507,10 +507,11 @@ try {
       break;
     }
     case 'review-set': {
-      if (args[0] !== 'arguments') throw new Error('usage: fiber review-set arguments [--n N]');
-      const set = await seedArgumentsSet(db, { n: flag(args, '--n') ? Number(flag(args, '--n')) : undefined });
+      const stage = args[0];
+      if (stage !== 'arguments' && stage !== 'arguments-video') throw new Error('usage: fiber review-set <arguments | arguments-video> [--n N]');
+      const set = await seedArgumentsSet(db, { stage, n: flag(args, '--n') ? Number(flag(args, '--n')) : undefined });
       const labels = set.examples.flatMap((e) => Object.values(e.labels));
-      console.log(`${C.bold}review-set arguments${C.reset}: ${set.examples.length} examples, ${set.examples.reduce((a, e) => a + e.reference.claims.length, 0)} reference drafts, `
+      console.log(`${C.bold}review-set ${stage}${C.reset}: ${set.examples.length} examples, ${set.examples.reduce((a, e) => a + e.reference.claims.length, 0)} reference drafts, `
         + `${labels.length} labels, ${labels.filter((l) => l.by !== 'model').length} checked by a person`);
       break;
     }
@@ -552,7 +553,20 @@ try {
       await scoreReport(db);
       break;
     case 'eval':
-      await evalCommand(db, args);
+      if (args[0] === 'arguments-video') {
+        const r = await STAGE_EVALS['arguments-video'](db, { version: flag(args, '--prompt'), judge: flag(args, '--judge'), context: args.includes('--context') });
+        console.log(`${C.bold}eval arguments-video ${r.prompt_version}${r.lessons ? '+ctx' : ''}${C.reset}${r.lessons ? ` (${r.lessons.length} lessons in context)` : ''}${r.judge_version ? ` judged by review ${r.judge_version}` : ''}: set ${r.set_hash}, ${r.n} examples, ${r.calls} new calls, cost_usd ${r.cost_usd.toFixed(4)}`);
+        const { rows } = await db.query(
+          `select distinct on (prompt_version, lessons is not null) prompt_version || case when lessons is not null then '+ctx' else '' end as prompt_version, scores from eval_runs
+           where stage = $1 and set_hash = $2 and judge_version is not distinct from $3 order by prompt_version, lessons is not null, id desc`,
+          [r.stage, r.set_hash, r.judge_version]);
+        const keys = Object.keys(r.scores);
+        const rowLine = (cells: string[]) => cells.map((c, i) => c.padStart(Math.max(6, ['prompt', ...keys][i].length) + 2)).join('');
+        console.log(rowLine(['prompt', ...keys]));
+        for (const row of rows) console.log(rowLine([row.prompt_version, ...keys.map((k) => String(row.scores[k] ?? '-'))]));
+      } else {
+        await evalCommand(db, args);
+      }
       break;
     case 'stats':
       await stats(db);
@@ -654,7 +668,10 @@ try {
           console.log(`${C.red}blocked by YouTube: ${r.blocked}${C.reset}\nrefresh the cookies file at FIBER_YT_COOKIES and run again`);
           process.exitCode = 2;
         }
-      } else throw new Error('usage: fiber videos <list [--source ID] [--url URL] | fetch --limit N [--match REGEX] [--ids a,b,c] [--with-speaker]>');
+      } else if (sub === 'report') {
+        const { videosReport, formatVideosReport } = await import('./videos/report.ts');
+        console.log(formatVideosReport(await videosReport(db)));
+      } else throw new Error('usage: fiber videos <list [--source ID] [--url URL] | fetch --limit N [--match REGEX] [--ids a,b,c] [--with-speaker] | report>');
       break;
     }
     case 'verdicts': {
