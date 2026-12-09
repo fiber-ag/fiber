@@ -4,7 +4,7 @@ import { runAgent, type Subject } from '../agent.ts';
 import type { Db } from '../db/pool.ts';
 import type { RunClaude } from '../llm.ts';
 import { ARGUMENTS_PROMPT, VIDEO_PROMPT, parseArguments, type ArgumentsDraft, type EpisodeInput } from './arguments.ts';
-import { assembleContext, contextBlock } from './memory.ts';
+import { assembleContext, contextBlock, lessonAgent } from './memory.ts';
 import { mergeArguments } from './merge.ts';
 import { CRITERIA, REVIEW_PROMPT, VIDEO_REVIEW_PROMPT, passes, reviewClaims, scoreReviews, type Criterion, type ScoreRow, type Verdict } from './review.ts';
 import { argumentsAgent, loadEpisodeInput, loadWindowInput, MAX_ATTEMPTS, WINDOW_S } from './run.ts';
@@ -136,7 +136,7 @@ export async function evalArguments(
   let calls = 0;
   let cost = 0;
   for (const raw of set.examples) {
-    const ex = context ? { ...raw, input: { ...raw.input, context: await assembleContext(db, raw.input) } } : raw;
+    const ex = context ? { ...raw, input: { ...raw.input, context: await assembleContext(db, raw.input, lessonAgent('arguments', promptVersion)) } } : raw;
     const block = ex.input.context ? contextBlock(ex.input.context) : '';
     for (const l of block ? ex.input.context!.lessons : []) lessons.add(l.id);
     const subject: Subject = { kind: 'eval', id: `${stage}:${ex.key}${block ? `:ctx:${createHash('sha256').update(block).digest('hex').slice(0, 8)}` : ''}` };

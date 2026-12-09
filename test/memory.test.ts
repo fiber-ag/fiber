@@ -158,6 +158,31 @@ test('mineLessons skips frozen video eval windows while mining non-frozen window
   assert.deepEqual(await mineLessons(db, { dir: await setDir() }), { created: 1, skipped: 0 });
 }));
 
+test('lessons from video reviews stay with the video arguments agent', () => withSchema('memory_video_agent', async (db) => {
+  await db.query(VIDEO_SQL);
+  await pipelineOnce(db, { run: videoRun, streams: 'only' });
+  const ep = await episodeId(db);
+  const r = await reviewOnce(db, { subjects: 'window', run: videoReviewFail, dir: await setDir() });
+  assert.equal(r.lessons, 2);
+  assert.deepEqual([...new Set((await listLessons(db)).map((l) => l.agent_id))], ['arguments-video']);
+  // A later article about the same entity sees none of them.
+  const article = {
+    episode: { id: '999', source_id: 'yt', kind: 'article' as const, title: 'Later', url: 'u', published_at: new Date('2027-01-01T00:00:00Z') },
+    spans: [], candidates: [{ id: 'cg:solana' as const, name: 'Solana', type: 'asset' as const }],
+  };
+  assert.deepEqual((await assembleContext(db, article as any)).lessons, []);
+  // A new window of the same video is argued with them.
+  const seen: string[] = [];
+  const capture: RunClaude = async (req) => {
+    seen.push(req.user);
+    return videoRun(req);
+  };
+  await db.query(`insert into stream_segments (session_id, seq, t0, t1, text, speaker) values ('${VIDEO_SESSION}', 3, 400, 410, 'Solana is fast.', 'S1')`);
+  await pipelineOnce(db, { run: capture, streams: 'only' });
+  assert.ok(seen.some((u) => u.includes('Speaker should be named.')), 'the video window context carries the video lessons');
+  assert.ok(ep);
+}));
+
 // A second article from the same source two days later, mentioning the same entities.
 const SECOND_ITEM = `insert into items (id, source_id, url, title, body, published_at, triage) values
   ('a2', 's-rss', 'https://example.com/a2', 'Markets later', E'Powell hinted at another rate cut.\\n\\nSOL rallied again.', '2026-12-03T10:00:00Z', 'in')`;

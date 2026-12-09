@@ -59,6 +59,11 @@ export async function setLessonStatus(db: Db, id: string, status: 'retired' | 'p
   return r.rowCount === 1;
 }
 
+// Video windows (prompt video-*) keep their own lessons: their criteria (speaker, kind) mean nothing to the article
+// and live-stream prompts, and an article lesson means nothing to a recorded talk.
+export const VIDEO_LESSON_AGENT = 'arguments-video';
+export const lessonAgent = (step: string, promptVersion: string) => (step === 'arguments' && promptVersion.startsWith('video-') ? VIDEO_LESSON_AGENT : step);
+
 // A fail on grounded or faithful is about one article's text; the rest are habits about a subject.
 const EPISODE_CRITERIA: readonly Criterion[] = ['grounded', 'faithful'];
 
@@ -76,7 +81,7 @@ export async function mineLessons(db: Db, { dir }: { dir?: URL } = {}): Promise<
   ))).flat());
   // The newest successful review of each reviewed call: a new review prompt version does not mine the same claim twice.
   const { rows } = await db.query(
-    `select distinct on (a.id) r.id::text as review_id, r.output as review, a.id::text as call_id, a.step, a.subject_kind, a.subject_id, a.output as draft, e.id::text as episode_id, e.source_id
+    `select distinct on (a.id) r.id::text as review_id, r.output as review, a.id::text as call_id, a.step, a.subject_kind, a.subject_id, a.prompt_version, a.output as draft, e.id::text as episode_id, e.source_id
      from llm_calls r join llm_calls a on a.id::text = r.subject_id
      join episodes e on e.id::text = split_part(a.subject_id, ':', 1)
      where r.step = 'review' and r.subject_kind = 'call' and r.error is null and a.subject_kind in ('episode', 'window')
@@ -100,7 +105,7 @@ export async function mineLessons(db: Db, { dir }: { dir?: URL } = {}): Promise<
       const r = await db.query(
         `insert into memories (agent_id, scope_kind, scope_id, body, example, origin, origin_call_id) values ($1, $2, $3, $4, $5, 'review', $6)
          on conflict ((example->>'call_id'), (example->>'key')) where origin = 'review' do nothing`,
-        [row.step, scope.kind, scope.id, `On "${claim.statement}": ${v.note || `fails ${failed.join(', ')}`}`, example, row.review_id]);
+        [lessonAgent(row.step, row.prompt_version), scope.kind, scope.id, `On "${claim.statement}": ${v.note || `fails ${failed.join(', ')}`}`, example, row.review_id]);
       created += r.rowCount ?? 0;
     }
   }

@@ -8,7 +8,7 @@ import { STANCE_COINGECKO_TOOLS, verifyOrgTradableViaCoinGecko, type TradableChe
 import { ARGUMENTS_PROMPT, STREAM_PROMPT, VIDEO_PROMPT, argumentsMessage, argumentsSchema, parseArguments, type ArgumentsDraft, type EpisodeInput } from './arguments.ts';
 import { buildArticleEpisodes } from './episodes.ts';
 import { insertClaim, mergeArguments } from './merge.ts';
-import { MEMORY_CONTEXT, assembleContext, contextTrace } from './memory.ts';
+import { MEMORY_CONTEXT, assembleContext, contextTrace, lessonAgent } from './memory.ts';
 import { noiseOnce, type NoiseSummary } from './noise.ts';
 import { assignSpeakers, nameStreamSpeakers, type SpeakerSummary } from './speaker.ts';
 import { matchVoices, storeVoiceprints } from './voiceprints.ts';
@@ -166,7 +166,7 @@ async function argue(db: Db, agent: Agent<EpisodeInput, ArgumentsDraft, Filed>, 
   run: RunClaude | undefined, context: boolean): Promise<Argued> {
   // The monitor reads this line to show which subject is being argued right now.
   console.log(`pipeline working ${subject.kind} ${subject.id} ${input.episode.source_id} ${subject.kind === 'window' ? `window ${subject.id}` : input.episode.title.slice(0, 70)}`);
-  if (context) input.context = await assembleContext(db, input);
+  if (context) input.context = await assembleContext(db, input, lessonAgent(agent.id, agent.prompt.version));
   const r = await runAgent(db, agent, subject, input, run);
   const outcome = r.error ? `ERROR ${r.error}` : `${r.result!.filed} filed${r.result!.dropped.length ? `, dropped: ${r.result!.dropped.join('; ')}` : ''}`;
   console.log(`pipeline ${input.episode.source_id} ${subject.kind === 'window' ? `window ${subject.id}` : input.episode.title.slice(0, 70)} -> ${outcome}`);
