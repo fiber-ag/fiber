@@ -14,7 +14,8 @@
     "svc:web": "node scripts/start.ts web",
     "svc:poll": "node scripts/start.ts poll",
     "svc:pipeline": "node scripts/start.ts pipeline",
-    "svc:moves": "node scripts/start.ts moves"
+    "svc:moves": "node scripts/start.ts moves",
+    "ssh": "bash scripts/ssh.sh"
   },
   "dependencies": {
     "compromise": "^14.21.0",
