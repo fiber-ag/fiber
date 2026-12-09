@@ -329,3 +329,23 @@ test('unmerge undoes one merge of a call that made two', async () => {
     assert.equal(await transaction(db, (tx) => unmerge(tx, edge)), null, 'already undone');
   });
 });
+
+test('claim merge keeps one story', async () => {
+  await withDb('resolve_story', async (db) => {
+    await seedClaim(db, { id: 1, call: 101, day: 0, statement: 'a' });
+    await seedClaim(db, { id: 2, call: 102, day: 0, statement: 'b' });
+    await seedClaim(db, { id: 3, call: 103, day: 0, statement: 'c' });
+    await seedClaim(db, { id: 4, call: 104, day: 0, statement: 'd' });
+    const [s1, s2] = (await db.query(`insert into stories (title, opened_at, last_claim_at) values ('S1', now(), now()), ('S2', now(), now()) returning id::text`)).rows.map((r) => r.id);
+    const file = (claim: string, story: string) => db.query(`insert into edges (src_kind, src_id, rel, dst_kind, dst_id) values ('claim', $1, 'in_story', 'story', $2)`, [claim, story]);
+    await file('1', s1); await file('2', s2); await file('4', s2);
+    const x = await mergeCall(db);
+    await transaction(db, async (tx) => {
+      await mergePair(tx, x, (await loadCard(tx, '1'))!, (await loadCard(tx, '2'))!, 'same');
+      await mergePair(tx, x, (await loadCard(tx, '3'))!, (await loadCard(tx, '4'))!, 'same');
+    });
+    const stories = async (id: string) => (await db.query(`select dst_id from edges where rel = 'in_story' and src_id = $1 and retracted_at is null`, [id])).rows.map((r) => r.dst_id);
+    assert.deepEqual(await stories('1'), [s1]);
+    assert.deepEqual(await stories('3'), [s2], 'the survivor gains the loser story when it has none');
+  });
+});

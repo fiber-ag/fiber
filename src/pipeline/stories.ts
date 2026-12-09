@@ -1,3 +1,4 @@
+import type pg from 'pg';
 import { loadPrompt, runAgent, type Agent, type Prompt } from '../agent.ts';
 import type { Db } from '../db/pool.ts';
 import { addEdge } from '../graph.ts';
@@ -9,6 +10,10 @@ export const STORY_PROMPT = 'v1';
 const DEFAULT_SINCE_DAYS = 14;
 const MAX_CANDIDATES = 20;
 const MAX_MERGE_HOPS = 20;
+const RETIRE_AFTER_MS = 72 * 3_600_000;
+const MERGE_PROMPT = 'v1';
+const MIN_SHARED = 2;
+const MERGE_CLAIMS = 5;
 
 // Evidence of claim `c` from an item that is a bare headline ('short') or from anything else ('full'): a claim merged with a headline re-report stays eligible on its full source.
 const evidence = (kind: 'short' | 'full') => `
@@ -165,6 +170,105 @@ export async function storiesOnce(
     if (r.result?.created) sum.created++;
     if (r.result?.none) sum.none++;
     console.log(`story claim ${id} -> ${r.error ? `ERROR ${r.error}` : r.result!.none ? 'none' : r.result!.story_id ? `${r.result!.created ? 'new ' : ''}story ${r.result!.story_id}` : 'dropped'}`);
+  }
+  return sum;
+}
+
+/** Folds `loser` into `survivor`: each loser claim moves to the survivor, one story per claim, and the loser stays behind as a pointer. Returns the claims moved. */
+export async function mergeStories(tx: pg.PoolClient, survivorId: string, loserId: string, callId: string | null): Promise<number> {
+  await tx.query(`select 1 from stories where id in ($1, $2) order by id for update`, [survivorId, loserId]);
+  const moved = await tx.query(
+    `update edges set retracted_at = now() where rel = 'in_story' and dst_kind = 'story' and dst_id = $1 and retracted_at is null returning src_id`, [loserId]);
+  for (const r of moved.rows) {
+    await addEdge(tx, { src_kind: 'claim', src_id: r.src_id, rel: 'in_story', dst_kind: 'story', dst_id: survivorId, call_id: callId, meta: { merged_from_story: loserId } });
+  }
+  await tx.query(
+    `update stories s set last_claim_at = greatest(s.last_claim_at, l.last_claim_at) from stories l where s.id = $1 and l.id = $2`, [survivorId, loserId]);
+  await tx.query(`update stories set status = 'merged', merged_into = $2 where id = $1`, [loserId, survivorId]);
+  return moved.rowCount ?? 0;
+}
+
+/** Closes open stories with no new claim for 72 hours. A later claim reopens one (see storyAgent). */
+export async function retireStories(db: Db, now: Date = new Date()): Promise<number> {
+  const r = await db.query(`update stories set status = 'closed' where status = 'open' and last_claim_at < $1`, [new Date(now.getTime() - RETIRE_AFTER_MS)]);
+  return r.rowCount ?? 0;
+}
+
+type MergePair = { lo: StoryView; hi: StoryView };
+type StoryView = { id: string; title: string; opened_at: Date; recent: string[] };
+export type StoryMergeAnswer = { same: boolean; reason: string };
+
+const storyView = async (db: Db, id: string): Promise<StoryView> => (await db.query(
+  `select s.id::text, s.title, s.opened_at,
+     array(select k.statement from edges m join claims k on k.id::text = m.src_id
+           where m.rel = 'in_story' and m.dst_id = s.id::text and m.retracted_at is null order by k.first_said_at desc, k.id desc limit ${MERGE_CLAIMS}) as recent
+   from stories s where s.id = $1`, [id])).rows[0];
+
+const storyEntities = (alias: string) => `select distinct ab.dst_id from edges mb join edges ab on ab.rel = 'about' and ab.src_kind = 'claim' and ab.src_id = mb.src_id and ab.retracted_at is null
+  where mb.rel = 'in_story' and mb.dst_id = ${alias}.id::text and mb.retracted_at is null`;
+
+async function pendingStoryPairs(db: Db, minShared: number): Promise<[string, string][]> {
+  const { rows } = await db.query(
+    `select a.id::text lo, b.id::text hi from stories a join stories b on b.id > a.id
+     where a.status = 'open' and b.status = 'open'
+       and (select count(*) from (${storyEntities('a')}) x join (${storyEntities('b')}) y on x.dst_id = y.dst_id) >= $1
+       and not exists (select 1 from llm_calls l where l.step = 'story-merge' and l.subject_kind = 'pair' and l.subject_id = a.id || ':' || b.id and l.error is null)
+       and (select count(*) from llm_calls l where l.step = 'story-merge' and l.subject_kind = 'pair' and l.subject_id = a.id || ':' || b.id and l.error is not null) < $2
+     order by a.id, b.id`, [minShared, MAX_ATTEMPTS]);
+  return rows.map((r) => [r.lo, r.hi]);
+}
+
+export async function storyMergeAgent(version: string = MERGE_PROMPT): Promise<Agent<MergePair, StoryMergeAnswer, boolean>> {
+  return {
+    id: 'story-merge',
+    model: 'haiku',
+    prompt: await loadPrompt('story-merge', version),
+    schema: () => ({
+      type: 'object', additionalProperties: false, required: ['same', 'reason'],
+      properties: { same: { type: 'boolean' }, reason: { type: 'string' } },
+    }),
+    message: ({ lo, hi }) => [['Story A', lo], ['Story B', hi]].flatMap(([label, s]) => {
+      const v = s as StoryView;
+      return [`${label}: ${v.title}`, ...v.recent.map((r) => `    ${r}`)];
+    }).join('\n'),
+    parse: (output) => {
+      const o = output as { same?: unknown; reason?: unknown } | null;
+      if (typeof o?.same !== 'boolean') throw new Error('answer must set same');
+      return { same: o.same, reason: typeof o.reason === 'string' ? o.reason : '' };
+    },
+    store: async (tx, callId, { lo, hi }, answer) => {
+      if (!answer.same) return false;
+      const rows = (await tx.query(`select id::text, status, opened_at from stories where id in ($1, $2) order by id for update`, [lo.id, hi.id])).rows;
+      if (rows.length !== 2 || rows.some((r) => r.status !== 'open')) {
+        await tx.query('update llm_calls set dropped = $1 where id = $2', [['story no longer open'], callId]);
+        return false;
+      }
+      const [a, b] = rows;
+      const [survivor, loser] = b.opened_at < a.opened_at ? [b, a] : [a, b];
+      await mergeStories(tx, survivor.id, loser.id, callId);
+      return true;
+    },
+  };
+}
+
+export type StoryMergeSummary = { pairs: number; merged: number; calls: number; cost_usd: number };
+
+/** Asks about each pair of open stories that share enough about-entities, once, and merges the ones the model calls the same situation. */
+export async function storyMergeOnce(db: Db, { run, minShared = MIN_SHARED }: { run?: RunClaude; minShared?: number } = {}): Promise<StoryMergeSummary> {
+  const sum: StoryMergeSummary = { pairs: 0, merged: 0, calls: 0, cost_usd: 0 };
+  const pairs = await pendingStoryPairs(db, minShared);
+  sum.pairs = pairs.length;
+  const agent = pairs.length ? await storyMergeAgent() : null;
+  for (const [lo, hi] of pairs) {
+    // An earlier merge in this pass may have taken either story.
+    const open = (await db.query(`select count(*)::int n from stories where id in ($1, $2) and status = 'open'`, [lo, hi])).rows[0].n;
+    if (open !== 2) continue;
+    const input = { lo: await storyView(db, lo), hi: await storyView(db, hi) };
+    const r = await runAgent(db, agent!, { kind: 'pair', id: `${lo}:${hi}` }, input, run);
+    sum.calls++;
+    sum.cost_usd += r.meta.cost_usd ?? 0;
+    if (r.result) sum.merged++;
+    console.log(`story-merge ${lo}:${hi} -> ${r.error ? `ERROR ${r.error}` : r.result ? 'merged' : 'kept apart'}`);
   }
   return sum;
 }

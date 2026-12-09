@@ -129,6 +129,14 @@ export async function mergePair(tx: pg.PoolClient, callId: string | null, surviv
        and not (src_kind = 'claim' and dst_kind = 'claim' and src_id in ($1, $2) and dst_id in ($1, $2))
      on conflict (src_kind, src_id, rel, dst_kind, dst_id) where retracted_at is null do nothing returning id`,
     [loser.id, survivor.id, callId, rels]);
+  // One story per claim: the survivor's story wins, and the loser's only carries over when the survivor has none.
+  await tx.query(
+    `insert into edges (src_kind, src_id, rel, dst_kind, dst_id, confidence, meta, call_id)
+     select 'claim', $2, 'in_story', dst_kind, dst_id, confidence, jsonb_build_object('merged_from', $1::text) || meta, $3
+     from edges
+     where rel = 'in_story' and src_kind = 'claim' and src_id = $1 and ${ACTIVE}
+       and not exists (select 1 from edges s where s.rel = 'in_story' and s.src_kind = 'claim' and s.src_id = $2 and s.retracted_at is null)`,
+    [loser.id, survivor.id, callId]);
   const added = copied.rows.map((r) => String(r.id));
   const push = (id: string | null) => { if (id) added.push(id); };
   push(await addEdge(tx, { src_kind: 'claim', src_id: loser.id, rel: 'same_as', dst_kind: 'claim', dst_id: survivor.id, call_id: callId }));

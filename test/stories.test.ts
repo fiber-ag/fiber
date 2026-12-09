@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Db } from '../src/db/pool.ts';
 import type { RunClaude } from '../src/llm.ts';
-import { storyCandidates, storiesOnce } from '../src/pipeline/stories.ts';
+import { transaction } from '../src/db/pool.ts';
+import { mergeStories, retireStories, storyCandidates, storiesOnce, storyMergeOnce } from '../src/pipeline/stories.ts';
 import { meta, withSchema } from './schema.ts';
 
 const DAY = 86_400_000;
@@ -188,5 +189,77 @@ test('an ambiguous answer is an error', async () => {
     assert.equal(sum.errors, 1);
     assert.equal((await db.query(`select 1 from stories`)).rowCount, 0);
     assert.match((await db.query(`select error from llm_calls where step = 'story'`)).rows[0].error, /exactly one/);
+  });
+});
+
+const newStory = async (db: Db, title: string, openedDay: number, lastDay = openedDay) =>
+  (await db.query(`insert into stories (title, opened_at, last_claim_at) values ($1, $2, $3) returning id::text`, [title, new Date(T0 + openedDay * DAY), new Date(T0 + lastDay * DAY)])).rows[0].id as string;
+const file = (db: Db, claimId: number, storyId: string) =>
+  db.query(`insert into edges (src_kind, src_id, rel, dst_kind, dst_id) values ('claim', $1, 'in_story', 'story', $2)`, [String(claimId), storyId]);
+const about = (db: Db, claimId: number, entity: string) =>
+  db.query(`insert into edges (src_kind, src_id, rel, dst_kind, dst_id) values ('claim', $1, 'about', 'entity', $2) on conflict do nothing`, [String(claimId), entity]);
+
+test('mergeStories moves edges and keeps the survivor id', async () => {
+  await withSchema('stories_merge', async (db) => {
+    await seed(db);
+    for (const id of [1, 2, 3, 4]) await claim(db, { id, statement: `Quantum claim ${id}`, day: id });
+    const s1 = await newStory(db, 'Quantum A', 0, 2);
+    const s2 = await newStory(db, 'Quantum B', 1, 4);
+    await file(db, 1, s1); await file(db, 2, s1); await file(db, 3, s2); await file(db, 4, s2);
+    const moved = await transaction(db, (tx) => mergeStories(tx, s1, s2, null));
+    assert.equal(moved, 2);
+    for (const id of [1, 2, 3, 4]) assert.equal(await storyOf(db, String(id)), s1);
+    const loser = (await db.query(`select status, merged_into::text from stories where id = $1`, [s2])).rows[0];
+    assert.deepEqual([loser.status, loser.merged_into], ['merged', s1]);
+    assert.equal((await db.query(`select count(*)::int n from edges where rel = 'in_story' and dst_id = $1 and retracted_at is not null`, [s2])).rows[0].n, 2);
+    assert.equal((await db.query(`select last_claim_at from stories where id = $1`, [s1])).rows[0].last_claim_at.getTime(), T0 + 4 * DAY);
+  });
+});
+
+test('retireStories closes stale stories only', async () => {
+  await withSchema('stories_retire', async (db) => {
+    const now = new Date(T0 + 10 * DAY);
+    const idle = async (title: string, h: number) => {
+      const at = new Date(now.getTime() - h * 3_600_000);
+      return (await db.query(`insert into stories (title, opened_at, last_claim_at) values ($1, $2, $2) returning id::text`, [title, at])).rows[0].id as string;
+    };
+    const stale = await idle('stale', 73), fresh = await idle('fresh', 71);
+    assert.equal(await retireStories(db, now), 1);
+    const status = async (id: string) => (await db.query(`select status from stories where id = $1`, [id])).rows[0].status;
+    assert.deepEqual([await status(stale), await status(fresh)], ['closed', 'open']);
+  });
+});
+
+test('storyMergeOnce pairs only stories sharing enough entities and asks each pair once', async () => {
+  await withSchema('stories_merge_once', async (db) => {
+    await seed(db);
+    await db.query(`insert into entities (id, type, name) values ('cg:ethereum', 'asset', 'Ethereum')`);
+    const a = await newStory(db, 'Quantum A', 0), b = await newStory(db, 'Quantum B', 1), c = await newStory(db, 'Other', 2);
+    for (const id of [1, 2, 3, 4, 5]) await claim(db, { id, statement: `claim ${id}`, day: id });
+    await about(db, 1, 'cg:solana'); await about(db, 3, 'cg:solana');
+    await file(db, 1, a); await file(db, 2, a); await file(db, 3, b); await file(db, 4, b); await file(db, 5, c);
+    const asked: string[] = [];
+    const run: RunClaude = async ({ user }) => { asked.push(user); return { output: { same: false, reason: 'different' }, meta: meta(0.001) }; };
+    const first = await storyMergeOnce(db, { run });
+    assert.deepEqual({ pairs: first.pairs, calls: first.calls, merged: first.merged }, { pairs: 1, calls: 1, merged: 0 });
+    assert.match(asked[0], /Quantum A/);
+    assert.match(asked[0], /Quantum B/);
+    assert.equal((await storyMergeOnce(db, { run })).calls, 0);
+    assert.deepEqual((await db.query(`select subject_kind, subject_id from llm_calls where step = 'story-merge'`)).rows, [{ subject_kind: 'pair', subject_id: `${a}:${b}` }]);
+    assert.equal((await storyMergeOnce(db, { run, minShared: 1 })).pairs, 2, 'a looser threshold adds the pairs sharing bitcoin only');
+  });
+});
+
+test('storyMergeOnce merges into the earlier story', async () => {
+  await withSchema('stories_merge_yes', async (db) => {
+    await seed(db);
+    const late = await newStory(db, 'Late', 3), early = await newStory(db, 'Early', 0);
+    await claim(db, { id: 1, statement: 'one', day: 0 }); await claim(db, { id: 2, statement: 'two', day: 3 });
+    for (const id of [1, 2]) await about(db, id, 'cg:solana');
+    await file(db, 1, early); await file(db, 2, late);
+    const sum = await storyMergeOnce(db, { run: async () => ({ output: { same: true, reason: 'same' }, meta: meta() }) });
+    assert.equal(sum.merged, 1);
+    assert.equal(await storyOf(db, '2'), early);
+    assert.equal((await db.query(`select merged_into::text from stories where id = $1`, [late])).rows[0].merged_into, early);
   });
 });
