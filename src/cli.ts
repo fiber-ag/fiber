@@ -685,9 +685,12 @@ try {
     }
     case 'moves': {
       const { computeMoves } = await import('./moves.ts');
+      const { computeStoryMoves } = await import('./story-moves.ts');
       for (;;) {
         const result = await computeMoves(db, Date.now(), args.includes('--backfill'));
         console.log(`moves: ${result.saved} saved across ${result.claims} claims with targets`);
+        const storyResult = await computeStoryMoves(db, Date.now());
+        console.log(`story moves: ${storyResult.moves} saved across ${storyResult.stories} stories`);
         if (!args.includes('--watch')) break;
         await new Promise((r) => setTimeout(r, 5 * 60_000));
       }

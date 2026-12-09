@@ -12,8 +12,69 @@ type Claim = {
   tags: string[];
   saved: { target: string; window: MoveWindow }[];
 };
-type Asset = { coin: string; mint: string | null; pool: string | null };
-type PriceMove = NonNullable<Awaited<ReturnType<typeof coinMove>>>;
+export type PriceAsset = { coin: string; mint: string | null; pool: string | null };
+export type PriceMove = NonNullable<Awaited<ReturnType<typeof coinMove>>>;
+export type PriceSource =
+  | { kind: 'category'; id: string; dataSource: 'coins'; hasSolanaMint: false }
+  | { kind: 'pool'; id: string; pool: string; mint: string; dataSource: `onchain:${string}`; hasSolanaMint: true }
+  | { kind: 'coin'; id: string; dataSource: 'coins'; hasSolanaMint: false };
+export type Observed = (key: string, load: () => Promise<PriceMove | null>) => Promise<PriceMove | null>;
+
+export async function loadPriceAssets(db: Db): Promise<Map<string, PriceAsset>> {
+  const { rows } = await db.query<PriceAsset>(
+    `select meta->>'coingecko_id' as coin, meta#>>'{platforms,solana}' as mint, meta->>'solana_pool' as pool
+     from entities where type = 'asset' and meta->>'coingecko_id' is not null`,
+  );
+  return new Map(rows.map((asset) => [asset.coin, asset]));
+}
+
+export function priceSource(target: string, assets: ReadonlyMap<string, PriceAsset>): PriceSource {
+  const id = target.slice(target.indexOf(':') + 1);
+  if (target.startsWith('cat:')) return { kind: 'category', id, dataSource: 'coins', hasSolanaMint: false };
+  const asset = assets.get(id);
+  // Without a pinned pool, a Solana token falls back to CoinGecko's aggregated price (benchmark BTC).
+  const pool = asset?.pool ?? null;
+  const mint = pool ? (id === 'solana' ? SOL_MINT : asset?.mint ?? null) : null;
+  if (pool && mint) return { kind: 'pool', id, pool, mint, dataSource: `onchain:${pool}`, hasSolanaMint: true };
+  return { kind: 'coin', id, dataSource: 'coins', hasSolanaMint: false };
+}
+
+export function sourceMove(db: Db, source: PriceSource, start: number, end: number, now: number): Promise<PriceMove | null> {
+  if (source.kind === 'category') return categoryMove(db, source.id, start, end);
+  if (source.kind === 'pool') return poolMove(db, source.pool, source.mint, start, end, now);
+  return coinMove(db, source.id, start, end, now);
+}
+
+export function makeObserved(label = 'moves'): Observed {
+  const unavailable = new Set<string>();
+  return async (key, load) => {
+    if (unavailable.has(key)) return null;
+    try {
+      return await load();
+    } catch (error) {
+      // One bad series must not stop the pass; it is retried on the next one.
+      if (!(error instanceof CoinGeckoError) || error.status !== 404) console.error(`${label}: ${key}: ${(error as Error).message}`);
+      unavailable.add(key);
+      return null;
+    }
+  };
+}
+
+export async function benchmarkMove(
+  db: Db,
+  benchmarkId: string,
+  assets: ReadonlyMap<string, PriceAsset>,
+  start: number,
+  end: number,
+  now: number,
+  observed: Observed,
+): Promise<PriceMove | null> {
+  const solPool = benchmarkId === 'solana' ? assets.get('solana')?.pool : null;
+  const onchain = solPool
+    ? await observed(`pool:${solPool}`, () => poolMove(db, solPool, SOL_MINT, start, end, now))
+    : null;
+  return onchain ?? await observed(`coin:${benchmarkId}`, () => coinMove(db, benchmarkId, start, end, now));
+}
 
 type Origin = { linked: boolean; tags: string[]; macro: string[] };
 
@@ -70,28 +131,13 @@ async function loadClaims(db: Db, now: number, backfill: boolean) {
 export async function computeMoves(db: Db, now = Date.now(), backfill = false) {
   // ponytail: windows close within 7 days, so older responses are only refetch savings; drop them to bound the table.
   await db.query(`delete from coingecko_cache where fetched_at < $1::timestamptz - interval '1 day' * ${RETENTION_DAYS}`, [new Date(now)]);
-  const { rows } = await db.query<Asset>(
-    `select meta->>'coingecko_id' as coin, meta#>>'{platforms,solana}' as mint, meta->>'solana_pool' as pool
-     from entities where type = 'asset' and meta->>'coingecko_id' is not null`,
-  );
-  const assets = new Map(rows.map((asset) => [asset.coin, asset]));
+  const assets = await loadPriceAssets(db);
   const claims = (await loadClaims(db, now, backfill)).map((claim) => ({ ...claim, origins: origins(claim) }));
   // Snapshot sectors on every pass, claim or not, so a later claim has a "before" to measure from.
   await captureCategories(db, now).catch((error) => console.error(`moves: categories: ${(error as Error).message}`));
 
   let saved = 0;
-  const unavailable = new Set<string>();
-  async function observed(key: string, load: () => Promise<PriceMove | null>) {
-    if (unavailable.has(key)) return null;
-    try {
-      return await load();
-    } catch (error) {
-      // One bad series must not stop the pass; it is retried on the next one.
-      if (!(error instanceof CoinGeckoError) || error.status !== 404) console.error(`moves: ${key}: ${(error as Error).message}`);
-      unavailable.add(key);
-      return null;
-    }
-  }
+  const observed = makeObserved('moves');
 
   for (const claim of claims) {
     const { start } = claim;
@@ -100,29 +146,13 @@ export async function computeMoves(db: Db, now = Date.now(), backfill = false) {
       const benchmarks = new Map<string, PriceMove | null>();
       for (const [target, origin] of claim.origins) {
         if (claim.saved.some((move) => move.target === target && move.window === name)) continue;
-        const category = target.startsWith('cat:');
-        const id = target.slice(target.indexOf(':') + 1);
-        const asset = assets.get(id);
-        // Without a pinned pool, a Solana token falls back to CoinGecko's aggregated price (benchmark BTC).
-        const pool = category ? null : asset?.pool ?? null;
-        const mint = pool ? (id === 'solana' ? SOL_MINT : asset?.mint ?? null) : null;
-
-        const move = await observed(target, () => {
-          if (category) return categoryMove(db, id, start, end);
-          if (pool && mint) return poolMove(db, pool, mint, start, end, now);
-          return coinMove(db, id, start, end, now);
-        });
+        const source = priceSource(target, assets);
+        const move = await observed(target, () => sourceMove(db, source, start, end, now));
         if (!move) continue;
 
-        const benchmarkId = benchmarkFor(target, !!mint);
+        const benchmarkId = benchmarkFor(target, source.hasSolanaMint);
         if (!benchmarks.has(benchmarkId)) {
-          const solPool = benchmarkId === 'solana' ? assets.get('solana')?.pool : null;
-          const onchain = solPool
-            ? await observed(`pool:${solPool}`, () => poolMove(db, solPool, SOL_MINT, start, end, now))
-            : null;
-          benchmarks.set(benchmarkId, onchain ?? await observed(
-            `coin:${benchmarkId}`, () => coinMove(db, benchmarkId, start, end, now),
-          ));
+          benchmarks.set(benchmarkId, await benchmarkMove(db, benchmarkId, assets, start, end, now, observed));
         }
         const benchmark = benchmarks.get(benchmarkId);
         if (!benchmark) continue;
@@ -140,7 +170,7 @@ export async function computeMoves(db: Db, now = Date.now(), backfill = false) {
                  or (e.type = 'topic' and e.meta->>'market' = any($11::text[]))))
            on conflict (claim_id, target, "window") do nothing`,
           [claim.id, target, name, move.startPrice, move.endPrice, move.pct, benchmarkId, benchmark.pct,
-            pool && mint ? `onchain:${pool}` : 'coins', direct ? null : origin.macro.join(', '), origin.tags],
+            source.dataSource, direct ? null : origin.macro.join(', '), origin.tags],
         );
         saved += rowCount ?? 0;
       }
