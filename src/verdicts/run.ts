@@ -115,8 +115,8 @@ export async function verdictAgent(opts: { fetch?: typeof globalThis.fetch } = {
         [verdict, reason] = ['unresolved', `evidence missing: ${a.reason}`];
       } else if (verdict !== 'unresolved') {
         try {
-          const page = await fetchArticle.execute({ url: a.evidence_url, max_chars: 40_000 }, { fetch: opts.fetch }) as { text: string };
-          if (!isGrounded(a.evidence_quote!, '', page.text)) [verdict, reason] = ['unresolved', `evidence quote not found: ${a.reason}`];
+          const page = await fetchArticle.execute({ url: a.evidence_url, max_chars: 40_000 }, { fetch: opts.fetch }) as { title: string | null; text: string };
+          if (!isGrounded(a.evidence_quote!, page.title ?? '', page.text)) [verdict, reason] = ['unresolved', `evidence quote not found: ${a.reason}`];
         } catch (err) {
           [verdict, reason] = ['unresolved', `evidence fetch failed: ${(err as Error).message}`];
         }

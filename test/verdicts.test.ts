@@ -111,6 +111,16 @@ test('agent verdict without its quote on the page is unresolved', () => withSche
   assert.ok(v.reason.startsWith('evidence quote not found'), v.reason);
 }));
 
+test('agent verdict whose quote is the page headline stands', () => withSchema('verdicts_agent_title', async (db) => {
+  await seed(db, SEEDS.filter((c) => c.id !== 2));
+  const headline: typeof fetch = async () => new Response(
+    '<html><head><title>Firedancer launched on mainnet</title></head><body><article><p>The validator client went live this week after years of work by the team.</p></article></body></html>',
+    { headers: { 'content-type': 'text/html' } });
+  await verdictsOnce(db, { run: answer(TRUE_FD), fetch: headline });
+  const [v] = await verdicts(db);
+  assert.equal(v.verdict, 'true', v.reason);
+}));
+
 test('agent verdict whose page cannot be fetched is unresolved', () => withSchema('verdicts_agent_fetch', async (db) => {
   await seed(db, SEEDS.filter((c) => c.id !== 2));
   await verdictsOnce(db, { run: answer(TRUE_FD), fetch: async () => new Response('gone', { status: 404 }) });
