@@ -1,6 +1,7 @@
 import { loadPrompt, runAgent, type Agent, type Prompt } from '../agent.ts';
 import type { Db } from '../db/pool.ts';
 import { addEdge } from '../graph.ts';
+import { fetchArticleText, type Page } from '../images.ts';
 import type { EntityId } from '../claim.ts';
 import type { RunClaude } from '../llm.ts';
 import { TRADABLE_SQL } from '../registry.ts';
@@ -235,9 +236,9 @@ export type PipelineSummary = { episodes: number; calls: number; errors: number;
 
 export async function pipelineOnce(
   db: Db,
-  { limit = null, run, version = ARGUMENTS_PROMPT, prompt, streams = true, context = MEMORY_CONTEXT, maxAgeDays = null, concurrency = 1 }:
+  { limit = null, run, version = ARGUMENTS_PROMPT, prompt, streams = true, context = MEMORY_CONTEXT, maxAgeDays = null, concurrency = 1, lookUp }:
     // maxAgeDays: articles published longer ago are never argued; old news is not worth a model call. null = no cutoff.
-    { limit?: number | null; run?: RunClaude; version?: string; prompt?: Prompt; streams?: boolean | 'only'; context?: boolean; maxAgeDays?: number | null; concurrency?: number } = {},
+    { limit?: number | null; run?: RunClaude; version?: string; prompt?: Prompt; streams?: boolean | 'only'; context?: boolean; maxAgeDays?: number | null; concurrency?: number; lookUp?: (url: string) => Promise<Page> } = {},
 ): Promise<PipelineSummary> {
   const sum: PipelineSummary = { episodes: 0, calls: 0, errors: 0, filed: 0, dropped: 0, cost_usd: 0 };
   const argueAndCount = async (agent: Agent<EpisodeInput, ArgumentsDraft, Filed>, subject: { kind: 'episode' | 'window'; id: string }, input: EpisodeInput) => {
@@ -250,6 +251,7 @@ export async function pipelineOnce(
   };
 
   if (streams !== 'only') {
+    if (limit !== 0) await fetchArticleText(db, { maxAgeDays, lookUp });
     sum.episodes += (await buildArticleEpisodes(db, { limit, maxAgeDays })).episodes;
     const agent = await argumentsAgent(version, prompt);
     // `concurrency` workers pull from one queue. Episodes argued side by side do not see each other's new claims in their

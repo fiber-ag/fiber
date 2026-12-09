@@ -1,4 +1,5 @@
 import type { Db } from './db/pool.ts';
+import { MIN_ARTICLE_CHARS } from './pipeline/episodes.ts';
 import { cleanText, decodeEntities } from './rss.ts';
 
 const USER_AGENT = 'Mozilla/5.0 (compatible; fiber-news-research)';
@@ -48,7 +49,7 @@ export function articleParagraphs(html: string): string[] {
 
 type Outcome = 'found' | 'none' | 'retry';
 
-type Page = { outcome: Outcome; image: string | null; text: string | null };
+export type Page = { outcome: Outcome; image: string | null; text: string | null };
 
 async function lookUp(url: string): Promise<Page> {
   try {
@@ -65,6 +66,28 @@ async function lookUp(url: string): Promise<Page> {
   }
 }
 
+async function runLookUps(
+  db: Db,
+  rows: { id: string; url: string }[],
+  concurrency: number,
+  fetchPage: (url: string) => Promise<Page>,
+): Promise<{ checked: number; found: number; none: number; retry: number }> {
+  const tally: Record<Outcome, number> = { found: 0, none: 0, retry: 0 };
+  let next = 0;
+  async function worker() {
+    while (next < rows.length) {
+      const item = rows[next++];
+      const r = await fetchPage(item.url);
+      tally[r.outcome]++;
+      if (r.outcome !== 'retry') {
+        await db.query(`update items set image_url = $2, article_text = $3, image_checked_at = now() where id = $1`, [item.id, r.image, r.text]);
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.max(1, concurrency) }, worker));
+  return { checked: rows.length, ...tally };
+}
+
 /**
  * Looks up pictures and paragraph text for article items that produced claims and were never checked, newest first.
  * Streams and CoinGecko treasury rows have no article page, so only feed and news items are fetched.
@@ -77,18 +100,25 @@ export async function fetchImages(db: Db, limit = 100, concurrency = 4) {
      order by i.ingested_at desc limit $1`,
     [limit],
   );
-  const tally: Record<Outcome, number> = { found: 0, none: 0, retry: 0 };
-  let next = 0;
-  async function worker() {
-    while (next < rows.length) {
-      const item = rows[next++];
-      const r = await lookUp(item.url);
-      tally[r.outcome]++;
-      if (r.outcome !== 'retry') {
-        await db.query(`update items set image_url = $2, article_text = $3, image_checked_at = now() where id = $1`, [item.id, r.image, r.text]);
-      }
-    }
-  }
-  await Promise.all(Array.from({ length: concurrency }, worker));
-  return { checked: rows.length, ...tally };
+  return runLookUps(db, rows, concurrency, lookUp);
+}
+
+/**
+ * Fetches full article text (and image metadata) for short triaged-in rss/coingecko items before episode building.
+ */
+export async function fetchArticleText(
+  db: Db,
+  opts: { limit?: number; concurrency?: number; maxAgeDays?: number | null; lookUp?: (url: string) => Promise<Page> } = {},
+): Promise<{ checked: number; found: number; none: number; retry: number }> {
+  const { limit = 100, concurrency = 4, maxAgeDays = null, lookUp: fetchPage = lookUp } = opts;
+  const { rows } = await db.query<{ id: string; url: string }>(
+    `select i.id, i.url from items i join sources src on src.id = i.source_id
+     where i.triage = 'in' and i.story_of is null and i.stream_session_id is null
+       and i.image_checked_at is null and src.kind in ('rss', 'coingecko')
+       and length(coalesce(i.article_text, i.body)) < $1
+       and ($2::int is null or coalesce(i.published_at, i.ingested_at) > now() - make_interval(days => $2::int))
+     order by i.ingested_at desc, i.id desc limit $3`,
+    [MIN_ARTICLE_CHARS, maxAgeDays, limit],
+  );
+  return runLookUps(db, rows, concurrency, fetchPage);
 }

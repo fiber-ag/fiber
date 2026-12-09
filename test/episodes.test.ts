@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { makePool } from '../src/db/pool.ts';
 import { migrate } from '../src/db/migrate.ts';
 import { articleSpans, buildArticleEpisodes, MAX_SPANS } from '../src/pipeline/episodes.ts';
+import { withSchema } from './schema.ts';
 
 test('articleSpans: title is span 0, then paragraphs, long ones split at sentence ends, offsets index the joined text', () => {
   const long = 'One. '.repeat(150).trim();
@@ -30,7 +31,7 @@ test('buildArticleEpisodes makes one episode per triaged-in article, is idempote
       insert into stream_sessions (id, source_id, video_id, status)
         values ('00000000-0000-0000-0000-000000000001', 's-rss', 'v', 'live');
       insert into items (id, source_id, url, title, body, published_at, triage, story_of, stream_session_id) values
-        ('a1', 's-rss', 'https://example.com/a1', 'Markets update', E'Powell said rate cut ahead.\n\nSOL rallied.', '2026-12-01T10:00:00Z', 'in', null, null),
+        ('a1', 's-rss', 'https://example.com/a1', 'Markets update', E'Powell said rate cut ahead. ' || repeat('Macro analysts noted shifting expectations across treasury desks. ', 3) || E'\n\nSOL rallied. ' || repeat('Spot desks saw steady institutional flows throughout the morning. ', 3), '2026-12-01T10:00:00Z', 'in', null, null),
         ('a2', 's-rss', 'https://example.com/a2', 'Out', 'Powell', null, 'out', null, null),
         ('a3', 's-rss', 'https://example.com/a3', 'Dupe', 'Powell', null, 'in', 'a1', null),
         ('w1', 's-rss', 'https://example.com/w1', 'Window', 'Powell', null, 'in', null, '00000000-0000-0000-0000-000000000001'),
@@ -45,7 +46,7 @@ test('buildArticleEpisodes makes one episode per triaged-in article, is idempote
         begin if new.text like '%POISON%' then raise exception 'poisoned span'; end if; return new; end $$;
       create trigger spans_poison before insert on spans for each row execute function reject_poison();
       insert into items (id, source_id, url, title, body, triage, ingested_at) values
-        ('a0', 's-rss', 'https://example.com/a0', 'Broken', 'POISON', 'in', '2000-01-01');
+        ('a0', 's-rss', 'https://example.com/a0', 'Broken', 'POISON ' || repeat('x', 300), 'in', '2000-01-01');
     `);
     const errors: string[] = [];
     const logError = console.error;
@@ -82,8 +83,8 @@ test('buildArticleEpisodes with maxAgeDays skips articles published before the c
     await db.query(`
       insert into sources (id, kind, url, tier) values ('s-rss', 'rss', 'https://example.com/feed', 1);
       insert into items (id, source_id, url, title, body, published_at, triage) values
-        ('new', 's-rss', 'https://example.com/new', 'Fresh', 'Body.', now() - interval '1 day', 'in'),
-        ('old', 's-rss', 'https://example.com/old', 'Stale', 'Body.', now() - interval '30 days', 'in');`);
+        ('new', 's-rss', 'https://example.com/new', 'Fresh', 'Body. ' || repeat('x', 300), now() - interval '1 day', 'in'),
+        ('old', 's-rss', 'https://example.com/old', 'Stale', 'Body. ' || repeat('x', 300), now() - interval '30 days', 'in');`);
     assert.equal((await buildArticleEpisodes(db, { maxAgeDays: 7 })).episodes, 1);
     assert.deepEqual((await db.query('select title from episodes')).rows.map((r) => r.title), ['Fresh']);
   } finally {
@@ -106,7 +107,7 @@ test('article episodes skip sources that have videos', async () => {
       insert into sources (id, kind, url, tier) values ('s-rss', 'rss', 'https://example.com/feed', 1), ('s-yt', 'rss', 'https://example.com/yt', 2);
       insert into videos (video_id, source_id, title) values ('v1', 's-yt', 'Talk');
       insert into items (id, source_id, url, title, body, published_at, triage) values
-        ('a', 's-rss', 'https://example.com/a', 'Article', 'Body.', now(), 'in'),
+        ('a', 's-rss', 'https://example.com/a', 'Article', repeat('Body. ', 100), now(), 'in'),
         ('y', 's-yt', 'https://example.com/y', 'Video item', 'Body.', now(), 'in');`);
     assert.equal((await buildArticleEpisodes(db)).episodes, 1);
     assert.deepEqual((await db.query('select title from episodes')).rows.map((r) => r.title), ['Article']);
@@ -116,3 +117,30 @@ test('article episodes skip sources that have videos', async () => {
     await admin.end();
   }
 });
+
+test('episodes skip headline-only rss and coingecko items', () => withSchema('episodes_short', async (db) => {
+  await db.query(`
+    insert into sources (id, kind, url, tier) values
+      ('s-rss', 'rss', 'https://example.com/feed', 1),
+      ('s-cg', 'coingecko', 'https://example.com/cg', 1)`);
+  await db.query(`
+    insert into items (id, source_id, url, title, body, triage) values
+      ('short-rss', 's-rss', 'https://example.com/short-rss', 'Short RSS', $1, 'in'),
+      ('short-cg', 's-cg', 'https://example.com/short-cg', 'Short CG', $1, 'in'),
+      ('long-rss', 's-rss', 'https://example.com/long-rss', 'Long RSS', $2, 'in')`,
+    ['x'.repeat(120), 'y'.repeat(800)]);
+  const r = await buildArticleEpisodes(db);
+  assert.equal(r.episodes, 1);
+  assert.deepEqual((await db.query('select title from episodes')).rows.map((row) => row.title), ['Long RSS']);
+}));
+
+test('telegram items are exempt', () => withSchema('episodes_tg', async (db) => {
+  await db.query(`insert into sources (id, kind, url, tier) values ('s-tg', 'telegram', 'https://t.me/example', 1)`);
+  await db.query(`
+    insert into items (id, source_id, url, title, body, triage) values
+      ('tg1', 's-tg', 'https://t.me/example/1', 'Breaking alert', $1, 'in')`,
+    ['z'.repeat(120)]);
+  const r = await buildArticleEpisodes(db);
+  assert.equal(r.episodes, 1);
+  assert.deepEqual((await db.query('select title from episodes')).rows.map((row) => row.title), ['Breaking alert']);
+}));

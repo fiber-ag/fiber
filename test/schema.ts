@@ -27,7 +27,7 @@ export async function withSchema(name: string, fn: (db: Db) => Promise<void>): P
 export const ARTICLE_SQL = `
   insert into sources (id, kind, url, tier) values ('s-rss', 'rss', 'https://example.com/feed', 1);
   insert into items (id, source_id, url, title, body, published_at, triage) values
-    ('a1', 's-rss', 'https://example.com/a1', 'Markets update', E'Powell said rate cut ahead.\\n\\nSOL rallied.', '2026-12-01T10:00:00Z', 'in');
+    ('a1', 's-rss', 'https://example.com/a1', 'Markets update', E'Powell said rate cut ahead. ' || repeat('Macro analysts noted shifting expectations across treasury desks. ', 3) || E'\n\nSOL rallied. ' || repeat('Spot desks saw steady institutional flows throughout the morning. ', 3), '2026-12-01T10:00:00Z', 'in');
   insert into entities (id, type, name) values
     ('p:powell', 'person', 'Powell'), ('t:rates', 'topic', 'Rates'), ('cg:solana', 'asset', 'Solana');
   insert into entity_aliases (entity_id, alias, mode) values

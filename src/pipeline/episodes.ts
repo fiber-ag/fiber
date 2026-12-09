@@ -6,6 +6,7 @@ export type SpanText = { ord: number; text: string; char_start: number; char_end
 
 export const MAX_SPANS = 40;
 const MAX_SPAN_CHARS = 600;
+export const MIN_ARTICLE_CHARS = 300;
 
 // Offsets index `${title}\n\n${text}`, the string later stages ground quotes against.
 export function articleSpans(title: string, text: string): SpanText[] {
@@ -46,10 +47,11 @@ export async function buildArticleEpisodes(db: Db, opts: { limit?: number | null
     where i.triage = 'in' and i.story_of is null and i.stream_session_id is null
       and s.kind in ('rss', 'coingecko', 'telegram')
       and not exists (select 1 from videos v where v.source_id = s.id)
+      and (s.kind not in ('rss', 'coingecko') or length(coalesce(i.article_text, i.body)) >= $3)
       and not exists (select 1 from episode_items ei where ei.item_id = i.id)
       and ($2::int is null or coalesce(i.published_at, i.ingested_at) > now() - make_interval(days => $2::int))
     order by i.ingested_at desc, i.id desc
-    limit $1`, [opts.limit ?? null, opts.maxAgeDays ?? null])).rows;
+    limit $1`, [opts.limit ?? null, opts.maxAgeDays ?? null, MIN_ARTICLE_CHARS])).rows;
 
   let built = 0;
   let spanCount = 0;

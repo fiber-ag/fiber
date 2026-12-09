@@ -185,7 +185,7 @@ test('lessons from video reviews stay with the video arguments agent', () => wit
 
 // A second article from the same source two days later, mentioning the same entities.
 const SECOND_ITEM = `insert into items (id, source_id, url, title, body, published_at, triage) values
-  ('a2', 's-rss', 'https://example.com/a2', 'Markets later', E'Powell hinted at another rate cut.\\n\\nSOL rallied again.', '2026-12-03T10:00:00Z', 'in')`;
+  ('a2', 's-rss', 'https://example.com/a2', 'Markets later', E'Powell hinted at another rate cut. ' || repeat('Bond traders repriced the forward curve after the remarks. ', 3) || E'\n\nSOL rallied again. ' || repeat('Spot desks saw steady institutional flows throughout the morning. ', 3), '2026-12-03T10:00:00Z', 'in')`;
 
 // B files one claim of its own, so A's context can be checked for look-ahead.
 const B_DRAFT = { claims: [{ ...GOOD_DRAFT.claims[1], key: 'b1', statement: 'b1', evidence: [{ ...GOOD_DRAFT.claims[1].evidence[0], quote: 'SOL rallied again' }] }], links: [] };

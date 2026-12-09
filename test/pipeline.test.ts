@@ -38,7 +38,7 @@ test('pipelineOnce builds episodes, files claims with edges, and is idempotent',
     await db.query(`
       insert into sources (id, kind, url, tier) values ('s-rss', 'rss', 'https://example.com/feed', 1);
       insert into items (id, source_id, url, title, body, published_at, triage) values
-        ('a1', 's-rss', 'https://example.com/a1', 'Markets update', E'Powell said rate cut ahead.\\n\\nSOL rallied.', '2026-12-01T10:00:00Z', 'in');
+        ('a1', 's-rss', 'https://example.com/a1', 'Markets update', E'Powell said rate cut ahead. ' || repeat('Macro analysts noted shifting expectations across treasury desks. ', 3) || E'\n\nSOL rallied. ' || repeat('Spot desks saw steady institutional flows throughout the morning. ', 3), '2026-12-01T10:00:00Z', 'in');
       insert into entities (id, type, name) values
         ('p:powell', 'person', 'Powell'), ('t:rates', 'topic', 'Rates'), ('cg:solana', 'asset', 'Solana');
       insert into entity_aliases (entity_id, alias, mode) values
@@ -231,7 +231,7 @@ test('a window left with no conversation is retracted, not argued, and does not 
 test('pipelineOnce with concurrency argues every episode once, never more than N at a time', () => withSchema('pipeline_concurrency', async (db) => {
   await db.query(ARTICLE_SQL);
   await db.query(`insert into items (id, source_id, url, title, body, published_at, triage)
-    select 'a' || n, 's-rss', 'https://example.com/a' || n, 'Update ' || n, 'Powell said rate cut ahead.', '2026-12-01T10:00:00Z', 'in'
+    select 'a' || n, 's-rss', 'https://example.com/a' || n, 'Update ' || n, 'Powell said rate cut ahead. ' || repeat('x', 300), '2026-12-01T10:00:00Z', 'in'
     from generate_series(2, 6) n`);
   let inFlight = 0, peak = 0;
   const seen: string[] = [];
@@ -252,7 +252,7 @@ test('an org not yet known to be tradable keeps a stance only once the verifier 
   await db.query(`
     insert into sources (id, kind, url, tier) values ('s-rss', 'rss', 'https://example.com/feed', 1);
     insert into items (id, source_id, url, title, body, published_at, triage) values
-      ('a1', 's-rss', 'https://example.com/a1', 'Chip news', E'Nvidia beat earnings.\\n\\nThe SEC sued a broker.', '2026-12-01T10:00:00Z', 'in');
+      ('a1', 's-rss', 'https://example.com/a1', 'Chip news', E'Nvidia beat earnings. ' || repeat('Chip demand remained strong across data centers. ', 4) || E'\n\nThe SEC sued a broker. ' || repeat('Regulators cited disclosure lapses in retail accounts. ', 4), '2026-12-01T10:00:00Z', 'in');
     insert into entities (id, type, name) values ('o:nvidia', 'org', 'Nvidia'), ('o:sec', 'org', 'SEC');
     insert into entity_aliases (entity_id, alias, mode) values ('o:nvidia', 'Nvidia', 'word_ci'), ('o:sec', 'SEC', 'exact_cs');
   `);
@@ -328,4 +328,28 @@ test('video windows use video-v1 and live windows keep stream-v4', () => withSch
   assert.deepEqual((await db.query(`select kind from claims order by id`)).rows.map((r) => r.kind).sort(), [null, 'opinion']);
   assert.equal((await db.query(`select count(*)::int n from video_claims`)).rows[0].n, 1);
   assert.equal((await pipelineOnce(db, { run, streams: 'only' })).calls, 0);
+}));
+
+test('pipelineOnce fetches full text before building episodes and skips items that stay short', () => withSchema('pipeline_fulltext', async (db) => {
+  await db.query(`
+    insert into sources (id, kind, url, tier) values ('s-rss', 'rss', 'https://example.com/feed', 1);
+    insert into items (id, source_id, url, title, body, published_at, triage) values
+      ('fetched', 's-rss', 'https://example.com/fetched', 'Fetched story', 'Short headline.', now() - interval '1 hour', 'in'),
+      ('failed', 's-rss', 'https://example.com/failed', 'Paywalled story', 'Short headline.', now() - interval '1 hour', 'in');
+  `);
+  const seen: string[] = [];
+  const s = await pipelineOnce(db, {
+    run: answer({ claims: [], links: [] }),
+    streams: false,
+    context: false,
+    lookUp: async (url) => {
+      seen.push(url);
+      if (url.endsWith('/fetched')) return { outcome: 'found', text: 'Full story text. '.repeat(40), image: null };
+      return { outcome: 'retry', image: null, text: null };
+    },
+  });
+  assert.deepEqual(seen.sort(), ['https://example.com/failed', 'https://example.com/fetched']);
+  assert.equal(s.episodes, 1);
+  assert.equal(s.calls, 1);
+  assert.deepEqual((await db.query('select title from episodes')).rows.map((r) => r.title), ['Fetched story']);
 }));
