@@ -51,7 +51,7 @@ export async function dueClaims(db: Db, limit: number): Promise<DueClaim[]> {
      left join entities a on c.prediction->>'type' = 'price' and a.id = c.prediction->>'asset'
      where c.status <> 'retracted'
        and not exists (select 1 from claim_verdicts x where x.claim_id = c.id)
-       and (c.kind = 'fact' or (c.kind = 'prediction' and c.target_time < current_date))
+       and (c.kind = 'fact' or (c.kind = 'prediction' and c.target_time < (now() at time zone 'utc')::date))
      order by c.id
      limit $1`,
     [limit]);
@@ -111,10 +111,12 @@ export async function verdictAgent(opts: { fetch?: typeof globalThis.fetch } = {
     parse: parseVerdict,
     store: async (tx, callId, c, a) => {
       let { verdict, reason } = a;
-      if (verdict !== 'unresolved') {
+      if (verdict !== 'unresolved' && (!a.evidence_url || !a.evidence_quote)) {
+        [verdict, reason] = ['unresolved', `evidence missing: ${a.reason}`];
+      } else if (verdict !== 'unresolved') {
         try {
-          const page = await fetchArticle.execute({ url: a.evidence_url ?? '', max_chars: 40_000 }, { fetch: opts.fetch }) as { text: string };
-          if (!isGrounded(a.evidence_quote ?? '', '', page.text)) [verdict, reason] = ['unresolved', `evidence quote not found: ${a.reason}`];
+          const page = await fetchArticle.execute({ url: a.evidence_url, max_chars: 40_000 }, { fetch: opts.fetch }) as { text: string };
+          if (!isGrounded(a.evidence_quote!, '', page.text)) [verdict, reason] = ['unresolved', `evidence quote not found: ${a.reason}`];
         } catch (err) {
           [verdict, reason] = ['unresolved', `evidence fetch failed: ${(err as Error).message}`];
         }
@@ -129,8 +131,9 @@ export async function verdictAgent(opts: { fetch?: typeof globalThis.fetch } = {
 async function priceVerdict(db: Db, c: DueClaim & { prediction: Extract<Prediction, { type: 'price' }> }) {
   if (!c.coingecko_id) return { verdict: 'unresolved' as const, reason: 'no coingecko id' };
   const said = c.said_at.getTime();
-  const target = Date.parse(c.target_time!);
-  const path = `/coins/${encodeURIComponent(c.coingecko_id)}/market_chart/range?vs_currency=usd&from=${Math.floor((said - DAY) / 1000)}&to=${Math.floor((target + DAY) / 1000)}`;
+  // "By target_time" includes the whole target day (UTC).
+  const target = Date.parse(c.target_time!) + DAY - 1;
+  const path = `/coins/${encodeURIComponent(c.coingecko_id)}/market_chart/range?vs_currency=usd&from=${Math.floor((said - DAY) / 1000)}&to=${Math.floor((Date.parse(c.target_time!) + DAY) / 1000)}`;
   const ttl = target < Date.now() - 2 * DAY ? CACHE_HISTORY : 5 * MINUTE;
   return settlePrice(parseCoinPrices(await cachedMarketData(db, path, ttl)), said, target, c.prediction.threshold);
 }

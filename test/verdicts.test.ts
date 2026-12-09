@@ -119,6 +119,50 @@ test('agent verdict whose page cannot be fetched is unresolved', () => withSchem
   assert.ok(v.reason.startsWith('evidence fetch failed: '), v.reason);
 }));
 
+test('an unresolved answer or one without a url or quote fetches nothing', () => withSchema('verdicts_nofetch', async (db) => {
+  await seed(db, [{ id: 1, kind: 'fact' }, { id: 11, kind: 'fact' }]);
+  let fetched = 0;
+  const fetch = (async () => { fetched++; return new Response('x'); }) as typeof globalThis.fetch;
+  const answers = [
+    { verdict: 'unresolved', evidence_url: 'https://example.com/fd', evidence_quote: 'Firedancer launched on mainnet', reason: 'no source' },
+    { verdict: 'true', evidence_url: null, evidence_quote: 'Firedancer launched on mainnet', reason: 'trust me' },
+  ];
+  let i = 0;
+  const run: RunClaude = async () => ({ output: answers[i++], meta: meta() });
+  await verdictsOnce(db, { run, fetch });
+  assert.equal(fetched, 0);
+  const rows = await verdicts(db);
+  assert.deepEqual(rows.map((v) => [v.claim_id, v.verdict]), [[1, 'unresolved'], [11, 'unresolved']]);
+  assert.equal(rows[0].reason, 'no source');
+  assert.ok(rows[1].reason.startsWith('evidence missing: '), rows[1].reason);
+}));
+
+test('a prediction is due only after its target day is over in UTC', () => withSchema('verdicts_utc', async (db) => {
+  const today = (await db.query(`select to_char((now() at time zone 'utc')::date, 'YYYY-MM-DD') d`)).rows[0].d;
+  const yesterday = (await db.query(`select to_char((now() at time zone 'utc')::date - 1, 'YYYY-MM-DD') d`)).rows[0].d;
+  const event = (target: string) => ({ type: 'event', resolves_if: 'x', threshold: null, target_time: target });
+  await seed(db, [{ id: 21, kind: 'prediction', prediction: event(today), target: today }, { id: 22, kind: 'prediction', prediction: event(yesterday), target: yesterday }]);
+  // A session far ahead of UTC would already be on the next date.
+  const client = await db.connect();
+  try {
+    await client.query(`set timezone = 'Pacific/Kiritimati'`);
+    assert.deepEqual((await dueClaims(client as unknown as Db, 20)).map((c) => c.id), ['22']);
+  } finally {
+    client.release(true);
+  }
+}));
+
+test('a price that touches the bar on the target day settles true', () => withSchema('verdicts_target_day', async (db) => {
+  await seed(db, [SEEDS[1]]);
+  const said = Date.parse(SAID);
+  const target = Date.parse('2025-01-31');
+  const path = `/coins/solana/market_chart/range?vs_currency=usd&from=${Math.floor((said - DAY) / 1000)}&to=${Math.floor((target + DAY) / 1000)}`;
+  const prices = [[said, 130], [Date.parse('2025-01-30'), 190], [Date.parse('2025-01-31T12:00:00Z'), 210]];
+  await db.query('insert into coingecko_cache (cache_key, payload) values ($1, $2)', [path, JSON.stringify({ prices })]);
+  await verdictsOnce(db, { run: answer(TRUE_FD), fetch: page('x') });
+  assert.deepEqual((await verdicts(db)).map((v) => [v.claim_id, v.verdict, v.method]), [[2, 'true', 'price']]);
+}));
+
 test('verdictsOnce twice writes no second verdict', () => withSchema('verdicts_twice', async (db) => {
   await seed(db);
   await seedSolPrices(db);

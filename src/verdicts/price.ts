@@ -13,6 +13,8 @@ export function settlePrice(points: Point[], saidAt: number, targetTime: number,
   const near = points.filter((p) => Math.abs(p.at - saidAt) <= DAY).sort((a, b) => Math.abs(a.at - saidAt) - Math.abs(b.at - saidAt));
   if (!near.length) return { verdict: 'unresolved', reason: 'no price at said_at' };
   if (t.value === null) return { verdict: 'unresolved', reason: 'no threshold value' };
+  // A bar at or below zero (or a "0.5x up") is not a forecast a price can meet or miss.
+  if (t.value <= 0) return { verdict: 'unresolved', reason: 'non-positive threshold' };
   const base = near[0].price;
   const up = t.direction === 'up';
   const bar = t.unit === 'pct' ? base * (1 + (up ? t.value : -t.value) / 100)

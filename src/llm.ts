@@ -197,6 +197,12 @@ export async function runApi(
   let totalCost: number | null = 0;
   let lastModel = baseBody.model;
   const toolCalls: ToolCallRecord[] = [];
+  // Roles must alternate: content from a resumed (paused) turn joins the assistant message it continues.
+  const pushAssistant = (content: unknown[]) => {
+    const last = messages.at(-1)!;
+    if (last.role === 'assistant') last.content = [...(last.content as unknown[]), ...content];
+    else messages.push({ role: 'assistant', content });
+  };
 
   for (let turn = 0; ; turn++) {
     const res = await fetchImpl('https://api.anthropic.com/v1/messages', {
@@ -233,7 +239,7 @@ export async function runApi(
 
     // A long server-side web search pauses the turn; sending the assistant content back resumes it.
     if (data.stop_reason === 'pause_turn' && turn < maxTurns) {
-      messages.push({ role: 'assistant', content: data.content });
+      pushAssistant(data.content ?? []);
       continue;
     }
 
@@ -268,7 +274,8 @@ export async function runApi(
           ...(result.ok ? {} : { is_error: true }),
         };
       });
-      messages.push({ role: 'assistant', content: data.content }, { role: 'user', content: toolResults });
+      pushAssistant(data.content ?? []);
+      messages.push({ role: 'user', content: toolResults });
       continue;
     }
 

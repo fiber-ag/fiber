@@ -164,6 +164,35 @@ test('runApi resumes a paused web search turn and reads the answer after the sea
   assert.equal(bodies[0].tools[0].type, 'web_search_20250305');
 });
 
+test('runApi merges repeated paused turns into one assistant message', async () => {
+  const { runApi } = await import('../src/llm.ts');
+  const schema = { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] };
+  const block = (n: number) => [
+    { type: 'server_tool_use', id: `st_${n}`, name: 'web_search', input: { query: `q${n}` } },
+    { type: 'web_search_tool_result', tool_use_id: `st_${n}`, content: [] },
+  ];
+  const usage = { input_tokens: 1, output_tokens: 1 };
+  const replies = [
+    { model: 'claude-sonnet-5-5', stop_reason: 'pause_turn', content: block(1), usage },
+    { model: 'claude-sonnet-5-5', stop_reason: 'pause_turn', content: block(2), usage },
+    { model: 'claude-sonnet-5-5', stop_reason: 'end_turn', content: [{ type: 'text', text: '{"ok":true}' }], usage },
+  ];
+  const bodies: any[] = [];
+  const fetchImpl = (async (_url: unknown, init?: RequestInit) => {
+    bodies.push(JSON.parse(String(init?.body)));
+    return new Response(JSON.stringify(replies[bodies.length - 1]), { status: 200 });
+  }) as typeof fetch;
+  const r = await runApi({ system: 'sys', schema, user: 'hi', webSearch: true }, 'k', fetchImpl);
+  assert.deepEqual(r.output, { ok: true });
+  assert.equal(bodies.length, 3);
+  for (const b of bodies) {
+    const roles = b.messages.map((m: any) => m.role);
+    assert.ok(roles.every((role: string, i: number) => i === 0 || role !== roles[i - 1]), `roles alternate: ${roles}`);
+  }
+  assert.deepEqual(bodies[2].messages.map((m: any) => m.role), ['user', 'assistant']);
+  assert.deepEqual(bodies[2].messages[1].content, [...block(1), ...block(2)]);
+});
+
 test('runClaude executes multi-turn HTTP tool_use loops, handles tool errors, and enforces maxToolTurns', async () => {
   const { runClaude } = await import('../src/llm.ts');
   const schema = { type: 'object', properties: { price: { type: 'number' } }, required: ['price'] };
