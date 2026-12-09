@@ -2,12 +2,18 @@ import { spawn } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { transaction, type Db } from '../db/pool.ts';
 import { speakerEntity } from '../pipeline/speaker.ts';
 import { captionSegments, titleSpeaker } from './captions.ts';
 
 export type YtDlp = (args: string[]) => Promise<{ code: number; stdout: string; stderr: string; dir: string }>;
+
+// A bare name is looked up on PATH; a value with a path separator is resolved against cwd. Empty means unset.
+export function ytdlpBinary(value: string | undefined, cwd: string): string {
+  if (!value) return 'yt-dlp';
+  return value.includes('/') || value.includes(sep) ? resolve(cwd, value) : value;
+}
 
 // Runs yt-dlp in a fresh temp dir (returned as `dir`, where it writes its files). Cookies come from the Netscape file
 // at FIBER_YT_COOKIES, never from a browser. YouTube needs a JS runtime for its player, and node is the one installed.
@@ -15,7 +21,7 @@ export const defaultYtDlp: YtDlp = async (args) => {
   const dir = mkdtempSync(join(tmpdir(), 'fiber-ytdlp-'));
   // The child runs in the temp dir, so relative paths from the env are resolved against our own cwd first. An empty value counts as unset.
   const cookies = process.env.FIBER_YT_COOKIES ? resolve(process.cwd(), process.env.FIBER_YT_COOKIES) : null;
-  const bin = process.env.FIBER_YTDLP ? resolve(process.cwd(), process.env.FIBER_YTDLP) : 'yt-dlp';
+  const bin = ytdlpBinary(process.env.FIBER_YTDLP, process.cwd());
   const full = ['--js-runtimes', 'node', ...(cookies ? ['--cookies', cookies] : []), ...args];
   return new Promise((resolve, reject) => {
     const child = spawn(bin, full, { cwd: dir });

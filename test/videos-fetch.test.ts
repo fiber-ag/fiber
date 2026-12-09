@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { captionSegments } from '../src/videos/captions.ts';
-import { fetchVideos, listVideos, type YtDlp } from '../src/videos/fetch.ts';
+import { fetchVideos, listVideos, ytdlpBinary, type YtDlp } from '../src/videos/fetch.ts';
 import { withSchema } from './schema.ts';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/captions/auto.json3', import.meta.url), 'utf8'));
@@ -162,4 +162,13 @@ test('listVideos upserts both tabs', async () => {
     assert.deepEqual(rows.map((r) => [r.video_id, r.live_replay, r.duration_s]), [['s1', true, 120], ['s2', true, null], ['v1', false, 120], ['v2', false, null]]);
     assert.equal(rows[0].title, 'First | pipe title');
   });
+});
+
+test('ytdlpBinary keeps bare names for PATH lookup and resolves relative paths', () => {
+  assert.equal(ytdlpBinary(undefined, '/work'), 'yt-dlp');
+  assert.equal(ytdlpBinary('', '/work'), 'yt-dlp');
+  assert.equal(ytdlpBinary('yt-dlp', '/work'), 'yt-dlp');
+  assert.equal(ytdlpBinary('bin/yt-dlp', '/work'), '/work/bin/yt-dlp');
+  assert.equal(ytdlpBinary('./yt-dlp', '/work'), '/work/yt-dlp');
+  assert.equal(ytdlpBinary('/opt/yt-dlp', '/work'), '/opt/yt-dlp');
 });
