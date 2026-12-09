@@ -188,6 +188,21 @@ export function PriceChart({ symbol, logo, interval, claims, selected, onSelect,
         <p className="absolute inset-0 z-10 grid place-items-center text-sm text-ink-soft">No CoinGecko market for {symbol}.</p>
       )}
       <div ref={box} className="absolute inset-0" />
+      {api && (
+        <a
+          href="https://www.coingecko.com"
+          target="_blank"
+          rel="noreferrer"
+          aria-label="Powered by CoinGecko"
+          // Bottom-right of the plot, mirroring TradingView's logo; re-placed on every resize bump.
+          style={{ right: api.chart.priceScale("right").width() + 8, bottom: api.chart.timeScale().height() + 6 }}
+          className="absolute z-10 inline-flex items-center gap-1 rounded bg-surface/80 px-1.5 py-0.5 text-[11px] text-ink-faint backdrop-blur-sm transition-colors hover:text-ink"
+        >
+          Powered by
+          <img src="/coingecko.png" alt="" width={14} height={14} className="rounded-full" />
+          <span className="font-semibold">CoinGecko</span>
+        </a>
+      )}
       {api && bars.length > 0 && last && (
         <ClaimPins key={`${symbol}/${interval}`} api={api} bars={bars} last={last} barMs={barMs} claims={claims} selected={selected} onSelect={onSelect} sinceAt={sinceAt} />
       )}
