@@ -11,6 +11,8 @@ import { toolRegistry } from '../tools/index.ts';
 import { settlePrice } from './price.ts';
 
 const DAY = 24 * HOUR;
+// Failed attempts per claim (failed verdict calls plus recorded price failures) before it is no longer due.
+export const MAX_ATTEMPTS = 3;
 const CACHE_HISTORY = 3650 * DAY;
 const VERDICT_PROMPT = 'v1';
 const VERDICTS = ['true', 'false', 'unresolved'] as const;
@@ -31,7 +33,7 @@ export type DueClaim = {
 
 // Video claims with no verdict yet that passed review and have a known speaker: a primary piece of the claim's own
 // evidence (not one a merge copied in) whose speaker came from the title or the transcript and who voices the claim. Facts are due at once, predictions once
-// their target date is over; opinions and undated predictions never are.
+// their target date is over; opinions and undated predictions never are. A claim that failed MAX_ATTEMPTS times is not due.
 export async function dueClaims(db: Db, limit: number): Promise<DueClaim[]> {
   const { rows } = await db.query(
     `select c.id::text, c.statement, c.kind, c.prediction, to_char(c.target_time, 'YYYY-MM-DD') as target_time, c.first_said_at as said_at,
@@ -51,10 +53,12 @@ export async function dueClaims(db: Db, limit: number): Promise<DueClaim[]> {
      left join entities a on c.prediction->>'type' = 'price' and a.id = c.prediction->>'asset'
      where c.status <> 'retracted'
        and not exists (select 1 from claim_verdicts x where x.claim_id = c.id)
+       and (select count(*) from llm_calls l where l.step = 'verdict' and l.subject_kind = 'claim' and l.subject_id = c.id::text and l.error is not null)
+         + (select count(*) from verdict_failures f where f.claim_id = c.id) < $2
        and (c.kind = 'fact' or (c.kind = 'prediction' and c.target_time < (now() at time zone 'utc')::date))
      order by c.id
      limit $1`,
-    [limit]);
+    [limit, MAX_ATTEMPTS]);
   return rows;
 }
 
@@ -150,8 +154,9 @@ export async function verdictsOnce(
     sum.byVerdict[v] = (sum.byVerdict[v] ?? 0) + 1;
   };
   for (const c of await dueClaims(db, limit)) {
+    const method = c.prediction?.type === 'price' ? 'price' : 'agent';
     try {
-      if (c.prediction?.type === 'price') {
+      if (method === 'price') {
         const v = await priceVerdict(db, c as Parameters<typeof priceVerdict>[1]);
         await insertVerdict(db, { claim_id: c.id, verdict: v.verdict, method: 'price', reason: v.reason });
         count(v.verdict);
@@ -164,9 +169,11 @@ export async function verdictsOnce(
         console.log(`verdict claim ${c.id} -> ERROR ${r.error}`);
       } else count(r.result!);
     } catch (err) {
-      // CoinGecko down or a bad row: this claim stays due, the others go on.
+      // CoinGecko down or a bad row: the failure is recorded so the claim stays due only up to MAX_ATTEMPTS; the others go on.
       sum.errors++;
-      console.log(`verdict claim ${c.id} -> ERROR ${(err as Error).message}`);
+      const msg = (err as Error).message;
+      console.log(`verdict claim ${c.id} -> ERROR ${msg}`);
+      await db.query(`insert into verdict_failures (claim_id, method, error) values ($1, $2, $3)`, [c.id, method, msg.slice(0, 500)]);
     }
   }
   return sum;

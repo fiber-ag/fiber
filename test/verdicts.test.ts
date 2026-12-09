@@ -201,3 +201,26 @@ test('price prediction on an asset without coingecko id is unresolved', () => wi
   const [v] = await verdicts(db);
   assert.deepEqual([v.claim_id, v.verdict, v.method, v.reason], [9, 'unresolved', 'price', 'no coingecko id']);
 }));
+
+test('a claim whose agent verdict fails three times is no longer due', () => withSchema('verdicts_cap_agent', async (db) => {
+  await seed(db, [{ id: 1, kind: 'fact' }]);
+  const run: RunClaude = async () => ({ output: null, meta: { ...meta(0.03), error: 'transport down' } });
+  const errors: number[] = [];
+  for (let i = 0; i < 4; i++) errors.push((await verdictsOnce(db, { run, fetch: page('x') })).errors);
+  assert.deepEqual(errors, [1, 1, 1, 0]);
+  assert.deepEqual(await dueClaims(db, 20), []);
+  assert.equal((await db.query(`select count(*)::int n from llm_calls where step = 'verdict'`)).rows[0].n, 3);
+}));
+
+test('a claim whose price data fails three times is no longer due', () => withSchema('verdicts_cap_price', async (db) => {
+  await seed(db, [SEEDS[1]]);
+  const said = Date.parse(SAID);
+  const path = `/coins/solana/market_chart/range?vs_currency=usd&from=${Math.floor((said - DAY) / 1000)}&to=${Math.floor((Date.parse('2025-01-31') + DAY) / 1000)}`;
+  await db.query('insert into coingecko_cache (cache_key, payload) values ($1, $2)', [path, JSON.stringify({ error: 'bad payload' })]);
+  const run: RunClaude = async () => { throw new Error('no LLM call expected'); };
+  const errors: number[] = [];
+  for (let i = 0; i < 4; i++) errors.push((await verdictsOnce(db, { run, fetch: page('x') })).errors);
+  assert.deepEqual(errors, [1, 1, 1, 0]);
+  assert.deepEqual(await dueClaims(db, 20), []);
+  assert.deepEqual(await verdicts(db), [], 'a failure is not a verdict');
+}));
