@@ -1,16 +1,32 @@
-# Tests every push to main; when they pass, fast-forwards the `deploy` branch.
-# The prod box (fiber-deploy.timer, FIBER_DEPLOY_BRANCH=deploy) pulls `deploy` every 5 min,
-# so GitHub never holds a credential for the server.
-name: test and promote
+# Tests every push to main, then deploys it to the prod box over SSH (ops/omarchy/deploy.sh).
+#
+# Secrets (environment "production"):
+#   DEPLOY_HOST         ubuntu@<prod ip>
+#   DEPLOY_SSH_KEY      private half of a key used only by CI
+#   DEPLOY_KNOWN_HOSTS  the box's host key line, so the runner never trusts on first use
+# On the box, the public half sits in ~/.ssh/authorized_keys behind a forced command, so the
+# key can only deploy a commit of origin/main, never open a shell:
+#   command="~/.local/bin/mise exec -- ~/fiber/ops/omarchy/deploy.sh",restrict ssh-ed25519 AAAA... fiber-ci
+name: Build & Deploy
 
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
   workflow_dispatch:
 
+# One deploy at a time; never cancel one mid-migration or mid-build, queue the next instead.
 concurrency:
-  group: deploy
+  group: deploy-production
   cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  SITE_URL: https://fiber.theola.dev/
 
 jobs:
   test:
@@ -51,14 +67,35 @@ jobs:
         env:
           NODE_ENV: production
 
-  promote:
+  deploy:
     needs: test
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
+    environment: production
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      # Plain push, no force: it refuses anything but a fast-forward of deploy.
-      - run: git push origin "${GITHUB_SHA}:refs/heads/deploy"
+      - name: Configure SSH
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      - name: Deploy
+        timeout-minutes: 10
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+        run: ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=4 -i ~/.ssh/deploy_key "$DEPLOY_HOST" "$GITHUB_SHA"
+
+      # The restart drops the site for a few seconds; cloudflared answers 502 until next is up.
+      - name: Check site reachable
+        run: |
+          for _ in $(seq 1 12); do
+            code=$(curl -s -o /dev/null --max-time 10 -w '%{http_code}' "$SITE_URL" || true)
+            echo "$SITE_URL -> $code"
+            [ "$code" = 200 ] && exit 0
+            sleep 10
+          done
+          exit 1

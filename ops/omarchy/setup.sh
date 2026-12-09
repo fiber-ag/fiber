@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs Fiber 24/7 on an Arch (Omarchy) machine and serves it at a public domain through a Cloudflare Tunnel.
-# fiber-deploy.timer then deploys every push to origin/main (deploy.sh).
+# Deploys then come from CI: .github/workflows/deploy.yml runs deploy.sh over SSH (its header sets up the key).
 # Usage, from the repo root on that machine:  ops/omarchy/setup.sh fiber.example.com
 # Needs: .env at the repo root (copied as is; its DATABASE_URL is overridden with the local DB),
 # and the domain's zone on your Cloudflare account. Safe to re-run: every step skips what is already done.
@@ -38,8 +38,7 @@ NODE_ENV=production pnpm --dir web build
 echo "== services"
 UNITS=~/.config/systemd/user
 mkdir -p "$UNITS"
-for u in fiber.service fiber-deploy.service; do sed "s|@ROOT@|$ROOT|g; s|@PATH@|$PATH|g" "ops/omarchy/$u" > "$UNITS/$u"; done
-cp ops/omarchy/fiber-deploy.timer "$UNITS/"
+sed "s|@ROOT@|$ROOT|g; s|@PATH@|$PATH|g" ops/omarchy/fiber.service > "$UNITS/fiber.service"
 
 if [ ! -f ~/.cloudflared/cert.pem ]; then
   echo "A browser opens: log in to Cloudflare and pick the zone for $DOMAIN."
@@ -61,7 +60,7 @@ cp ops/omarchy/fiber-tunnel.service "$UNITS/"
 # Linger: user services start at boot and keep running after logout.
 sudo loginctl enable-linger "$USER"
 systemctl --user daemon-reload
-systemctl --user enable --now fiber.service fiber-tunnel.service fiber-deploy.timer
+systemctl --user enable --now fiber.service fiber-tunnel.service
 systemctl --user restart fiber.service fiber-tunnel.service
 
 echo "== check"
