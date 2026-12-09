@@ -26,7 +26,7 @@ permissions:
   contents: read
 
 env:
-  SITE_URL: https://fiber.theola.dev/
+  SITE_URL: https://fiber.ag/
 
 jobs:
   test:
