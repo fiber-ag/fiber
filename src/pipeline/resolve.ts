@@ -12,7 +12,7 @@ export const MIN_STATEMENT_SIM = 0.28;
 // A replayed clip or syndicated passage: near-identical evidence text.
 export const MIN_SPAN_SIM = 0.6;
 export const WINDOW_DAYS = 7;
-const MAX_ATTEMPTS = 3;
+export const MAX_ATTEMPTS = 3;
 
 const ACTIVE = `retracted_at is null`;
 const spansOf = (claim: string) =>
