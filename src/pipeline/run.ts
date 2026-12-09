@@ -11,6 +11,7 @@ import { ARGUMENTS_PROMPT, STREAM_PROMPT, VIDEO_PROMPT, argumentsMessage, argume
 import { buildArticleEpisodes } from './episodes.ts';
 import { insertClaim, mergeArguments } from './merge.ts';
 import { MEMORY_CONTEXT, assembleContext, contextTrace, lessonAgent } from './memory.ts';
+import { createAgentEntities, rewriteNew } from './new-entities.ts';
 import { noiseOnce, type NoiseSummary } from './noise.ts';
 import { assignSpeakers, nameStreamSpeakers, type SpeakerSummary } from './speaker.ts';
 import { matchVoices, storeVoiceprints } from './voiceprints.ts';
@@ -34,10 +35,20 @@ export async function argumentsAgent(
     trace: (input) => (input.context ? contextTrace(input.context) : null),
     tools: (input) => (useCgTools(input) ? STANCE_COINGECKO_TOOLS : []),
     maxToolTurns: 4,
-    store: async (tx, callId, input, draft) => {
+    store: async (tx, callId, input, original) => {
+      let draft = original;
       // The model's own CoinGecko lookups are advice: an org's stance stands only once the verifier finds its listing,
       // which is saved on the entity so later calls see it as tradable.
+      const referenced = new Set(draft.claims.flatMap((c) => [...c.about, c.stance?.entity_id, ...c.evidence.map((e) => e.speaker.entity_id)]));
+      const made = await createAgentEntities(tx, (draft.new_entities ?? []).filter((n) => referenced.has(`new:${n.key}`)), callId);
+      if (made.size) draft = rewriteNew(draft, made);
       let candidates = input.candidates;
+      const have = new Set(candidates.map((c) => c.id));
+      const added = [...new Set(made.values())].filter((id) => !have.has(id));
+      if (added.length) {
+        candidates = [...candidates, ...(await tx.query(
+          `select e.id, e.name, e.type, ${TRADABLE_SQL} as tradable from entities e where e.id = any($1) order by e.id`, [added])).rows];
+      }
       const unverified = new Map(candidates.filter((c) => c.type === 'org' && !c.tradable).map((c) => [c.id, c.name]));
       const named = new Set(draft.claims.map((c) => c.stance?.entity_id).filter((id): id is EntityId => id !== undefined && unverified.has(id)));
       if (verify && named.size) {

@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createAgentEntities, entityId } from '../src/pipeline/new-entities.ts';
+import { withSchema } from './schema.ts';
+
+test('entityId slugs a name into a person or org id', () => {
+  assert.equal(entityId('person', 'Jensen Huang'), 'p:jensen-huang');
+  assert.equal(entityId('org', 'NVIDIA Corp.'), 'o:nvidia-corp');
+  assert.equal(entityId('person', 'José Müller'), 'p:jose-muller');
+});
+
+test('createAgentEntities reuses an alias match', () => withSchema('new_entities_reuse', async (db) => {
+  await db.query(`insert into entities (id, type, name) values ('o:tesla', 'org', 'Tesla, Inc.');
+    insert into entity_aliases (entity_id, alias, mode) values ('o:tesla', 'Tesla', 'word_ci')`);
+  const tx = await db.connect();
+  try {
+    const m = await createAgentEntities(tx, [{ key: 't', name: 'tesla', type: 'org' }], '1');
+    assert.deepEqual([...m], [['new:t', 'o:tesla']]);
+  } finally { tx.release(); }
+  assert.equal((await db.query('select 1 from entities')).rowCount, 1);
+}));
+
+test('createAgentEntities creates once', () => withSchema('new_entities_once', async (db) => {
+  const tx = await db.connect();
+  try {
+    const m = await createAgentEntities(tx, [{ key: 'a', name: 'Nvidia', type: 'org' }, { key: 'b', name: 'NVIDIA', type: 'org' }], '7');
+    assert.deepEqual([...m], [['new:a', 'o:nvidia'], ['new:b', 'o:nvidia']]);
+  } finally { tx.release(); }
+  assert.deepEqual((await db.query(`select id, type, name, meta->>'origin' as origin from entities`)).rows, [{ id: 'o:nvidia', type: 'org', name: 'Nvidia', origin: 'agent' }]);
+  assert.deepEqual((await db.query(`select alias from entity_aliases`)).rows.map((r) => r.alias).sort(), ['NVIDIA', 'Nvidia']);
+}));

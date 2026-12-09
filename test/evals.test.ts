@@ -99,7 +99,7 @@ test('seedArgumentsSet freezes production v1 calls with model labels and keeps a
   const set = await seedArgumentsSet(db, { run, dir });
   assert.equal(set.examples.length, 1);
   const [ex] = set.examples;
-  assert.deepEqual(ex.reference, GOOD_DRAFT);
+  assert.deepEqual(ex.reference, { ...GOOD_DRAFT, new_entities: [] });
   assert.deepEqual(Object.keys(ex.labels).sort(), ['c1', 'c2'], 'only claims the merge keeps get labels');
   assert.equal(ex.labels.c2.no_outlet, false);
   assert.ok(Object.values(ex.labels).every((l) => l.by === 'model'));

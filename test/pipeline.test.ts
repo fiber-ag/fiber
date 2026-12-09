@@ -53,7 +53,7 @@ test('pipelineOnce builds episodes, files claims with edges, and is idempotent',
     assert.deepEqual(edges.map((e) => e.rel), ['about', 'about', 'evidenced_by', 'evidenced_by', 'supports', 'voices']);
     assert.equal(edges.find((e) => e.rel === 'voices').src_kind, 'entity');
     assert.deepEqual((await db.query(`select step, subject_kind, prompt_version, dropped from llm_calls`)).rows,
-      [{ step: 'arguments', subject_kind: 'episode', prompt_version: 'v5', dropped: ['quote not in span 2', 'claim c3: no evidence'] }], 'drop reasons are stored on the call');
+      [{ step: 'arguments', subject_kind: 'episode', prompt_version: 'v6', dropped: ['quote not in span 2', 'claim c3: no evidence'] }], 'drop reasons are stored on the call');
     assert.deepEqual((await db.query(`select statement, stance, stance_entity_id from claims order by statement`)).rows, [
       { statement: 'c1', stance: null, stance_entity_id: null },
       { statement: 'c2', stance: 'bullish', stance_entity_id: 'cg:solana' },
@@ -66,7 +66,7 @@ test('pipelineOnce builds episodes, files claims with edges, and is idempotent',
       `select l.prompt_version, c.status, count(*)::int as n from claims c join llm_calls l on l.id = c.call_id group by 1, 2 order by 1, 2`)).rows;
     assert.deepEqual(byVersion, [
       { prompt_version: 'v2', status: 'live', n: 2 },
-      { prompt_version: 'v5', status: 'retracted', n: 2 },
+      { prompt_version: 'v6', status: 'retracted', n: 2 },
     ], 'a new prompt version retracts the earlier version\'s claims');
     assert.equal((await db.query(`select 1 from edges where rel = 'supports'`)).rowCount, 2, 'edges are kept');
   } finally {
@@ -262,12 +262,12 @@ test('an org not yet known to be tradable keeps a stance only once the verifier 
   assert.deepEqual(input.candidates.map((c) => [c.id, c.tradable]), [['o:nvidia', false], ['o:sec', false]]);
 
   const checked: string[] = [];
-  const agent = await argumentsAgent('v5', { version: 'v5', body: 'test' }, {
+  const agent = await argumentsAgent('v6', { version: 'v6', body: 'test' }, {
     enableCoinGeckoTools: false,
     verifyTradable: async (org) => { checked.push(org.name); return org.id === 'o:nvidia' ? { coingecko_stock_id: 'nvidia-xstock' } : null; },
   });
   const run: RunClaude = async (req) => {
-    assert.deepEqual((req.schema as any).properties.claims.items.properties.stance.anyOf[0].properties.entity_id.enum, ['o:nvidia', 'o:sec']);
+    assert.deepEqual((req.schema as any).properties.claims.items.properties.stance.anyOf[0].properties.entity_id.anyOf[0].enum, ['o:nvidia', 'o:sec']);
     return {
       output: {
         claims: [

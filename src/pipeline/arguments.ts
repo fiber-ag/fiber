@@ -3,7 +3,7 @@ import type { Certainty, ClaimStance, EntityId, EntityType, Prediction, Target }
 import type { SpanText } from './episodes.ts';
 import { contextBlock, type Context } from './memory.ts';
 
-export const ARGUMENTS_PROMPT = 'v5';
+export const ARGUMENTS_PROMPT = 'v6';
 // Stream windows use their own instructions: a transcript of speaker turns, not an article.
 export const STREAM_PROMPT = 'stream-v4';
 // Recorded talks (YouTube captions): like stream-v4, but opinions are filed and every claim has a kind.
@@ -46,7 +46,9 @@ export type ClaimDraft = {
 };
 
 export type LinkDraft = { from: string; rel: 'supports' | 'attacks'; to: string };
-export type ArgumentsDraft = { claims: ClaimDraft[]; links: LinkDraft[] };
+// A person or org the article names that the registry lacks; claims name it as `new:<key>`, and code creates or reuses the entity.
+export type NewEntityDraft = { key: string; name: string; type: 'person' | 'org' };
+export type ArgumentsDraft = { claims: ClaimDraft[]; links: LinkDraft[]; new_entities: NewEntityDraft[] };
 
 const nullable = (s: object) => ({ anyOf: [s, { type: 'null' }] });
 const threshold = {
@@ -65,16 +67,22 @@ const date = { type: 'string', format: 'date' };
 // allowUnverifiedOrgs also admits orgs not yet known to be tradable; store verifies them before anything is filed.
 export function argumentsSchema(input?: EpisodeInput, opts?: { allowUnverifiedOrgs?: boolean; withKind?: boolean }): object {
   const tradableIds = input?.candidates.filter((c) => c.tradable || (opts?.allowUnverifiedOrgs && c.type === 'org')).map((c) => c.id);
-  const stance = tradableIds?.length === 0 ? { type: 'null' } : nullable({
+  // A new org is verified like any unverified org, so a stance may name one wherever unverified orgs are allowed.
+  const newOrg = { type: 'string', pattern: '^new:' };
+  const stanceEntity = !tradableIds ? { type: 'string' }
+    : !opts?.allowUnverifiedOrgs ? { type: 'string', enum: tradableIds }
+    : tradableIds.length === 0 ? newOrg
+    : { anyOf: [{ type: 'string', enum: tradableIds }, newOrg] };
+  const stance = tradableIds?.length === 0 && !opts?.allowUnverifiedOrgs ? { type: 'null' } : nullable({
     type: 'object',
     additionalProperties: false,
     required: ['value', 'entity_id'],
-    properties: { value: { type: 'string', enum: STANCES }, entity_id: tradableIds ? { type: 'string', enum: tradableIds } : { type: 'string' } },
+    properties: { value: { type: 'string', enum: STANCES }, entity_id: stanceEntity },
   });
   return {
     type: 'object',
     additionalProperties: false,
-    required: ['claims', 'links'],
+    required: ['claims', 'links', 'new_entities'],
     properties: {
       claims: {
         type: 'array',
@@ -130,6 +138,15 @@ export function argumentsSchema(input?: EpisodeInput, opts?: { allowUnverifiedOr
           },
         },
       },
+      new_entities: {
+        type: 'array',
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['key', 'name', 'type'],
+          properties: { key: { type: 'string', minLength: 1 }, name: { type: 'string', minLength: 1 }, type: { type: 'string', enum: ['person', 'org'] } },
+        },
+      },
       links: {
         type: 'array',
         items: {
@@ -166,10 +183,10 @@ export function argumentsMessage(input: EpisodeInput): string {
 }
 
 export function parseArguments(output: unknown): ArgumentsDraft {
-  const o = output as { claims?: unknown; links?: unknown } | null;
+  const o = output as { claims?: unknown; links?: unknown; new_entities?: unknown } | null;
   if (!Array.isArray(o?.claims)) throw new Error('no claims array');
   if (!Array.isArray(o?.links)) throw new Error('no links array');
   // Calls before v5 (replayed by evals and review) gave stance as a bare string with no instrument; it carries no lean now.
   const claims = (o.claims as ClaimDraft[]).map((c) => (c.stance !== null && typeof c.stance === 'object' ? c : { ...c, stance: null }));
-  return { claims, links: o.links as LinkDraft[] };
+  return { claims, links: o.links as LinkDraft[], new_entities: Array.isArray(o.new_entities) ? o.new_entities as NewEntityDraft[] : [] };
 }
