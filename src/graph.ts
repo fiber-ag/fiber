@@ -1,6 +1,6 @@
 import type pg from 'pg';
 
-export const RELS = ['voices', 'supports', 'attacks', 'about', 'refers_to', 'evidenced_by', 'same_as', 're_report_of', 'alias_of'] as const;
+export const RELS = ['voices', 'supports', 'attacks', 'about', 'refers_to', 'evidenced_by', 'same_as', 're_report_of', 'alias_of', 'in_story'] as const;
 export type Rel = (typeof RELS)[number];
 
 export type EdgeInput = {

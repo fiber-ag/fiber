@@ -38,7 +38,7 @@ export async function loadPrompt(dir: string, version: string, vars: Record<stri
 }
 
 // What a call was about. `itemId` is set only for subjects that are one item, so item-keyed queries still find them.
-export type Subject = { kind: 'item' | 'episode' | 'span' | 'pair' | 'window' | 'claim' | 'call' | 'eval' | 'entity'; id: string; itemId?: string | null };
+export type Subject = { kind: 'item' | 'episode' | 'span' | 'pair' | 'window' | 'claim' | 'call' | 'eval' | 'entity' | 'story'; id: string; itemId?: string | null };
 
 const insertCall = (tx: pg.PoolClient | Db, agent: Agent<any, any, any>, subject: Subject, user: string, context: object | null, output: unknown, meta: ClaudeMeta, error: string | null) =>
   tx.query(
