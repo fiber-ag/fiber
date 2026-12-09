@@ -28,7 +28,7 @@ left join lateral (
                 and vo.dst_kind = 'claim' and vo.dst_id = c.id::text and vo.retracted_at is null
   join entities p on p.id = e.meta->>'speaker_id'
   where e.src_kind = 'claim' and e.src_id = c.id::text and e.rel = 'evidenced_by' and e.dst_kind = 'span'
-    and e.retracted_at is null and e.meta->>'speaker_source' is not null
+    and e.retracted_at is null and e.meta->>'attribution' = 'primary' and e.meta->>'speaker_source' is not null
   order by e.id limit 1
 ) sp on true
 left join lateral (

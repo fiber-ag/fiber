@@ -19,7 +19,7 @@ test('hit rate counts only reviewed, attributed, settled video predictions', asy
     const vcall = await call(vep);
     const acall = await call(aep);
     const keys: string[] = [];
-    const add = async (key: string, o: { call?: string; src?: string | null; verdict?: string | null; kind?: string | null; passed?: boolean; span?: string }) => {
+    const add = async (key: string, o: { call?: string; src?: string | null; attribution?: string; verdict?: string | null; kind?: string | null; passed?: boolean; span?: string }) => {
       const kind = o.kind === undefined ? 'prediction' : o.kind;
       const id = (await db.query(
         `insert into claims (statement, certainty, prediction, first_said_at, call_id, kind, draft_key)
@@ -27,7 +27,7 @@ test('hit rate counts only reviewed, attributed, settled video predictions', asy
         [key, kind === 'prediction' ? JSON.stringify({ type: 'event', resolves_if: 'it happens', threshold: null, target_time: null }) : null, o.call ?? vcall, kind])).rows[0].id;
       await db.query(
         `insert into edges (src_kind, src_id, rel, dst_kind, dst_id, meta) values ('claim', $1, 'evidenced_by', 'span', $2, $3)`,
-        [id, o.span ?? vspan, JSON.stringify({ quote: `q ${key}`, speaker_id: 'p:ann', speaker_source: o.src === undefined ? 'title' : o.src })]);
+        [id, o.span ?? vspan, JSON.stringify({ quote: `q ${key}`, attribution: o.attribution ?? 'primary', speaker_id: 'p:ann', speaker_source: o.src === undefined ? 'title' : o.src })]);
       await db.query(`insert into edges (src_kind, src_id, rel, dst_kind, dst_id) values ('entity', 'p:ann', 'voices', 'claim', $1)`, [id]);
       if (o.verdict) await db.query(`insert into claim_verdicts (claim_id, verdict, method, reason) values ($1, $2, 'human', 'r')`, [id, o.verdict]);
       keys.push(key);
@@ -38,16 +38,18 @@ test('hit rate counts only reviewed, attributed, settled video predictions', asy
       await add('f1', { verdict: 'false' }), await add('f2', { verdict: 'false' }),
       await add('bad', { verdict: 'true', passed: false }),
       await add('anon', { verdict: 'true', src: null }),
+      await add('rep', { verdict: 'true', attribution: 'reported' }),
       await add('art', { verdict: 'true', call: acall, span: aspan, kind: null }),
     ];
     for (const c of [vcall, acall]) {
       const reviews = made.filter((m) => m.call === c).map((m) => ({ key: m.key, grounded: true, faithful: m.passed, entities: true, target: true, no_outlet: true, note: '' }));
       await db.query(`insert into llm_calls (step, prompt_version, model, input, output, subject_kind, subject_id) values ('review', 'v1', 'm', '', $1, 'call', $2)`, [JSON.stringify({ reviews }), String(c)]);
     }
-    const preds = (await db.query(`select claim_id, speaker_id, speaker_name, t0, counts, verdict from video_predictions`)).rows;
-    assert.equal(preds.length, 7);
+    const preds = (await db.query(`select claim_id, statement, speaker_id, speaker_name, t0, counts, verdict from video_predictions`)).rows;
+    assert.equal(preds.length, 8);
     assert.equal(preds.filter((p) => p.counts).length, 5);
     assert.equal(preds[0].t0, 125);
+    assert.deepEqual(preds.filter((p) => p.statement === 'rep').map((p) => [p.speaker_id, p.counts]), [[null, false]]);
     assert.equal(preds.find((p) => p.verdict === 'true' && p.speaker_id === null) !== undefined, true);
     await db.query(`insert into entities (id, type, name) values ('cg:solana', 'asset', 'Solana')`);
     await db.query(`update claims set prediction = $1, target_time = '2027-01-01' where draft_key = 't1'`, [JSON.stringify({ type: 'price', asset: 'cg:solana', threshold: { direction: 'up', value: 500, unit: 'usd' }, target_time: '2027-01-01' })]);

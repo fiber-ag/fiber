@@ -52,3 +52,14 @@ export async function listSpeakerPredictions(id: string): Promise<PredictionRow[
   );
   return rows;
 }
+
+/** The hit rate line: a percentage from 5 settled predictions, counts alone below that. */
+export function hitRateLine(h: HitRate): string {
+  const parts =
+    h.rate !== null
+      ? [`${Math.round(h.rate * 100)}%`, `${h.hits} of ${h.settled} came true`]
+      : [`${h.settled} settled`];
+  if (h.unresolved) parts.push(`${h.unresolved} unresolved`);
+  parts.push(`${h.open} open`);
+  return parts.join(" · ");
+}

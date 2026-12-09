@@ -6,7 +6,7 @@ import { listClaims } from "@/lib/claims";
 import { filterParams, parseFilter } from "@/lib/filters";
 import { getEntity } from "@/lib/queries";
 import { PredictionItem } from "@/components/PredictionList";
-import { getSpeakerHitRate, listSpeakerPredictions, MIN_SETTLED } from "@/lib/predictions";
+import { getSpeakerHitRate, hitRateLine, listSpeakerPredictions, MIN_SETTLED } from "@/lib/predictions";
 
 export const dynamic = "force-dynamic";
 
@@ -39,11 +39,7 @@ export default async function PersonPage({ params, searchParams }: Props) {
     { label: "Open", rows: open },
     { label: "Unresolved", rows: unresolved },
   ];
-  const tail = [rate.unresolved && `${rate.unresolved} unresolved`, `${rate.open} open`].filter(Boolean);
-  const line =
-    rate.rate !== null
-      ? [`${rate.hits} of ${rate.settled} came true`, ...tail].join(" · ")
-      : [`${rate.settled} settled`, `${rate.open} open`].join(" · ");
+  const line = hitRateLine(rate);
   const query = new URLSearchParams({ ...scope, ...(filter.q && { q: filter.q }) }).toString();
 
   return (
