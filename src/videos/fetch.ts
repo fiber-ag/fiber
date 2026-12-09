@@ -96,9 +96,10 @@ async function fetchOne(db: Db, row: { video_id: string; title: string }, r: Awa
       `insert into stream_sessions (source_id, video_id, started_at, status, asr_model)
        select source_id, video_id, $2, 'stopped', $3 from videos where video_id = $1 returning id`,
       [id, at, manual ? 'youtube-captions:manual' : 'youtube-captions:auto'])).rows[0].id as string;
+    // windowed = true keeps poll's legacy windowStreams from turning a video's captions into stream items.
     await c.query(
-      `insert into stream_segments (session_id, seq, t0, t1, text, speaker)
-       select $1, ord, t0, t1, text, null from unnest($2::float8[], $3::float8[], $4::text[]) with ordinality as u(t0, t1, text, ord)`,
+      `insert into stream_segments (session_id, seq, t0, t1, text, speaker, windowed)
+       select $1, ord, t0, t1, text, null, true from unnest($2::float8[], $3::float8[], $4::text[]) with ordinality as u(t0, t1, text, ord)`,
       [s, segs.map((x) => x.t0), segs.map((x) => x.t1), segs.map((x) => x.text)]);
     await c.query(`update videos set status = 'fetched', session_id = $2, published_at = $3, error = null where video_id = $1`, [id, s, at]);
     return s;

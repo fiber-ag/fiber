@@ -4,6 +4,8 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { windowStreams } from '../src/poll.ts';
+import { buildMatcher } from '../src/triage.ts';
 import { captionSegments } from '../src/videos/captions.ts';
 import { fetchVideos, formatVideosReport, listVideos, videosReport, ytdlpBinary, type YtDlp } from '../src/videos/fetch.ts';
 import { withSchema } from './schema.ts';
@@ -48,6 +50,15 @@ test('fetchVideos stores one session per video and is idempotent', async () => {
     assert.equal(again.fetched, 0);
     assert.equal(existsSync(dirs[0]), false);
     assert.equal((await db.query('select count(*)::int n from stream_sessions')).rows[0].n, 1);
+  });
+});
+
+test('the legacy poll window pass turns no fetched video captions into items', async () => {
+  await withSchema('vf_poll', async (db) => {
+    await db.query(seed(['abc']));
+    await fetchVideos(db, { limit: 1, ytdlp: stubFetch(), sleep: noSleep });
+    await windowStreams(db, buildMatcher([]));
+    assert.equal((await db.query('select count(*)::int n from items')).rows[0].n, 0);
   });
 });
 
