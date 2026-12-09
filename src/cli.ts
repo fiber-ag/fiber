@@ -15,6 +15,7 @@ import { backfillSpeakerLabels, nameSpeakers, sessionSpeakers } from './speakers
 import { classifyOnce } from './classify.ts';
 import { fetchImages } from './images.ts';
 import { resolveOnce, undoMerge } from './pipeline/resolve.ts';
+import { storyStageLines, storyStagesOnce } from './pipeline/story-stages.ts';
 import { pipelineOnce } from './pipeline/run.ts';
 import { addAlias, retractAlias, retractSpeaker } from './identity.ts';
 import { assignSpeakers } from './pipeline/speaker.ts';
@@ -492,9 +493,26 @@ try {
           if (s.reextract) console.log(`  ${reextractLine(s.reextract)}`);
           const r = await resolveOnce(db, { limit, concurrency });
           console.log(`${C.bold}resolve${C.reset}: ${r.pairs} pairs, ${r.merged} merged, ${r.re_reports} re-reports, ${r.refers} refers (${r.events} new events), ${r.dropped} dropped, ${r.errors} errors, cost_usd ${r.cost_usd.toFixed(4)}`);
+          for (const line of storyStageLines(await storyStagesOnce(db, { limit }), C.bold, C.reset)) console.log(line);
         } catch (err) {
           if (args.includes('--once')) throw err;
           console.error(`pipeline: ${(err as Error).message}`);
+        }
+        if (!args.includes('--once')) await new Promise((r) => setTimeout(r, 30_000));
+      } while (!args.includes('--once'));
+      break;
+    }
+    case 'stories': {
+      const limit = flag(args, '--limit') ? Number(flag(args, '--limit')) : null;
+      const sinceFlag = flag(args, '--since');
+      const since = sinceFlag ? new Date(`${sinceFlag}T00:00:00Z`) : undefined;
+      if (since && Number.isNaN(since.getTime())) throw new Error('usage: fiber stories [--since YYYY-MM-DD] [--limit N] [--once]');
+      do {
+        try {
+          for (const line of storyStageLines(await storyStagesOnce(db, { limit, since }), C.bold, C.reset)) console.log(line);
+        } catch (err) {
+          if (args.includes('--once')) throw err;
+          console.error(`stories: ${(err as Error).message}`);
         }
         if (!args.includes('--once')) await new Promise((r) => setTimeout(r, 30_000));
       } while (!args.includes('--once'));
@@ -717,7 +735,7 @@ try {
       break;
     }
     default:
-      console.log('usage: fiber <migrate | seed | avatars [ID...] [--limit N] [--concurrency N] [--force] [--dry-run] | images [--limit N] | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | pipeline [--once] [--streams] [--limit N] [--max-age-days N] [--concurrency N] [--prompt vN] [--context | --no-context] | unmerge CALL_ID | lessons <list [--agent A] [--status S] | add --agent A --scope SCOPE --body TEXT | retire ID --reason TEXT | promote ID --to TEXT | mine> | review [--windows] [--limit N] [--prompt vN] | review-set arguments [--n N] | review-eval <arguments | review> --prompt vN [--judge vN] [--context] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | alias <add FROM TO --reason TEXT [--name NAME] | retract FROM --reason TEXT | list> | speaker retract SESSION LABEL --reason TEXT [--to PERSON] | clean [--limit N] [--prompt vN] | clean pending | clean <approve | reject> ID --reason TEXT | edit <merge CLAIM CLAIM | retract-edge EDGE | rename ENTITY NAME | span-speaker SPAN PERSON|none | noise SPAN LABEL | reextract CLAIM> --reason TEXT | revisions [--limit N] [--actor A] | undo REVISION --reason TEXT | profile set ENTITY [--image URL|PATH] [--headline TEXT] [--url URL] | identity | stream <start URL | stop ID | status> | treasury backfill [ID...] | verdicts [--limit N] | mcp [all | coingecko | wiki | web] [--pro] | eval <set | v2 | report> [--n N]>');
+      console.log('usage: fiber <migrate | seed | avatars [ID...] [--limit N] [--concurrency N] [--force] [--dry-run] | images [--limit N] | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | stories [--since YYYY-MM-DD] [--limit N] [--once] | pipeline [--once] [--streams] [--limit N] [--max-age-days N] [--concurrency N] [--prompt vN] [--context | --no-context] | unmerge CALL_ID | lessons <list [--agent A] [--status S] | add --agent A --scope SCOPE --body TEXT | retire ID --reason TEXT | promote ID --to TEXT | mine> | review [--windows] [--limit N] [--prompt vN] | review-set arguments [--n N] | review-eval <arguments | review> --prompt vN [--judge vN] [--context] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | alias <add FROM TO --reason TEXT [--name NAME] | retract FROM --reason TEXT | list> | speaker retract SESSION LABEL --reason TEXT [--to PERSON] | clean [--limit N] [--prompt vN] | clean pending | clean <approve | reject> ID --reason TEXT | edit <merge CLAIM CLAIM | retract-edge EDGE | rename ENTITY NAME | span-speaker SPAN PERSON|none | noise SPAN LABEL | reextract CLAIM> --reason TEXT | revisions [--limit N] [--actor A] | undo REVISION --reason TEXT | profile set ENTITY [--image URL|PATH] [--headline TEXT] [--url URL] | identity | stream <start URL | stop ID | status> | treasury backfill [ID...] | verdicts [--limit N] | mcp [all | coingecko | wiki | web] [--pro] | eval <set | v2 | report> [--n N]>');
       process.exitCode = cmd ? 1 : 0;
   }
 } finally {

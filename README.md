@@ -31,6 +31,8 @@ pnpm fiber moves --backfill                # price the move after each claim, fr
 pnpm web                                   # http://localhost:3100
 ```
 
+Stories: `pnpm fiber stories --since 2026-12-01 --once` files each eligible claim since that date into a story, retires stories idle for 3 days, merges duplicate stories (at most once a day) and writes a brief for each story with enough new claims. Without `--once` it loops every 30 seconds. `pnpm fiber pipeline` runs the same stages after `resolve`.
+
 Drop the `--limit` flags to work through the whole backlog; that takes longer and costs more.
 
 To keep it live, run `pnpm dev`. Turbo starts the web app and the poll, pipeline and moves loops, one pane each: arrow keys pick a service, `i` attaches to it, Ctrl-C stops all of them. One service alone is `pnpm svc:poll`. Each loops on its own. Sector moves need `moves --watch`: it snapshots CoinGecko's category market caps every pass, and a fresh database has no earlier snapshots to measure from.

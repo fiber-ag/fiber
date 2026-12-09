@@ -4,6 +4,7 @@ import type { Db } from '../src/db/pool.ts';
 import type { RunClaude } from '../src/llm.ts';
 import { transaction } from '../src/db/pool.ts';
 import { mergeStories, retireStories, storyCandidates, storiesOnce, storyMergeOnce } from '../src/pipeline/stories.ts';
+import { storyStagesOnce } from '../src/pipeline/story-stages.ts';
 import { meta, withSchema } from './schema.ts';
 
 const DAY = 86_400_000;
@@ -275,5 +276,24 @@ test('a pair answered under an older prompt version is pending again', async () 
     const run: RunClaude = async () => ({ output: { same: false, reason: 'no' }, meta: meta() });
     assert.equal((await storyMergeOnce(db, { run })).calls, 1);
     assert.equal((await storyMergeOnce(db, { run })).calls, 0);
+  });
+});
+
+test('storyStagesOnce runs the merge stage only when none succeeded in the last 24h', async () => {
+  await withSchema('stories_stages_gate', async (db) => {
+    await seed(db);
+    const open = async (title: string) => (await db.query(`insert into stories (title, opened_at, last_claim_at) values ($1, now(), now()) returning id::text`, [title])).rows[0].id as string;
+    const a = await open('Quantum A'), b = await open('Quantum B');
+    await claim(db, { id: 1, statement: 'one', day: 0 }); await claim(db, { id: 2, statement: 'two', day: 1 });
+    for (const id of [1, 2]) await about(db, id, 'cg:solana');
+    await file(db, 1, a); await file(db, 2, b);
+    const run: RunClaude = async () => ({ output: { same: false, reason: 'no' }, meta: meta(0.001) });
+    const prior = (hours: number) => db.query(
+      `insert into llm_calls (step, prompt_version, model, input, subject_kind, subject_id, created_at) values ('story-merge', 'v0', 'test', '', 'pair', 'x:y', now() - $1 * interval '1 hour')`, [hours]);
+    await prior(1);
+    assert.equal((await storyStagesOnce(db, { run, since })).merge, null);
+    await db.query(`delete from llm_calls where step = 'story-merge'`);
+    await prior(25);
+    assert.equal((await storyStagesOnce(db, { run, since })).merge?.calls, 1);
   });
 });
