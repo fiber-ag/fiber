@@ -5,6 +5,8 @@ import { ClaimFeed } from "@/components/ClaimFeed";
 import { listClaims } from "@/lib/claims";
 import { filterParams, parseFilter } from "@/lib/filters";
 import { getEntity } from "@/lib/queries";
+import { PredictionItem } from "@/components/PredictionList";
+import { getSpeakerHitRate, listSpeakerPredictions, MIN_SETTLED } from "@/lib/predictions";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +30,20 @@ export default async function PersonPage({ params, searchParams }: Props) {
   const basePath = `/people/${encodeURIComponent(id)}`;
   const scope: Record<string, string> = tab === "said" ? { speaker: id } : { entity: id };
   const feed = await listClaims({ ...scope, q: filter.q });
+  const [rate, predictions] = await Promise.all([getSpeakerHitRate(id), listSpeakerPredictions(id)]);
+  const settled = predictions.filter((p) => p.verdict === "true" || p.verdict === "false");
+  const open = predictions.filter((p) => p.verdict === null);
+  const unresolved = predictions.filter((p) => p.verdict === "unresolved");
+  const groups = [
+    { label: "Settled", rows: settled },
+    { label: "Open", rows: open },
+    { label: "Unresolved", rows: unresolved },
+  ];
+  const tail = [rate.unresolved && `${rate.unresolved} unresolved`, `${rate.open} open`].filter(Boolean);
+  const line =
+    rate.rate !== null
+      ? [`${rate.hits} of ${rate.settled} came true`, ...tail].join(" · ")
+      : [`${rate.settled} settled`, `${rate.open} open`].join(" · ");
   const query = new URLSearchParams({ ...scope, ...(filter.q && { q: filter.q }) }).toString();
 
   return (
@@ -35,6 +51,30 @@ export default async function PersonPage({ params, searchParams }: Props) {
       <EntityHeader entity={entity} />
       <div className={`grid gap-10 ${hasAbout(entity) ? "lg:grid-cols-[minmax(0,1fr)_280px]" : "max-w-3xl"}`}>
         <div className="min-w-0 space-y-5">
+          {predictions.length > 0 && (
+            <section className="space-y-3" aria-label="Video predictions">
+              <div>
+                <h2 className="text-[15px] font-semibold text-ink">Video predictions</h2>
+                <p className="text-[12px] text-ink-faint">from Solana videos only; a rate shows from {MIN_SETTLED} settled</p>
+                <p className="mt-1 text-[14px] text-ink">{line}</p>
+              </div>
+              {groups.map(
+                (g) =>
+                  g.rows.length > 0 && (
+                    <div key={g.label}>
+                      <h3 className="text-[13px] font-medium text-ink-soft">
+                        {g.label} ({g.rows.length})
+                      </h3>
+                      <ul className="divide-y divide-line border-y border-line">
+                        {g.rows.map((p) => (
+                          <PredictionItem key={p.claim_id} p={p} showSpeaker={false} />
+                        ))}
+                      </ul>
+                    </div>
+                  ),
+              )}
+            </section>
+          )}
           <nav className="flex gap-1 border-b border-line" aria-label="Claims by or about">
             {TABS.map((t) => {
               const q = filterParams(filter);

@@ -1,0 +1,48 @@
+-- Video predictions with their speaker, latest verdict and whether they count toward a hit rate.
+create view video_predictions as
+select c.id as claim_id, c.statement, ev.quote, vc.video_id, ev.t0, c.target_time,
+       coalesce(
+         c.prediction->>'resolves_if',
+         case when c.prediction->>'type' = 'price' and c.prediction#>>'{threshold,value}' is not null then
+           concat_ws(' ', coalesce(a.name, c.prediction->>'asset'),
+             case c.prediction#>>'{threshold,direction}' when 'up' then 'above' else 'below' end,
+             c.prediction#>>'{threshold,value}', c.prediction#>>'{threshold,unit}',
+             'by ' || c.target_time::text)
+         end) as resolves_if,
+       sp.speaker_id, sp.name as speaker_name,
+       lv.verdict, lv.reason as verdict_reason,
+       coalesce(cr.passed, false) and sp.speaker_id is not null as counts
+from claims c
+join video_claims vc on vc.claim_id = c.id
+left join entities a on a.id = c.prediction->>'asset'
+left join lateral (
+  select e.meta->>'quote' as quote, floor(s.t0)::int as t0
+  from edges e join spans s on s.id::text = e.dst_id
+  where e.src_kind = 'claim' and e.src_id = c.id::text and e.rel = 'evidenced_by' and e.dst_kind = 'span' and e.retracted_at is null
+  order by e.id limit 1
+) ev on true
+left join lateral (
+  select p.id as speaker_id, p.name
+  from edges e
+  join edges vo on vo.src_kind = 'entity' and vo.src_id = e.meta->>'speaker_id' and vo.rel = 'voices'
+                and vo.dst_kind = 'claim' and vo.dst_id = c.id::text and vo.retracted_at is null
+  join entities p on p.id = e.meta->>'speaker_id'
+  where e.src_kind = 'claim' and e.src_id = c.id::text and e.rel = 'evidenced_by' and e.dst_kind = 'span'
+    and e.retracted_at is null and e.meta->>'speaker_source' is not null
+  order by e.id limit 1
+) sp on true
+left join lateral (
+  select v.verdict, v.reason from claim_verdicts v where v.claim_id = c.id order by v.checked_at desc, v.id desc limit 1
+) lv on true
+left join claim_reviews cr on cr.claim_id = c.id
+where c.kind = 'prediction' and c.status <> 'retracted';
+
+create view speaker_hit_rates as
+select speaker_id,
+       count(*) filter (where verdict in ('true', 'false'))::int as settled,
+       count(*) filter (where verdict = 'true')::int as hits,
+       count(*) filter (where verdict = 'unresolved')::int as unresolved,
+       count(*) filter (where verdict is null)::int as open
+from video_predictions
+where counts
+group by speaker_id;

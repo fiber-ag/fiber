@@ -38,6 +38,7 @@ const TREE: { title: string; items: Item[] }[] = [
       { href: "/?source=live", label: "Live broadcasts", icon: I.live },
       { href: "/?source=treasury", label: "Treasury", icon: I.treasury },
       { href: "/claims", label: "All claims", icon: I.claims },
+      { href: "/predictions", label: "Predictions", icon: I.claims },
     ],
   },
   {
