@@ -13,7 +13,16 @@ test('titleSpeaker reads single-speaker titles and refuses panels', () => {
 });
 
 test('titleSpeaker handles missing org and multi-speaker separators', () => {
-  assert.deepEqual(titleSpeaker('Keynote - Anatoly Yakovenko'), { name: 'Anatoly Yakovenko', org: null });
+  assert.equal(titleSpeaker('Keynote - Anatoly Yakovenko'), null);
+  assert.equal(titleSpeaker('Solana Validator Education - Backup Validator Setup'), null);
+  assert.equal(titleSpeaker('Ship or Die at Accelerate 2025: IBRL (Kevin Bowers - Firedancer, Brennan Watt - Anza)'), null);
+  assert.equal(titleSpeaker('Breakpoint 2025: Anchor: Today and Tomorrow: OtterSec(Robert Chen),  Solana Foundation(Jacob Creech)'), null);
+  assert.equal(titleSpeaker("Breakpoint 2025: Fireside: Ripple Labs' Luke Judges, Solana Foundation (Vibhu Norby)"), null);
+  assert.deepEqual(titleSpeaker('Breakpoint 2025: Product Keynote: Dune (Alessandro Losi)'), { name: 'Alessandro Losi', org: 'Dune' });
+  assert.deepEqual(titleSpeaker('Ship or Die 2025: Transparent, Interoperable Finance (Sergey Nazarov - Chainlink)'), { name: 'Sergey Nazarov', org: 'Chainlink' });
+  assert.deepEqual(titleSpeaker('Chewing Glass - Scott Hague (Fluxbot) - Ep #20'), { name: 'Scott Hague', org: 'Fluxbot' });
+  assert.deepEqual(titleSpeaker('\$7 Trillion a Month in Stablecoins, with Geoff Kendrick of Standard Chartered'), { name: 'Geoff Kendrick', org: 'Standard Chartered' });
+  assert.deepEqual(titleSpeaker("Let's Make Solana Cypherpunk w/ Yannik Schrade (Arcium)"), { name: 'Yannik Schrade', org: 'Arcium' });
   assert.deepEqual(titleSpeaker('Breakpoint 2024 - State of Solana - Anatoly Yakovenko (Solana Labs)'), { name: 'Anatoly Yakovenko', org: 'Solana Labs' });
   assert.equal(titleSpeaker('DeFi Futures - Alice Smith, Bob Jones (Acme)'), null);
   assert.equal(titleSpeaker('DeFi Futures - Alice Smith and Bob Jones (Acme)'), null);
@@ -21,6 +30,11 @@ test('titleSpeaker handles missing org and multi-speaker separators', () => {
   assert.equal(titleSpeaker('DeFi Futures - Alice Smith | Bob Jones'), null);
   assert.equal(titleSpeaker('DeFi Futures - Solana Communities Panel'), null);
   assert.equal(titleSpeaker(' - Greg Osuri (Akash)'), null);
+  assert.equal(titleSpeaker('Keynote - Solana Foundation'), null);
+  assert.equal(titleSpeaker('Breakpoint 2023 - Day One Livestream Recap Show'), null);
+  assert.equal(titleSpeaker('Validator Economics - Firedancer Update 2'), null);
+  assert.equal(titleSpeaker('Scaling Payments - jane doe (Acme)'), null);
+  assert.deepEqual(titleSpeaker("Restaking - Mert Mumtaz-O'Neil (Helius)"), { name: "Mert Mumtaz-O'Neil", org: 'Helius' });
 });
 
 test('captionSegments merges word cues at pauses and sentence ends', () => {
