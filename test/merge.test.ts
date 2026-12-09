@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { EntityId } from '../src/claim.ts';
 import type { ClaimDraft, EpisodeInput, EvidenceDraft } from '../src/pipeline/arguments.ts';
-import { mergeArguments } from '../src/pipeline/merge.ts';
+import { insertClaim, mergeArguments } from '../src/pipeline/merge.ts';
+import { withSchema } from './schema.ts';
 
 const id = (s: string) => s as EntityId;
 const fixture: EpisodeInput = {
@@ -109,4 +110,22 @@ test('mergeArguments keeps a stance only on a tradable it is about, and keeps th
     'claim regulator: stance on non-tradable o:sec',
     'claim elsewhere: stance entity cg:solana not in about',
   ]);
+});
+
+test('merge writes draft_key and kind', async () => {
+  await withSchema('merge_kind', async (db) => {
+    await db.query(`insert into entities (id, type, name) values ('t:rates', 'topic', 'Rates')`);
+    await db.query(`insert into sources (id, kind, url, tier) values ('s', 'rss', 'https://example.com/f', 1)`);
+    const ep = (await db.query(`insert into episodes (source_id, kind, url, title) values ('s', 'article', 'u', 't') returning id`)).rows[0].id;
+    const span = (await db.query(`insert into spans (episode_id, ord, text, char_start, char_end, said_at) values ($1, 1, 'x', 0, 1, now()) returning id`, [ep])).rows[0].id;
+    const call = (await db.query(`insert into llm_calls (step, prompt_version, model, input) values ('arguments', 'v', 'm', '') returning id`)).rows[0].id;
+    const tx = await db.connect();
+    const claimId = await insertClaim(tx, {
+      key: 'c1', statement: 's', stance: null, certainty: 'likely', condition: null, target: null, prediction: null, kind: 'opinion',
+      first_said_at: new Date(), about: [id('t:rates')],
+      evidence: [{ ...ev(1, 'x'), span_id: String(span) }],
+    }, String(call)).finally(() => tx.release());
+    const { rows } = await db.query(`select draft_key, kind from claims where id = $1`, [claimId]);
+    assert.deepEqual(rows[0], { draft_key: 'c1', kind: 'opinion' });
+  });
 });

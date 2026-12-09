@@ -13,6 +13,7 @@ export type ReadyClaim = {
   condition: string | null;
   target: Target | null;
   prediction: Prediction | null;
+  kind: 'prediction' | 'fact' | 'opinion' | null;
   first_said_at: Date;
   about: EntityId[];
   evidence: (EvidenceDraft & { span_id: string })[];
@@ -54,7 +55,7 @@ export function mergeArguments(draft: ArgumentsDraft, input: EpisodeInput): { cl
         : null;
       if (bad) { dropped.push(`claim ${c.key}: ${bad}`); stance = null; }
     }
-    claims.push({ key: c.key, statement: c.statement, stance, certainty: c.certainty, condition: c.condition, target: c.target, prediction: c.prediction, first_said_at, about, evidence });
+    claims.push({ key: c.key, statement: c.statement, stance, certainty: c.certainty, condition: c.condition, target: c.target, prediction: c.prediction, kind: (c as { kind?: ReadyClaim['kind'] }).kind ?? null, first_said_at, about, evidence });
   }
 
   const kept = new Set(claims.map((c) => c.key));
@@ -68,15 +69,15 @@ export function mergeArguments(draft: ArgumentsDraft, input: EpisodeInput): { cl
 
 export async function insertClaim(tx: pg.PoolClient, c: ReadyClaim, callId: string): Promise<string> {
   const { rows } = await tx.query(
-    `insert into claims (statement, stance, stance_entity_id, certainty, condition, target, prediction, target_time, first_said_at, call_id)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id`,
-    [c.statement, c.stance?.value ?? null, c.stance?.entity_id ?? null, c.certainty, c.condition, c.target, c.prediction && JSON.stringify(c.prediction), c.prediction?.target_time ?? null, c.first_said_at, callId]);
+    `insert into claims (statement, stance, stance_entity_id, certainty, condition, target, prediction, target_time, first_said_at, call_id, kind, draft_key)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) returning id`,
+    [c.statement, c.stance?.value ?? null, c.stance?.entity_id ?? null, c.certainty, c.condition, c.target, c.prediction && JSON.stringify(c.prediction), c.prediction?.target_time ?? null, c.first_said_at, callId, c.kind, c.key]);
   const id = String(rows[0].id);
   for (const entity of c.about) await addEdge(tx, { src_kind: 'claim', src_id: id, rel: 'about', dst_kind: 'entity', dst_id: entity, call_id: callId });
   for (const e of c.evidence) {
     await addEdge(tx, {
       src_kind: 'claim', src_id: id, rel: 'evidenced_by', dst_kind: 'span', dst_id: e.span_id, call_id: callId,
-      meta: { quote: e.quote, attribution: e.attribution, speaker_name: e.speaker.name, speaker_role: e.speaker.role },
+      meta: { quote: e.quote, attribution: e.attribution, speaker_name: e.speaker.name, speaker_role: e.speaker.role, speaker_id: e.speaker.entity_id, speaker_source: null },
     });
   }
   for (const speaker of new Set(c.evidence.map((e) => e.speaker.entity_id).filter((s): s is string => s !== null))) {
