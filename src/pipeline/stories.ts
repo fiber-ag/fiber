@@ -212,9 +212,9 @@ async function pendingStoryPairs(db: Db, minShared: number): Promise<[string, st
     `select a.id::text lo, b.id::text hi from stories a join stories b on b.id > a.id
      where a.status = 'open' and b.status = 'open'
        and (select count(*) from (${storyEntities('a')}) x join (${storyEntities('b')}) y on x.dst_id = y.dst_id) >= $1
-       and not exists (select 1 from llm_calls l where l.step = 'story-merge' and l.subject_kind = 'pair' and l.subject_id = a.id || ':' || b.id and l.error is null)
-       and (select count(*) from llm_calls l where l.step = 'story-merge' and l.subject_kind = 'pair' and l.subject_id = a.id || ':' || b.id and l.error is not null) < $2
-     order by a.id, b.id`, [minShared, MAX_ATTEMPTS]);
+       and not exists (select 1 from llm_calls l where l.step = 'story-merge' and l.subject_kind = 'pair' and l.subject_id = a.id || ':' || b.id and l.prompt_version = $3 and l.error is null)
+       and (select count(*) from llm_calls l where l.step = 'story-merge' and l.subject_kind = 'pair' and l.subject_id = a.id || ':' || b.id and l.prompt_version = $3 and l.error is not null) < $2
+     order by a.id, b.id`, [minShared, MAX_ATTEMPTS, MERGE_PROMPT]);
   return rows.map((r) => [r.lo, r.hi]);
 }
 

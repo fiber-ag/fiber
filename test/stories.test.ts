@@ -263,3 +263,17 @@ test('storyMergeOnce merges into the earlier story', async () => {
     assert.equal((await db.query(`select merged_into::text from stories where id = $1`, [late])).rows[0].merged_into, early);
   });
 });
+
+test('a pair answered under an older prompt version is pending again', async () => {
+  await withSchema('stories_merge_version', async (db) => {
+    await seed(db);
+    const a = await newStory(db, 'A', 0), b = await newStory(db, 'B', 1);
+    await claim(db, { id: 1, statement: 'one', day: 0 }); await claim(db, { id: 2, statement: 'two', day: 1 });
+    for (const id of [1, 2]) await about(db, id, 'cg:solana');
+    await file(db, 1, a); await file(db, 2, b);
+    await db.query(`insert into llm_calls (step, prompt_version, model, input, subject_kind, subject_id) values ('story-merge', 'v0', 'test', '', 'pair', $1)`, [`${a}:${b}`]);
+    const run: RunClaude = async () => ({ output: { same: false, reason: 'no' }, meta: meta() });
+    assert.equal((await storyMergeOnce(db, { run })).calls, 1);
+    assert.equal((await storyMergeOnce(db, { run })).calls, 0);
+  });
+});
