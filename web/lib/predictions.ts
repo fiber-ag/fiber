@@ -1,3 +1,4 @@
+import type pg from "pg";
 import { pool } from "./db.ts";
 
 export type PredictionRow = {
@@ -22,6 +23,11 @@ export const MIN_SETTLED = 5;
 
 const COLUMNS = `claim_id::text, statement, quote, video_id, t0, to_char(target_time, 'YYYY-MM-DD') as target_time,
   resolves_if, speaker_id, speaker_name, verdict, verdict_reason, counts`;
+// The same columns, with the speaker kept only on a row that counts.
+const COUNTED_SPEAKER_COLUMNS = COLUMNS.replace(
+  "speaker_id, speaker_name",
+  "case when counts then speaker_id end as speaker_id, case when counts then speaker_name end as speaker_name",
+);
 
 export function videoLink(videoId: string, t0: number | null): string {
   return `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}${t0 === null ? "" : `&t=${Math.floor(t0)}`}`;
@@ -37,16 +43,22 @@ export async function getSpeakerHitRate(id: string): Promise<HitRate> {
   return toHitRate(rows[0]);
 }
 
-/** Predictions nobody has settled yet, soonest target first and undated last. */
-export async function listOpenPredictions(): Promise<PredictionRow[]> {
-  const { rows } = await pool.query<PredictionRow>(
-    `select ${COLUMNS} from video_predictions where verdict is null order by target_time nulls last, claim_id`,
+/**
+ * Predictions still open: no verdict, and a target date today or later (UTC) or none. A past-due row with no verdict is
+ * one that was never checked, so it is not listed. The speaker is named only when the row counts toward a hit rate.
+ */
+export async function listOpenPredictions(db: pg.Pool = pool): Promise<PredictionRow[]> {
+  const { rows } = await db.query<PredictionRow>(
+    `select ${COUNTED_SPEAKER_COLUMNS}
+     from video_predictions
+     where verdict is null and (target_time is null or target_time >= (now() at time zone 'utc')::date)
+     order by target_time nulls last, claim_id`,
   );
   return rows;
 }
 
-export async function listSpeakerPredictions(id: string): Promise<PredictionRow[]> {
-  const { rows } = await pool.query<PredictionRow>(
+export async function listSpeakerPredictions(id: string, db: pg.Pool = pool): Promise<PredictionRow[]> {
+  const { rows } = await db.query<PredictionRow>(
     `select ${COLUMNS} from video_predictions where speaker_id = $1 and counts order by target_time nulls last, claim_id`,
     [id],
   );

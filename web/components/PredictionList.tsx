@@ -1,13 +1,16 @@
 import Link from "next/link";
 import { videoLink, type PredictionRow } from "@/lib/predictions";
 
-/** One prediction: who said it, what, the quote with a link to that moment, and what settles it. */
+/**
+ * One prediction: who said it, what, the quote with a link to that moment, and what settles it. A speaker is named and
+ * linked only when the row counts toward a hit rate; otherwise (unknown speaker or a failed review) it is "speaker unknown".
+ */
 export function PredictionItem({ p, showSpeaker = true }: { p: PredictionRow; showSpeaker?: boolean }) {
   return (
     <li className="space-y-1.5 px-4 py-3">
       {showSpeaker && (
         <p className="text-[13px] font-medium text-ink-soft">
-          {p.speaker_id ? (
+          {p.counts && p.speaker_id ? (
             <Link href={`/people/${encodeURIComponent(p.speaker_id)}`} className="hover:underline">
               {p.speaker_name}
             </Link>

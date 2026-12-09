@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { hitRateLine, toHitRate, videoLink } from "./predictions.ts";
+import { makePool } from "../../src/db/pool.ts";
+import { migrate } from "../../src/db/migrate.ts";
+import { hitRateLine, listOpenPredictions, listSpeakerPredictions, toHitRate, videoLink } from "./predictions.ts";
 
 test("a rate shows only from five settled predictions", () => {
   assert.equal(toHitRate({ settled: 4, hits: 4, unresolved: 0, open: 1 }).rate, null);
@@ -17,4 +19,64 @@ test("hit rate line", () => {
   assert.equal(hitRateLine(toHitRate({ settled: 10, hits: 7, unresolved: 2, open: 4 })), "70% · 7 of 10 came true · 2 unresolved · 4 open");
   assert.equal(hitRateLine(toHitRate({ settled: 3, hits: 2, unresolved: 1, open: 4 })), "3 settled · 1 unresolved · 4 open");
   assert.equal(hitRateLine(toHitRate({ settled: 3, hits: 2, unresolved: 0, open: 4 })), "3 settled · 4 open");
+});
+
+test("open predictions leave out past-due rows and name a speaker only when the row counts", async () => {
+  const url = new URL(process.env.TEST_DATABASE_URL ?? "postgres://localhost:5432/fiber_test");
+  const admin = makePool(url.href);
+  const schema = "predictions_web_test_" + process.pid;
+  await admin.query(`create schema ${schema}`);
+  url.searchParams.set("options", `-csearch_path=${schema}`);
+  const db = makePool(url.href);
+  try {
+    await migrate(db);
+    const day = async (offset: number) =>
+      (await db.query(`select to_char((now() at time zone 'utc')::date + $1::int, 'YYYY-MM-DD') d`, [offset])).rows[0].d as string;
+    const [yesterday, today, later] = [await day(-1), await day(0), await day(30)];
+    await db.query(`
+      insert into sources (id, kind, url, tier) values ('yt', 'rss', 'https://example.com/yt', 1);
+      insert into entities (id, type, name) values ('p:ann', 'person', 'Ann Lee');
+      insert into stream_sessions (id, source_id, video_id, status) values ('00000000-0000-0000-0000-0000000000a1', 'yt', 'v1', 'stopped');
+      insert into videos (video_id, source_id, title, status, session_id) values ('v1', 'yt', 'Talk', 'fetched', '00000000-0000-0000-0000-0000000000a1');
+      insert into episodes (id, source_id, kind, url, title, stream_session_id) values (1, 'yt', 'stream', 'u', 't', '00000000-0000-0000-0000-0000000000a1');
+      insert into spans (id, episode_id, ord, text, char_start, char_end, said_at, t0) values (1, 1, 0, 'x', 0, 1, now(), 5);
+      insert into llm_calls (id, step, prompt_version, model, input, subject_kind, subject_id) values (7, 'arguments', 'video-v1', 'm', '', 'window', '1:0');`);
+    const claims: [number, string | null, boolean][] = [
+      [1, yesterday, true], // past target, never checked: not open
+      [2, today, true],
+      [3, later, true],
+      [4, later, false], // review failed on speaker
+      [5, null, true],
+    ];
+    for (const [id, target] of claims) {
+      await db.query(
+        `insert into claims (id, statement, certainty, prediction, target_time, first_said_at, call_id, kind, draft_key)
+         values ($1, $2, 'likely', $3, $4, now(), 7, 'prediction', $2)`,
+        [id, `c${id}`, JSON.stringify({ type: "event", resolves_if: "x", threshold: null, target_time: target }), target],
+      );
+      await db.query(
+        `insert into edges (src_kind, src_id, rel, dst_kind, dst_id, meta) values ('claim', $1, 'evidenced_by', 'span', '1', $2), ('entity', 'p:ann', 'voices', 'claim', $1, '{}')`,
+        [String(id), JSON.stringify({ quote: "q", attribution: "primary", speaker_id: "p:ann", speaker_source: "title" })],
+      );
+    }
+    const pass = { grounded: true, faithful: true, entities: true, target: true, no_outlet: true, prediction: true, speaker: true, kind: true, note: "" };
+    await db.query(`insert into llm_calls (step, prompt_version, model, input, output, subject_kind, subject_id) values ('review', 'v3', 'm', '', $1, 'call', '7')`, [
+      JSON.stringify({ reviews: claims.map(([id, , ok]) => ({ key: `c${id}`, ...pass, speaker: ok })) }),
+    ]);
+    const rows = await listOpenPredictions(db);
+    assert.deepEqual(
+      rows.map((r) => [r.statement, r.speaker_id, r.speaker_name, r.counts]),
+      [
+        ["c2", "p:ann", "Ann Lee", true],
+        ["c3", "p:ann", "Ann Lee", true],
+        ["c4", null, null, false],
+        ["c5", "p:ann", "Ann Lee", true],
+      ],
+    );
+    assert.deepEqual((await listSpeakerPredictions("p:ann", db)).map((r) => r.statement), ["c1", "c2", "c3", "c5"]);
+  } finally {
+    await db.end();
+    await admin.query(`drop schema ${schema} cascade`);
+    await admin.end();
+  }
 });
