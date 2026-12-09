@@ -164,6 +164,20 @@ test('runApi resumes a paused web search turn and reads the answer after the sea
   assert.equal(bodies[0].tools[0].type, 'web_search_20250305');
 });
 
+test('runApi cost includes server-side web searches at $10 per 1,000', async () => {
+  const { runApi } = await import('../src/llm.ts');
+  const schema = { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] };
+  const replies = [
+    { model: 'claude-sonnet-5-5', stop_reason: 'pause_turn', content: [], usage: { input_tokens: 10, output_tokens: 1, server_tool_use: { web_search_requests: 1 } } },
+    { model: 'claude-sonnet-5-5', stop_reason: 'end_turn', content: [{ type: 'text', text: '{"ok":true}' }], usage: { input_tokens: 10, output_tokens: 1, server_tool_use: { web_search_requests: 2 } } },
+  ];
+  let n = 0;
+  const fetchImpl = (async () => new Response(JSON.stringify(replies[n++]), { status: 200 })) as unknown as typeof fetch;
+  const r = await runApi({ system: 'sys', schema, user: 'hi', webSearch: true }, 'k', fetchImpl);
+  // Tokens: (20 in * $2 + 2 out * $10) / 1e6; searches: 3 * $0.01.
+  assert.ok(Math.abs((r.meta.cost_usd ?? 0) - (60 / 1e6 + 0.03)) < 1e-12, String(r.meta.cost_usd));
+});
+
 test('runApi merges repeated paused turns into one assistant message', async () => {
   const { runApi } = await import('../src/llm.ts');
   const schema = { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] };

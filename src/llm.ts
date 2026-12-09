@@ -140,6 +140,8 @@ export function apiSchema(schema: unknown): unknown {
 }
 
 // Anthropic's server-side web search: the API runs the searches and returns results inline, no tool_use turn.
+// Each search request is billed on top of tokens, at $10 per 1,000.
+const WEB_SEARCH_USD = 10 / 1000;
 const WEB_SEARCH_TOOL = { type: 'web_search_20250305', name: 'web_search', max_uses: 5 };
 
 export function buildRequest({ system, schema, user, model = MODEL, thinking, tools, webSearch }: ClaudeRequest) {
@@ -232,7 +234,8 @@ export async function runApi(
           turnUsage.output_tokens * p[1] +
           turnUsage.cache_creation_input_tokens * p[2] +
           turnUsage.cache_read_input_tokens * p[3]) /
-        1e6;
+          1e6 +
+        (u.server_tool_use?.web_search_requests ?? 0) * WEB_SEARCH_USD;
     } else {
       totalCost = null;
     }
