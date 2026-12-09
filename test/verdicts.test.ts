@@ -75,6 +75,16 @@ test('opinions, undated predictions, failed reviews and unknown speakers are nev
   assert.deepEqual((await dueClaims(db, 20)).map((c) => c.id), ['2'], 'retracted claims are not due');
 }));
 
+test('a speaker merged in from another claim does not make a claim due', () => withSchema('verdicts_due_merged', async (db) => {
+  await seed(db);
+  // What resolve.mergePair copies onto claim 6 (no known speaker) from a claim Greg spoke.
+  await db.query(`insert into spans (id, episode_id, ord, text, char_start, char_end, t0, t1, said_at) values (2, 1, 1, 'Firedancer launched on mainnet.', 0, 31, 5, 9, '${SAID}')`);
+  await db.query(`insert into edges (src_kind, src_id, rel, dst_kind, dst_id, meta) values
+    ('claim', '6', 'evidenced_by', 'span', '2', '{"merged_from":"99","quote":"Firedancer launched on mainnet","attribution":"primary","speaker_id":"p:greg","speaker_source":"title"}'),
+    ('entity', 'p:greg', 'voices', 'claim', '6', '{"merged_from":"99"}')`);
+  assert.deepEqual((await dueClaims(db, 20)).map((c) => c.id), ['1', '2']);
+}));
+
 test('verdictsOnce settles a price prediction in code', () => withSchema('verdicts_price', async (db) => {
   await seed(db);
   await seedSolPrices(db);

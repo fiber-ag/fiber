@@ -43,9 +43,9 @@ export async function videosReport(db: Db): Promise<Report> {
             count(*) filter (where exists (
               select 1 from edges e
               join edges vo on vo.rel = 'voices' and vo.src_kind = 'entity' and vo.src_id = e.meta->>'speaker_id'
-                and vo.dst_kind = 'claim' and vo.dst_id = c.id::text and vo.retracted_at is null
+                and vo.dst_kind = 'claim' and vo.dst_id = c.id::text and vo.retracted_at is null and not (vo.meta ? 'merged_from')
               where e.rel = 'evidenced_by' and e.src_kind = 'claim' and e.src_id = c.id::text and e.retracted_at is null
-                and e.meta->>'attribution' = 'primary' and e.meta->>'speaker_source' is not null
+                and not (e.meta ? 'merged_from') and e.meta->>'attribution' = 'primary' and e.meta->>'speaker_source' is not null
             ))::int as known_speaker
      from video_claims vc
      join claims c on c.id = vc.claim_id

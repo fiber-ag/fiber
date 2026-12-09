@@ -228,7 +228,10 @@ test('videosReport splits extraction and verdict cost', () => withSchema('vf_rep
       ('entity', 'p:greg', 'voices', 'claim', '301', '{}'),
       ('claim', '302', 'evidenced_by', 'span', '100', '{"quote":"Solana will hit $500","attribution":"reported","speaker_id":"p:greg","speaker_source":"title"}'),
       ('entity', 'p:greg', 'voices', 'claim', '302', '{}'),
-      ('claim', '303', 'evidenced_by', 'span', '100', '{"quote":"Solana will hit $500","attribution":"primary","speaker_id":null,"speaker_source":null}');
+      ('claim', '303', 'evidenced_by', 'span', '100', '{"quote":"Solana will hit $500","attribution":"primary","speaker_id":null,"speaker_source":null}'),
+      -- What a merge copies onto 303 from a claim Greg spoke: it must not give 303 a known speaker.
+      ('claim', '303', 'evidenced_by', 'span', '101', '{"merged_from":"999","quote":"Live stream text","attribution":"primary","speaker_id":"p:greg","speaker_source":"title"}'),
+      ('entity', 'p:greg', 'voices', 'claim', '303', '{"merged_from":"999"}');
 
     -- Verdict spread uses the latest verdict per claim (301 overridden from unresolved -> true; 302 false).
     insert into claim_verdicts (claim_id, verdict, method, reason, checked_at) values

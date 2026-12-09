@@ -29,8 +29,8 @@ export type DueClaim = {
   coingecko_id: string | null;
 };
 
-// Video claims with no verdict yet that passed review and have a known speaker: a primary piece of evidence whose
-// speaker came from the title or the transcript and who voices the claim. Facts are due at once, predictions once
+// Video claims with no verdict yet that passed review and have a known speaker: a primary piece of the claim's own
+// evidence (not one a merge copied in) whose speaker came from the title or the transcript and who voices the claim. Facts are due at once, predictions once
 // their target date is over; opinions and undated predictions never are.
 export async function dueClaims(db: Db, limit: number): Promise<DueClaim[]> {
   const { rows } = await db.query(
@@ -42,9 +42,9 @@ export async function dueClaims(db: Db, limit: number): Promise<DueClaim[]> {
      join lateral (
        select e.meta from edges e
        join edges v on v.rel = 'voices' and v.src_kind = 'entity' and v.src_id = e.meta->>'speaker_id'
-         and v.dst_kind = 'claim' and v.dst_id = c.id::text and v.retracted_at is null
+         and v.dst_kind = 'claim' and v.dst_id = c.id::text and v.retracted_at is null and not (v.meta ? 'merged_from')
        where e.rel = 'evidenced_by' and e.src_kind = 'claim' and e.src_id = c.id::text and e.retracted_at is null
-         and e.meta->>'attribution' = 'primary' and e.meta->>'speaker_source' is not null
+         and not (e.meta ? 'merged_from') and e.meta->>'attribution' = 'primary' and e.meta->>'speaker_source' is not null
        order by e.id limit 1
      ) ev on true
      left join entities p on p.id = ev.meta->>'speaker_id'

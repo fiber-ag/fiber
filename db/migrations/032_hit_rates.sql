@@ -15,22 +15,25 @@ select c.id as claim_id, c.statement, ev.quote, vc.video_id, ev.t0, c.target_tim
 from claims c
 join video_claims vc on vc.claim_id = c.id
 left join entities a on a.id = c.prediction->>'asset'
+-- Only the claim's own evidence names its speaker: edges a merge copied in (meta merged_from) were judged for another claim.
+left join lateral (
+  select e.id as edge_id, p.id as speaker_id, p.name
+  from edges e
+  join edges vo on vo.src_kind = 'entity' and vo.src_id = e.meta->>'speaker_id' and vo.rel = 'voices'
+                and vo.dst_kind = 'claim' and vo.dst_id = c.id::text and vo.retracted_at is null and not (vo.meta ? 'merged_from')
+  join entities p on p.id = e.meta->>'speaker_id'
+  where e.src_kind = 'claim' and e.src_id = c.id::text and e.rel = 'evidenced_by' and e.dst_kind = 'span'
+    and e.retracted_at is null and not (e.meta ? 'merged_from')
+    and e.meta->>'attribution' = 'primary' and e.meta->>'speaker_source' is not null
+  order by e.id limit 1
+) sp on true
+-- The quote and t0 come from the speaker's edge, else from the claim's own first evidence.
 left join lateral (
   select e.meta->>'quote' as quote, floor(s.t0)::int as t0
   from edges e join spans s on s.id::text = e.dst_id
   where e.src_kind = 'claim' and e.src_id = c.id::text and e.rel = 'evidenced_by' and e.dst_kind = 'span' and e.retracted_at is null
-  order by e.id limit 1
+  order by coalesce(e.id = sp.edge_id, false) desc, e.meta ? 'merged_from', e.id limit 1
 ) ev on true
-left join lateral (
-  select p.id as speaker_id, p.name
-  from edges e
-  join edges vo on vo.src_kind = 'entity' and vo.src_id = e.meta->>'speaker_id' and vo.rel = 'voices'
-                and vo.dst_kind = 'claim' and vo.dst_id = c.id::text and vo.retracted_at is null
-  join entities p on p.id = e.meta->>'speaker_id'
-  where e.src_kind = 'claim' and e.src_id = c.id::text and e.rel = 'evidenced_by' and e.dst_kind = 'span'
-    and e.retracted_at is null and e.meta->>'attribution' = 'primary' and e.meta->>'speaker_source' is not null
-  order by e.id limit 1
-) sp on true
 left join lateral (
   select v.verdict, v.reason from claim_verdicts v where v.claim_id = c.id order by v.checked_at desc, v.id desc limit 1
 ) lv on true

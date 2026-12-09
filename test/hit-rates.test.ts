@@ -58,3 +58,58 @@ test('hit rate counts only reviewed, attributed, settled video predictions', asy
     assert.deepEqual(rows, [{ speaker_id: 'p:ann', settled: 5, hits: 3, unresolved: 0, open: 0 }]);
   });
 });
+
+// One video claim S with its own evidence and a passed review; `edges` adds S's evidence and voices edges.
+async function oneVideoClaim(db: import('../src/db/pool.ts').Db, schemaEdges: (claimId: string, span1: string, span2: string) => Promise<void>) {
+  await db.query(`insert into sources (id, kind, url, tier) values ('yt', 'rss', 'https://example.com/yt', 1)`);
+  await db.query(`insert into entities (id, type, name) values ('p:ann', 'person', 'Ann Lee'), ('p:greg', 'person', 'Greg Osuri')`);
+  const sess = (await db.query(`insert into stream_sessions (source_id, video_id, status) values ('yt', 'v1', 'stopped') returning id`)).rows[0].id;
+  await db.query(`insert into videos (video_id, source_id, title, status, session_id) values ('v1', 'yt', 'Talk', 'fetched', $1)`, [sess]);
+  const ep = (await db.query(`insert into episodes (source_id, kind, url, title, stream_session_id) values ('yt', 'stream', 'u', 't', $1) returning id`, [sess])).rows[0].id;
+  const span = async (t0: number) => String((await db.query(
+    `insert into spans (episode_id, ord, text, char_start, char_end, said_at, t0) values ($1, $2::int, 'x', 0, 1, now(), $3) returning id`, [ep, t0, t0])).rows[0].id);
+  const s1 = await span(10);
+  const s2 = await span(20);
+  const call = (await db.query(
+    `insert into llm_calls (step, prompt_version, model, input, subject_kind, subject_id) values ('arguments', 'video-v1', 'm', '', 'window', $1) returning id`, [`${ep}:0`])).rows[0].id;
+  const id = String((await db.query(
+    `insert into claims (statement, certainty, prediction, first_said_at, call_id, kind, draft_key)
+     values ('S', 'likely', $1, now(), $2, 'prediction', 'S') returning id`,
+    [JSON.stringify({ type: 'event', resolves_if: 'it happens', threshold: null, target_time: null }), call])).rows[0].id);
+  await db.query(`insert into llm_calls (step, prompt_version, model, input, output, subject_kind, subject_id) values ('review', 'v3', 'm', '', $1, 'call', $2)`,
+    [JSON.stringify({ reviews: [{ key: 'S', grounded: true, faithful: true, entities: true, target: true, no_outlet: true, prediction: true, speaker: true, kind: true, note: '' }] }), String(call)]);
+  await schemaEdges(id, s1, s2);
+  return id;
+}
+
+const ev = (db: import('../src/db/pool.ts').Db, claim: string, span: string, meta: object) =>
+  db.query(`insert into edges (src_kind, src_id, rel, dst_kind, dst_id, meta) values ('claim', $1, 'evidenced_by', 'span', $2, $3)`, [claim, span, JSON.stringify(meta)]);
+const voices = (db: import('../src/db/pool.ts').Db, who: string, claim: string, meta: object = {}) =>
+  db.query(`insert into edges (src_kind, src_id, rel, dst_kind, dst_id, meta) values ('entity', $1, 'voices', 'claim', $2, $3)`, [who, claim, JSON.stringify(meta)]);
+
+test('a speaker merged in from another claim does not name or count an unknown-speaker claim', async () => {
+  await withSchema('hit_rates_merged', async (db) => {
+    const id = await oneVideoClaim(db, async (c, s1, s2) => {
+      await ev(db, c, s1, { quote: 'panel words', attribution: 'primary', speaker_id: null, speaker_source: null });
+      // What resolve.mergePair copies from claim L (spoken by Greg) onto the survivor S.
+      await ev(db, c, s2, { merged_from: '999', quote: 'greg words', attribution: 'primary', speaker_id: 'p:greg', speaker_source: 'title' });
+      await voices(db, 'p:greg', c, { merged_from: '999' });
+    });
+    const row = (await db.query(`select speaker_id, counts, quote from video_predictions where claim_id = $1`, [id])).rows[0];
+    assert.deepEqual(row, { speaker_id: null, counts: false, quote: 'panel words' });
+    assert.equal((await db.query(`select count(*)::int as n from speaker_hit_rates`)).rows[0].n, 0);
+  });
+});
+
+test('the quote and t0 come from the same evidence edge as the speaker', async () => {
+  await withSchema('hit_rates_same_edge', async (db) => {
+    const id = await oneVideoClaim(db, async (c, s1, s2) => {
+      // The host restates the claim first; the speaker's own words come second.
+      await ev(db, c, s1, { quote: 'host words', attribution: 'reported', speaker_id: null, speaker_source: null });
+      await ev(db, c, s2, { quote: 'ann words', attribution: 'primary', speaker_id: 'p:ann', speaker_source: 'title' });
+      await voices(db, 'p:ann', c);
+    });
+    const row = (await db.query(`select speaker_id, counts, quote, t0 from video_predictions where claim_id = $1`, [id])).rows[0];
+    assert.deepEqual(row, { speaker_id: 'p:ann', counts: true, quote: 'ann words', t0: 20 });
+  });
+});
