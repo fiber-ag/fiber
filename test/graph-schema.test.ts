@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { makePool } from '../src/db/pool.ts';
+import { makePool, transaction } from '../src/db/pool.ts';
 import { migrate } from '../src/db/migrate.ts';
 import { addEdge } from '../src/graph.ts';
+import { withSchema } from './schema.ts';
 
 test('graph schema enforces relations, single active edges and claim status', async () => {
   const url = new URL(process.env.TEST_DATABASE_URL ?? 'postgres://localhost:5432/fiber_test');
@@ -41,28 +42,15 @@ test('graph schema enforces relations, single active edges and claim status', as
   }
 });
 
-test('in_story edge links a claim to a story', async () => {
-  const url = new URL(process.env.TEST_DATABASE_URL ?? 'postgres://localhost:5432/fiber_test');
-  const admin = makePool(url.href);
-  const schema = 'story_test_' + process.pid;
-  await admin.query(`create schema ${schema}`);
-  url.searchParams.set('options', `-csearch_path=${schema}`);
-  const db = makePool(url.href);
-  try {
-    await migrate(db);
-    const story = await db.query(`insert into stories (title, opened_at, last_claim_at) values ('Quantum threat', now(), now()) returning id`);
-    const claim = await db.query(`insert into claims (statement, certainty, first_said_at) values ('s','certain',now()) returning id`);
-    const tx = await db.connect();
-    try {
-      const id = await addEdge(tx, { src_kind: 'claim', src_id: String(claim.rows[0].id), rel: 'in_story', dst_kind: 'story', dst_id: String(story.rows[0].id) });
-      assert.notEqual(id, null);
-    } finally {
-      tx.release();
-    }
-    await assert.rejects(() => db.query(`insert into stories (title, status, opened_at, last_claim_at) values ('x', 'merged', now(), now())`), /check/);
-  } finally {
-    await db.end();
-    await admin.query(`drop schema ${schema} cascade`);
-    await admin.end();
-  }
-});
+test('in_story edge links a claim to a story', () => withSchema('story_edge', async (db) => {
+  const story = async (title: string) => (await db.query(`insert into stories (title, opened_at, last_claim_at) values ($1, now(), now()) returning id`, [title])).rows[0].id;
+  const [s1, s2] = [await story('Quantum threat'), await story('Rate cuts')];
+  const claim = (await db.query(`insert into claims (statement, certainty, first_said_at) values ('s','certain',now()) returning id`)).rows[0].id;
+  const inStory = (storyId: string) => transaction(db, (tx) => addEdge(tx, { src_kind: 'claim', src_id: String(claim), rel: 'in_story', dst_kind: 'story', dst_id: String(storyId) }));
+  const first = await inStory(s1);
+  assert.notEqual(first, null);
+  await assert.rejects(() => inStory(s2), /edges_one_story/);
+  await db.query(`update edges set retracted_at = now() where id = $1`, [first]);
+  assert.notEqual(await inStory(s2), null);
+  await assert.rejects(() => db.query(`insert into stories (title, status, opened_at, last_claim_at) values ('x', 'merged', now(), now())`), /check/);
+}));
