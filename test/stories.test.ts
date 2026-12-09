@@ -147,3 +147,46 @@ test('re-running files nothing new', async () => {
     assert.equal((await db.query(`select 1 from stories`)).rowCount, 1);
   });
 });
+
+test('a merged claim with one long and one short evidence item is eligible', async () => {
+  await withSchema('stories_mixed', async (db) => {
+    await seed(db);
+    await db.query(`insert into items (id, source_id, url, title, body, published_at, triage) values
+      ('i1', 's-a', 'https://a.example/1', 'short', 'a headline', now(), 'in'), ('i2', 's-a', 'https://a.example/2', 'long', $1, now(), 'in')`, ['x'.repeat(400)]);
+    await db.query(`insert into episodes (id, source_id, kind, url, title) values (1, 's-a', 'article', 'u1', 't'), (2, 's-a', 'article', 'u2', 't')`);
+    await db.query(`insert into episode_items (episode_id, item_id) values (1, 'i1'), (2, 'i2')`);
+    await claim(db, { id: 1, statement: 'Bitcoin custody claim', day: 0 });
+    for (const sp of [1, 2]) {
+      await db.query(`insert into spans (id, episode_id, ord, text, char_start, char_end, said_at) values ($1, $1, 0, 't', 0, 1, now())`, [sp]);
+      await db.query(`insert into edges (src_kind, src_id, rel, dst_kind, dst_id) values ('claim', '1', 'evidenced_by', 'span', $1)`, [String(sp)]);
+    }
+    const sum = await storiesOnce(db, { run: answering({ 1: { none: true } }), since });
+    assert.equal(sum.calls, 1);
+  });
+});
+
+test('a re-offered claim that keeps erroring stops after the cap', async () => {
+  await withSchema('stories_cap', async (db) => {
+    await seed(db);
+    await claim(db, { id: 1, statement: 'A lone remark about Bitcoin custody', day: 0 });
+    await storiesOnce(db, { run: answering({ 1: { none: true } }), since });
+    await claim(db, { id: 2, statement: 'Bitcoin custody rules tighten across Europe', day: 1 });
+    await db.query(`insert into stories (title, opened_at, last_claim_at) values ('Custody', now(), now())`);
+    await db.query(`insert into edges (src_kind, src_id, rel, dst_kind, dst_id) values ('claim', '2', 'in_story', 'story', (select max(id)::text from stories))`);
+    const run: RunClaude = async () => ({ output: null, meta: { ...meta(), error: 'boom' } });
+    const calls: number[] = [];
+    for (let i = 0; i < 5; i++) calls.push((await storiesOnce(db, { run, since })).calls);
+    assert.deepEqual(calls, [1, 1, 1, 0, 0]);
+  });
+});
+
+test('an ambiguous answer is an error', async () => {
+  await withSchema('stories_ambiguous', async (db) => {
+    await seed(db);
+    await claim(db, { id: 1, statement: 'Quantum computers could break Bitcoin signatures', day: 0 });
+    const sum = await storiesOnce(db, { run: answering({ 1: { story_id: null, new_title: 'A story', none: true } }), since });
+    assert.equal(sum.errors, 1);
+    assert.equal((await db.query(`select 1 from stories`)).rowCount, 0);
+    assert.match((await db.query(`select error from llm_calls where step = 'story'`)).rows[0].error, /exactly one/);
+  });
+});

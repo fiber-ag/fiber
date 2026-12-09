@@ -10,6 +10,14 @@ const DEFAULT_SINCE_DAYS = 14;
 const MAX_CANDIDATES = 20;
 const MAX_MERGE_HOPS = 20;
 
+// Evidence of claim `c` from an item that is a bare headline ('short') or from anything else ('full'): a claim merged with a headline re-report stays eligible on its full source.
+const evidence = (kind: 'short' | 'full') => `
+    select 1 from edges ev join spans sp on sp.id::text = ev.dst_id
+    where ev.rel = 'evidenced_by' and ev.src_kind = 'claim' and ev.src_id = c.id::text and ev.retracted_at is null
+      and ${kind === 'short' ? '' : 'not '}exists (
+        select 1 from episode_items ei join items it on it.id = ei.item_id join sources so on so.id = it.source_id
+        where ei.episode_id = sp.episode_id and so.kind in ('rss', 'coingecko') and length(coalesce(it.article_text, it.body)) < ${MIN_ARTICLE_CHARS})`;
+
 // Over alias `c`, a claims row. The first three are the skeptic rules of the design; the last keeps out claims read from a bare headline.
 export const ELIGIBLE_SQL = `(
   not (coalesce(c.target, '') in ('price', 'market-cap', 'volume') and c.certainty = 'certain' and c.prediction is null and c.condition is null)
@@ -17,12 +25,10 @@ export const ELIGIBLE_SQL = `(
            and not exists (select 1 from edges v where v.rel = 'voices' and v.dst_kind = 'claim' and v.dst_id = c.id::text and v.retracted_at is null))
   and not (c.certainty = 'certain' and c.prediction is null
            and c.statement ~* '(0x[0-9a-f]{4}|unknown (new )?(wallet|address)|anonymous wallet|whale wallet|\\ma (whale|hacker|trader)\\M|labeled address)')
-  and not exists (
-    select 1 from edges ev join spans sp on sp.id::text = ev.dst_id
-      join episode_items ei on ei.episode_id = sp.episode_id
-      join items it on it.id = ei.item_id join sources so on so.id = it.source_id
-    where ev.rel = 'evidenced_by' and ev.src_kind = 'claim' and ev.src_id = c.id::text and ev.retracted_at is null
-      and so.kind in ('rss', 'coingecko') and length(coalesce(it.article_text, it.body)) < ${MIN_ARTICLE_CHARS})
+  and (
+    not exists (${evidence('short')})
+    or exists (${evidence('full')})
+  )
 )`;
 
 export type StoryCandidate = { id: string; title: string; recent: string[] };
@@ -41,9 +47,10 @@ async function pendingStoryClaims(db: Db, since: Date, limit: number | null): Pr
        order by l.id desc limit 1) ok on true
      where c.status = 'live' and c.first_said_at >= $2 and ${ELIGIBLE_SQL}
        and not exists (select 1 from edges e where e.rel = 'in_story' and e.src_id = c.id::text and e.retracted_at is null)
+       and (select count(*) from llm_calls l where l.step = 'story' and l.subject_kind = 'claim' and l.subject_id = c.id::text
+            and l.prompt_version = $1 and l.error is not null and l.id > coalesce(ok.id, 0)) < $3
        and (
-         (ok.id is null and (select count(*) from llm_calls l where l.step = 'story' and l.subject_kind = 'claim' and l.subject_id = c.id::text
-            and l.prompt_version = $1 and l.error is not null) < $3)
+         ok.id is null
          or (ok.none and exists (
            select 1 from stories s
            where s.status = 'open' and s.created_at > ok.created_at
@@ -97,10 +104,11 @@ export async function storyAgent(version: string = STORY_PROMPT, prompt?: Prompt
     ].join('\n'),
     parse: (output) => {
       const o = output as { story_id?: unknown; new_title?: unknown; none?: unknown } | null;
-      if (typeof o?.story_id === 'string' && o.story_id) return { story_id: o.story_id };
-      if (typeof o?.new_title === 'string' && o.new_title.trim()) return { new_title: o.new_title.trim() };
-      if (o?.none === true) return { none: true };
-      throw new Error('no story, title or none');
+      const storyId = typeof o?.story_id === 'string' && o.story_id ? o.story_id : null;
+      const title = typeof o?.new_title === 'string' && o.new_title.trim() ? o.new_title.trim() : null;
+      const none = o?.none === true;
+      if (Number(storyId !== null) + Number(title !== null) + Number(none) !== 1) throw new Error('answer must set exactly one of story_id, new_title, none');
+      return storyId !== null ? { story_id: storyId } : title !== null ? { new_title: title } : { none: true };
     },
     store: async (tx, callId, { claim, candidates }, answer) => {
       const drop = async (reason: string): Promise<Filed> => {
