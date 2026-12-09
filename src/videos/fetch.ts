@@ -86,8 +86,13 @@ async function fetchOne(db: Db, row: { video_id: string; title: string }, r: Awa
 
   const who = titleSpeaker(row.title);
   if (who) {
-    const e = await speakerEntity(db, who.name, sessionId, row.title);
-    if (e) await db.query(`update videos set speaker_id = $2 where video_id = $1`, [id, e.id]);
+    // The session is committed, so a failure here must not turn the video back into an error and refetch it.
+    try {
+      const e = await speakerEntity(db, who.name, sessionId, row.title);
+      if (e) await db.query(`update videos set speaker_id = $2 where video_id = $1`, [id, e.id]);
+    } catch (err) {
+      console.error(`speaker link for ${id} failed: ${(err as Error).message}`);
+    }
   }
   return 'fetched';
 }
