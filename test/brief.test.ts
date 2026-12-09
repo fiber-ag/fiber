@@ -103,9 +103,18 @@ test('briefsOnce waits for 3 new claims', async () => {
 
 test('briefsOnce gives up on a grown story after repeated failures', async () => {
   await withSchema('brief_retry', async (db) => {
-    await seed(db, 2);
+    await seed(db, 3);
     const bad = { ...good, headline: 'Bitcoin down 99%' };
     for (let i = 0; i < 5; i++) await briefsOnce(db, { run: writes(bad) });
     assert.equal((await db.query(`select count(*)::int n from llm_calls where step = 'story-brief'`)).rows[0].n, 3);
+  });
+});
+
+test('briefsOnce waits for 3 live claims before a first brief', async () => {
+  await withSchema('brief_first', async (db) => {
+    await seed(db, 2);
+    assert.equal((await briefsOnce(db, { run: writes(good) })).calls, 0);
+    await addClaims(db, 3, 1);
+    assert.equal((await briefsOnce(db, { run: writes(good) })).calls, 1);
   });
 });

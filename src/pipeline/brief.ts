@@ -120,8 +120,8 @@ async function pendingStories(db: Db, limit: number | null): Promise<{ id: strin
        select count(*) from edges e join claims c on c.id::text = e.src_id and c.status = 'live'
        where e.rel = 'in_story' and e.dst_kind = 'story' and e.dst_id = s.id::text and e.retracted_at is null) n
      left join lateral (select claim_count from story_briefs b where b.story_id = s.id order by b.version desc limit 1) last on true
-     where s.status <> 'merged' and n.count > 0
-       and (last.claim_count is null or n.count - last.claim_count >= $2)
+     where s.status <> 'merged'
+       and n.count - coalesce(last.claim_count, 0) >= $2
        and not exists (select 1 from llm_calls l where l.step = 'story-brief' and l.subject_kind = 'story' and l.subject_id = s.id || '@' || n.count
                        and l.prompt_version = $1 and l.error is null)
        and (select count(*) from llm_calls l where l.step = 'story-brief' and l.subject_kind = 'story' and l.subject_id = s.id || '@' || n.count
@@ -146,7 +146,7 @@ async function loadBriefClaims(db: Db, storyId: string): Promise<BriefClaim[]> {
 
 export type BriefsSummary = { calls: number; written: number; rejected: number; cost_usd: number };
 
-/** Writes a brief for each story with no brief or 3 or more live claims since the last one; a brief that fails its check is not stored. */
+/** Writes a brief for each story with 3 or more live claims and no brief, or 3 or more live claims since the last one; a brief that fails its check is not stored. */
 export async function briefsOnce(db: Db, { run, limit = null }: { run?: RunClaude; limit?: number | null } = {}): Promise<BriefsSummary> {
   const sum: BriefsSummary = { calls: 0, written: 0, rejected: 0, cost_usd: 0 };
   const stories = await pendingStories(db, limit);
