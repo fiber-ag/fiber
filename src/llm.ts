@@ -17,6 +17,8 @@ export type ClaudeRequest = {
   tools?: readonly AgentTool[];
   toolContext?: ToolContext;
   maxToolTurns?: number;
+  // The model may search the web: the CLI's WebSearch tool, or the API's server-side web search.
+  webSearch?: boolean;
 };
 export type ClaudeMeta = {
   model: string;
@@ -61,8 +63,9 @@ function exec(args: string[], thinking?: boolean): Promise<string> {
   });
 }
 
-export function buildCliArgs({ system, schema, user, model = MODEL, tools }: ClaudeRequest): string[] {
+export function buildCliArgs({ system, schema, user, model = MODEL, tools, webSearch }: ClaudeRequest): string[] {
   const mcpArgs: string[] = [];
+  const allowed: string[] = [];
   if (tools?.length) {
     const env: Record<string, string> = {
       FIBER_MCP_TOOLS: tools.map((t) => t.name).join(','),
@@ -79,10 +82,13 @@ export function buildCliArgs({ system, schema, user, model = MODEL, tools }: Cla
         },
       },
     };
-    mcpArgs.push('--mcp-config', JSON.stringify(mcpConfig), '--allowedTools', 'mcp__fiber__*');
+    mcpArgs.push('--mcp-config', JSON.stringify(mcpConfig));
+    allowed.push('mcp__fiber__*');
   }
+  if (webSearch) allowed.push('WebSearch');
+  if (allowed.length) mcpArgs.push('--allowedTools', allowed.join(','));
   return [
-    '-p', '--model', model, '--output-format', 'json', '--no-session-persistence', '--tools', '',
+    '-p', '--model', model, '--output-format', 'json', '--no-session-persistence', '--tools', webSearch ? 'WebSearch' : '',
     '--setting-sources', '', '--strict-mcp-config', ...mcpArgs,
     '--system-prompt', system, '--json-schema', JSON.stringify(schema), user,
   ];
@@ -133,14 +139,18 @@ export function apiSchema(schema: unknown): unknown {
   ));
 }
 
-export function buildRequest({ system, schema, user, model = MODEL, thinking, tools }: ClaudeRequest) {
+// Anthropic's server-side web search: the API runs the searches and returns results inline, no tool_use turn.
+const WEB_SEARCH_TOOL = { type: 'web_search_20250305', name: 'web_search', max_uses: 5 };
+
+export function buildRequest({ system, schema, user, model = MODEL, thinking, tools, webSearch }: ClaudeRequest) {
+  const apiTools = [...(tools?.length ? toAnthropicTools(tools) : []), ...(webSearch ? [WEB_SEARCH_TOOL] : [])];
   return {
     model: MODEL_IDS[model],
     max_tokens: 16000,
     system,
     messages: [{ role: 'user', content: user }],
     output_config: { format: { type: 'json_schema', schema: apiSchema(schema) } },
-    ...(tools?.length ? { tools: toAnthropicTools(tools) } : {}),
+    ...(apiTools.length ? { tools: apiTools } : {}),
     // Sonnet 5.5 rejects thinking "disabled"; "between_tools" is its thinking-off mode.
     ...(thinking === false ? { thinking: { type: model === 'sonnet' ? 'between_tools' : 'disabled' } } : {}),
   };
@@ -159,7 +169,10 @@ export function parseResponse(res: any, duration_ms: number): ClaudeResult {
     ? (usage.input_tokens * p[0] + usage.output_tokens * p[1] + usage.cache_creation_input_tokens * p[2] + usage.cache_read_input_tokens * p[3]) / 1e6
     : null;
   const meta: ClaudeMeta = { model: res.model, duration_ms, usage, cost_usd, error: null };
-  const text = (res.content ?? []).find((b: { type: string }) => b.type === 'text')?.text;
+  // Web search interleaves text with search blocks (and splits cited text): the answer is the text after the last of them.
+  const content: { type: string; text?: string }[] = res.content ?? [];
+  const tail = content.slice(content.findLastIndex((b) => b.type !== 'text') + 1);
+  const text = tail.length ? tail.map((b) => b.text).join('') : undefined;
   if (res.stop_reason !== 'end_turn' || text === undefined) {
     throw Object.assign(new Error(`claude error: stop_reason ${res.stop_reason}`), { meta });
   }
@@ -216,6 +229,12 @@ export async function runApi(
         1e6;
     } else {
       totalCost = null;
+    }
+
+    // A long server-side web search pauses the turn; sending the assistant content back resumes it.
+    if (data.stop_reason === 'pause_turn' && turn < maxTurns) {
+      messages.push({ role: 'assistant', content: data.content });
+      continue;
     }
 
     if (data.stop_reason === 'tool_use') {

@@ -24,6 +24,8 @@ export type Agent<In, Out, Result> = {
   trace?: (input: In) => object | null;
   tools?: readonly AgentTool[] | ((input: In) => readonly AgentTool[]);
   maxToolTurns?: number;
+  // Lets the model search the web (see ClaudeRequest.webSearch).
+  webSearch?: boolean;
 };
 
 export async function loadPrompt(dir: string, version: string, vars: Record<string, string> = {}): Promise<Prompt> {
@@ -62,6 +64,7 @@ export async function runAgent<In, Out, Result>(
     model: agent.model,
     thinking: agent.thinking,
     ...(tools?.length ? { tools, toolContext: { db }, maxToolTurns: agent.maxToolTurns } : {}),
+    ...(agent.webSearch ? { webSearch: true } : {}),
   });
   const callContext = meta.tool_calls?.length ? { ...(context ?? {}), tool_calls: meta.tool_calls } : context;
   let parsed: Out | null = null;

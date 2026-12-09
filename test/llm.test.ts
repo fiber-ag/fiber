@@ -123,6 +123,47 @@ test('buildCliArgs stays unchanged without tools and wires inline MCP config wit
   }
 });
 
+test('buildCliArgs enables WebSearch only when asked', async () => {
+  const { buildCliArgs, buildRequest } = await import('../src/llm.ts');
+  const schema = { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] };
+  const off = buildCliArgs({ system: 'sys', schema, user: 'hi' });
+  assert.equal(off[off.indexOf('--tools') + 1], '');
+  assert.equal(off.includes('--allowedTools'), false);
+  const on = buildCliArgs({ system: 'sys', schema, user: 'hi', webSearch: true });
+  assert.equal(on[on.indexOf('--tools') + 1], 'WebSearch');
+  assert.equal(on[on.indexOf('--allowedTools') + 1], 'WebSearch');
+  const tool = { name: 'fetch_article_text', description: 'd', input_schema: { type: 'object' }, execute: async () => ({}) };
+  const both = buildCliArgs({ system: 'sys', schema, user: 'hi', webSearch: true, tools: [tool] });
+  assert.deepEqual(both[both.indexOf('--allowedTools') + 1].split(','), ['mcp__fiber__*', 'WebSearch']);
+  assert.equal((buildRequest({ system: 'sys', schema, user: 'hi' }) as any).tools, undefined);
+  assert.deepEqual((buildRequest({ system: 'sys', schema, user: 'hi', webSearch: true, tools: [tool] }) as any).tools.map((t: any) => t.name), ['fetch_article_text', 'web_search']);
+  assert.deepEqual((buildRequest({ system: 'sys', schema, user: 'hi', webSearch: true }) as any).tools, [{ type: 'web_search_20250305', name: 'web_search', max_uses: 5 }]);
+});
+
+test('runApi resumes a paused web search turn and reads the answer after the search results', async () => {
+  const { runApi } = await import('../src/llm.ts');
+  const schema = { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] };
+  const search = [
+    { type: 'text', text: 'Let me search.' },
+    { type: 'server_tool_use', id: 'st_1', name: 'web_search', input: { query: 'firedancer' } },
+    { type: 'web_search_tool_result', tool_use_id: 'st_1', content: [] },
+  ];
+  const bodies: any[] = [];
+  const replies = [
+    { model: 'claude-sonnet-5-5', stop_reason: 'pause_turn', content: search, usage: { input_tokens: 10, output_tokens: 1 } },
+    { model: 'claude-sonnet-5-5', stop_reason: 'end_turn', content: [...search, { type: 'text', text: '{"ok":true}' }], usage: { input_tokens: 10, output_tokens: 1 } },
+  ];
+  const fetchImpl = (async (_url: unknown, init?: RequestInit) => {
+    bodies.push(JSON.parse(String(init?.body)));
+    return new Response(JSON.stringify(replies[bodies.length - 1]), { status: 200 });
+  }) as typeof fetch;
+  const r = await runApi({ system: 'sys', schema, user: 'hi', webSearch: true }, 'k', fetchImpl);
+  assert.deepEqual(r.output, { ok: true });
+  assert.equal(bodies.length, 2);
+  assert.deepEqual(bodies[1].messages.at(-1), { role: 'assistant', content: search });
+  assert.equal(bodies[0].tools[0].type, 'web_search_20250305');
+});
+
 test('runClaude executes multi-turn HTTP tool_use loops, handles tool errors, and enforces maxToolTurns', async () => {
   const { runClaude } = await import('../src/llm.ts');
   const schema = { type: 'object', properties: { price: { type: 'number' } }, required: ['price'] };
