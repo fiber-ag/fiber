@@ -21,7 +21,7 @@ Every fact here was read from the code at commit `215573d` (2026-12-04). Citatio
 
 ## The system at a glance
 
-Fiber is four long-running loops and one web server around one Postgres database. A separate Python service on a GPU host does speech-to-text.
+Fiber is four long-running loops, one web server and one speech receiver around one Postgres database. A separate Python service on a GPU host does speech-to-text and pushes what it transcribes to Fiber.
 
 ![Fiber system overview: three loops feed one Postgres database from feeds, the speech service, Claude and the CoinGecko API; the web app reads it.](diagrams/system-overview.svg)
 
@@ -32,6 +32,7 @@ Arrows show where data is written. Every loop also reads Postgres. [Open the dia
 | Poller | `pnpm fiber poll` | one pass, then 60 s sleep | `items`, `item_mentions`, `stream_*`, treasury `signals`, `sources.polled_at` |
 | Extractor | `pnpm fiber extract` | one pass, then 30 s sleep | `llm_calls`, `signals`, `signal_entities`, `entity_profiles`, `signal_markets`, `stream_speakers` |
 | Mover | `pnpm fiber moves --watch` | one pass, then 5 min sleep | `signal_moves`, `coingecko_cache` (including sector snapshots) |
+| Speech receiver | `pnpm fiber speech serve` | per push, every 5 s | `stream_sessions`, `stream_segments`, `session_voices`, `speech_host` |
 | Speech service | `fiber-speech` on the GPU host | continuous, 30 s audio chunks | its own SQLite file |
 | Web | `pnpm web` | per request | `labels` only |
 
@@ -43,9 +44,9 @@ The loops never call each other. Each one reads what the previous one left in Po
 
 Follow one sentence from a Bloomberg live broadcast to a card on the home page.
 
-1. **Capture.** `fiber poll` sees the `bloomberg-live` stream source and asks the speech service to start a session (`POST /sessions`). The service checks with yt-dlp that the video is live, then pipes its audio through ffmpeg as 16 kHz mono PCM.
+1. **Capture.** Every 5 s the speech service on the GPU host posts to Fiber's `/speech/sync`, and the answer lists the stream sources. The service sees `bloomberg-live` there with no session running, checks with yt-dlp that the video is live, and starts a session. It pipes the audio through ffmpeg as 16 kHz mono PCM.
 2. **Transcribe.** Every 30 s of audio, faster-whisper writes words with timestamps. pyannote splits the last 60 s by voice. A registry of voice embeddings keeps each voice on one label (`S1`, `S2`) across chunks. Segments go into SQLite with a gapless `seq`.
-3. **Pull.** On its next pass, `fiber poll` asks for segments after the last `seq` it holds and copies them into `stream_segments`.
+3. **Push.** On its next sync, the service sends the segments after the last `seq` that Fiber acknowledged. `fiber speech serve` stores them in `stream_segments` and answers with the new highest `seq`.
 4. **Window.** When the stream clock passes 90 s after the first pending segment, `windowStreams` joins those segments into one item. The body has one line per speaker turn, such as `[01:02 S2] Powell signalled rates stay higher for longer`. The alias regex finds `Powell` and the Federal Reserve. The item is triaged `in`, with those two entities as candidates.
 5. **Name the voice.** `fiber extract` picks up the item. A new name appears in the transcript, so the extractor asks Sonnet who `S2` is. The answer is kept only if its evidence is a verbatim line that contains the name. Now `S2 = Guy Johnson, Bloomberg anchor`.
 6. **Extract.** Sonnet reads the window, the candidate entities and the claims already known from the last 7 days. It returns a claim with a statement, a verbatim quote, entities, kind, polarity and flags.
@@ -98,7 +99,8 @@ Entry point: `pnpm fiber <cmd>` runs `node --env-file=.env src/cli.ts` (`package
 | `cost` | `--hours N` (default 24) | LLM cost by step and model from `llm_calls.usage` (fresh / cache write / cache read / output tokens), plus funnel counts: triaged-in items, repeat stories, gate yes/no, ok and major signals, $ per ok signal. | `cli.ts:261-294`, `360-362` |
 | `speakers` | `[SESSION] [--name]` / `backfill` | `backfill` runs `backfillSpeakerLabels`. Otherwise it picks the given or latest session, optionally runs the `nameSpeakers` LLM, and lists labels with their names. | `cli.ts:225-251`, `363-365` |
 | `treasury backfill` | `[TREASURY_ID...]` | `backfillTreasury(db, ids or DEMO_ISSUERS)`. Any other subcommand throws a usage error. | `cli.ts:366-374` |
-| `stream` | `start <youtube-url>`, `stop <session-id>`, `status` | Speech-service session control (`src/speech.ts`). | `cli.ts:375-382` |
+| `speech` | `serve` | Receives the GPU host's pushes on `127.0.0.1:3200` (`serveSpeech`, `src/speech.ts:138-177`). | `cli.ts:675-680` |
+| `stream` | `stop <session-id>`, `status` | `stop` asks the GPU host to stop a session on its next sync. `status` shows the host's last sync and every session (`src/speech.ts:179-210`). | `cli.ts:681-687` |
 | `moves` | `--backfill`, `--watch` | `computeMoves(db, now, backfill)`, imported lazily. `--watch` repeats every 5 min. | `cli.ts:383-392` |
 | *(none / unknown)* | none | Prints usage. Exit code is 1 for an unknown command and 0 when no command is given. | `cli.ts:393-396` |
 
@@ -114,7 +116,7 @@ Display conventions: `C` holds ANSI colours per entity type (`asset` yellow, `pe
 | `ANTHROPIC_API_KEY` | `src/llm.ts:141` | Missing → the logged-in `claude` CLI is used. |
 | `FIBER_WINDOW_S` | `src/poll.ts:93-97` | Stream window span in seconds, default 90; values below 30 or non-numeric throw. |
 | `FIBER_DEDUP`, `FIBER_GATE`, `FIBER_EXTRACT_THINKING`, `FIBER_BATCH` | `src/extract.ts:217-225` | Extraction levers: `'0'` is off, any other value is on. Defaults: dedup on, gate on, thinking on, batch off. |
-| `SPEECH_TOKEN`, `SPEECH_URL` | `src/speech.ts:25-28` | Token is required for streams; URL defaults to `http://127.0.0.1:8100`. |
+| `SPEECH_TOKEN`, `SPEECH_PORT` | `src/speech.ts:138-139` | `fiber speech serve` throws without the token. Port defaults to 3200. |
 | `FIBER_EVAL_BUDGET_USD`, `FIBER_EVAL_GATE_RUN` | `src/eval.ts:20,23` | Defaults: 8 and `gate`. |
 | `TEST_DATABASE_URL` | `test/poll.test.ts:10` | Defaults to `postgres://localhost:5432/fiber_test`. |
 
@@ -252,11 +254,11 @@ There are 46 entries. Fields: `id`, `kind`, `url`, `tier`, and the optional `abo
 | `coingecko` | 1 (`coingecko-news`, `…/news?per_page=20`, tier 3) | `fetchNews` in `pollOnce` |
 | `telegram` | 1 (`watcherguru`, the public preview page `t.me/s/WatcherGuru`, tier 3) | `fetchChannel` in `pollOnce` |
 | `treasury` | 1 (`coingecko-treasury`, `…/public_treasury`, tier 1) | `pollTreasury` (hourly) |
-| `stream` | 9 (YouTube watch URLs or `/@channel/live` pages) | `watchStreams` / `pullStreams` / `windowStreams` |
+| `stream` | 9 (YouTube watch URLs or `/@channel/live` pages) | the GPU host, through `applySync`; then `windowStreams` |
 
 - `extract`: 12 sources set `"gate"` (for example `goldman-sachs-yt`, `bloomberg-economics`, `wsj-markets`, `marketwatch`, `nikkei-asia`, `businesswire`, `prnewswire`, `sec-form4`, `fed-speeches`, `ecb-press`, `boj`, `boe`). The other 34 omit it, and seed writes `'always'` for them (`src/registry.ts:190`). Extract reads it as `policy` (`src/extract.ts:172`). Only `'gate'` sources go through the cheap gate model, and only when the gate lever is on (`src/extract.ts:250`).
 - `about`: 12 sources name a publisher entity: `sec-press`→`o:sec`; `fed-press` and `fed-speeches`→`o:federal-reserve`; `ecb-press`→`o:ecb`; `boj`→`o:bank-of-japan`; `boe`→`o:bank-of-england`; the five `bls-*` sources→`o:bls`; `bea`→`o:bea`.
-- `tier`: values 1 to 3. In code it is used **only** to order stream sources in `watchStreams` (`order by tier, id`, `src/speech.ts:113`). Poll does not read it.
+- `tier`: values 1 to 3. In code it is used **only** to order the stream sources that `applySync` sends to the GPU host (`order by tier, id`, `src/speech.ts:119`). Poll does not read it.
 - CoinGecko URLs are stored as full Pro URLs. `cgUrl` rewrites them to the Demo host when needed (`src/coingecko-api.ts:7-11`).
 - **live:** the database is missing `helius`, `solana-foundation-yt`, `jupiter-yt` and `lightspeed-yt`. They are in the JSON, but `seed` has not run since they were added.
 
@@ -266,15 +268,14 @@ There are 46 entries. Fields: `id`, `kind`, `url`, `tier`, and the optional `abo
 
 #### 3.3 Scheduling and source selection (`src/poll.ts`)
 
-- `pollForever(db, everyMs = 60_000)` logs `poll <iso>`, runs `pollOnce`, then sleeps 60 s. The sleep starts after the pass finishes, so a pass's runtime adds to the interval (`poll.ts:188-194`).
-- `pollOnce` (`poll.ts:156-186`):
+- `pollForever(db, everyMs = 60_000)` logs `poll <iso>`, runs `pollOnce`, then sleeps 60 s. The sleep starts after the pass finishes, so a pass's runtime adds to the interval (`poll.ts:183-191`).
+- `pollOnce` (`poll.ts:157-181`):
   1. Builds the matcher once: `buildMatcher(await loadAliases(db))` (`poll.ts:157`).
   2. Selects `sources where kind = any(Object.keys(FETCHERS))`, which means `rss` and `coingecko`, ordered by id (`poll.ts:128`, `158-160`). If none exist it logs `no sources: run \`fiber seed\` first`.
   3. Fetches **all of them concurrently** with `Promise.all` and no concurrency cap (`poll.ts:162-173`). Each source is fetched, passed to `ingest()`, and then `markPolled(db, id, null)` runs. On any throw the error is logged and `markPolled(db, id, err.message)` runs. There are no retries; the next pass, 60 s later, is the retry.
   4. When `sources.about` is set, the matcher is wrapped with `withPublisher(match, about, id)` (`poll.ts:165`, `src/triage.ts:39-44`), so every item from that feed mentions the publisher even when the text never names it.
-  5. Runs `pollTreasury(db)` (`poll.ts:174`).
-  6. Runs `watchStreams` then `pullStreams` in one try/catch, so a speech failure logs `streams: speech failed: …` (`poll.ts:175-180`).
-  7. Runs `windowStreams(db, match)` in its own try/catch (`poll.ts:181-185`).
+  5. Runs `pollTreasury(db)` (`poll.ts:175`).
+  6. Runs `windowStreams(db, match)` in its own try/catch (`poll.ts:176-180`). Poll does not talk to the speech service.
 - `markPolled` writes `polled_at = now(), poll_error = $2`. Its own failure is logged and swallowed (`poll.ts:131-134`).
 - **Treasury cadence.** `TREASURY_EVERY_MS = 3_600_000` and a module-level `treasuryAt = 0` (`poll.ts:136-137`). The first pass in a process always runs the treasury fetch. After that it runs at most hourly. Because the timestamp lives in process memory, each `poll --once` invocation runs the treasury fetch.
 
@@ -305,7 +306,7 @@ There are 46 entries. Fields: `id`, `kind`, `url`, `tier`, and the optional `abo
 - `getJson(url)` → `fetch(cgUrl(url), {headers: cgHeaders(), timeout 20_000})`. A non-2xx response throws `HTTP <status>` (`coingecko.ts:8-12`).
 - `parseNews(rows)` maps each `{title, url, posted_at, source_name}` to `feedItem(r.url, r.title, '', r.posted_at)`. The body is always empty and `source_name` is discarded (`coingecko.ts:14-16`). Rows without a title are dropped (`test/coingecko.test.ts:74-92`).
 
-**Streams.** Stream sources are not in `FETCHERS`. `watchStreams` walks `kind='stream'` sources `order by tier, id` and starts or keeps a speech-service session for whichever is live. "Not live" 400s are skipped quietly, a 503 means "GPU full", and other errors are logged (`src/speech.ts:109-127`). `pullStreams` pulls segments into `stream_segments`. `windowStreams` turns segments into items:
+**Streams.** Stream sources are not in `FETCHERS`. Each sync answer lists the `kind='stream'` sources `order by tier, id`, and the GPU host starts a session for whichever is live (Part 2, section 1.3). `fiber speech serve` stores the pushed segments in `stream_segments`. `windowStreams` turns segments into items:
 - Windows are `WINDOW_S = 90` s by default (`FIBER_WINDOW_S`). A window closes only when the session clock (`max(t1)`) passes `t0 + span`, or when the session is `stopped`/`error`, which flushes the rest (`poll.ts:45-59`, `99-107`).
 - Item id: `sha256("<session uuid>:<floor(t0)>")` (`poll.ts:82`).
 - URL: `https://www.youtube.com/watch?v=<id>&t=<floor(t0)>`.
@@ -537,7 +538,7 @@ Both plists set `PATH=/Users/theo/.local/bin:/opt/homebrew/bin:/usr/local/bin:/u
 ### Known gaps
 1. **Migration number collisions and out-of-order application.** Five numbers are used twice (005, 006, 009, 010, 011). The runner tracks filenames and applies any missing file regardless of number, so the live `applied_at` order differs from filename order. For example, `011_treasury_splits` was applied before `009_signal_attribution`. The runner takes no lock (`src/db/migrate.ts:9`).
 2. **`coingecko_cache` is created in `010_signal_moves.sql`**, a migration named for something else. Only migration 013 uses `if not exists`.
-3. **Sources have no poll interval or policy field.** All `rss` and `coingecko` sources are fetched every 60 s at once with an uncapped `Promise.all` (`poll.ts:162`). `tier` is read only to order stream sources (`speech.ts:113`). CoinGecko `/news` is called every minute.
+3. **Sources have no poll interval or policy field.** All `rss` and `coingecko` sources are fetched every 60 s at once with an uncapped `Promise.all` (`poll.ts:162`). `tier` is read only to order stream sources (`speech.ts:119`). CoinGecko `/news` is called every minute.
 4. **Treasury runs on every `poll --once` invocation,** because the hourly gate `treasuryAt` is module memory (`poll.ts:136-141`).
 5. **Enrich ignores the Demo plan.** `fromCoinGecko` hard-codes the Pro URL and `x-cg-pro-api-key` (`enrich.ts:107-113`), so with `COINGECKO_API_PLAN=demo` asset profiles fail.
 6. **Three separate CoinGecko fetchers with different behaviour,** plus enrich's own. Only `cachedMarketData` caches and retries. Seed's top coins and `/entities/list`, news, treasury history and the OHLCV backfill are uncached and fail on the first 429. Treasury polling hits 8 companies at once with no backoff.
@@ -556,7 +557,7 @@ Both plists set `PATH=/Users/theo/.local/bin:/opt/homebrew/bin:/usr/local/bin:/u
 19. **Inconsistent dedup candidates.** `earlierStories` counts a candidate as "sent to extraction" if any `extract` `llm_calls` row exists, even an errored one or one from another prompt family (`dedup.ts:53`). The 48 h window is measured on `ingested_at`, not `published_at`.
 20. **A failed enrich label call is cached as no roles.** The profile is still stored with `roles = []`, so it is not retried without `--force` (`enrich.ts:225-232`). `prompts/roles/v1.md` and `prompts/activities/v1.md` are unused.
 21. **CLI and usage-text gaps.** `extract` drops `--source` in forever mode (`cli.ts:331`). The CLI usage string lists eval variants `set | v2 | report`, but the code accepts many more (`eval.ts:716`).
-22. **`.env.example` is incomplete.** It omits `SPEECH_TOKEN` (required for streams) and `SPEECH_URL`, as well as the `FIBER_*` lever variables.
+22. **`.env.example` is incomplete.** It omits `SPEECH_TOKEN` (required by `fiber speech serve`) and the `FIBER_*` lever variables.
 23. **Ops gaps.** No launchd job exists for `moves --watch`, though the README needs it for sector moves. The plist paths are hard-coded to one user's home directory. `logs/*.pid` files exist with no writer in scope.
 24. **`treasury_splits` keys omit the pool.** The PK leaves out `pool` (`011_treasury_splits.sql:46`), so running the backfill with a different pool overwrites the previous pool's splits rather than adding to them. The rows are deleted and re-inserted anyway.
 
@@ -564,10 +565,10 @@ Both plists set `PATH=/Users/theo/.local/bin:/opt/homebrew/bin:/usr/local/bin:/u
 
 Fiber turns YouTube live broadcasts (Bloomberg, Yahoo Finance, CNBC, the Fed, CoinDesk, Blockworks, Bankless: `registry/sources.json:16-24`) into the same `items` rows that RSS feeds produce, so extraction, classification and price moves treat a 90-second slice of a broadcast like a short article. Two processes do this:
 
-- **fiber-speech** (`speech/`), a Python service on a GPU host. It captures the audio, transcribes it, labels speakers, and stores numbered segments in SQLite.
-- **fiber** (`src/`), the Node CLI on the Mac. Each poll cycle it asks the service to start sessions, pulls new segments by cursor into Postgres, and cuts them into window items.
+- **fiber-speech** (`speech/`), a Python service on a GPU host behind campus NAT. It captures the audio, transcribes it, labels speakers, and stores numbered segments in SQLite. It has no inbound port. Every 5 s it posts what Fiber has not yet stored to `$FIBER_URL/speech/sync`.
+- **fiber** (`src/`), the Node CLI on the Fiber host. `fiber speech serve` receives each push, stores it in Postgres, and answers with the highest stored `seq` per session, the stream sources to transcribe, and the sessions to stop. `fiber poll` cuts the stored segments into window items.
 
-![Live broadcast path: the GPU host captures and transcribes into SQLite; fiber poll pulls segments by seq, cuts 90 s windows into Postgres; the web app serves them to the browser.](diagrams/live-path.svg)
+![Live broadcast path: the GPU host captures and transcribes into SQLite and pushes segments past the acked seq to Fiber, which stores them and cuts 90 s windows in Postgres; the web app serves them to the browser.](diagrams/live-path.svg)
 
 [Open the diagram as a page](diagrams/live-path.html).
 
@@ -579,16 +580,16 @@ The service README states that the code "has run on macOS with `--device cpu` on
 
 #### 1.1 Package and process
 
-- Python `>=3.11,<3.13` (`speech/pyproject.toml:5`), pinned to 3.12 (`speech/.python-version`). Dependencies: FastAPI, uvicorn, yt-dlp, numpy, faster-whisper `>=1.1`, pyannote.audio `>=3.3,<4`, plus three compatibility caps: `huggingface-hub<1` (pyannote 3 passes `use_auth_token`), `torch<2.9` and `torchaudio<2.9` (pyannote 3 reads `torchaudio.AudioMetaData`) (`speech/pyproject.toml:6-18`). `requirements.txt` resolves these to `faster-whisper==1.2.1`, `pyannote-audio==3.4.0`, `torch==2.8.0`, `ctranslate2==4.9.1`, `fastapi==0.165.1`, `yt-dlp==2026.11.23`.
-- Entry point `fiber-speech = fiber_speech.app:main` (`speech/pyproject.toml:20-21`).
-- `main()` (`speech/src/fiber_speech/app.py:134-153`): exits unless `SPEECH_TOKEN` is set (`:136-138`), builds the `Engine` (loads models), a `Manager` over a `Store`, calls `manager.resume()` to restart every session left `starting`/`live`, then runs uvicorn. `manager.shutdown()` runs in a `finally` after uvicorn returns (`:150-153`).
-- Logging: uvicorn's config is copied and reformatted; a `QuietPolls` filter drops successful GET lines from the access log because clients poll every second or two (`app.py:26-42`).
+- Python `>=3.11,<3.13` (`speech/pyproject.toml:5`), pinned to 3.12 (`speech/.python-version`). Dependencies: yt-dlp, numpy, faster-whisper `>=1.1`, pyannote.audio `>=3.3,<4`, plus three compatibility caps: `huggingface-hub<1` (pyannote 3 passes `use_auth_token`), `torch<2.9` and `torchaudio<2.9` (pyannote 3 reads `torchaudio.AudioMetaData`) (`speech/pyproject.toml:6-16`). There is no web framework: the push uses `urllib.request` from the standard library. `requirements.txt` resolves these to `faster-whisper==1.2.1`, `pyannote-audio==3.4.0`, `torch==2.8.0`, `ctranslate2==4.9.1`, `yt-dlp==2026.11.23`.
+- Entry point `fiber-speech = fiber_speech.main:main` (`speech/pyproject.toml:18-19`).
+- `main()` (`speech/src/fiber_speech/main.py:38-59`): exits unless both `FIBER_URL` and `SPEECH_TOKEN` are set (`:40-42`). It builds the `Engine` (loads models) and a `Manager` over a `Store`, then calls `manager.resume()` to restart every session left `starting`/`live`. It prints `fiber-speech pushing to <FIBER_URL> every <n> s: …` (`:50-51`), which the setup and update scripts wait for. Then it runs `Pusher.run` until SIGTERM or Ctrl-C, and `manager.shutdown()` runs in a `finally` (`:52-59`).
 
 Modules:
 
 | File | Role |
 |---|---|
-| `app.py` | CLI flags, hardware profiles, FastAPI routes, auth |
+| `main.py` | CLI flags, hardware profiles, startup |
+| `push.py` | `Pusher`: the sync loop to Fiber, starting and stopping sessions |
 | `sessions.py` | `Manager`: one thread per session, admission control, RTF |
 | `feed.py` | yt-dlp resolution, ffmpeg capture, `Feed` chunker with the session clock |
 | `asr.py` | faster-whisper call, noise cleaning, word placement on the stream clock |
@@ -596,42 +597,55 @@ Modules:
 | `engine.py` | loaded models, GPU lock, per-session `Transcriber`, pyannote wrapper |
 | `store.py` | SQLite schema and queries |
 
-#### 1.2 HTTP API
+#### 1.2 Push protocol (`push.py`)
 
-All routes except `/health` sit on an `APIRouter` with a dependency that compares the `Authorization` header to `Bearer <token>` with `hmac.compare_digest`, returning 401 otherwise (`app.py:64-78`). The test checks that a missing header, a wrong token and a bare token without `Bearer ` all get 401 on every route (`speech/tests/test_api.py:68-80`). Unknown session ids return 404 (`app.py:71-75`).
+The service opens no port. `poster(fiber_url, token)` sends `POST <FIBER_URL>/speech/sync` with `Authorization: Bearer <token>`, a JSON body and a 30 s timeout, using `urllib.request` (`push.py:18-27`). `Pusher.run` calls `tick()` every `--sync-s` seconds (default 5), counted from the start of the previous tick. A failed tick prints `sync failed: <error>` for an `OSError`, or a traceback for anything else, and the loop continues (`push.py:107-116`). The TypeScript types for both bodies are `SyncRequest` and `SyncResponse` in `src/speech.ts:11-21`.
 
-| Route | Request | Response | Code |
-|---|---|---|---|
-| `GET /health` | no auth | `{device, cuda, models: {asr, diarization}, profile, active_sessions, rtf, capacity}`. `cuda` is `ctranslate2.get_cuda_device_count() > 0`; `rtf` rounded to 3 places or null; `capacity` null until measured | `app.py:80-84`, `engine.py:92-99` |
-| `POST /sessions` | `{"url": str, "start": "live_edge"}` (`start` is a `Literal` with one value, default `live_edge`) | `{"id": "<uuid>"}`. 400 with yt-dlp's reason if the URL is not live or geo-blocked; 503 if the GPU is full | `app.py:45-47`, `:86-95` |
-| `GET /sessions/{sid}` | | `{id, url, video_id, status, error, started_at (ISO 8601 UTC or null), last_seq, model, diarization}` | `app.py:50-61`, `:97-99` |
-| `GET /sessions/{sid}/segments` | `after` (int, `>=0`, default 0), `limit` (1-5000, default 500) | `[{seq, t0, t1, text, speaker}]` ordered by `seq`, only `seq > after` | `app.py:101-104`, `store.py:112-118` |
-| `POST /sessions/{sid}/stop` | | the session JSON; `status` turns `stopped` once the worker writes its last chunk | `app.py:106-110` |
+| Part | Contents | Code |
+|---|---|---|
+| Request `host` | `{profile, device, asr, diarization, active_sessions, capacity, rtf}`. `asr` and `diarization` are model names from `Engine.info()`; `rtf` is rounded to 3 places or null; `capacity` is null until measured | `push.py:43-47`, `engine.py:95-102` |
+| Request `sessions` | One entry per session from `store.undelivered()`: `{id, source_id, video_id, status, error, started_at (ISO 8601 UTC or null), model, diarization, segments, voices}`. `segments` are at most `BATCH = 500` `{seq, t0, t1, text, speaker}` after the session's `acked_seq`. `voices` are every `{speaker, n, embedding}`, in label order | `push.py:49-61`, `store.py:121-125`, `:147-153`, `:169-172` |
+| Request `refused` | `{source_id, reason, message}` for each wanted source that could not start. `reason` is `not_live`, `full` or `error` | `push.py:80-105` |
+| Response `acked` | `{<session id>: <highest stored seq>}` | `src/speech.ts:121-128` |
+| Response `streams` | `[{source_id, url}]`, every `kind='stream'` source `order by tier, id` | `src/speech.ts:118-119` |
+| Response `stop` | Session ids that an operator asked to stop and that Fiber still holds as `starting`/`live` | `src/speech.ts:129-131` |
 
 `t0`/`t1` are seconds since the session's first decoded audio sample (`feed.py:31-33`), not seconds into the YouTube video.
+
+**Acks.** `tick()` raises each session's `acked_seq` to the acked value, and never lowers it (`push.py:63-74`). SQLite is the outbox. A lost request or a lost answer leaves `acked_seq` where it was, so the next tick resends the same segments, and Fiber ignores the duplicates. A session is marked `delivered` once a final status is acked together with its last segment. After that, `undelivered()` leaves it out of every request.
+
+**Final status waits for the last segment.** `session()` reads the session row before the segments. It reports `stopped` or `error` only when the batch ends at the session's last `seq`. Until then it reports `live` (`push.py:49-57`). Fiber flushes a session's last window as soon as it reads the session stopped, so a stop that arrived before its last segments would cut the transcript short. Tests: `test_a_final_status_is_withheld_until_the_request_that_carries_the_last_segment` and `test_a_final_status_is_resent_when_fiber_did_not_ack_it` (`speech/tests/test_push.py:114-137`).
+
+**Starting sessions** (`reconcile`, `push.py:80-105`). After the acks, `tick()` stops every session named in `stop` that exists locally (`:75-77`), then walks `streams` in Fiber's order:
+- A source that already has a `starting` or `live` session (`store.active_sources()`) is skipped and its refusal cleared.
+- A source probed less than `PROBE_EVERY_S = 60` s ago is skipped (`push.py:13`, `:91-93`).
+- Otherwise it calls `manager.start(url, source_id)`. A `ValueError` that contains `" is not live"` is refused as `not_live`. Any other `ValueError` or exception is refused as `error`. `Full` is refused as `full`, and the walk stops there, so a lower tier never takes the slot a higher tier was refused (`:98-105`).
+- Refusals for sources that are no longer in `streams` are dropped (`:82-83`).
+
+Tests: `test_sources_start_in_fiber_order_and_a_full_gpu_stops_the_lower_tiers`, `test_an_idle_source_is_probed_at_most_once_a_minute_and_a_running_one_never` and `test_fiber_stop_list_stops_the_session_and_its_stop_is_reported_with_its_last_segment` (`test_push.py:139-202`).
 
 #### 1.3 Session lifecycle (`sessions.py`)
 
 `Manager` (`sessions.py:20-110`) holds `workers: {sid: (Thread, Event)}`, a `user_stopped` set, a lock, and `rtfs`, a `deque(maxlen=20)` of per-chunk RTF samples (`:31-36`).
 
-**Start** (`sessions.py:45-56`):
-1. `probe(url)` is `feed.live_video_id` (wired in `app.py:146`). It runs yt-dlp `extract_info(download=False)` and raises `ValueError` unless `live_status == "is_live"`; a `GeoRestrictedError` becomes "is blocked in this region" (`feed.py:105-115`). The probe runs on every POST, even for a broadcast already being transcribed; a `ponytail` comment acknowledges this (`sessions.py:46`).
-2. The URL is canonicalised to `https://www.youtube.com/watch?v=<id>` (`:48`). A channel's `/live` page and the watch URL therefore map to the same session.
-3. Under the lock: if `store.active(url)` has a `starting`/`live` session for that watch URL, its id is returned (`:50-51`). Otherwise admission control runs (section 1.6), then `store.create` inserts a `starting` row and `spawn` starts a daemon thread named `session-<8 chars>` (`:54-55`, `:79-83`).
+**Start** (`sessions.py:45-55`):
+1. `probe(url)` is `feed.live_video_id` (wired in `main.py:48`). It runs yt-dlp `extract_info(download=False)` and raises `ValueError` unless `live_status == "is_live"`; a `GeoRestrictedError` becomes "is blocked in this region" (`feed.py:105-115`). `Pusher.reconcile` calls `start` only for a source with no running session, at most once a minute (section 1.2).
+2. The URL is canonicalised to `https://www.youtube.com/watch?v=<id>` (`:47`). A channel's `/live` page and the watch URL therefore map to the same session.
+3. Under the lock: if `store.active(url)` has a `starting`/`live` session for that watch URL, its id is returned (`:49-50`). Otherwise admission control runs (section 1.6), then `store.create` inserts a `starting` row with the `source_id` and `spawn` starts a daemon thread named `session-<8 chars>` (`:53-54`, `:78-82`).
 
-**Run** (`sessions.py:85-110`): builds a `Feed` over `connect(s.url)` with the stored `started_at` and `t=s.last_t1` (so a resumed session continues its clock), opens a `Transcriber`, and for each chunk:
-- on the first chunk, stores `started_at` from the feed and sets `status='live'` (`:91-93`);
-- runs `transcriber.process(chunk)`, measuring wall time (`took`) and RTF as GPU seconds charged to this transcriber divided by chunk seconds (`:94-98`);
-- appends the segments with a fresh gapless `seq` (`:99`);
+**Run** (`sessions.py:84-110`): builds a `Feed` over `connect(s.url)` with the stored `started_at` and `t=s.last_t1` (so a resumed session continues its clock), opens a `Transcriber` with the session's stored voices (`:87`), and for each chunk:
+- on the first chunk, stores `started_at` from the feed and sets `status='live'` (`:90-92`);
+- runs `transcriber.process(chunk)`, measuring wall time (`took`) and RTF as GPU seconds charged to this transcriber divided by chunk seconds (`:93-97`);
+- appends the segments with a fresh gapless `seq` and saves the voice centroids (`:98-99`);
 - prints `t=…s N segments seq … process …s RTF … lag …s reconnects …`, where `lag = now - started_at - (chunk.t0 + chunk.seconds)` (`:100-102`).
 
-When the feed ends: if the user stopped it, or the feed ended on its own (broadcast over), status becomes `stopped` (`:103-104`). If the stop event came from `shutdown()`, status is left alone so `resume()` restarts it on the next boot (`:24-25`, `:58-61`). Any exception sets `status='error'` with `repr(err)` (`:105-107`). The worker always removes itself from `workers` (`:108-110`).
+When the feed ends: if the user stopped it, or the feed ended on its own (broadcast over), status becomes `stopped` (`:103-104`). If the stop event came from `shutdown()`, status is left alone so `resume()` restarts it on the next boot (`:24-25`, `:57-60`). Any exception sets `status='error'` with `repr(err)` (`:105-107`). The worker always removes itself from `workers` (`:108-110`).
 
-**Stop** (`sessions.py:63-70`): adds the id to `user_stopped` and sets its event; if there is no running worker, writes `stopped` directly.
+**Stop** (`sessions.py:62-69`): adds the id to `user_stopped` and sets its event; if there is no running worker, writes `stopped` directly. `Pusher.tick` calls it for each id in Fiber's `stop` list.
 
-**Shutdown** (`sessions.py:72-77`): sets every stop event, joins each thread with a 10 s timeout.
+**Shutdown** (`sessions.py:71-76`): sets every stop event, joins each thread with a 10 s timeout.
 
-A restart resumes each live session "on the same clock and the same seq" (`speech/README.md:148`); the test `test_a_restart_resumes_live_sessions_on_the_same_clock_and_cursor` checks that `started_at` is unchanged, seqs stay `1..n`, and segment times never go backwards (`test_api.py:103-118`).
+A restart resumes each live session "on the same clock and the same seq" (`speech/README.md:139`); the test `test_a_restart_resumes_live_sessions_on_the_same_clock_and_cursor` checks that `started_at` and `source_id` are unchanged, seqs stay `1..n`, and segment times never go backwards (`test_push.py:221-233`).
 
 #### 1.4 Audio capture (`feed.py`)
 
@@ -641,7 +655,7 @@ A restart resumes each live session "on the same clock and the same seq" (`speec
 - Constants: `RATE = 16_000`, `BYTES_PER_S = 32_000` (16-bit mono) (`feed.py:10-11`).
 
 `Feed` (`feed.py:28-88`) cuts one or more connections into fixed chunks on one session clock:
-- `chunk_bytes = int(chunk_s * 16000) * 2`; default `chunk_s = 30` (`:50`, `app.py:126`).
+- `chunk_bytes = int(chunk_s * 16000) * 2`; default `chunk_s = 30` (`:50`, `main.py:31`).
 - On the first non-empty piece of a connection, `started_at` is set if unset, and the connection's `t0 = max(self.t, arrived - started_at)` (`:66-69`). A reconnect after a wall-clock gap jumps the clock forward and leaves a hole rather than pulling later speech earlier (`:31-33`; test `test_feed.py:52-54`).
 - When a connection ends (normally or by exception), a remaining tail of at least 1 s is yielded as a short chunk; `self.t` advances past the tail even when it was too short to yield (`:79-83`; tests `test_feed.py:45-59`).
 - Failures count only connections that produced no audio at all; one that produced audio resets the counter (`:84`). Backoff sleeps `min(60, 2**failures)` seconds, so 1 s after a connection that delivered audio, then 2, 4, 8 … for empty ones; after `max_failures = 8` consecutive empty connections it raises `RuntimeError("no audio after N attempts")` (`:85-88`), which marks the session `error`. `StreamEnded` returns cleanly (`:75-76`; test `test_feed.py:96-107`).
@@ -675,14 +689,14 @@ Test `test_speakers.py:65-84` checks the rolling window: chunk at 10 s, next at 
 
 **Cross-window identity** (`speakers.py:50-82`, `Registry`):
 - Each local embedding is normalised to unit length; NaN or zero-norm embeddings are skipped (that label then gets no id and its turns are dropped) (`:61-65`).
-- Every (local label, known centroid) pair is scored by cosine similarity and sorted descending; pairs at or above `threshold` (default 0.7, flag `--speaker-threshold`, `app.py:125`) are matched greedily one-to-one, so two voices in one window never share an id (`:66-73`).
+- Every (local label, known centroid) pair is scored by cosine similarity and sorted descending; pairs at or above `threshold` (default 0.7, flag `--speaker-threshold`, `main.py:30`) are matched greedily one-to-one, so two voices in one window never share an id (`:66-73`).
 - Unmatched labels get a new centroid slot (`:74-78`). Matched centroids become the running mean of all unit embeddings assigned to them (`:79-81`).
 - Ids are `S<k+1>` (`:82`). Centroids are never pruned or merged, so ids only grow over a session (the speakers test fixture shows labels up to `S11`, `test/speakers.test.ts:9-13`).
-- The registry is per `Transcriber`, so per worker thread. It is not persisted: after a service restart, a resumed session starts a fresh registry and numbering restarts at `S1` for whoever speaks first (`engine.py:27`, `sessions.py:88`). Nothing in the code reconciles old and new ids.
+- The registry is per `Transcriber`, so per worker thread. After each chunk the worker saves every centroid and its count to the SQLite `voices` table (`sessions.py:99`). A resumed session restores them, so `S3` stays the same voice across a service restart (`sessions.py:87`, `engine.py:115`). Each sync also sends them to Fiber's `session_voices`.
 
 #### 1.6 Hardware profiles, admission control and capacity
 
-Profiles (`app.py:18-23`), applied as argparse defaults so any explicit flag overrides one setting (`app.py:130`; test `test_api.py:148-154`):
+Profiles (`main.py:13-18`), applied as argparse defaults so any explicit flag overrides one setting (`main.py:34`; test `test_push.py:267-273`):
 
 | Profile | device | ASR model | compute type | diarize | window |
 |---|---|---|---|---|---|
@@ -691,92 +705,115 @@ Profiles (`app.py:18-23`), applied as argparse defaults so any explicit flag ove
 | `light` | cuda | `large-v3-turbo` | `int8_float16` | on | 30 s |
 | `cpu` | cpu | `small` | `int8` | off | 60 s |
 
-Other flags: `--speaker-threshold 0.7`, `--chunk-s 30`, `--db` (`$SPEECH_DB` or `speech.sqlite`), `--host` (`$SPEECH_HOST` or `127.0.0.1`), `--port 8100` (`app.py:116-131`).
+Other flags: `--speaker-threshold 0.7`, `--chunk-s 30`, `--db` (`$SPEECH_DB` or `speech.sqlite`), `--sync-s 5` (seconds between pushes) (`main.py:30-33`).
 
-Admission (`sessions.py:12-13`, `:52-53`): `LOAD_LIMIT = 0.8`. With at least one worker running, a new session is refused (`Full` -> HTTP 503) if no RTF has been measured yet, or if `(workers + 1) * mean_rtf > 0.8`. With no workers running, a session is always admitted. The 503 message is `"<n> sessions use the GPU; measured capacity is <capacity>"`.
+Admission (`sessions.py:12-13`, `:51-52`): `LOAD_LIMIT = 0.8`. With at least one worker running, a new session is refused with `Full` if no RTF has been measured yet, or if `(workers + 1) * mean_rtf > 0.8`. With no workers running, a session is always admitted. The `Full` message is `"<n> sessions use the GPU; measured capacity is <capacity>"`. The pusher reports it as a `full` refusal and tries no lower tier that round (section 1.2).
 
-Capacity (`sessions.py:38-43`): `rtf()` is the mean of the last 20 chunk RTFs across all sessions; `capacity = int(0.8 / max(rtf, 1e-6))`, or null before the first chunk. Test `test_api.py:157-172` with a fake RTF of 0.25: the second session is refused until a chunk is measured, then sessions 2 and 3 are admitted, the fourth gets 503 "measured capacity is 3", and re-posting session 0's URL still returns 200 (dedupe runs before admission).
+Capacity (`sessions.py:38-43`): `rtf()` is the mean of the last 20 chunk RTFs across all sessions; `capacity = int(0.8 / max(rtf, 1e-6))`, or null before the first chunk. Test `test_push.py:236-255` with a fake RTF of 0.25: the second session is refused until a chunk is measured, then sessions 2 and 3 are admitted, the fourth gets `Full` "measured capacity is 3", and starting session 0's URL again returns its existing id (dedupe runs before admission).
 
 The `rtfs` deque is never cleared, so after all sessions end the last measured RTF still governs the next admissions.
 
 #### 1.7 SQLite store (`store.py`)
 
-Opened with `check_same_thread=False`, autocommit (`isolation_level=None`), `journal_mode = wal`; one Python lock guards every query (`store.py:58-62`). The README warns WAL fails on `/mnt/` (Windows) drives in WSL (`speech/README.md:131`).
+Opened with `check_same_thread=False`, autocommit (`isolation_level=None`), `journal_mode = wal`; one Python lock guards every query (`store.py:72-76`). The README warns WAL fails on `/mnt/` (Windows) drives in WSL (`speech/README.md:123`).
 
 ```sql
 sessions (id text pk, url, video_id, status check in (starting, live, stopped, error), error,
-          started_at real /* unix seconds */, model, diarization int, created_at real)
+          started_at real /* unix seconds */, model, diarization int, created_at real,
+          source_id text, acked_seq int default 0, delivered int default 0)
 segments (session_id references sessions, seq int, t0 real, t1 real, text, speaker,
           primary key (session_id, seq))
+voices   (session_id references sessions, speaker, embedding blob /* float32 */, n int,
+          primary key (session_id, speaker))
 ```
-(`store.py:8-29`)
+(`store.py:10-41`)
 
-- `append()` runs `begin immediate`, reads `max(seq)`, inserts the batch as `last+1 … last+n`, commits; so `seq` is gapless and increasing per session (`store.py:97-110`). A chunk that yields no segments writes nothing.
-- `get()` computes `last_seq` and `last_t1` with a `left join … max()` over that session's segments on every call (`store.py:73-82`).
-- `active(url=None)` lists `starting`/`live` sessions, optionally for one URL, oldest first (`store.py:84-90`).
+A store from before the push link has no `source_id`. On open, the store adds the three push columns and marks every `starting`/`live` session `stopped`, because a session without a source has nothing to be reported under (`store.py:77-85`; test `test_push.py:205-218`).
+
+- `append()` runs `begin immediate`, reads `max(seq)`, inserts the batch as `last+1 … last+n`, commits; so `seq` is gapless and increasing per session (`store.py:132-145`). A chunk that yields no segments writes nothing.
+- `get()` computes `last_seq` and `last_t1` with a `left join … max()` over that session's segments on every call (`store.py:97-106`).
+- `active(url=None)` lists `starting`/`live` sessions, optionally for one URL, oldest first (`store.py:108-114`).
+- `active_sources()` is the set of `source_id`s with a `starting`/`live` session (`store.py:116-119`).
+- `undelivered()` lists sessions with a `source_id` and `delivered = 0`, oldest first (`store.py:121-125`).
 
 #### 1.8 Tests
 
-`uv sync && uv run pytest` needs no GPU and no network (`speech/README.md:198-204`): `test_api.py` uses a `FakeEngine` and an endless silent audio source with `chunk_s=0.1`; `test_feed.py` drives `Feed` with fake connections and a fake clock; `test_speakers.py` covers word assignment, splitting, the registry and the rolling diarization window.
+`uv sync && uv run pytest` needs no GPU and no network (`speech/README.md:193-199`): `test_push.py` uses a `FakeEngine`, an endless silent audio source with `chunk_s=0.1`, and a fake `Fiber` that stores what it is sent and acks the highest `seq` (`test_push.py:16-80`); `test_feed.py` drives `Feed` with fake connections and a fake clock; `test_speakers.py` covers word assignment, splitting, the registry and the rolling diarization window.
 
 ---
 
 ### 2. Deployment
 
-**Ports and env.** The service listens on 8100 (`app.py:129`). Service env: `SPEECH_TOKEN` (required), `HF_TOKEN` (required when diarizing), `SPEECH_HOST`, `SPEECH_DB`, `SPEECH_ARGS` (extra flags for the systemd unit), `FIBER_SPEECH_VENV` (venv for `run.sh`). Mac env: `SPEECH_URL` (default `http://127.0.0.1:8100`) and the same `SPEECH_TOKEN` (`src/speech.ts:25-28`), plus `FIBER_WINDOW_S` (section 3.4). None of the `SPEECH_*` variables are in `.env.example`.
+**Network and env.** The GPU host opens no port. It only makes outbound HTTPS requests to `$FIBER_URL/speech/sync`, so it works behind campus NAT. GPU host env: `FIBER_URL` and `SPEECH_TOKEN` (both required, `main.py:40-42`), `HF_TOKEN` (required when diarizing), `SPEECH_DB`, `SPEECH_ARGS` (extra flags for the systemd unit), and `FIBER_SPEECH_VENV` (venv for `run.sh`). Fiber host env: the same `SPEECH_TOKEN`, and optionally `SPEECH_PORT` (default 3200) (`src/speech.ts:138-139`), plus `FIBER_WINDOW_S` (section 3.5). Neither `SPEECH_TOKEN` nor `SPEECH_PORT` is in `.env.example`.
+
+**Fiber host.** `pnpm start` runs `fiber speech serve` as its `speech` task (`scripts/start.ts:12-13`), and restarts it 10 s after it exits (`scripts/start.ts:57-60`). It listens on `127.0.0.1:3200` only. Caddy terminates HTTPS for `fiber.ag` and sends `/speech/*` to `localhost:3200` and everything else to the web app on `localhost:3100` (`ops/omarchy/Caddyfile:2-10`).
 
 **`deploy/run.sh`** (`speech/deploy/run.sh:1-7`): uses `$FIBER_SPEECH_VENV` (default `~/.venvs/fiber-speech`), asks Python for the paths of the `nvidia.cublas.lib` and `nvidia.cudnn.lib` packages that torch's wheels installed, prepends them to `LD_LIBRARY_PATH` (CTranslate2 loads cuBLAS 12 and cuDNN 9 from the library path), and `exec`s `fiber-speech "$@"`.
 
 **systemd user unit** (`speech/deploy/fiber-speech.service`): `WorkingDirectory=%h/fiber-speech`, `EnvironmentFile=%h/.config/fiber-speech.env`, `PATH` with `%h/.deno/bin` first (systemd lacks the per-user deno that yt-dlp needs), `PYTHONUNBUFFERED=1` (otherwise journald shows nothing until exit), `HF_HUB_DISABLE_XET=1` (hf-xet downloads stall on some networks), `ExecStart=%h/fiber-speech/deploy/run.sh $SPEECH_ARGS`, `Restart=always`, `RestartSec=10`, `WantedBy=default.target` (`:11-27`). `loginctl enable-linger` keeps it up after logout.
 
-**Docker** (`speech/Dockerfile`): base `nvidia/cuda:12.8.1-cudnn-runtime-ubuntu24.04`; apt `ffmpeg`, `ca-certificates`; `uv` 0.9.5 and `deno` 2.1.4 copied from their images; `HF_HOME=/data/hf`; `uv sync --frozen --no-dev` in two layers (deps, then project); `VOLUME /data`, `EXPOSE 8100`; entrypoint `uv run --frozen --no-dev fiber-speech --db /data/speech.sqlite --host 0.0.0.0`. The README's `docker run` publishes it as `-p 127.0.0.1:8100:8100` with `--gpus all` and the env file (`speech/README.md:150-158`). The image does not set the unit's `PYTHONUNBUFFERED` or `HF_HUB_DISABLE_XET`, and relies on the base image's CUDA libraries instead of `run.sh`.
+**Docker** (`speech/Dockerfile`): base `nvidia/cuda:12.8.1-cudnn-runtime-ubuntu24.04`; apt `ffmpeg`, `ca-certificates`; `uv` 0.9.5 and `deno` 2.1.4 copied from their images; `HF_HOME=/data/hf`; `uv sync --frozen --no-dev` in two layers (deps, then project); `VOLUME /data`; entrypoint `uv run --frozen --no-dev fiber-speech --db /data/speech.sqlite`. The image exposes no port. The README's `docker run` passes `--gpus all`, the env file and a `fiber-speech` volume, and publishes no port (`speech/README.md:158-162`). The image does not set the unit's `PYTHONUNBUFFERED` or `HF_HUB_DISABLE_XET`, and relies on the base image's CUDA libraries instead of `run.sh`.
 
 **WSL2 setup script** (`speech/deploy/setup-wsl.sh`), idempotent; `NO_DIARIZE=1` skips Hugging Face:
 1. `nvidia-smi -L` must list a GPU; if PID 1 is not systemd, it writes `/etc/wsl.conf` with `systemd=true` and asks for `wsl --shutdown` (`:16-21`).
 2. apt installs ffmpeg, unzip, git, curl, Python 3.12 (deadsnakes PPA if needed); installs deno (`:23-35`).
 3. Symlinks `~/fiber-speech` to the repo's `speech/` (`:37-38`).
 4. Creates the venv, installs `requirements.txt` with `TMPDIR` on disk because WSL's `/tmp` RAM disk cannot hold the 888 MB torch wheel, installs the project with `--no-deps --force-reinstall`, and fails unless `torch.cuda.is_available()` (`:40-48`).
-5. Writes `~/.config/fiber-speech.env` (mode 600) through `set_var`, which never echoes values: generates `SPEECH_TOKEN` once with `openssl rand -hex 32`, always sets `SPEECH_HOST=0.0.0.0` and `SPEECH_DB=~/.local/share/fiber-speech/speech.sqlite`; with `NO_DIARIZE=1` sets `SPEECH_ARGS=--no-diarize`, otherwise keeps an existing `SPEECH_ARGS` and prompts (hidden input) for `HF_TOKEN` if none starting `hf_` is present (`:50-72`).
+5. Writes `~/.config/fiber-speech.env` (mode 600) through `set_var`, which never echoes values: generates `SPEECH_TOKEN` once with `openssl rand -hex 32`, sets `FIBER_URL` once (from `$FIBER_URL`, default `https://fiber.ag`), always sets `SPEECH_DB=~/.local/share/fiber-speech/speech.sqlite`; with `NO_DIARIZE=1` sets `SPEECH_ARGS=--no-diarize`, otherwise keeps an existing `SPEECH_ARGS` and prompts (hidden input) for `HF_TOKEN` if none starting `hf_` is present (`:50-72`).
 6. Pre-downloads `Systran/faster-whisper-large-v3`, checks `whoami` and that `config.yaml` of both gated pyannote repos is downloadable, with specific fix-it messages (`:74-98`).
-7. Installs, enables and restarts the unit, enables linger, waits up to 3 minutes (90 x 2 s) for `/health`, dumps 40 journal lines on failure (`:100-114`).
-8. Prints the LAN IP (skipping `10.255.*`), the `SPEECH_URL`/`SPEECH_TOKEN` lines for the Mac, and the remaining Windows steps (`:116-132`).
+7. Installs, enables and restarts the unit, enables linger, and waits up to 3 minutes (90 x 2 s) for the journal line `fiber-speech pushing to`. On failure it dumps 40 journal lines (`:100-116`).
+8. Prints the push URL, tells you to put the same `SPEECH_TOKEN` in fiber's `.env` on the Fiber host, warns that every push gets 401 until it does, and lists the remaining Windows steps (`:117-130`).
 
-The Windows-side steps (README `:19-61`): `wsl --install -d Ubuntu-24.04`, the normal Windows NVIDIA driver only, `networkingMode=mirrored` in `.wslconfig` (Windows 11 22H2+), inbound TCP 8100 opened in both the Windows firewall and the Hyper-V firewall, a Task Scheduler job `wsl.exe -d Ubuntu-24.04 --exec sleep infinity` at startup so WSL's VM (and systemd) stays up, and no sleep. Traffic is plain HTTP on the campus network; the README notes the bearer token crosses it unencrypted (`speech/README.md:168`).
+The Windows-side steps (README `:19-53`): `wsl --install -d Ubuntu-24.04`, the normal Windows NVIDIA driver only, a Task Scheduler job `wsl.exe -d Ubuntu-24.04 --exec sleep infinity` at startup so WSL's VM (and systemd) stays up, and no sleep. `deploy/setup-windows.ps1` does the last two and opens no firewall port (`setup-windows.ps1:1-4`). WSL's default NAT networking is enough, because the service only dials out. The bearer token travels over HTTPS to Caddy.
+
+**Updates.** `deploy/update.sh` restarts the unit after a change under `speech/` and waits for the same `fiber-speech pushing to` journal line (`update.sh:49-58`). `deploy/deploy.sh` pushes the branch and runs `update.sh` over SSH (`deploy.sh:8-9`).
 
 ---
 
 ### 3. The Node side
 
-#### 3.1 Client (`src/speech.ts:25-45`)
+#### 3.1 The receiver (`serveSpeech`, `src/speech.ts:138-177`)
 
-`speechClient()` throws unless `SPEECH_TOKEN` is set, defaults `SPEECH_URL` to `http://127.0.0.1:8100`, and returns a `speech<T>(method, path, body?)` function that sends `authorization: Bearer <token>`, JSON bodies, and a 30 s `AbortSignal.timeout`. A network failure becomes `Error("speech service unreachable at <base>: <cause>")`; a non-2xx becomes `SpeechError(status, "speech <METHOD> <path>: <status> <body>")`.
+`fiber speech serve` (`src/cli.ts:675-680`) calls `serveSpeech(db)`, which throws unless `SPEECH_TOKEN` is set. It starts a `node:http` server on `127.0.0.1:${SPEECH_PORT ?? 3200}` and logs `speech: listening on 127.0.0.1:<port>/speech/sync`. Every request is answered with JSON:
+- Anything but `POST /speech/sync` gets 404 (`:145`).
+- The `Authorization` header is compared with `Bearer <token>` through `timingSafeEqual` over SHA-256 digests, so the comparison does not leak the token length. A mismatch gets 401 (`:136`, `:140`, `:146`).
+- A body over 8 MiB gets 413 and the connection closes (`:135`, `:147-156`).
+- `parseSync` checks every field and type. A session may carry at most 500 segments, in ascending `seq`. A failed check or bad JSON gets 400 with the path of the bad field, such as `sessions[0].segments[2].seq: expected a non-negative integer` (`:25-73`, `:157-162`).
+- An error while storing gets 500 `sync failed`, and the GPU host resends the same data on its next tick (`:163-168`).
 
-#### 3.2 Where it runs in the poll cycle
+The test `the sync endpoint needs the bearer token and a well-formed body` covers the 401, 404 and 400 answers (`test/stream.test.ts:201`).
 
-`fiber poll` loops `pollOnce` every 60 s (`src/poll.ts:188-194`). After RSS, CoinGecko news and the hourly treasury pass, `pollOnce` runs, in order (`src/poll.ts:175-185`):
-1. `watchStreams(db)` then `pullStreams(db)` in one try/catch (a missing token logs `streams: speech failed: …` and skips both);
-2. `windowStreams(db, match)` in its own try/catch, so windowing runs even when the GPU host is unreachable.
+#### 3.2 Storing a sync (`applySync`, `src/speech.ts:112-133`)
 
-#### 3.3 Starting sessions and pulling segments
+1. Upserts the single `speech_host` row (`id = 1`) with the request's `host` plus `refused`, and `seen_at = now()` (`:113-117`). This row is the GPU host's heartbeat.
+2. Reads the stream sources, `select id, url from sources where kind = 'stream' order by tier, id`. They become the answer's `streams` (`:118-119`).
+3. Stores each session whose `source_id` is one of those sources. Any other session is logged as `speech: skipped session <id>: <source> is not a stream source` and left out of `acked` (`:120-128`). The test `a session for an unknown source is skipped and the rest of the sync is stored` covers this (`test/stream.test.ts:149`).
+4. Lists `remote_id`s of sessions with `stop_requested` that are still `starting`/`live`, oldest first, as the answer's `stop` (`:129-131`).
 
-**`watchStreams`** (`src/speech.ts:112-127`): for every `sources` row with `kind='stream'`, ordered by `tier, id`, it calls `ensureSession`. A 400 containing `" is not live"` is skipped silently, so a channel starts transcribing on the first poll after it goes live. A 503 logs `"<source>: live, but the speech GPU is full: …"`, and any other error logs `"speech start failed"`, on every poll. Tier order means the higher tiers (`fed-live` is tier 1) claim GPU slots first.
+`storeSession` (`:77-110`) writes one session in one transaction:
+- Upserts `stream_sessions` on `remote_id`. A row already `stopped` or `error` keeps that status, so a late retry of an older request never reopens it. `started_at` keeps its first value; `error` and `asr_model` take the new ones (`:79-87`).
+- Inserts the segments with `unnest(...)` and `on conflict (session_id, seq) do nothing`, so a resent segment is ignored (`:88-96`).
+- Upserts each voice into `session_voices` on `(session_id, label)`, and touches `updated_at` only when `n` or the embedding changed (`:97-103`).
+- Sets `last_seq` to the highest stored `seq` and returns it as the ack (`:104-108`).
 
-**`ensureSession`** (`src/speech.ts:94-106`): `POST /sessions {url, start: 'live_edge'}`. Since the service returns the existing session for a broadcast it already transcribes, a remote id that already exists in `stream_sessions.remote_id` means "nothing new" and returns null. Otherwise it `GET`s the session and inserts a local row (`source_id, video_id, status, started_at, error, asr_model, remote_id`) with `on conflict (remote_id) do update set status`. When two sources resolve to the same broadcast (e.g. `bloomberg-live` with a watch URL and `bloomberg-live-channel` with `/live`, `registry/sources.json:16-17`), the first source in tier/id order owns the local session. The test `watching stream sources starts one session per live broadcast…` checks this and the log lines (`test/stream.test.ts:142-187`).
+Because segments and status land in the same transaction, windowing never reads a session as stopped before its last segment is stored. Tests: `a sync records a new session for its source, stores its segments and voices, and acks the highest seq`, `a retried sync changes nothing, and a later batch acks past the earlier one`, and `a final status lands with its last segment, and a late retry of an older batch never reopens the session` (`test/stream.test.ts:97-147`).
 
-**`pullStreams` / `pullSession`** (`src/speech.ts:47-91`): for each local session with a `remote_id` and status `starting`/`live`, ordered by `created_at`:
-1. `GET /sessions/{remote_id}` first. The comment explains the order: a session that stopped has all its segments pulled before it is marked stopped here, so windowing then flushes its last window (`:49-50`).
-2. Loop `GET /sessions/{remote_id}/segments?after=<cursor>&limit=500` until an empty page. Each page is one Postgres transaction: `insert into stream_segments … select $1, * from unnest(...) on conflict (session_id, seq) do nothing`, then `update stream_sessions set last_seq = greatest(last_seq, <page last seq>)` (`:55-69`). The cursor starts from the local `last_seq`.
-3. Copy `status`, `started_at` (`coalesce`), `error`, `asr_model` from the remote session (`:70-73`).
+When two sources resolve to the same broadcast (for example `bloomberg-live` with a watch URL and `bloomberg-live-channel` with `/live`, `registry/sources.json:16-17`), the GPU host returns the existing session for the second source, so the source that comes first in tier and id order owns it.
 
-A failure on one session logs `"<source>: speech pull failed: …"` and moves to the next (`:84-90`; test `test/stream.test.ts:124-140`). Because each page commits with its `last_seq`, an interrupted pull resumes from the last full page. Once a session is `stopped` or `error` locally it is never pulled again (test `test/stream.test.ts:83-122`, including a throwing client on the third call).
+#### 3.3 Operator commands
 
-**CLI** (`src/cli.ts:375-381`): `fiber stream start <url>` requires an existing `kind='stream'` source with exactly that URL, then calls `ensureSession` (`src/speech.ts:129-133`); `fiber stream stop <local session id>` posts `/stop` to the remote id and says the next poll will pull the last segments (`:135-140`); `fiber stream status` prints `/health` (`"profile …, <asr> on <device>, diarization on|off; <active> live of <capacity|?> it can carry (rtf …)"`) and one line per local session with segment and pending (unwindowed) counts, marking sessions without `remote_id` as `local` (`:142-164`; test `test/stream.test.ts:189-211`).
+`fiber stream stop <session id>` (`stopStream`, `src/speech.ts:179-184`) sets `stream_sessions.stop_requested = true` for a session with a `remote_id`, and prints that the GPU host stops it on its next sync and sends its last segments. An unknown id throws. The session stays in every answer's `stop` list until the host reports it `stopped` or `error` (test `stream stop asks the GPU box to stop a running session until it reports it stopped`, `test/stream.test.ts:170`). Nothing in Fiber starts a session by hand: the GPU host starts one for any stream source that is live.
+
+`fiber stream status` (`streamStatus`, `src/speech.ts:188-210`) reads `speech_host`. It prints `speech: never heard from the GPU box`, or `speech: last heard <n> s ago; profile …, <asr> on <device>, diarization on|off; <active> live of <capacity|?> it can carry (rtf …)` followed by one line per refused source with its reason and message. Then it prints one line per local session with segment and pending (unwindowed) counts. It marks sessions without `remote_id` as `local`, and running sessions with `stop_requested` as `stopping` (test `test/stream.test.ts:182`).
+
+The status page reads the same `speech_host` row (Part 5, section 6).
 
 #### 3.4 Postgres tables
 
 | Table | Columns | Migration |
 |---|---|---|
-| `stream_sessions` | `id uuid pk`, `source_id → sources`, `video_id`, `started_at`, `status` (`starting/live/stopped/error`), `error`, `asr_model`, `created_at`; `remote_id text unique`, `last_seq bigint default 0`; `named_seq bigint default 0` | `003_stream.sql:4-13`, `004_stream_remote.sql:1-2`, `005_stream_speakers.sql:13` |
+| `stream_sessions` | `id uuid pk`, `source_id → sources`, `video_id`, `started_at`, `status` (`starting/live/stopped/error`), `error`, `asr_model`, `created_at`; `remote_id text unique`, `last_seq bigint default 0`; `named_seq bigint default 0`; `stop_requested boolean default false` | `003_stream.sql:4-13`, `004_stream_remote.sql:1-2`, `005_stream_speakers.sql:13`, `035_speech_push.sql:1` |
+| `speech_host` | one row, `id int pk check (id = 1)`, `health jsonb` (the last sync's `host` plus `refused`), `seen_at timestamptz` | `035_speech_push.sql:3-8` |
 | `stream_segments` | `id bigserial pk`, `session_id → stream_sessions`, `t0`, `t1`, `text`, `windowed bool default false`, `created_at`; `speaker text`, `seq bigint`, `unique (session_id, seq)` | `003_stream.sql:15-23`, `004_stream_remote.sql:4-6` |
 | `stream_speakers` | `(session_id, label) pk`, `name`, `role`, `entity_id → entities`, `evidence`, `call_id → llm_calls`, `updated_at` | `005_stream_speakers.sql:1-11` |
 | `items.stream_session_id` | `uuid → stream_sessions` | `005_stream_speakers.sql:15` |
@@ -816,7 +853,7 @@ Each window is written in one transaction: `insertItem(..., sessionId)` (triage 
 Naming happens in `fiber extract`, not in `fiber poll`. Stream items are not batched; before extracting each stream item, `streamSpeakers` (`src/extract.ts:192-210`, called at `:303`) runs `nameSpeakers` for the item's session, logs the decision, loads the session's `stream_speakers`, and adds their linked registry people to the item's entity candidates so the extractor may attribute claims to them. `fiber speakers [SESSION] [--name]` runs the same step by hand and lists labels with their names and evidence (`src/cli.ts:225-251`).
 
 **`nameSpeakers`** (`src/speakers.ts:144-231`):
-1. Skips unless the session has segments with `seq > named_seq` (`:146-152`). At most one model call per new batch of pulled segments.
+1. Skips unless the session has segments with `seq > named_seq` (`:146-152`). At most one model call per new batch of stored segments.
 2. Loads the last `RECENT_S = 600` s of segments by `t1` (`:12`, `:154-160`) and collects their speaker labels. No labels (no diarization): advance `named_seq`, return `skip (no voices)` (`:161-166`).
 3. **Pre-filter without the LLM** (`:168-180`): concatenates only the new text (`named_seq < seq <= last_seq`) and extracts person names with `personNames` (`:120-130`): compromise's `people()`, plus runs of two or more proper nouns that it does not tag as places or organisations, plus registry person aliases matched in the text, with titles (`Mr`, `Senator`, `Governor`, …) removed and contained names deduplicated. `namerDecision` (`:135-139`) calls the model only if some name is not already covered by a known speaker name (word subset match); otherwise it advances `named_seq` and logs `skip (no names)` or `skip (known: …)` (tests `test/speakers.test.ts:44-57`).
 4. **Model call** (`:182-193`): the transcript is `turnLines({t0: 0, …})` over the 10-minute slice, so line times are absolute session `mm:ss`. The user message is `Names already given:` (each `- Sn = Name, role` or `- none`) plus the transcript (`userMessage`, `:101-109`). The system prompt is `prompts/speakers/v1.md`; the JSON schema restricts `label` to the labels present (`buildSchema`, `:17-39`). The call is recorded in `llm_calls` with `step='speakers'`, `prompt_version='speakers-v1'`, `item_id=null`.
@@ -837,14 +874,14 @@ There are two live surfaces on the home page, both fed from Postgres. Neither ta
 #### 4.1 LiveHero: the transcript panel
 
 - Server render: `web/app/page.tsx:25` calls `liveStreams()` and renders `<LiveHero initial={streams} />` only when the list is non-empty (`:45`).
-- `liveStreams()` (`web/lib/queries.ts:260-271`): takes the newest session per `video_id` (`distinct on (video_id) … order by video_id, created_at desc`), so a channel `/live` source and a watch-URL source for one broadcast show once; orders `status = 'live'` first, then newest; returns all `live`/`starting` sessions, or, when none is on air, only the single newest session so the hero keeps its place. `last_segment_at` is `max(stream_segments.created_at)`, the time the Mac inserted the segment.
+- `liveStreams()` (`web/lib/queries.ts:260-271`): takes the newest session per `video_id` (`distinct on (video_id) … order by video_id, created_at desc`), so a channel `/live` source and a watch-URL source for one broadcast show once; orders `status = 'live'` first, then newest; returns all `live`/`starting` sessions, or, when none is on air, only the single newest session so the hero keeps its place. `last_segment_at` is `max(stream_segments.created_at)`, the time Fiber stored the segment.
 - `snapshot()` (`web/lib/queries.ts:273-299`): loads the session's `stream_speakers`, the last 120 segments by `id`, merges consecutive segments of the same name-or-label into turns (`mergeTurns`, `web/lib/format.ts:95-106`) and keeps the last 8 turns. `voices` maps label to `{name, role, evidence}`.
 - `liveState()` (`web/lib/live.ts:7-11`): `stopped`/`error` → `ended`; `starting` → `starting`; `live` → `live` only if the last segment arrived within `LIVE_WINDOW_MS = 3 min`, else `reconnecting`.
 - `GET /api/streams` (`web/app/api/streams/route.ts:1-7`) returns `liveStreams()` uncached (`force-dynamic`).
 - `LiveHero` (`web/components/LiveHero.tsx:56-164`) polls `/api/streams` every `POLL_MS = 5000` with `cache: 'no-store'`; it ignores empty responses and swallows errors (`:60-73`). With more than one stream it shows a tab per stream with a pulsing dot for `live` and an amber dot for `reconnecting` (`:81-103`). If the picked session drops out, it falls back to the first stream (`:75-76`). Each turn shows the label chip (when unnamed) and `formatClock(t0)`, or the name with the label and an `Evidence` popover with the quoted evidence and role (`:119-137`). Turn text longer than 240 characters is cut to its last 240, starting at a word boundary with a leading ellipsis (`:10-17`). The right column embeds `youtube.com/embed/<videoId>?autoplay=0`, and a "Watch live" link opens the watch URL (`:141-161`).
 - `StatusBadge` (`LiveHero.tsx:20-45`) shows Live, Reconnecting with "last update N min ago" or "no transcript yet", Starting, or Ended. It is also used on `/status` (`web/app/status/page.tsx:1`).
 
-End-to-end delay for a spoken word to reach the hero is bounded by the 30 s chunk, ASR/diarization time, the 60 s poll and the 5 s browser poll.
+End-to-end delay for a spoken word to reach the hero is bounded by the 30 s chunk, ASR/diarization time, the 5 s sync and the 5 s browser poll.
 
 #### 4.2 LiveFeed: new claims over SSE
 
@@ -858,26 +895,27 @@ This stream is not specific to broadcasts: it pushes every new visible signal th
 
 ### Known gaps
 1. **GPU path unproven.** The service README says the GPU path, Docker image, systemd unit and WSL setup have not run on a GPU host (`speech/README.md:17`).
-2. **Speaker ids reset on restart.** `Registry` lives in memory per `Transcriber` (`engine.py:27`). A resumed session restarts at `S1`, so `S2` before and after a service restart can be different people, while `stream_speakers` keeps names keyed by label for the whole session (`005_stream_speakers.sql:10`). The README's "same clock and the same seq" claim (`speech/README.md:148`) does not cover speaker identity.
-3. **Speaker ids only grow.** Centroids are never pruned or merged, and each is a running mean that never forgets (`speakers.py:74-81`). Labels like `S11` appear in the test fixtures (`test/speakers.test.ts:9-13`).
-4. **Each window is diarized repeatedly.** The whole rolling buffer (60 s) is re-diarized for every 30 s chunk (`engine.py:45`), and every run updates the registry, which roughly doubles diarization cost and the number of centroid updates.
-5. **Evidence is not tied to the label.** `isEvidenced` checks only that the evidence is verbatim in the transcript and contains the name (`src/speakers.ts:46-51`). It does not check that the evidence line belongs to, or is adjacent to, the named label's turn. The test names `S2` "Michael Saylor" from a line spoken by `S1` (`test/speakers.test.ts:110-125`); that is correct for an introduction, but a wrong label with real evidence also passes.
-6. **Namer errors retry with no cap.** On an LLM error, `nameSpeakers` returns without advancing `named_seq` (`src/speakers.ts:194`), so the next stream item for that session calls the model again, once per item, until a call succeeds. The extractor's 3-try cap (`src/extract.ts:180-181`) applies only to `step='extract'`.
-7. **Lost windows can still happen silently.** `windowStreams` marks segments windowed even when `insertItem` hit `on conflict (id) do nothing` (`src/poll.ts:117-118`). The session-keyed id (`src/poll.ts:82`) removes the known collision, but any other id clash would drop transcript text without a log line. The note says repairing pre-fix data was not verified.
-8. **`&t=` is session time, not video time.** The window URL is `watch?v=<id>&t=<floor(t0)>` (`src/poll.ts:84`), where `t0` counts from the session's first decoded sample. For a 24/7 stream the session may start hours into the video, so the link does not point at the quoted moment.
-9. **Windows do not overlap.** Despite "window" suggesting a sliding view, windows tile on pending segment starts (`src/poll.ts:47-59`); a claim that straddles two windows is split. Window `t1` can exceed `t0 + 90`.
-10. **`mm:ss` overflows past an hour.** `mmss` has no hour field (`src/poll.ts:64`), so the namer's 10-minute transcript, which uses absolute session time (`src/speakers.ts:182`), shows offsets like `75:10`. The `TURN` and `LINE` regexes accept an optional hour field that nothing produces (`src/speakers.ts:62`, `:74`).
-11. **"Live" means "the Mac inserted a segment recently".** `last_segment_at` is Postgres `created_at` (`web/lib/queries.ts:265`). If `fiber poll` stops, every stream shows Reconnecting after 3 minutes even if the GPU host is fine; if the service dies but `stream_sessions.status` still says `live`, the hero keeps showing it as Reconnecting indefinitely.
-12. **Probe on every poll.** `watchStreams` POSTs `/sessions` for every stream source every 60 s (`src/speech.ts:112-127`), and the service runs a yt-dlp `extract_info` for each (`sessions.py:46-47`), even for broadcasts already running. Nine stream sources are registered (`registry/sources.json:16-24`).
-13. **Stale RTF governs admission.** The RTF deque is never cleared (`sessions.py:36`), so after every session ends the old mean still decides how many new sessions fit. With zero workers, a session is always admitted regardless (`sessions.py:52`).
-14. **Stop overrides error.** `Manager.stop` on a session with no worker writes `status='stopped'` (`sessions.py:69-70`), replacing an `error` status and its meaning.
-15. **English only.** `language="en"` is hard-coded (`asr.py:42`).
-16. **Setup script pre-downloads the wrong model for non-default profiles.** `setup-wsl.sh` fetches only `Systran/faster-whisper-large-v3` (`:76`); `balanced`/`light` use `large-v3-turbo`, downloaded on first start. With `NO_DIARIZE=1` it overwrites `SPEECH_ARGS` with `--no-diarize`, dropping any chosen `--profile` (`:61-62`).
-17. **Docker and systemd differ.** The Dockerfile sets neither `PYTHONUNBUFFERED` nor `HF_HUB_DISABLE_XET`, which the unit sets for log visibility and stalled downloads (`fiber-speech.service:17-19`).
-18. **`.env.example` has no `SPEECH_URL`/`SPEECH_TOKEN`/`FIBER_WINDOW_S`**, though the README tells you to put the first two in fiber's `.env` (`speech/README.md:99`, `:165`).
-19. **`stream start` needs an exact URL match.** `startStream` looks up `sources.url = <arg>` (`src/speech.ts:130`), while the service canonicalises URLs; a channel URL that differs from the registry spelling is refused even if it is the same broadcast.
-20. **`speakerFromQuote` exists twice** (`src/speakers.ts:76`, `web/lib/format.ts:131`), kept in sync only by duplicated test cases.
-21. **SSE cost scales with tabs.** Each open feed tab runs its own `signalsAfter` query every 3 s (`web/app/api/signals/stream/route.ts:7`, `:48`); nothing is shared across connections.
+2. **Speaker ids only grow.** Centroids are never pruned or merged, and each is a running mean that never forgets (`speakers.py:74-81`). Labels like `S11` appear in the test fixtures (`test/speakers.test.ts:9-13`).
+3. **Each window is diarized repeatedly.** The whole rolling buffer (60 s) is re-diarized for every 30 s chunk (`engine.py:45`), and every run updates the registry, which roughly doubles diarization cost and the number of centroid updates.
+4. **Evidence is not tied to the label.** `isEvidenced` checks only that the evidence is verbatim in the transcript and contains the name (`src/speakers.ts:46-51`). It does not check that the evidence line belongs to, or is adjacent to, the named label's turn. The test names `S2` "Michael Saylor" from a line spoken by `S1` (`test/speakers.test.ts:110-125`); that is correct for an introduction, but a wrong label with real evidence also passes.
+5. **Namer errors retry with no cap.** On an LLM error, `nameSpeakers` returns without advancing `named_seq` (`src/speakers.ts:194`), so the next stream item for that session calls the model again, once per item, until a call succeeds. The extractor's 3-try cap (`src/extract.ts:180-181`) applies only to `step='extract'`.
+6. **Lost windows can still happen silently.** `windowStreams` marks segments windowed even when `insertItem` hit `on conflict (id) do nothing` (`src/poll.ts:117-118`). The session-keyed id (`src/poll.ts:82`) removes the known collision, but any other id clash would drop transcript text without a log line. The note says repairing pre-fix data was not verified.
+7. **`&t=` is session time, not video time.** The window URL is `watch?v=<id>&t=<floor(t0)>` (`src/poll.ts:84`), where `t0` counts from the session's first decoded sample. For a 24/7 stream the session may start hours into the video, so the link does not point at the quoted moment.
+8. **Windows do not overlap.** Despite "window" suggesting a sliding view, windows tile on pending segment starts (`src/poll.ts:47-59`); a claim that straddles two windows is split. Window `t1` can exceed `t0 + 90`.
+9. **`mm:ss` overflows past an hour.** `mmss` has no hour field (`src/poll.ts:64`), so the namer's 10-minute transcript, which uses absolute session time (`src/speakers.ts:182`), shows offsets like `75:10`. The `TURN` and `LINE` regexes accept an optional hour field that nothing produces (`src/speakers.ts:62`, `:74`).
+10. **"Live" means "Fiber stored a segment recently".** `last_segment_at` is Postgres `created_at` (`web/lib/queries.ts:265`). If `fiber speech serve` stops or the push link fails, every stream shows Reconnecting after 3 minutes even if the GPU host is fine; if the service dies but `stream_sessions.status` still says `live`, the hero keeps showing it as Reconnecting indefinitely.
+11. **Stale RTF governs admission.** The RTF deque is never cleared (`sessions.py:36`), so after every session ends the old mean still decides how many new sessions fit. With zero workers, a session is always admitted regardless (`sessions.py:51`).
+12. **Stop overrides error.** `Manager.stop` on a session with no worker writes `status='stopped'` (`sessions.py:68-69`), replacing an `error` status and its meaning.
+13. **English only.** `language="en"` is hard-coded (`asr.py:42`).
+14. **Setup script pre-downloads the wrong model for non-default profiles.** `setup-wsl.sh` fetches only `Systran/faster-whisper-large-v3` (`:76`); `balanced`/`light` use `large-v3-turbo`, downloaded on first start. With `NO_DIARIZE=1` it overwrites `SPEECH_ARGS` with `--no-diarize`, dropping any chosen `--profile` (`:61-62`).
+15. **Docker and systemd differ.** The Dockerfile sets neither `PYTHONUNBUFFERED` nor `HF_HUB_DISABLE_XET`, which the unit sets for log visibility and stalled downloads (`fiber-speech.service:17-19`).
+16. **`.env.example` has no `SPEECH_TOKEN` or `FIBER_WINDOW_S`**, though the README tells you to put the token in fiber's `.env` (`speech/README.md:91`, `:168`).
+17. **A session whose source left the registry is resent forever.** `applySync` skips a session whose `source_id` is not a stream source and leaves it out of `acked` (`src/speech.ts:122-126`). The GPU host then never marks it delivered, so every sync, every 5 s, resends it with up to 500 segments and logs another `speech: skipped session` line (`push.py:63-74`). Only adding the source back, or deleting the session from the host's SQLite, ends it.
+18. **yt-dlp probes delay pushes.** `reconcile` probes each idle source inline in the sync loop (`push.py:90-95`; a `ponytail` comment notes it). With nine stream sources off air, a minute's round of probes runs in one tick, and segments wait for it.
+19. **`pnpm start` restarts the speech task every 10 s without a token.** `serveSpeech` throws when `SPEECH_TOKEN` is unset (`src/speech.ts:139`), and `scripts/start.ts` restarts a task 10 s after a non-zero exit (`scripts/start.ts:57-60`). A Fiber host without the token logs the error every 10 s.
+20. **Nothing installs the Caddyfile.** `ops/omarchy/deploy.sh` pulls, installs, migrates, builds and restarts `fiber.service`, and never copies `ops/omarchy/Caddyfile` to `/etc/caddy/` (`deploy.sh:13-24`). A change to the `/speech/*` route reaches the box only by hand. `ops/omarchy/setup.sh` writes a Cloudflare Tunnel config that sends all of the domain to `localhost:3100` (`setup.sh:49-56`), so on a host served through that tunnel, `/speech/sync` reaches the web app instead of the receiver.
+21. **`speakerFromQuote` exists twice** (`src/speakers.ts:76`, `web/lib/format.ts:131`), kept in sync only by duplicated test cases.
+22. **SSE cost scales with tabs.** Each open feed tab runs its own `signalsAfter` query every 3 s (`web/app/api/signals/stream/route.ts:7`, `:48`); nothing is shared across connections.
 
 ## Part 3. The LLM pipeline
 
@@ -1641,7 +1679,6 @@ All paths below are relative to `web/`.
 
 **Env loading.** `next.config.ts:5` runs `process.loadEnvFile("../.env")` when that file exists, so one repo-root `.env` serves both the CLI and the web app. The comment there says `web/.env` files still override it. The path is relative to the process cwd, so the app must be started from `web/`. Env vars the web code reads:
 - `DATABASE_URL`, which falls back to `postgres://localhost:5432/fiber` (`lib/db.ts:7`).
-- `SPEECH_URL`, which falls back to `http://127.0.0.1:8100` (`lib/status.ts:97`) and is used only by the status page.
 - `NODE_ENV`, which controls pool caching (`lib/db.ts:9`).
 
 **DB access** (`lib/db.ts`): one `pg.Pool` with `max: 5`. Outside production the pool is cached on `globalThis.fiberPool` so dev hot reloads reuse it. `next.config.ts:8` lists `pg` in `serverExternalPackages`. Every DB module begins with `import "server-only"` (`lib/queries.ts:1`, `lib/markets.ts:1`, `lib/signal-moves.ts:1`, `lib/status.ts:1`, `lib/treasury.ts:1`). There is no ORM; all SQL is hand-written with positional parameters.
@@ -1654,7 +1691,7 @@ All paths below are relative to `web/`.
 - Pages: `app/page.tsx:9`, `companies/page.tsx:4`, `companies/[id]/page.tsx:9`, `people/page.tsx:4`, `people/[id]/page.tsx:8`, `signals/[id]/page.tsx:9`, `status/page.tsx:6`, `treasuries/page.tsx:4`.
 - Routes: `api/labels/route.ts:4`, `api/signals/route.ts:5`, `api/signals/stream/route.ts:5`, `api/streams/route.ts:3`.
 
-The root layout also calls `await connection()` before it reads the label count, "so the label counter is read per request, never baked into a prerendered page" (`app/layout.tsx:22-24`). There is no `revalidate`, no `unstable_cache` or `"use cache"`, and no fetch caching. The one outbound fetch, the speech health check, passes `cache: "no-store"` (`lib/status.ts:103`).
+The root layout also calls `await connection()` before it reads the label count, "so the label counter is read per request, never baked into a prerendered page" (`app/layout.tsx:22-24`). There is no `revalidate`, no `unstable_cache` or `"use cache"`, and no fetch caching. The speech health check reads Postgres, not the GPU host (`lib/status.ts:96-106`).
 
 Pages are async server components that query Postgres directly. Client components (`"use client"`) handle interactivity:
 - `Avatar`, `FilterBar`, `LabelCount`, `LiveFeed`, `LiveHero`, `Nav`, `SignalCard` and `ThemeToggle`.
@@ -1870,7 +1907,7 @@ With `detailed` (the claim page), the evidence is spelled out in a box instead o
 - `formatUsd` is always signed and uses B (2 decimals), M (1 decimal) or K (0 decimals) (`lib/treasury.ts:69-74`).
 
 **Status page (`/status`, `lib/status.ts`)**:
-- **Speech service.** `GET {SPEECH_URL}/health` with a 2 s timeout and no token. When reachable it shows the host, profile, ASR model, device, and "N live of capacity". When unreachable it shows the error, or "no answer within 2 s" on timeout (`:96-111`; page `:44-57`).
+- **Speech service.** `speechHealth()` reads the `speech_host` row that each sync rewrites; it makes no request to the GPU host. With no row it shows "Unreachable at the GPU box: never heard from it". With a row older than 30 s it shows "last heard N s ago". Otherwise it shows "Reachable at the GPU box" with the profile, ASR model, device, and "N live of capacity" (`:95-106`; page `:44-57`).
 - **Streams.** `streamSessions()` returns sessions that are live or starting, created in the last 24 h, or that have a segment in the last 24 h, ordered `created_at desc` (`:67-89`). Each row shows source, `StatusBadge`, started time, last segment time, and a YouTube video link.
 - **LLM, last 24 h.** `llmCost(24)` "uses the same queries as `fiber cost --hours 24`" (`:127`). Per `(step, model)` it shows calls, errors, cost (`usage.cost_usd`), fresh input, cache write, cache read, and output tokens, with a total row. The note line shows triaged-in items, repeat stories skipped, gate yes/no counts (`llm_calls.output->>'extract'`), ok signals (major count), and cost per ok signal. The table carries `data-llm-calls` and `data-extract-calls`.
 - **Sources.** `sourceStatus()` (`:24-62`) reports per source:
@@ -1924,8 +1961,8 @@ The CLI loads the repo-root `.env` through `node --env-file=.env` (`package.json
 | `COINGECKO_API_KEY` | `src/coingecko-api.ts:14`, `src/enrich.ts:108` | Required. `cgHeaders()` throws without it. |
 | `COINGECKO_API_PLAN` | `src/coingecko-api.ts:5` | `demo` switches to `api.coingecko.com` and the demo header. Anything else uses Pro. `enrich` ignores it. |
 | `ANTHROPIC_API_KEY` | `src/llm.ts:141` | Set: Messages API with pinned `claude-sonnet-5-5` and `claude-haiku-5-5`. Unset: the logged-in `claude` CLI. |
-| `SPEECH_URL` | `src/speech.ts:28`, `web/lib/status.ts:97` | `http://127.0.0.1:8100` |
-| `SPEECH_TOKEN` | `src/speech.ts:25` | Required for streams. Must match the speech host. |
+| `SPEECH_TOKEN` | `src/speech.ts:138-139` | Required by `fiber speech serve`. Must match the GPU host's token. |
+| `SPEECH_PORT` | `src/speech.ts:138` | Port for `fiber speech serve` on `127.0.0.1`. Default 3200. |
 | `FIBER_WINDOW_S` | `src/poll.ts:93-97` | Stream window span in seconds. Default 90. Below 30 throws. |
 | `FIBER_DEDUP` | `src/extract.ts:220` | Default on. `0` turns cross-source story dedup off. |
 | `FIBER_GATE` | `src/extract.ts:221` | Default on. `0` turns the Haiku gate off for `gate` sources. |
@@ -1935,7 +1972,7 @@ The CLI loads the repo-root `.env` through `node --env-file=.env` (`package.json
 | `FIBER_EVAL_GATE_RUN` | `src/eval.ts:23` | Default `gate`. Names the gate eval run file. |
 | `TEST_DATABASE_URL` | `test/poll.test.ts:10`, `eval/seed-test.ts` | `postgres://localhost:5432/fiber_test` |
 
-The speech host reads its own variables from `~/.config/fiber-speech.env`: `SPEECH_TOKEN`, `HF_TOKEN` (required for diarization), `SPEECH_HOST`, `SPEECH_DB`, `SPEECH_ARGS` and `FIBER_SPEECH_VENV`. See Part 2, section 2.
+The GPU host reads its own variables from `~/.config/fiber-speech.env`: `FIBER_URL`, `SPEECH_TOKEN`, `HF_TOKEN` (required for diarization), `SPEECH_DB`, `SPEECH_ARGS` and `FIBER_SPEECH_VENV`. See Part 2, section 2.
 
 ## Reference: where to look for what
 

@@ -150,7 +150,7 @@ def page(slug, eyebrow, h1, title, desc, w, h, body):
 def overview():
     b = ""
     # Arrows first. Postgres top ports x=548 (web) and x=600 (extract); poll left ports y=240 and y=264.
-    b += arrow("M200,180 H232 Q240,180 240,188 V232 Q240,240 248,240 H280")
+    b += arrow("M200,180 H232 Q240,180 240,188 V232 Q240,240 248,240 H280") + label(204, 160, "PUSH", anchor="start")
     b += arrow("M200,324 H248 Q256,324 256,316 V272 Q256,264 264,264 H280")
     b += arrow("M356,448 V280", LINK) + label(364, 356, "NEWS, TREASURY", anchor="start")
     b += arrow("M432,252 H496") + label(464, 232, "ITEMS")
@@ -208,11 +208,11 @@ def claim_outcomes():
 def live_path():
     b = ""
     b += zone(192, 64, 672, 112, "GPU HOST · speech/")
-    b += zone(192, 272, 672, 112, "MAC · src/ and web/")
+    b += zone(192, 272, 672, 112, "FIBER HOST · src/ and web/")
     b += arrow("M152,124 H216") + label(184, 104, "HLS")
     b += arrow("M368,124 H432") + label(400, 104, "PCM")
     b += arrow("M608,124 H688") + label(648, 104, "SEGMENTS")
-    b += arrow("M764,152 V304", LINK) + label(772, 216, "AFTER=SEQ", anchor="start")
+    b += arrow("M764,152 V304", LINK) + label(772, 216, "POST /speech/sync", anchor="start")
     b += arrow("M688,332 H608", ACCENT) + label(648, 312, "WINDOWS")
     b += arrow("M432,332 H368") + label(400, 312, "READS")
     b += arrow("M216,332 H152") + label(184, 312, "SSE")
@@ -220,7 +220,7 @@ def live_path():
     b += node(216, 96, 152, 56, "backend", "PROC", "Capture", "yt-dlp · ffmpeg")
     b += node(432, 96, 176, 56, "backend", "PROC", "Transcribe", "whisper · pyannote")
     b += node(688, 96, 152, 56, "store", "DB", "SQLite", "segments · gapless seq")
-    b += node(688, 304, 152, 56, "focal", "LOOP", "fiber poll", "pull · window · 60 s")
+    b += node(688, 304, 152, 56, "focal", "LOOP", "fiber", "serve · window · 60 s")
     b += node(432, 304, 176, 56, "store", "DB", "Postgres", "stream_segments · items")
     b += node(216, 304, 152, 56, "backend", "WEB", "Web app", "Next.js · :3100")
     b += node(32, 304, 120, 56, "external", "EXT", "Browser", "LiveHero · feed")
@@ -228,7 +228,7 @@ def live_path():
                            ("external", "external"), ("line:" + LINK, "HTTP across hosts")])
     return page("live-path", "Architecture", "How a live broadcast reaches the feed",
                 "Live broadcast path",
-                "The GPU host captures and transcribes a YouTube broadcast into SQLite; fiber poll on the Mac pulls segments by sequence number, cuts 90-second windows into Postgres, and the web app serves them to the browser.",
+                "The GPU host captures and transcribes a YouTube broadcast into SQLite and pushes segments past the acked sequence number to fiber speech serve; fiber poll cuts 90-second windows in Postgres, and the web app serves them to the browser.",
                 960, 464, b)
 
 
