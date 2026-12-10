@@ -157,21 +157,6 @@ export async function applySync(db: Db, req: SyncRequest): Promise<SyncResponse>
      on conflict (id) do update set health = excluded.health, seen_at = excluded.seen_at`,
     [{ ...req.host, refused: req.refused }],
   );
-  // Streams are pushed, not polled: a live session the GPU box reports in a working status stands in for a poll. A session
-  // in 'error' or a refused stream was not polled successfully, so it records its error (or keeps the last) without a stamp.
-  const live = req.sessions.filter((s) => s.kind === 'live');
-  const ok = live.filter((s) => s.status !== 'error').map((s) => s.source_id);
-  const errors = [
-    ...live.filter((s) => s.status === 'error').map((s) => ({ source_id: s.source_id, message: s.error })),
-    ...req.refused.filter((r) => r.reason === 'error'),
-  ].filter((r) => !ok.includes(r.source_id)); // a healthy session wins for its source, even beside an old one in 'error'
-  await db.query(`update sources set polled_at = now(), poll_error = null where kind = 'stream' and speech and id = any($1::text[])`, [ok]);
-  await db.query(
-    `update sources s set poll_error = coalesce(r.message, s.poll_error)
-     from unnest($1::text[], $2::text[]) as r(source_id, message)
-     where s.kind = 'stream' and s.speech and s.id = r.source_id`,
-    [errors.map((r) => r.source_id), errors.map((r) => r.message)],
-  );
   const acked: Record<string, number> = {};
   for (const s of req.sessions) {
     if (!(await accepts(db, s))) {
