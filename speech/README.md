@@ -192,7 +192,7 @@ Live streams come first. Uploads take what the streams leave: at most `--max-vid
 - The response acks the highest seq stored per session, lists the stream sources in tier order, and names the sessions an operator stopped with `pnpm fiber stream stop`.
 - A session reports `stopped` or `error` only in the request that carries its last segment; until then it reports `live`.
 - A source without a running session is probed with yt-dlp at most once a minute.
-- The response also lists up to 5 uploads to transcribe (`videos`: `video_id`, `source_id`, `url`, `published_at`). Each session in the request says its `kind`: `live` or `video`. A video session's `started_at` is the upload time, so its segments are timed like the upload's captions. The end of the file stops it. A box restart resumes it at its last segment's end with ffmpeg `-ss`. An operator stop before the end reports it as `error`, and fiber offers the upload again, up to 3 failures.
+- The response also lists up to 5 uploads to transcribe, newest first (`videos`: `video_id`, `source_id`, `url`, `published_at`): uploads from 2026 on of the YouTube channels switched on with `pnpm fiber speech on SOURCE` or the `/status` page. Each session in the request says its `kind`: `live` or `video`. A video session's `started_at` is the upload time yt-dlp reports (fiber's `published_at` when it has none), so its segments are timed like the upload's captions; it is sent once the session is `live`. The end of the file stops it. A box restart resumes it at its last segment's end with ffmpeg `-ss`. An operator stop before the end reports it as `error`, and fiber offers the upload again, up to 3 failures.
 
 ## Test
 
