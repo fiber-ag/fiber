@@ -673,23 +673,43 @@ try {
       if (sub === 'list') {
         const r = await listVideos(db, flag(args, '--source') ?? 'solana-foundation-yt', flag(args, '--url') ?? 'https://www.youtube.com/@solana');
         console.log(`videos: ${r.listed} listed, ${r.added} new`);
-      } else if (sub === 'fetch') {
+      } else if (sub === 'fetch' || sub === 'sync') {
         const limit = Number(flag(args, '--limit'));
-        if (!(limit > 0)) throw new Error('usage: fiber videos fetch --limit N [--match REGEX] [--ids a,b,c] [--with-speaker]');
-        const match = flag(args, '--match');
-        const r = await fetchVideos(db, {
-          limit, match: match ? new RegExp(match, 'i') : undefined, ids: flag(args, '--ids')?.split(',').filter(Boolean),
-          withSpeaker: args.includes('--with-speaker'),
-        });
-        console.log(`videos: ${r.fetched} fetched, ${r.noCaptions} without captions, ${r.errors} errors`);
-        if (r.blocked) {
-          console.log(`${C.red}blocked by YouTube: ${r.blocked}${C.reset}\nrefresh the cookies file at FIBER_YT_COOKIES and run again`);
-          process.exitCode = 2;
+        if (!(limit > 0)) throw new Error(`usage: fiber videos ${sub} --limit N [--match REGEX] [--ids a,b,c] [--with-speaker]`);
+        // sync is the hourly service pass: new uploads, a few captions, then the review and verdict steps for what the
+        // main pipeline extracted since the last pass. Extraction itself stays in `fiber pipeline`.
+        const youtube = async () => {
+          if (sub === 'sync') {
+            const l = await listVideos(db, 'solana-foundation-yt', 'https://www.youtube.com/@solana');
+            console.log(`videos: ${l.listed} listed, ${l.added} new`);
+          }
+          const match = flag(args, '--match');
+          const r = await fetchVideos(db, {
+            limit, match: match ? new RegExp(match, 'i') : undefined, ids: flag(args, '--ids')?.split(',').filter(Boolean),
+            withSpeaker: args.includes('--with-speaker'),
+          });
+          console.log(`videos: ${r.fetched} fetched, ${r.noCaptions} without captions, ${r.errors} errors`);
+          if (r.blocked) {
+            console.log(`${C.red}blocked by YouTube: ${r.blocked}${C.reset}\nrefresh the cookies file at FIBER_YT_COOKIES and run again`);
+            if (sub === 'fetch') process.exitCode = 2;
+          }
+        };
+        if (sub === 'fetch') await youtube();
+        else {
+          // A service pass: a YouTube block or a box without yt-dlp still reviews and checks what is already there, and
+          // exits 0 so the runner waits its hour instead of retrying YouTube every 10 s.
+          try { await youtube(); } catch (err) { console.error(`videos: ${(err as Error).message}`); }
+          const rv = await reviewOnce(db, { subjects: 'window' });
+          console.log(`${C.bold}review${C.reset}: ${rv.reviewed} claims reviewed, ${rv.calls} calls, ${rv.errors} errors, cost_usd ${rv.cost_usd.toFixed(4)}`);
+          const { verdictsOnce } = await import('./verdicts/run.ts');
+          const v = await verdictsOnce(db, {});
+          const counts = Object.entries(v.byVerdict).map(([k, n]) => `${k} ${n}`).join(', ') || 'none';
+          console.log(`${C.bold}verdicts${C.reset}: ${v.checked} checked (${counts}), ${v.errors} errors, cost_usd ${v.cost_usd.toFixed(4)}`);
         }
       } else if (sub === 'report') {
         const { videosReport, formatVideosReport } = await import('./videos/report.ts');
         console.log(formatVideosReport(await videosReport(db)));
-      } else throw new Error('usage: fiber videos <list [--source ID] [--url URL] | fetch --limit N [--match REGEX] [--ids a,b,c] [--with-speaker] | report>');
+      } else throw new Error('usage: fiber videos <list [--source ID] [--url URL] | fetch|sync --limit N [--match REGEX] [--ids a,b,c] [--with-speaker] | report>');
       break;
     }
     case 'verdicts': {

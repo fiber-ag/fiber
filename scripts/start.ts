@@ -1,4 +1,4 @@
-// One command for the whole app: the web app plus the poll, pipeline and price loops, with prefixed logs.
+// One command for the whole app: the web app plus the poll, pipeline, price and video loops, with prefixed logs.
 // A loop that exits is restarted after 10 s; Ctrl-C stops them all.  Usage: pnpm start [task ...]
 // `pnpm dev` runs each task through this script in its own turbo pane.
 // Each task's output also goes to logs/<task>.log, which the monitor page shows when you hover a stage.
@@ -12,6 +12,8 @@ const TASKS: Record<string, string[]> = {
   // Small passes, so an article that arrives mid-backlog is argued within a pass or two, not after the whole backlog.
   pipeline: ['fiber', 'pipeline', '--limit', '20', '--concurrency', '4'],
   moves: ['fiber', 'moves', '--watch'],
+  // New uploads, 10 captions (paced inside), then review and verdicts. A YouTube block exits 0 and waits its hour.
+  videos: ['fiber', 'videos', 'sync', '--limit', '10', '--with-speaker'],
   // One-shot passes over their own pending queues, rerun every EVERY seconds once they exit cleanly.
   classify: ['fiber', 'classify'],
   review: ['fiber', 'review'],
@@ -19,7 +21,7 @@ const TASKS: Record<string, string[]> = {
   enrich: ['fiber', 'enrich'],
   avatars: ['fiber', 'avatars', '--limit', '10'],
 };
-const EVERY: Record<string, number> = { classify: 60, review: 3600, clean: 3600, enrich: 3600, avatars: 3600 };
+const EVERY: Record<string, number> = { classify: 60, review: 3600, clean: 3600, enrich: 3600, avatars: 3600, videos: 3600 };
 const COLORS = [36, 33, 35, 32, 34, 31, 96, 93];
 const children = new Map<string, ChildProcess>();
 let stopping = false;

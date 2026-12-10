@@ -6,6 +6,7 @@
     "svc:web": { "cache": false, "persistent": true },
     "svc:poll": { "cache": false, "persistent": true },
     "svc:pipeline": { "cache": false, "persistent": true },
-    "svc:moves": { "cache": false, "persistent": true }
+    "svc:moves": { "cache": false, "persistent": true },
+    "svc:videos": { "cache": false, "persistent": true }
   }
 }
