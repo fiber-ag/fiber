@@ -10,8 +10,8 @@ const TASKS: Record<string, string[]> = {
   poll: ['fiber', 'poll'],
   // Receives the GPU box's pushes on 127.0.0.1:3200; Caddy routes fiber.ag/speech/* here.
   speech: ['fiber', 'speech', 'serve'],
-  // Small passes, so an article that arrives mid-backlog is argued within a pass or two, not after the whole backlog.
-  pipeline: ['fiber', 'pipeline', '--limit', '20', '--concurrency', '4'],
+  // No limit: each pass drains every queue. After a long outage the first pass is hours long and new articles wait behind it.
+  pipeline: ['fiber', 'pipeline', '--concurrency', '4'],
   moves: ['fiber', 'moves', '--watch'],
   // New uploads, 10 captions from 2026 on (paced inside), then review and verdicts. A YouTube block exits 0 and waits its hour.
   videos: ['fiber', 'videos', 'sync', '--limit', '10', '--with-speaker', '--since', '2026-01-01'],

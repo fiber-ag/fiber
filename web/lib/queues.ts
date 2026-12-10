@@ -142,7 +142,7 @@ export function queueRows(q: QueueCounts, articles: number, maxAgeDays: number):
     { id: "gate", stage: "Gate", waiting: q.gate, drains: `pipeline pass; articles from the last ${maxAgeDays} days` },
     { id: "full_text", stage: "Full text", waiting: q.full_text, drains: "pipeline pass, 100 at a time" },
     { id: "noise", stage: "Noise labels", waiting: q.noise, drains: "pipeline pass" },
-    { id: "articles", stage: "Arguments · articles", waiting: articles, drains: "pipeline pass, 20 at a time; listed below" },
+    { id: "articles", stage: "Arguments · articles", waiting: articles, drains: "pipeline pass; listed below" },
     { id: "live_windows", stage: "Arguments · stream windows", waiting: q.live_windows, drains: "pipeline pass" },
     { id: "video_windows", stage: "Arguments · video windows", waiting: q.video_windows, drains: "pipeline pass" },
     { id: "stories", stage: "Story filing", waiting: q.stories, drains: "after each pipeline pass, once no article waits" },
