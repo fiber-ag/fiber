@@ -1,0 +1,189 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Avatar } from "./Avatar";
+import { entityHref, formatAgo, idType } from "@/lib/format";
+import { resolveSpeaker, speakerKey, type FeedSpeaker, type FeedTurn } from "@/lib/stream-feed";
+
+type Box = { online: boolean; seenAt: string | null };
+type Props = {
+  initialTurns: FeedTurn[];
+  initialSpeakers: FeedSpeaker[];
+  sources: { id: string; name: string }[];
+  source: string | null;
+  /** Database time the page was read at; speaker changes after it come through the live route. */
+  since: string;
+  box: Box;
+  pageSize: number;
+};
+
+const withSpeakers = (cur: Map<string, FeedSpeaker>, xs: FeedSpeaker[]) => {
+  if (xs.length === 0) return cur;
+  const next = new Map(cur);
+  for (const s of xs) next.set(speakerKey(s.sessionId, s.label), s);
+  return next;
+};
+
+/** Every transcript turn the stream box pushes, as a card, newest on top; new ones slide in as they land. */
+export function StreamFeed({ initialTurns, initialSpeakers, sources, source, since, box: initialBox, pageSize }: Props) {
+  const [turns, setTurns] = useState(initialTurns);
+  const [speakers, setSpeakers] = useState(() => withSpeakers(new Map(), initialSpeakers));
+  const [fresh, setFresh] = useState<Set<number>>(new Set());
+  const [box, setBox] = useState(initialBox);
+  const [hasMore, setHasMore] = useState(initialTurns.length === pageSize);
+  const [loading, setLoading] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  const sentinel = useRef<HTMLDivElement>(null);
+  const names = useMemo(() => new Map(sources.map((s) => [s.id, s.name])), [sources]);
+  const newest = initialTurns[0]?.id ?? 0;
+  const oldest = turns.at(-1)?.id;
+
+  useEffect(() => {
+    const p = new URLSearchParams({ after: String(newest), since });
+    if (source) p.set("source", source);
+    const es = new EventSource(`/api/streams/live?${p}`);
+    es.addEventListener("box", (ev) => setBox(JSON.parse((ev as MessageEvent).data)));
+    es.addEventListener("speakers", (ev) => setSpeakers((cur) => withSpeakers(cur, JSON.parse((ev as MessageEvent).data))));
+    es.addEventListener("turns", (ev) => {
+      const add: FeedTurn[] = JSON.parse((ev as MessageEvent).data);
+      setTurns((cur) => {
+        const seen = new Set(cur.map((t) => t.id));
+        return [...add.filter((t) => !seen.has(t.id)).reverse(), ...cur];
+      });
+      setFresh(new Set(add.map((t) => t.id)));
+    });
+    return () => es.close();
+  }, [source, since, newest]);
+
+  useEffect(() => {
+    const tick = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(tick);
+  }, []);
+
+  // Endless scroll: the next page loads while the reader is still a screen or so above the end.
+  useEffect(() => {
+    const el = sentinel.current;
+    if (!el || !hasMore || loading || !oldest) return;
+    const io = new IntersectionObserver(
+      async ([e]) => {
+        if (!e.isIntersecting) return;
+        io.disconnect();
+        setLoading(true);
+        try {
+          const p = new URLSearchParams({ before: String(oldest) });
+          if (source) p.set("source", source);
+          const page: { turns: FeedTurn[]; speakers: FeedSpeaker[] } = await (await fetch(`/api/streams/feed?${p}`)).json();
+          setSpeakers((cur) => withSpeakers(cur, page.speakers));
+          setTurns((cur) => {
+            const seen = new Set(cur.map((t) => t.id));
+            return [...cur, ...page.turns.filter((t) => !seen.has(t.id))];
+          });
+          setHasMore(page.turns.length === pageSize);
+        } finally {
+          setLoading(false);
+        }
+      },
+      { rootMargin: "1200px 0px" },
+    );
+    io.observe(el);
+    return () => io.disconnect();
+  }, [hasMore, loading, oldest, source, pageSize]);
+
+  return (
+    <div className="mx-auto max-w-[640px]">
+      <header className="flex items-center justify-between gap-4">
+        <h1 className="text-[22px] font-semibold tracking-tight text-ink">Streams</h1>
+        <BoxPill box={box} now={now} />
+      </header>
+
+      {sources.length > 1 && (
+        <nav className="mt-4 flex flex-wrap gap-2" aria-label="Filter by stream">
+          <Chip href="/streams" active={!source}>
+            All
+          </Chip>
+          {sources.map((s) => (
+            <Chip key={s.id} href={`/streams?source=${encodeURIComponent(s.id)}`} active={source === s.id}>
+              {s.name}
+            </Chip>
+          ))}
+        </nav>
+      )}
+
+      {turns.length === 0 ? (
+        <p className="py-16 text-center text-[15px] text-ink-soft">Nothing from the box in the last 24 hours.</p>
+      ) : (
+        <div className="mt-5 space-y-3">
+          {turns.map((t) => (
+            <TurnCard key={t.id} turn={t} speakers={speakers} source={names.get(t.sourceId) ?? t.sourceId} now={now} fresh={fresh.has(t.id)} />
+          ))}
+          <div ref={sentinel} className="py-6 text-center text-[13px] text-ink-faint">
+            {loading ? "Loading…" : hasMore ? "" : "That's everything."}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TurnCard({ turn: t, speakers, source, now, fresh }: { turn: FeedTurn; speakers: Map<string, FeedSpeaker>; source: string; now: number; fresh: boolean }) {
+  const who = resolveSpeaker(t.sessionId, t.label, speakers);
+  const href = who.entityId ? entityHref({ id: who.entityId, type: idType(who.entityId) }) : null;
+  return (
+    <article className={`rounded-2xl border border-line bg-bg p-4 ${fresh ? "feed-in" : ""}`} data-turn={t.id}>
+      <header className="flex items-center gap-3">
+        <Avatar name={who.name} image={who.image} fallback={who.avatar} className="size-9 text-[12px]" />
+        <p className="flex min-w-0 items-baseline gap-1.5 text-[14px] leading-5">
+          {href ? (
+            <Link href={href} className="truncate font-semibold text-ink hover:underline" title={who.role ?? undefined}>
+              {who.name}
+            </Link>
+          ) : (
+            <span className="truncate font-semibold text-ink" title={who.role ?? undefined}>
+              {who.name}
+            </span>
+          )}
+          <span className="shrink-0 text-ink-faint">·</span>
+          <span className="truncate text-ink-faint">{source}</span>
+          <span className="shrink-0 text-ink-faint">·</span>
+          <time dateTime={t.at} title={new Date(t.at).toLocaleString()} className="shrink-0 text-ink-faint" suppressHydrationWarning>
+            {formatAgo(t.at, now)}
+          </time>
+        </p>
+      </header>
+      <p className="mt-2.5 text-[15px] leading-[1.55] text-ink">{t.text}</p>
+    </article>
+  );
+}
+
+function BoxPill({ box, now }: { box: Box; now: number }) {
+  if (box.online) {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-line px-2.5 py-1 text-[12px] font-medium text-ink-soft">
+        <span className="relative flex size-2">
+          <span className="absolute inline-flex size-full animate-ping rounded-full bg-bull opacity-60" />
+          <span className="relative inline-flex size-2 rounded-full bg-bull" />
+        </span>
+        Live
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-line px-2.5 py-1 text-[12px] text-ink-faint" suppressHydrationWarning>
+      <span className="inline-flex size-2 rounded-full bg-ink-faint/50" />
+      Box offline{box.seenAt ? ` · seen ${formatAgo(box.seenAt, now)}` : ""}
+    </span>
+  );
+}
+
+function Chip({ href, active, children }: { href: string; active: boolean; children: React.ReactNode }) {
+  return (
+    <Link
+      href={href}
+      aria-current={active ? "page" : undefined}
+      className={`rounded-full px-3 py-1 text-[13px] font-medium transition-colors ${active ? "bg-ink text-bg" : "bg-sunk text-ink-soft hover:text-ink"}`}
+    >
+      {children}
+    </Link>
+  );
+}
