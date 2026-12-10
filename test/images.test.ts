@@ -55,6 +55,16 @@ test('a filing\'s hidden inline XBRL header and display:none blocks are not read
   assert.deepEqual(articleParagraphs(html, true), [visible]);
 });
 
+test('stripping hidden filing markup keeps visible text: comments, data-style and a spaced closing tag', () => {
+  const visible = 'Item 8.01 Other Events. The Board declared a quarterly dividend of $0.25 per share payable in January.';
+  const shown = 'The dividend is payable on January 15, 2027 to shareholders of record at the close of business on January 2.';
+  const meta = 'dei:EntityCentralIndexKey 0000040533 dei:AmendmentFlag false dei:DocumentType 8-K '.repeat(5).slice(0, 400);
+  const html = `<!-- generated: <ix:header> template --><div><div>${visible}</div></div>
+    <div data-style="display:none"><div>${shown}</div></div>
+    <ix:header><div>${meta}</div></IX:HEADER >`;
+  assert.deepEqual(articleParagraphs(html, true), [visible, shown]);
+});
+
 const PAYWALL = `<div class="paywall"><div>Subscribe now to keep reading this article and get unlimited access to every story, newsletter and podcast we publish.</div>
   <div>Already a subscriber? Sign in to continue. Create a free account to read three articles a month and receive our daily briefing in your inbox.</div>
   <div>By signing up you agree to our Terms of Service and Privacy Policy and consent to receive marketing email from us and our partners.</div></div>`;

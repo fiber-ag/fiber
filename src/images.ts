@@ -28,8 +28,8 @@ export function ogImage(html: string, pageUrl: string): string | null {
 
 /** `html` without inline XBRL headers and `display:none` elements (nested same-name tags counted): metadata no reader sees. */
 function stripHidden(html: string): string {
-  let out = html.replace(/<ix:header\b[\s\S]*?<\/ix:header>/gi, ' ');
-  const open = /<([a-z][\w:-]*)\b[^>]*\bstyle\s*=\s*["'][^"']*display\s*:\s*none[^>]*>/i;
+  let out = html.replace(/<!--[\s\S]*?-->/g, ' ').replace(/<ix:header\b[\s\S]*?<\/ix:header\s*>/gi, ' ');
+  const open = /<([a-z][\w:-]*)\b[^>]*\sstyle\s*=\s*["'][^"']*display\s*:\s*none[^>]*>/i;
   for (let m = out.match(open); m; m = out.match(open)) {
     const tag = new RegExp(`<(/?)${m[1]}\\b[^>]*>`, 'gi');
     tag.lastIndex = m.index! + m[0].length;
