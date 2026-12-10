@@ -268,7 +268,10 @@ export type NameConfig = z.infer<typeof NameConfig>;
 
 // Turn settling, read out of session.config like NameConfig. Unknown keys are ignored.
 export const SettleConfig = z.object({
-  settle_s: z.number().nonnegative().default(180), // speaker labels keep changing this long after a word arrives
+  // Speaker labels keep changing this long after a turn ends: diarization re-reads the last 60 s every 10 s, so after
+  // about 70 s a word's speaker is final. Merges (every 120 s) can still come later; Fiber applies those through
+  // stream_speakers.merged_into, so they need not hold a turn back.
+  settle_s: z.number().nonnegative().default(90),
   settle_interval_s: z.number().min(1).default(15),
 });
 export type SettleConfig = z.infer<typeof SettleConfig>;

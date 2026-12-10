@@ -1,6 +1,11 @@
 import { expect, test } from "vitest";
 
-import { CallSummary, Claim, CreateSessionBody, ExtractConfig, LiveEvent, NameConfig, NameProposal, Snapshot, SpeechEvent } from "../src/contracts";
+import { CallSummary, Claim, CreateSessionBody, ExtractConfig, LiveEvent, NameConfig, NameProposal, SettleConfig, Snapshot, SpeechEvent } from "../src/contracts";
+
+test("a session that sets nothing settles a turn 90 s after it ends, checked every 15 s", () => {
+  expect(SettleConfig.parse({})).toMatchObject({ settle_s: 90, settle_interval_s: 15 });
+  expect(SettleConfig.parse({ settle_s: 180 }).settle_s).toBe(180);
+});
 
 test("SpeechEvent parses what speech sends and rejects the rest", () => {
   const segment = SpeechEvent.parse({ type: "asr.segment", t0: 1, t1: 2, text: "hi", words: [{ w: "hi", t0: 1, t1: 2, p: 0.9 }] });

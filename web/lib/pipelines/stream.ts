@@ -138,7 +138,7 @@ export const STREAM: Pipeline = {
       band: "box",
       role: "step",
       title: "Settle into turns",
-      runs: "worker · 180 s behind the stream",
+      runs: "worker · 90 s after a turn ends",
       does: "Once speaker labels stop changing, joins words into runs of one speaker under 600 characters. A settled turn is numbered and never changes.",
       produces: [
         {
