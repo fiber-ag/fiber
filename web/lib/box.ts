@@ -1,0 +1,221 @@
+import { createHash, timingSafeEqual } from "node:crypto";
+import type { Pool } from "pg";
+
+// The receiving side of the stream box: auth, batch validation, and the one transaction that lands a batch.
+// No "@/" imports and no module-level pool, so the root node tests can import this file directly.
+
+export type Db = {
+  query: (text: string, values?: unknown[]) => Promise<{ rows: any[]; rowCount: number | null }>;
+  connect?: () => Promise<any>;
+};
+export type Plan = { slots: number; sources: { id: string; url: string; priority: number; enabled: boolean }[] };
+export type IngestBatch = {
+  box_id: string;
+  heartbeat?: { at: string; [k: string]: unknown };
+  sessions: {
+    id: string; source_id: string; video_id: string; status: "starting" | "live" | "stopped" | "error";
+    started_at: string | null; ended_at: string | null; error: string | null; asr_model: string | null;
+  }[];
+  speakers: {
+    session_id: string; speaker_id: string; merged_into: string | null; name: string | null; role: string | null;
+    name_source: "transcript" | "caption" | null; confidence: number | null; evidence: string | null;
+  }[];
+  turns: { session_id: string; seq: number; t0: number; t1: number; speaker_id: string | null; text: string }[];
+};
+
+export const MAX_TURNS = 500;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const STATUSES = ["starting", "live", "stopped", "error"];
+
+const digest = (s: string) => createHash("sha256").update(s).digest();
+
+/** Constant-time check of "Bearer <token>"; 'unset' when the server has no token configured. */
+export function boxAuth(header: string | null, token: string | undefined): "ok" | "unset" | "denied" {
+  // A token of only whitespace is a misconfiguration, not a secret: fail closed.
+  if (!token || token.trim() === "") return "unset";
+  if (header === null) return "denied";
+  return timingSafeEqual(digest(header), digest(`Bearer ${token}`)) ? "ok" : "denied";
+}
+
+type Parsed = { ok: true; batch: IngestBatch } | { ok: false; status: 400 | 413; error: string };
+
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const isStr = (v: unknown): v is string => typeof v === "string";
+const isDate = (v: unknown) => isStr(v) && !Number.isNaN(Date.parse(v));
+
+class Bad extends Error {}
+
+export function parseBatch(json: unknown): Parsed {
+  try {
+    return { ok: true, batch: parse(json) };
+  } catch (e) {
+    if (e instanceof Bad) return { ok: false, status: e.message.startsWith("too many turns") ? 413 : 400, error: e.message };
+    throw e;
+  }
+}
+
+function parse(json: unknown): IngestBatch {
+  const bad = (m: string): never => { throw new Bad(m); };
+  if (!isObj(json)) bad("body must be a JSON object");
+  const j = json as Record<string, unknown>;
+  if (!isStr(j.box_id) || j.box_id === "") bad("box_id must be a non-empty string");
+
+  const list = (key: string): Record<string, unknown>[] => {
+    const v = j[key] ?? [];
+    if (!Array.isArray(v)) bad(`${key} must be an array`);
+    return v as Record<string, unknown>[];
+  };
+  const row = (key: string, i: number, v: unknown) => {
+    if (!isObj(v)) bad(`${key}[${i}] must be an object`);
+    return v as Record<string, unknown>;
+  };
+  const uuid = (key: string, i: number, field: string, v: unknown) => {
+    if (!isStr(v) || !UUID.test(v)) bad(`${key}[${i}].${field} must be a uuid`);
+  };
+  const optStr = (key: string, i: number, r: Record<string, unknown>, field: string) => {
+    if (r[field] != null && !isStr(r[field])) bad(`${key}[${i}].${field} must be a string or null`);
+    return (r[field] ?? null) as string | null;
+  };
+
+  const rawTurns = list("turns");
+  if (rawTurns.length > MAX_TURNS) bad(`too many turns: ${rawTurns.length} (at most ${MAX_TURNS})`);
+
+  let heartbeat: IngestBatch["heartbeat"];
+  if (j.heartbeat != null) {
+    if (!isObj(j.heartbeat) || !isDate(j.heartbeat.at)) bad("heartbeat.at must be a timestamp");
+    heartbeat = j.heartbeat as IngestBatch["heartbeat"];
+  }
+
+  const sessions = list("sessions").map((v, i) => {
+    const r = row("sessions", i, v);
+    uuid("sessions", i, "id", r.id);
+    for (const f of ["source_id", "video_id"]) if (!isStr(r[f]) || r[f] === "") bad(`sessions[${i}].${f} must be a non-empty string`);
+    if (!isStr(r.status) || !STATUSES.includes(r.status)) bad(`sessions[${i}].status must be one of ${STATUSES.join(", ")}`);
+    for (const f of ["started_at", "ended_at"]) if (r[f] != null && !isDate(r[f])) bad(`sessions[${i}].${f} must be a timestamp or null`);
+    return {
+      id: r.id as string, source_id: r.source_id as string, video_id: r.video_id as string,
+      status: r.status as IngestBatch["sessions"][number]["status"],
+      started_at: (r.started_at ?? null) as string | null, ended_at: (r.ended_at ?? null) as string | null,
+      error: optStr("sessions", i, r, "error"), asr_model: optStr("sessions", i, r, "asr_model"),
+    };
+  });
+
+  const speakers = list("speakers").map((v, i) => {
+    const r = row("speakers", i, v);
+    uuid("speakers", i, "session_id", r.session_id);
+    if (!isStr(r.speaker_id) || r.speaker_id === "") bad(`speakers[${i}].speaker_id must be a non-empty string`);
+    if (r.name_source != null && r.name_source !== "transcript" && r.name_source !== "caption") bad(`speakers[${i}].name_source must be transcript, caption or null`);
+    if (r.confidence != null && !(typeof r.confidence === "number" && r.confidence >= 0 && r.confidence <= 1)) bad(`speakers[${i}].confidence must be a number between 0 and 1 or null`);
+    return {
+      session_id: r.session_id as string, speaker_id: r.speaker_id as string,
+      merged_into: optStr("speakers", i, r, "merged_into"), name: optStr("speakers", i, r, "name"), role: optStr("speakers", i, r, "role"),
+      name_source: (r.name_source ?? null) as "transcript" | "caption" | null,
+      confidence: (r.confidence ?? null) as number | null, evidence: optStr("speakers", i, r, "evidence"),
+    };
+  });
+
+  const turns = rawTurns.map((v, i) => {
+    const r = row("turns", i, v);
+    uuid("turns", i, "session_id", r.session_id);
+    if (!Number.isInteger(r.seq) || (r.seq as number) < 1) bad(`turns[${i}].seq must be an integer >= 1`);
+    if (typeof r.t0 !== "number" || !Number.isFinite(r.t0)) bad(`turns[${i}].t0 must be a finite number`);
+    if (typeof r.t1 !== "number" || !Number.isFinite(r.t1) || r.t1 < (r.t0 as number)) bad(`turns[${i}].t1 must be a finite number >= t0`);
+    if (!isStr(r.text) || r.text === "") bad(`turns[${i}].text must be a non-empty string`);
+    return {
+      session_id: r.session_id as string, seq: r.seq as number, t0: r.t0 as number, t1: r.t1 as number,
+      speaker_id: optStr("turns", i, r, "speaker_id"), text: r.text as string,
+    };
+  });
+
+  return { box_id: j.box_id as string, heartbeat, sessions, speakers, turns };
+}
+
+/** The batch is well-formed but names something Fiber does not have; the route answers 400. */
+export class BatchRejected extends Error {}
+
+export async function loadPlan(db: Db, boxId = "monash"): Promise<Plan> {
+  const slots = (await db.query(`select slots from box_settings where box_id = $1`, [boxId])).rows[0]?.slots ?? 2;
+  const { rows } = await db.query(
+    `select id, url, coalesce(stream_priority, tier) as priority, (stream_enabled and speech) as enabled
+     from sources where kind = 'stream' order by coalesce(stream_priority, tier), id`,
+  );
+  return { slots, sources: rows.map((r) => ({ id: r.id, url: r.url, priority: Number(r.priority), enabled: r.enabled })) };
+}
+
+/** Lands one batch in a single transaction. Turns are write-once; sessions and speakers take the newest state. */
+export async function applyBatch(pool: Pool, batch: IngestBatch): Promise<{ turns: number }> {
+  const c = await pool.connect();
+  try {
+    await c.query("begin");
+
+    for (const s of batch.sessions) {
+      const src = await c.query(`select 1 from sources where id = $1 and kind = 'stream'`, [s.source_id]);
+      if (src.rowCount === 0) throw new BatchRejected(`session ${s.id}: unknown source ${s.source_id}`);
+      await c.query(
+        `insert into stream_sessions (id, source_id, video_id, status, started_at, ended_at, error, asr_model)
+         values ($1, $2, $3, $4, $5, $6, $7, $8)
+         on conflict (id) do update set source_id = excluded.source_id, video_id = excluded.video_id,
+           status = case when stream_sessions.status in ('stopped', 'error') and excluded.status not in ('stopped', 'error')
+             then stream_sessions.status else excluded.status end,
+           error = case when stream_sessions.status in ('stopped', 'error') and excluded.status not in ('stopped', 'error')
+             then stream_sessions.error else excluded.error end,
+           started_at = coalesce(stream_sessions.started_at, excluded.started_at),
+           ended_at = coalesce(stream_sessions.ended_at, excluded.ended_at),
+           asr_model = excluded.asr_model`,
+        [s.id, s.source_id, s.video_id, s.status, s.started_at, s.ended_at, s.error, s.asr_model],
+      );
+    }
+
+    const known = new Set<string>(
+      (await c.query(`select id from stream_sessions where id = any($1::uuid[])`, [[...new Set([...batch.speakers.map((s) => s.session_id), ...batch.turns.map((t) => t.session_id)])]])).rows.map((r: { id: string }) => r.id),
+    );
+
+    for (const sp of batch.speakers) {
+      if (!known.has(sp.session_id)) throw new BatchRejected(`speaker ${sp.session_id}/${sp.speaker_id}: unknown session`);
+      // A human edit or a retraction outranks the box; a changed name drops the entity link for Plan 2 to redo.
+      // A batch that arrives late never undoes a merge, and never replaces a name (and its role, evidence, confidence
+      // and method) with none.
+      await c.query(
+        `insert into stream_speakers (session_id, label, name, role, evidence, confidence, merged_into, method)
+         values ($1, $2, $3, $4, $5, $6, $7, $8)
+         on conflict (session_id, label) do update set
+           entity_id = case when stream_speakers.name is distinct from coalesce(excluded.name, stream_speakers.name) then null else stream_speakers.entity_id end,
+           name = coalesce(excluded.name, stream_speakers.name),
+           role = case when excluded.name is null and stream_speakers.name is not null then stream_speakers.role else excluded.role end,
+           evidence = case when excluded.name is null and stream_speakers.name is not null then stream_speakers.evidence else excluded.evidence end,
+           confidence = case when excluded.name is null and stream_speakers.name is not null then stream_speakers.confidence else excluded.confidence end,
+           method = case when excluded.name is null and stream_speakers.name is not null then stream_speakers.method else excluded.method end,
+           merged_into = coalesce(excluded.merged_into, stream_speakers.merged_into), updated_at = now()
+         where stream_speakers.method is distinct from 'human' and stream_speakers.retracted_at is null`,
+        [sp.session_id, sp.speaker_id, sp.name, sp.role, sp.evidence, sp.confidence, sp.merged_into, sp.name_source],
+      );
+    }
+
+    let turns = 0;
+    for (const t of batch.turns) {
+      if (!known.has(t.session_id)) throw new BatchRejected(`turn ${t.session_id}#${t.seq}: unknown session`);
+      const r = await c.query(
+        `insert into stream_segments (session_id, seq, t0, t1, text, speaker) values ($1, $2, $3, $4, $5, $6)
+         on conflict (session_id, seq) do nothing`,
+        [t.session_id, t.seq, t.t0, t.t1, t.text, t.speaker_id],
+      );
+      turns += r.rowCount ?? 0;
+    }
+
+    if (batch.heartbeat) {
+      await c.query(
+        `insert into box_status (box_id, at, payload) values ($1, $2, $3)
+         on conflict (box_id) do update set at = excluded.at, payload = excluded.payload, received_at = now()`,
+        [batch.box_id, batch.heartbeat.at, JSON.stringify(batch.heartbeat)],
+      );
+    }
+
+    await c.query("commit");
+    return { turns };
+  } catch (e) {
+    await c.query("rollback").catch(() => {});
+    throw e;
+  } finally {
+    c.release();
+  }
+}

@@ -1,0 +1,35 @@
+# Local infrastructure for `pnpm dev` and the tests: Postgres and the llm-proxy.
+#   docker compose -f compose.local.yaml up -d
+# Postgres on loopback 5434 so it collides with neither retina (5433) nor yt-engine (5432).
+# retina's backend/ defaults to the same project name "backend"; without this the two stacks recreate each other's containers.
+name: fiber-stream-local
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: localdev
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # The llm-proxy (../proxy), the one door to the models. Published on host loopback 4002
+  # for `pnpm dev`, which sets LLM_PROXY_URL=http://127.0.0.1:4002. The login is
+  # CLAUDE_CODE_OAUTH_TOKEN, which compose reads from backend/.env (make one with
+  # `claude setup-token`); without it the proxy starts and refuses every Claude call as
+  # "not logged in". Rebuild after changing proxy/:
+  #   docker compose -f compose.local.yaml up -d --build llm-proxy
+  llm-proxy:
+    build: ../proxy
+    ports:
+      - "127.0.0.1:4002:4000"
+    environment:
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+
+volumes:
+  pgdata:

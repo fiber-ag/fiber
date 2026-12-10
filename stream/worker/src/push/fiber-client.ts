@@ -1,0 +1,64 @@
+// The JSON contract with Fiber's /api/box routes (web/lib/box.ts). These two types are copies; there is no shared code.
+export type Plan = { slots: number; sources: { id: string; url: string; priority: number; enabled: boolean }[] };
+export type IngestBatch = {
+  box_id: string;
+  heartbeat?: { at: string; [k: string]: unknown };
+  sessions: {
+    id: string; source_id: string; video_id: string; status: "starting" | "live" | "stopped" | "error";
+    started_at: string | null; ended_at: string | null; error: string | null; asr_model: string | null;
+  }[];
+  speakers: {
+    session_id: string; speaker_id: string; merged_into: string | null; name: string | null; role: string | null;
+    name_source: "transcript" | "caption" | null; confidence: number | null; evidence: string | null;
+  }[];
+  turns: { session_id: string; seq: number; t0: number; t1: number; speaker_id: string | null; text: string }[];
+};
+
+export type IngestResult = { ok: true; turns: number } | { ok: false; status: number; error: string };
+
+export interface FiberClient {
+  /** Throws on any failure. */
+  plan(): Promise<Plan>;
+  /** status 0 means the request never got an answer (network failure or timeout). */
+  ingest(batch: IngestBatch): Promise<IngestResult>;
+}
+
+export function fiberClient(opts: { url: string; token: string; fetch?: typeof fetch; timeoutMs?: number }): FiberClient {
+  const doFetch = opts.fetch ?? fetch;
+  const base = opts.url.replace(/\/+$/, "");
+  const timeoutMs = opts.timeoutMs ?? 20_000;
+  const request = (path: string, init: RequestInit): Promise<Response> =>
+    doFetch(`${base}${path}`, {
+      ...init,
+      headers: { authorization: `Bearer ${opts.token}`, "content-type": "application/json" },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  const errorOf = async (res: Response): Promise<string> => {
+    const text = await res.text().catch(() => "");
+    try {
+      const body = JSON.parse(text) as { error?: unknown };
+      if (typeof body.error === "string") return body.error;
+    } catch {
+      // not JSON: fall through to the raw text
+    }
+    return text.slice(0, 500) || `HTTP ${res.status}`;
+  };
+
+  return {
+    async plan() {
+      const res = await request("/api/box/plan", { method: "GET" });
+      if (!res.ok) throw new Error(`plan: HTTP ${res.status}: ${await errorOf(res)}`);
+      return (await res.json()) as Plan;
+    },
+    async ingest(batch) {
+      try {
+        const res = await request("/api/box/ingest", { method: "POST", body: JSON.stringify(batch) });
+        if (!res.ok) return { ok: false, status: res.status, error: await errorOf(res) };
+        const body = (await res.json().catch(() => ({}))) as { turns?: unknown };
+        return { ok: true, turns: typeof body.turns === "number" ? body.turns : 0 };
+      } catch (e) {
+        return { ok: false, status: 0, error: e instanceof Error ? e.message : String(e) };
+      }
+    },
+  };
+}
