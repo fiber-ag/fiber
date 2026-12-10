@@ -21,6 +21,8 @@ export SPEECH_DIAR_MODEL="${SPEECH_DIAR_MODEL:-pyannote/speaker-diarization-comm
 export HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}"
 # Runs straight from the clone. The diarize env only supplies the interpreter and the libraries: nothing is installed into it.
 PYTHON="${DIARIZE_PYTHON:-$HOME/miniforge3/envs/diarize/bin/python}"
+# The env is not activated, so its tools (yt-dlp, ffmpeg) are put on the PATH by hand; speech calls them by name.
+export PATH="$(dirname "$PYTHON"):$PATH"
 mkdir -p "$SPEECH_DATA"
 
 while true; do
