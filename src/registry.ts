@@ -132,11 +132,15 @@ export function companiesOfWrappers(assets: Entity[], held: Map<string, Entity>)
   return [...orgs.values()];
 }
 
-/** An alias two assets share stays only on the better-ranked one: a bridged TRX or HYPE never takes the native coin's ticker. */
+// Bridged and wrapped copies of a coin (Solana Bridged TRX, Wrapped SOL), whose ticker belongs to the native coin.
+const DERIVED_ID = /bridged|wrapped/;
+
+/** An alias two assets share stays with the native coin over a bridged or wrapped copy, whatever their ranks, then with the better-ranked one. */
 export function dedupeAssetAliases(assets: Entity[]): Entity[] {
   const rank = (e: Entity) => (e.meta.market_cap_rank as number | null) ?? Infinity;
+  const derived = (e: Entity) => (DERIVED_ID.test(String(e.meta.coingecko_id)) ? 1 : 0);
   const taken = new Set<string>();
-  for (const e of [...assets].sort((a, b) => rank(a) - rank(b))) {
+  for (const e of [...assets].sort((a, b) => derived(a) - derived(b) || rank(a) - rank(b))) {
     e.aliases = e.aliases.filter((a) => !taken.has(a.alias.toLowerCase()));
     for (const a of e.aliases) taken.add(a.alias.toLowerCase());
   }

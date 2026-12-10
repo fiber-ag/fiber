@@ -114,6 +114,23 @@ test('an xStock prices the company another entity already holds, and an xStock-o
   ]);
 });
 
+test('a shared ticker stays with the native coin whatever the ranks say', () => {
+  const tron = assetEntity({ id: 'tron', name: 'TRON', symbol: 'trx', market_cap_rank: 900 });
+  const bridged = assetEntity({ id: 'solana-bridged-trx-solana', name: 'Solana Bridged TRX', symbol: 'trx', market_cap_rank: 10 });
+  const zcash = assetEntity({ id: 'zcash', name: 'Zcash', symbol: 'zec', market_cap_rank: null });
+  const omni = assetEntity({ id: 'omnibridge-bridged-zcash-solana', name: 'OmniBridge Bridged Zcash', symbol: 'zec', market_cap_rank: 50 });
+  const sol = assetEntity({ id: 'solana', name: 'Solana', symbol: 'sol', market_cap_rank: null });
+  const wsol = assetEntity({ id: 'wrapped-solana', name: 'Wrapped SOL', symbol: 'sol', market_cap_rank: 5 });
+  dedupeAssetAliases([bridged, tron, omni, zcash, wsol, sol]);
+  const names = (e: typeof tron) => e.aliases.map((a) => a.alias).sort();
+  assert.deepEqual(names(tron), ['$TRX', 'TRON', 'TRX']);
+  assert.deepEqual(names(bridged), ['Solana Bridged TRX']);
+  assert.deepEqual(names(zcash), ['$ZEC', 'ZEC', 'Zcash']);
+  assert.deepEqual(names(omni), ['OmniBridge Bridged Zcash']);
+  assert.deepEqual(names(sol), ['$SOL', 'SOL', 'Solana']);
+  assert.deepEqual(names(wsol), ['Wrapped SOL']);
+});
+
 test('an alias two assets share stays with the better-ranked one, so a bridged copy never takes the native ticker', () => {
   const tron = assetEntity({ id: 'tron', name: 'TRON', symbol: 'trx', market_cap_rank: 10 });
   const bridged = assetEntity({ id: 'solana-bridged-trx-solana', name: 'Solana Bridged TRX', symbol: 'trx', market_cap_rank: null });
