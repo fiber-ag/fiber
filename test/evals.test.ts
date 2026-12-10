@@ -61,7 +61,7 @@ test('evalArguments scores a prompt version on the set, caches calls, and never 
   assert.equal(again.calls, 0);
   assert.deepEqual(again.scores, first.scores);
   const runs = (await db.query('select stage, prompt_version, judge_version, n from eval_runs order by id')).rows;
-  assert.deepEqual(runs, [1, 2].map(() => ({ stage: 'arguments', prompt_version: 'v1', judge_version: 'v2', n: 1 })));
+  assert.deepEqual(runs, [1, 2].map(() => ({ stage: 'arguments', prompt_version: 'v1', judge_version: 'v4', n: 1 })));
   assert.equal((await db.query('select 1 from claims union all select 1 from edges')).rowCount, 0);
   assert.deepEqual((await db.query(`select subject_kind, subject_id, dropped from llm_calls where step = 'arguments'`)).rows,
     [{ subject_kind: 'eval', subject_id: 'arguments:e1', dropped: ['quote not in span 2', 'claim c3: no evidence'] }]);

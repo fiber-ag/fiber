@@ -183,3 +183,17 @@ test('evidence records where its speaker came from', () => {
   assert.deepEqual(out.dropped, []);
   assert.deepEqual(out.claims[0].evidence.map((e) => e.speaker_source), ['title', null, 'transcript']);
 });
+
+test('a forecast is never filed as certain: mergeArguments files it as likely and says so', () => {
+  const forecast = { type: 'event' as const, resolves_if: 'The Fed cuts by 2027-03-31', threshold: null, target_time: '2027-03-31' };
+  const out = mergeArguments({
+    claims: [
+      claim('f', { about: [id('t:rates')], certainty: 'certain', prediction: forecast, evidence: [ev(1, 'rate cut is coming in March')] }),
+      claim('p', { about: [id('t:rates')], certainty: 'possible', prediction: forecast, evidence: [ev(1, 'rate cut is coming in March')] }),
+      claim('n', { about: [id('cg:solana')], certainty: 'certain', evidence: [ev(2, 'SOL rallied 5%')] }),
+    ],
+    links: [],
+  }, fixture);
+  assert.deepEqual(out.claims.map((c) => [c.key, c.certainty]), [['f', 'likely'], ['p', 'possible'], ['n', 'certain']]);
+  assert.deepEqual(out.dropped, ['claim f: certain on a forecast, filed as likely']);
+});

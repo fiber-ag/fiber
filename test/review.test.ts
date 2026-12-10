@@ -32,6 +32,7 @@ test('reviewMessage lists spans, candidates and each claim with its evidence', (
   assert.ok(msg.includes('- t:rates | Interest rates | topic'));
   assert.ok(msg.includes('key: c1'));
   assert.ok(msg.includes('about: t:rates (Interest rates)'));
+  assert.ok(msg.includes('certainty: certain; condition: none'), 'the judge sees the certainty it scores');
   assert.ok(msg.includes('[1] "Powell said a rate cut is coming in March" — Powell, reported'));
   assert.deepEqual((reviewSchema(fixture) as any).properties.reviews.items.properties.key.enum, ['c1']);
 });
@@ -102,6 +103,7 @@ test('criteriaFor gates new criteria by version', () => {
   assert.ok(!criteriaFor('v2').includes('speaker' as any) && !criteriaFor('v2').includes('kind' as any));
   assert.ok(criteriaFor('v2').includes('prediction'));
   assert.ok(criteriaFor('v3').includes('speaker') && criteriaFor('v3').includes('kind'));
+  assert.ok(!criteriaFor('v3').includes('certainty') && criteriaFor('v4').includes('certainty'));
 });
 
 test('claim_reviews picks the newest review and the claim\'s own key', () => withSchema('claim_reviews', async (db) => {

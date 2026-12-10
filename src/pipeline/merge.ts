@@ -68,7 +68,10 @@ export function mergeArguments(draft: ArgumentsDraft, input: EpisodeInput): { cl
         : null;
       if (bad) { dropped.push(`claim ${c.key}: ${bad}`); stance = null; }
     }
-    claims.push({ key: c.key, statement: c.statement, stance, certainty: c.certainty, condition: c.condition, target: c.target, prediction: c.prediction, kind, first_said_at, about, evidence });
+    // Nothing about the future is certain, however firmly it is worded ("will launch in 2027"): a forecast is at most likely.
+    let certainty = c.certainty;
+    if (c.prediction !== null && certainty === 'certain') { dropped.push(`claim ${c.key}: certain on a forecast, filed as likely`); certainty = 'likely'; }
+    claims.push({ key: c.key, statement: c.statement, stance, certainty, condition: c.condition, target: c.target, prediction: c.prediction, kind, first_said_at, about, evidence });
   }
 
   const kept = new Set(claims.map((c) => c.key));
