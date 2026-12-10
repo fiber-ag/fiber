@@ -3,7 +3,9 @@ import { StatusBadge } from "@/components/StatusBadge";
 import { SpeechSources } from "@/components/SpeechSources";
 import { formatAgo } from "@/lib/format";
 import { SOURCE_GROUP_LABEL } from "@/lib/sources";
-import { llmCost, sourceStatus, speechHealth, streamSessions, type SessionRow, type SourceStatus } from "@/lib/status";
+import { boxHealth } from "@/lib/box";
+import { pool } from "@/lib/db";
+import { llmCost, sourceStatus, streamSessions, type SessionRow, type SourceStatus } from "@/lib/status";
 
 export const dynamic = "force-dynamic";
 
@@ -157,7 +159,8 @@ function SourceTable({ sources }: { sources: SourceStatus[] }) {
 export default async function StatusPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const asked = (await searchParams).tab;
   const tab: Tab = TABS.find((t) => t.id === asked)?.id ?? "speech";
-  const [sources, sessions, speech, cost] = await Promise.all([sourceStatus(), streamSessions(), speechHealth(), llmCost(24)]);
+  const [sources, sessions, box, cost] = await Promise.all([sourceStatus(), streamSessions(), boxHealth(pool), llmCost(24)]);
+  const slots = box.ok ? `${box.slotsUsed ?? "?"} of ${box.maxSlots ?? "?"} slots` : "";
   const extractCalls = cost.rows.filter((r) => r.step === "extract").reduce((a, r) => a + r.calls, 0);
 
   const failed = sources.filter((s) => s.pollError);
@@ -176,9 +179,9 @@ export default async function StatusPage({ searchParams }: { searchParams: Promi
         <Tile
           href="?tab=speech"
           label="GPU box"
-          tone={speech.ok ? "bull" : "bear"}
-          value={speech.ok ? "Online" : "Offline"}
-          detail={speech.ok ? `${speech.activeSessions} of ${speech.capacity ?? "?"} sessions, ${speech.asr}` : speech.error}
+          tone={box.ok ? "bull" : "bear"}
+          value={box.ok ? "Online" : "Offline"}
+          detail={box.ok ? `${slots} in use, ${n(box.outboxDepth ?? 0)} turns to send` : box.error}
         />
         <Tile
           href="?tab=sources"
@@ -215,15 +218,15 @@ export default async function StatusPage({ searchParams }: { searchParams: Promi
       {tab === "speech" && (
         <>
           <Section title="GPU box">
-            <p className="p-4 text-[14px]" data-speech={speech.ok ? "up" : "down"}>
-              {speech.ok ? (
+            <p className="p-4 text-[14px]" data-speech={box.ok ? "up" : "down"}>
+              {box.ok ? (
                 <>
-                  <span className="font-semibold text-bull">Online</span>: profile {speech.profile}, {speech.asr} on {speech.device}, {speech.activeSessions} live of{" "}
-                  {speech.capacity ?? "?"} it can carry.
+                  <span className="font-semibold text-bull">Online</span>: {box.boxId}, {slots} in use, {n(box.outboxDepth ?? 0)} turns waiting to send
+                  {box.version ? <>, version <code>{box.version.slice(0, 7)}</code></> : null}. Last heard {box.ageS} s ago.
                 </>
               ) : (
                 <>
-                  <span className="font-semibold text-bear">Offline</span>: {speech.error}. It pushes to <code>/speech/sync</code> every few seconds while it runs.
+                  <span className="font-semibold text-bear">Offline</span>: {box.error}. It pushes to <code>/api/box/ingest</code> every 15 s while it runs.
                 </>
               )}
             </p>

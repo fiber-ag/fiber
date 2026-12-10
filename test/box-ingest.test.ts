@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Pool } from 'pg';
-import { applyBatch, BatchRejected, boxAuth, loadPlan, parseBatch, type IngestBatch } from '../web/lib/box.ts';
+import { applyBatch, BatchRejected, boxAuth, boxHealth, loadPlan, parseBatch, type IngestBatch } from '../web/lib/box.ts';
 import { withSchema } from './schema.ts';
 
 const SID = '11111111-1111-4111-8111-111111111111';
@@ -229,5 +229,16 @@ test('a later batch with merged_into or name null clears neither', async () => {
       { label: 'S1', name: 'Jay Powell', role: 'Chair', method: 'transcript', confidence: 0.9, evidence: 'introduced', merged_into: null },
       { label: 'S2', name: null, role: null, method: null, confidence: null, evidence: null, merged_into: 'S1' },
     ]);
+  });
+});
+
+test('boxHealth reads the newest heartbeat and calls a silent box offline', async () => {
+  await withSchema('box_health', async (db) => {
+    assert.deepEqual(await boxHealth(db), { ok: false, error: 'never heard from it' });
+    await db.query(`insert into box_status (box_id, at, payload, received_at) values ('monash', now(), $1, now() - interval '5 s')`,
+      [JSON.stringify({ slots_used: 1, max_slots: 5, outbox_depth: 210, version: '20c4305abc' })]);
+    assert.deepEqual(await boxHealth(db), { ok: true, boxId: 'monash', ageS: 5, slotsUsed: 1, maxSlots: 5, outboxDepth: 210, version: '20c4305abc' });
+    await db.query(`update box_status set received_at = now() - interval '90 s'`);
+    assert.deepEqual(await boxHealth(db), { ok: false, error: 'last heard 90 s ago' });
   });
 });
