@@ -39,6 +39,10 @@ export function childEnv(env: NodeJS.ProcessEnv = process.env, thinking?: boolea
   const { ANTHROPIC_API_KEY: key, ...rest } = env;
   // An OAuth token put in ANTHROPIC_API_KEY goes to the CLI where it works, unless one is already set.
   if (isOauthToken(key) && !rest.CLAUDE_CODE_OAUTH_TOKEN) rest.CLAUDE_CODE_OAUTH_TOKEN = key;
+  // The CLI caches the whole prompt up to its end, so every call writes its own message to the cache. Under OAuth
+  // that write defaults to the 1 h TTL (2x input price); the 5 min one is 1.25x, and calls of a step run seconds apart.
+  // The machine's CLAUDE.md files and auto-memory are not part of any prompt here.
+  Object.assign(rest, { FORCE_PROMPT_CACHING_5M: '1', CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' });
   return thinking === false ? { ...rest, MAX_THINKING_TOKENS: '0' } : rest;
 }
 
@@ -149,7 +153,8 @@ export function buildRequest({ system, schema, user, model = MODEL, thinking, to
   return {
     model: MODEL_IDS[model],
     max_tokens: 16000,
-    system,
+    // Tools and system are the same across a step's calls; the breakpoint caches them and leaves the message uncached.
+    system: [{ type: 'text', text: system, cache_control: { type: 'ephemeral' } }],
     messages: [{ role: 'user', content: user }],
     output_config: { format: { type: 'json_schema', schema: apiSchema(schema) } },
     ...(apiTools.length ? { tools: apiTools } : {}),

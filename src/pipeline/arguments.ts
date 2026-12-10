@@ -63,20 +63,16 @@ const threshold = {
 };
 const date = { type: 'string', format: 'date' };
 
-// With an input, a stance can only name one of its tradable candidates, and is null when it has none.
-// allowUnverifiedOrgs also admits orgs not yet known to be tradable; store verifies them before anything is filed.
-export function argumentsSchema(input?: EpisodeInput, opts?: { allowUnverifiedOrgs?: boolean; withKind?: boolean }): object {
-  const tradableIds = input?.candidates.filter((c) => c.tradable || (opts?.allowUnverifiedOrgs && c.type === 'org')).map((c) => c.id);
-  // New entities are for articles only. A new org is verified like any unverified org, so a stance may name one wherever unverified orgs are allowed.
+// The CLI sends the schema ahead of the system prompt, so it must not change between episodes: a per-episode enum of
+// tradable ids made each new candidate set rewrite the whole cached prefix. It varies only by episode kind and agent
+// version. mergeArguments drops a stance on a candidate that is not tradable, and store verifies unverified orgs first.
+export function argumentsSchema(input?: EpisodeInput, opts?: { withKind?: boolean }): object {
   const articles = input?.episode.kind !== 'stream';
-  const newOrg = { type: 'string', pattern: '^new:' };
-  const named = !tradableIds ? { type: 'string' } : { type: 'string', enum: tradableIds };
-  const stanceEntity = tradableIds && articles && opts?.allowUnverifiedOrgs ? (tradableIds.length === 0 ? newOrg : { anyOf: [named, newOrg] }) : named;
-  const stance = tradableIds?.length === 0 && !(articles && opts?.allowUnverifiedOrgs) ? { type: 'null' } : nullable({
+  const stance = nullable({
     type: 'object',
     additionalProperties: false,
     required: ['value', 'entity_id'],
-    properties: { value: { type: 'string', enum: STANCES }, entity_id: stanceEntity },
+    properties: { value: { type: 'string', enum: STANCES }, entity_id: { type: 'string' } },
   });
   return {
     type: 'object',

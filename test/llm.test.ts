@@ -2,16 +2,19 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { childEnv } from '../src/llm.ts';
 
-test('the claude child env drops ANTHROPIC_API_KEY and keeps the OAuth token', () => {
+const CACHE_ENV = { FORCE_PROMPT_CACHING_5M: '1', CLAUDE_CODE_DISABLE_CLAUDE_MDS: '1', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' };
+
+test('the claude child env drops ANTHROPIC_API_KEY, keeps the OAuth token and asks for the 5 min cache', () => {
   assert.deepEqual(childEnv({ ANTHROPIC_API_KEY: 'k', CLAUDE_CODE_OAUTH_TOKEN: 't', PATH: '/bin' }), {
     CLAUDE_CODE_OAUTH_TOKEN: 't',
     PATH: '/bin',
+    ...CACHE_ENV,
   });
 });
 
 test('a request without thinking sets MAX_THINKING_TOKENS=0 for the child', () => {
-  assert.deepEqual(childEnv({ ANTHROPIC_API_KEY: 'k', PATH: '/bin' }, false), { PATH: '/bin', MAX_THINKING_TOKENS: '0' });
-  assert.deepEqual(childEnv({ PATH: '/bin' }, true), { PATH: '/bin' });
+  assert.deepEqual(childEnv({ ANTHROPIC_API_KEY: 'k', PATH: '/bin' }, false), { PATH: '/bin', ...CACHE_ENV, MAX_THINKING_TOKENS: '0' });
+  assert.deepEqual(childEnv({ PATH: '/bin' }, true), { PATH: '/bin', ...CACHE_ENV });
 });
 
 test('the HTTP path asks the Messages API for schema-constrained JSON on the pinned model id', async () => {
@@ -20,7 +23,7 @@ test('the HTTP path asks the Messages API for schema-constrained JSON on the pin
   assert.deepEqual(buildRequest({ system: 'sys', schema, user: 'hi' }), {
     model: 'claude-sonnet-5-5',
     max_tokens: 16000,
-    system: 'sys',
+    system: [{ type: 'text', text: 'sys', cache_control: { type: 'ephemeral' } }],
     messages: [{ role: 'user', content: 'hi' }],
     output_config: { format: { type: 'json_schema', schema } },
   });
@@ -67,8 +70,8 @@ test('the HTTP path sends schemas without constraints structured outputs reject'
 });
 
 test('childEnv hands an OAuth token in ANTHROPIC_API_KEY to the CLI', () => {
-  assert.deepEqual(childEnv({ ANTHROPIC_API_KEY: 'sk-ant-oat01-x', PATH: '/bin' }), { PATH: '/bin', CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat01-x' });
-  assert.deepEqual(childEnv({ ANTHROPIC_API_KEY: 'sk-ant-oat01-x', CLAUDE_CODE_OAUTH_TOKEN: 't' }), { CLAUDE_CODE_OAUTH_TOKEN: 't' });
+  assert.deepEqual(childEnv({ ANTHROPIC_API_KEY: 'sk-ant-oat01-x', PATH: '/bin' }), { PATH: '/bin', CLAUDE_CODE_OAUTH_TOKEN: 'sk-ant-oat01-x', ...CACHE_ENV });
+  assert.deepEqual(childEnv({ ANTHROPIC_API_KEY: 'sk-ant-oat01-x', CLAUDE_CODE_OAUTH_TOKEN: 't' }), { CLAUDE_CODE_OAUTH_TOKEN: 't', ...CACHE_ENV });
 });
 
 test('buildRequest includes Anthropic tools only when provided', async () => {

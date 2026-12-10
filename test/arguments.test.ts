@@ -35,31 +35,11 @@ test('argumentsSchema closes targets and relations; parseArguments rejects missi
   assert.deepEqual(parseArguments({ claims: [], links: [] }), { claims: [], links: [], new_entities: [] });
 });
 
-test('argumentsSchema lets a stance name only a tradable candidate', () => {
-  const stanceOf = (candidates: EpisodeInput['candidates']) => (argumentsSchema({ ...fixture, candidates }) as any).properties.claims.items.properties.stance;
-  const tradable = stanceOf([
-    { id: 'cg:solana' as EntityId, name: 'Solana', type: 'asset', tradable: true },
-    { id: 'o:coinbase' as EntityId, name: 'Coinbase', type: 'org', tradable: true },
-    { id: 'p:vitalik-buterin' as EntityId, name: 'Vitalik Buterin', type: 'person', tradable: false },
-    { id: 'o:sec' as EntityId, name: 'SEC', type: 'org' },
-  ]);
-  assert.deepEqual(tradable.anyOf[0].properties.entity_id, { type: 'string', enum: ['cg:solana', 'o:coinbase'] });
-  assert.deepEqual(tradable.anyOf[1], { type: 'null' });
-  assert.deepEqual(stanceOf(fixture.candidates), { type: 'null' }, 'no tradable candidate, no stance');
-  assert.deepEqual((argumentsSchema() as any).properties.claims.items.properties.stance.anyOf[0].properties.entity_id, { type: 'string' });
-});
-
-test('argumentsSchema with allowUnverifiedOrgs lets a stance name any org, never a person or topic', () => {
-  const candidates: EpisodeInput['candidates'] = [
-    { id: 'cg:solana' as EntityId, name: 'Solana', type: 'asset', tradable: true },
-    { id: 'o:nvidia' as EntityId, name: 'Nvidia', type: 'org', tradable: false },
-    { id: 'p:vitalik-buterin' as EntityId, name: 'Vitalik Buterin', type: 'person', tradable: false },
-    { id: 't:rates' as EntityId, name: 'Interest rates', type: 'topic' },
-  ];
-  const stance = (argumentsSchema({ ...fixture, candidates }, { allowUnverifiedOrgs: true }) as any).properties.claims.items.properties.stance;
-  assert.deepEqual(stance.anyOf[0].properties.entity_id, { anyOf: [{ type: 'string', enum: ['cg:solana', 'o:nvidia'] }, { type: 'string', pattern: '^new:' }] }, 'a new org may take a stance once verified');
-  const strict = (argumentsSchema({ ...fixture, candidates }) as any).properties.claims.items.properties.stance;
-  assert.deepEqual(strict.anyOf[0].properties.entity_id, { type: 'string', enum: ['cg:solana'] }, 'strict by default');
+test('the arguments agent sends the same schema for every episode, so the cached prefix is shared', async () => {
+  const agent = await argumentsAgent('v5', { version: 'v5', body: 'test' }, { enableCoinGeckoTools: false });
+  const other: EpisodeInput = { ...fixture, candidates: [{ id: 'cg:solana' as EntityId, name: 'Solana', type: 'asset', tradable: true }, { id: 'o:nvidia' as EntityId, name: 'Nvidia', type: 'org' }] };
+  assert.equal(JSON.stringify(agent.schema(other)), JSON.stringify(agent.schema(fixture)));
+  assert.deepEqual((agent.schema(fixture) as any).properties.claims.items.properties.stance.anyOf[0].properties.entity_id, { type: 'string' });
 });
 
 test('argumentsMessage marks tradable candidates', () => {
@@ -123,14 +103,9 @@ test('claims about a new entity are filed', () => withSchema('arguments_new_enti
 
 test('the stream schema has no new entities', () => {
   const stream = { ...fixture, episode: { ...fixture.episode, kind: 'stream' as const } };
-  const s = argumentsSchema(stream, { allowUnverifiedOrgs: true }) as any;
+  const s = argumentsSchema(stream) as any;
   assert.equal(s.properties.new_entities, undefined);
   assert.deepEqual(s.required, ['claims', 'links']);
   assert.ok(!JSON.stringify(s).includes('new:'));
-  assert.ok((argumentsSchema(fixture, { allowUnverifiedOrgs: true }) as any).properties.new_entities);
-});
-
-test('an article stance may name a new org whenever unverified orgs are allowed, even with no org candidate', () => {
-  const stance = (argumentsSchema(fixture, { allowUnverifiedOrgs: true }) as any).properties.claims.items.properties.stance;
-  assert.deepEqual(stance.anyOf[0].properties.entity_id, { type: 'string', pattern: '^new:' });
+  assert.ok((argumentsSchema(fixture) as any).properties.new_entities);
 });

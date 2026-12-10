@@ -29,7 +29,7 @@ export async function argumentsAgent(
   return {
     id: 'arguments',
     prompt: prompt ?? await loadPrompt('arguments', version),
-    schema: (input) => argumentsSchema(input, { allowUnverifiedOrgs: useCgTools(input) || Boolean(verify), withKind: version.startsWith('video-') }),
+    schema: (input) => argumentsSchema(input, { withKind: version.startsWith('video-') }),
     message: argumentsMessage,
     parse: parseArguments,
     trace: (input) => (input.context ? contextTrace(input.context) : null),

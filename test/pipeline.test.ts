@@ -266,8 +266,7 @@ test('an org not yet known to be tradable keeps a stance only once the verifier 
     enableCoinGeckoTools: false,
     verifyTradable: async (org) => { checked.push(org.name); return org.id === 'o:nvidia' ? { coingecko_stock_id: 'nvidia-xstock' } : null; },
   });
-  const run: RunClaude = async (req) => {
-    assert.deepEqual((req.schema as any).properties.claims.items.properties.stance.anyOf[0].properties.entity_id.anyOf[0].enum, ['o:nvidia', 'o:sec']);
+  const run: RunClaude = async () => {
     return {
       output: {
         claims: [
