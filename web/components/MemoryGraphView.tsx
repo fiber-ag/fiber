@@ -388,7 +388,7 @@ export function MemoryGraphView({ graph }: { graph: MemoryGraph }) {
   const selNeighbours = sel ? [...neighbours[index.get(sel.id)!]].map((i) => graph.nodes[i]) : [];
 
   return (
-    <div className="relative h-[calc(100vh-190px)] min-h-[520px] overflow-hidden rounded-2xl border border-line" style={{ background: BG }}>
+    <div className="relative min-h-[520px] flex-1 overflow-hidden rounded-2xl border border-line" style={{ background: BG }}>
       <canvas ref={canvas} className="block size-full cursor-grab touch-none" aria-label="Memory graph" />
 
       <div className="absolute top-3 left-3 rounded-md border border-line bg-bg/85 p-2.5 font-mono text-[11.5px] text-ink-soft backdrop-blur">

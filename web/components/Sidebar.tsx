@@ -125,7 +125,7 @@ export function Sidebar() {
   const [devOpen, setDevOpen] = useState(() => DEV.some((i) => active(i.href)));
 
   const body = (m: boolean) => (
-    <div className="flex h-full flex-col gap-6 px-3 py-6">
+    <div className="flex min-h-full flex-col gap-6 px-3 py-6">
       <Link
         href="/"
         className="flex items-center gap-3"

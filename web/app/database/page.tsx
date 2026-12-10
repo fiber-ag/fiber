@@ -22,7 +22,7 @@ export default async function DatabasePage({ searchParams }: { searchParams: Pro
   const href = (p: number) => `/database?table=${encodeURIComponent(table.name)}${p ? `&page=${p}` : ""}`;
 
   return (
-    <div data-full className="flex h-[calc(100dvh-6rem)] min-h-[560px] flex-col gap-4 lg:h-[calc(100dvh-3rem)]">
+    <div data-full data-fill className="flex h-full min-h-[560px] flex-col gap-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h1 className="text-[30px] leading-tight font-light tracking-tight text-ink">Database</h1>

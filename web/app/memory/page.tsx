@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 export default async function MemoryPage() {
   const graph = await memoryGraph();
   return (
-    <div className="space-y-4">
+    <div data-fill className="flex h-full flex-col gap-4">
       <div>
         <h1 className="text-[30px] leading-tight font-light tracking-tight text-ink">Memory</h1>
         <p className="mt-1 max-w-2xl text-[13px] text-ink-soft">

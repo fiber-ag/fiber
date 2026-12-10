@@ -57,7 +57,7 @@ export function LiveLogs() {
     });
 
   return (
-    <div className="flex h-[calc(100dvh-9rem)] min-h-[420px] flex-col gap-3" data-live-logs>
+    <div className="flex min-h-[420px] flex-1 flex-col gap-3" data-live-logs>
       <div className="flex flex-wrap items-center gap-2 text-[13px]">
         {tasks.map((t) => (
           <button

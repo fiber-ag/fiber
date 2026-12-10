@@ -10,7 +10,7 @@ export default async function LogsPage() {
   const admin = isAdmin((await cookies()).get(ADMIN_COOKIE)?.value);
   const open = editable() || admin;
   return (
-    <div data-full className="space-y-4">
+    <div data-full data-fill className="flex h-full flex-col gap-4">
       <header className="flex flex-wrap items-baseline justify-between gap-3">
         <div>
           <h1 className="text-[22px] font-semibold tracking-tight">Logs</h1>
