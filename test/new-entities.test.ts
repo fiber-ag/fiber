@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { ArgumentsDraft, EvidenceDraft } from '../src/pipeline/arguments.ts';
+import type { EntityId } from '../src/claim.ts';
+import type { ArgumentsDraft, EpisodeInput, EvidenceDraft } from '../src/pipeline/arguments.ts';
+import { mergeArguments } from '../src/pipeline/merge.ts';
 import { createAgentEntities, entityId, linkNamedSpeakers } from '../src/pipeline/new-entities.ts';
 import { withSchema } from './schema.ts';
 
@@ -99,5 +101,30 @@ test('a case-sensitive alias is not linked when quote and item text name it only
     const { draft: out, ids } = await linkNamedSpeakers(tx, draft, 'smith said so.');
     assert.deepEqual(out.claims[0].evidence.map((e) => e.speaker.entity_id), [null]);
     assert.deepEqual([...ids], []);
+  } finally { tx.release(); }
+}));
+
+test('primary evidence on a turn with a verified voice keeps that voice when the named speaker is someone else', () => withSchema('new_entities_speakers_voice', async (db) => {
+  await db.query(`insert into entities (id, type, name) values ('p:kyle-samani', 'person', 'Kyle Samani'), ('p:guy', 'person', 'Guy Young');
+    insert into entity_aliases (entity_id, alias, mode) values ('p:kyle-samani', 'Kyle Samani', 'word_ci')`);
+  const input: EpisodeInput = {
+    episode: { id: '1', source_id: 's', kind: 'stream', title: 'Kyle Samani joins the show', url: 'u', published_at: new Date('2026-12-01T10:00:00Z') },
+    spans: [
+      { id: '20', ord: 0, text: 'Thanks Kyle Samani for coming on.', char_start: 0, char_end: 0, said_at: new Date('2026-12-01T10:00:00Z'), voice_label: 'S1', person_id: 'p:guy', speaker: 'Guy Young' },
+      { id: '21', ord: 1, text: 'SOL goes to 500 this cycle.', char_start: 0, char_end: 0, said_at: new Date('2026-12-01T10:01:00Z'), voice_label: 'S1', person_id: 'p:guy', speaker: 'Guy Young' },
+    ],
+    candidates: [{ id: 'cg:solana' as EntityId, name: 'Solana', type: 'asset' }, { id: 'p:guy' as EntityId, name: 'Guy Young', type: 'person' }],
+  };
+  const draft: ArgumentsDraft = { links: [], new_entities: [], claims: [{
+    key: 'c1', statement: 's', stance: null, certainty: 'likely', condition: null, target: null, prediction: null, about: ['cg:solana' as EntityId],
+    evidence: [{ span: 1, quote: 'SOL goes to 500 this cycle', attribution: 'primary', speaker: { entity_id: null, name: 'Kyle Samani', role: 'guest' } }],
+  }] };
+  const tx = await db.connect();
+  try {
+    const { draft: out, ids } = await linkNamedSpeakers(tx, draft, [input.episode.title, ...input.spans.map((s) => s.text)].join('\n'), input.spans);
+    assert.deepEqual(out.claims[0].evidence[0].speaker, { entity_id: 'p:guy', name: 'Guy Young', role: null });
+    assert.deepEqual([...ids], ['p:guy']);
+    const merged = mergeArguments(out, input);
+    assert.deepEqual(merged.claims.map((c) => [c.key, c.evidence.map((e) => [e.span_id, e.speaker.entity_id, e.speaker_source])]), [['c1', [['21', 'p:guy', 'transcript']]]]);
   } finally { tx.release(); }
 }));
