@@ -1,13 +1,13 @@
 import { createHash } from 'node:crypto';
 import { transaction, type Db } from './db/pool.ts';
-import { feedItem, type FeedItem } from './rss.ts';
+import { feedItem, httpError, type FeedItem } from './rss.ts';
 import { cgHeaders, cgUrl } from './coingecko-api.ts';
 
 type NewsRow = { title: string; url: string; posted_at: string; source_name: string };
 
 export async function getJson(url: string): Promise<any> {
   const res = await fetch(cgUrl(url), { headers: cgHeaders(), signal: AbortSignal.timeout(20_000) });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) throw httpError(res);
   return res.json();
 }
 

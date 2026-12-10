@@ -4,7 +4,7 @@ import { transaction, type Db } from './db/pool.ts';
 import { fetchNews, ingestTreasury } from './coingecko.ts';
 import { loadAliases } from './registry.ts';
 import { fetchImages } from './images.ts';
-import { fetchFeed, itemId, type FeedItem } from './rss.ts';
+import { fetchFeed, HttpError, itemId, type FeedItem } from './rss.ts';
 import { fetchChannel } from './telegram.ts';
 import { buildMatcher, withPublisher, type Matcher } from './triage.ts';
 
@@ -134,6 +134,40 @@ async function markPolled(db: Db, sourceId: string, error: string | null) {
     .catch((err) => console.log(`${sourceId}: could not record the poll: ${(err as Error).message}`));
 }
 
+const MAX_BACKOFF_MS = 3_600_000;
+const MAX_RETRY_AFTER_MS = 86_400_000;
+
+/** An HTTP-date (RFC 9110 5.6.7: IMF-fixdate, RFC 850 or asctime) as epoch ms, else NaN. */
+function httpDate(v: string, now: number): number {
+  let m = v.match(/^(\w{3}), (\d{2}) (\w{3}) (\d{4}) (\d{2}:\d{2}:\d{2}) GMT$/)?.slice(1);
+  const rfc850 = v.match(/^(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day, (\d{2})-(\w{3})-(\d{2}) (\d{2}:\d{2}:\d{2}) GMT$/);
+  if (rfc850) {
+    // A two-digit year more than 50 years ahead is in the past century.
+    const year = 2000 + Number(rfc850[4]);
+    m = [rfc850[1].slice(0, 3), rfc850[2], rfc850[3], String(year > new Date(now).getUTCFullYear() + 50 ? year - 100 : year), rfc850[5]];
+  }
+  const asc = v.match(/^(\w{3}) (\w{3}) ([ \d]\d) (\d{2}:\d{2}:\d{2}) (\d{4})$/);
+  if (asc) m = [asc[1], asc[3].trim().padStart(2, '0'), asc[2], asc[5], asc[4]];
+  if (!m) return NaN;
+  const imf = `${m[0]}, ${m[1]} ${m[2]} ${m[3]} ${m[4]} GMT`;
+  const t = Date.parse(imf);
+  // The round trip rejects out-of-range fields and a weekday that does not match the date.
+  return Number.isFinite(t) && new Date(t).toUTCString() === imf ? t : NaN;
+}
+
+/**
+ * When a source answering 429 may be asked again: what a valid Retry-After says (delay-seconds or an HTTP-date, RFC 9110
+ * 10.2.3), at most a day; otherwise 1, 2, 4... minutes, at most an hour.
+ */
+export function backoffUntil(now: number, fails: number, retryAfter: string | null): number {
+  const at = retryAfter === null ? NaN : /^\d+$/.test(retryAfter) ? now + Math.min(Number(retryAfter) * 1000, MAX_RETRY_AFTER_MS) : httpDate(retryAfter, now);
+  if (Number.isFinite(at)) return now + Math.min(Math.max(at - now, 0), MAX_RETRY_AFTER_MS);
+  return now + Math.min(60_000 * 2 ** (fails - 1), MAX_BACKOFF_MS);
+}
+
+// Per process: a restart polls every source once, which costs one more 429 at most.
+const backoff = new Map<string, { until: number; fails: number }>();
+
 const TREASURY_EVERY_MS = 3_600_000;
 let treasuryAt = 0;
 
@@ -154,7 +188,7 @@ async function pollTreasury(db: Db) {
   }
 }
 
-export async function pollOnce(db: Db) {
+export async function pollOnce(db: Db, now: () => number = Date.now) {
   const match = buildMatcher(await loadAliases(db));
   const sources: { id: string; kind: string; url: string; about: string | null }[] = (
     await db.query('select id, kind, url, about from sources where kind = any($1) order by id', [Object.keys(FETCHERS)])
@@ -162,12 +196,22 @@ export async function pollOnce(db: Db) {
   if (sources.length === 0) console.log('no sources: run `fiber seed` first');
   await Promise.all(
     sources.map(async (s) => {
+      const b = backoff.get(s.id);
+      if (b && now() < b.until) return;
       try {
         const r = await ingest(db, s.id, await FETCHERS[s.kind](s.url), s.about ? withPublisher(match, s.about, s.id) : match);
         console.log(`${s.id}: fetched ${r.fetched}, new ${r.inserted} (${r.triagedIn} in, ${r.inserted - r.triagedIn} out)`);
+        backoff.delete(s.id);
         await markPolled(db, s.id, null);
       } catch (err) {
-        console.log(`${s.id}: failed: ${(err as Error).message}`);
+        let wait = '';
+        if (err instanceof HttpError && err.status === 429) {
+          const fails = (b?.fails ?? 0) + 1;
+          const until = backoffUntil(now(), fails, err.retryAfter);
+          backoff.set(s.id, { until, fails });
+          wait = `; next try ${new Date(until).toISOString()}`;
+        }
+        console.log(`${s.id}: failed: ${(err as Error).message}${wait}`);
         await markPolled(db, s.id, (err as Error).message);
       }
     }),
