@@ -4,6 +4,7 @@ import threading
 import time
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
+from datetime import UTC, datetime
 
 import yt_dlp
 
@@ -88,6 +89,24 @@ class Feed:
             self.sleep(min(60, 2**failures))
 
 
+def vod_chunks(pcm: Iterable[bytes], chunk_s: float = 30.0, stop: threading.Event | None = None, t: float = 0.0) -> Iterator[Chunk]:
+    """An upload read as fast as it decodes: the clock is the position in the audio, starting at t, and the end of the
+    file ends the feed. A tail under a second is dropped, as on a live reconnect."""
+    chunk_bytes = int(chunk_s * RATE) * 2
+    buf = bytearray()
+    for piece in pcm:
+        if stop is not None and stop.is_set():
+            return
+        buf += piece
+        while len(buf) >= chunk_bytes:
+            yield Chunk(t, bytes(buf[:chunk_bytes]))
+            del buf[:chunk_bytes]
+            t += chunk_bytes / BYTES_PER_S
+    tail = bytes(buf[: len(buf) // 2 * 2])
+    if len(tail) >= BYTES_PER_S:
+        yield Chunk(t, tail)
+
+
 class Silent:
     """yt-dlp prints errors to stderr even when quiet; callers already log the exception it raises."""
 
@@ -113,6 +132,42 @@ def live_video_id(url: str) -> str:
     if info.get("live_status") != "is_live":
         raise ValueError(f"{url} is not live: {info.get('live_status')}")
     return info["id"]
+
+
+def upload_time(info: dict) -> float | None:
+    for key in ("timestamp", "release_timestamp"):
+        if isinstance(info.get(key), (int, float)):
+            return float(info[key])
+    d = info.get("upload_date") or ""
+    return datetime.strptime(d, "%Y%m%d").replace(tzinfo=UTC).timestamp() if len(d) == 8 and d.isdigit() else None
+
+
+def vod_audio(url: str, offset: float = 0.0) -> tuple[float | None, Iterator[bytes]]:
+    """An upload's time and its audio from offset seconds to the end, 16 kHz mono s16le, decoded as fast as it is read.
+
+    ffmpeg seeks the input (-ss before -i), so a resumed session skips what it already transcribed without decoding it.
+    """
+    info = resolve(url)
+    if info.get("live_status") in ("is_live", "is_upcoming"):
+        raise ValueError(f"{url} is {info['live_status']}, not an upload")
+    headers = "".join(f"{k}: {v}\r\n" for k, v in (info.get("http_headers") or {}).items())
+    args = ["ffmpeg", "-hide_banner", "-loglevel", "error", *(["-headers", headers] if headers else []),
+            *(["-ss", f"{offset:.3f}"] if offset > 0 else []), "-i", info["url"],
+            "-vn", "-ac", "1", "-ar", str(RATE), "-f", "s16le", "-"]
+
+    def pcm() -> Iterator[bytes]:
+        proc = subprocess.Popen(args, stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)
+        try:
+            while piece := proc.stdout.read1(65_536):
+                yield piece
+            # A download cut short also closes stdout; only a clean exit is the end of the upload.
+            if proc.wait() != 0:
+                raise RuntimeError(f"ffmpeg exited {proc.returncode} reading {url}")
+        finally:
+            proc.kill()
+            proc.wait()
+
+    return upload_time(info), pcm()
 
 
 def ffmpeg_audio(url: str) -> Iterator[bytes]:

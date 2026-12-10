@@ -5,7 +5,7 @@ import traceback
 from collections import deque
 from collections.abc import Callable, Iterable
 
-from .feed import Feed
+from .feed import Chunk, Feed, vod_chunks
 from .store import Store
 
 
@@ -26,10 +26,15 @@ class Manager:
 
     Sessions share one GPU, so a new one is admitted only while the measured GPU seconds per audio second (rtf), times the
     sessions running plus the new one, stays under LOAD_LIMIT. Until a chunk has been measured, only one session runs.
+
+    A video session is one upload, read from vod(url, offset) as fast as the GPU takes it; its clock is the position in
+    the upload and its start the upload time. The end of the file stops it; a user stop before the end is an error, so
+    Fiber retries it whole. A restart resumes it at its last segment's end.
     """
 
-    def __init__(self, store: Store, engine, connect: Callable[[str], Iterable[bytes]], probe: Callable[[str], str], chunk_s: float = 30.0):
-        self.store, self.engine, self.connect, self.probe, self.chunk_s = store, engine, connect, probe, chunk_s
+    def __init__(self, store: Store, engine, connect: Callable[[str], Iterable[bytes]], probe: Callable[[str], str], chunk_s: float = 30.0,
+                 vod: Callable[[str, float], tuple[float | None, Iterable[bytes]]] | None = None):
+        self.store, self.engine, self.connect, self.probe, self.chunk_s, self.vod = store, engine, connect, probe, chunk_s, vod
         self.workers: dict[str, tuple[threading.Thread, threading.Event]] = {}
         self.user_stopped: set[str] = set()
         self.lock = threading.Lock()
@@ -42,15 +47,17 @@ class Manager:
         rtf = self.rtf()
         return None if rtf is None else int(LOAD_LIMIT / max(rtf, 1e-6))
 
-    def start(self, url: str, source_id: str | None = None) -> str:
-        video_id = self.probe(url)
+    def start(self, url: str, source_id: str | None = None, video_id: str | None = None, started_at: float | None = None) -> str:
+        """A live session for whatever url is broadcasting now, or, given video_id, a video session for that upload."""
+        kind = "video" if video_id else "live"
+        video_id = video_id or self.probe(url)
         url = f"https://www.youtube.com/watch?v={video_id}"
         with self.lock:
             if existing := self.store.active(url):
                 return existing[0]
             if self.workers and (self.rtf() is None or (len(self.workers) + 1) * self.rtf() > LOAD_LIMIT):
                 raise Full(f"{len(self.workers)} sessions use the GPU; measured capacity is {self.capacity()}")
-            sid = self.store.create(url, video_id, self.engine.model, self.engine.diarization, source_id)
+            sid = self.store.create(url, video_id, self.engine.model, self.engine.diarization, source_id, kind, started_at)
             self.spawn(sid)
         return sid
 
@@ -81,25 +88,30 @@ class Manager:
         self.workers[sid] = (thread, stop)
         thread.start()
 
+    def transcribe(self, sid: str, transcriber, chunk: Chunk) -> str:
+        tic, compute = time.perf_counter(), transcriber.compute
+        segments = transcriber.process(chunk)
+        took, rtf = time.perf_counter() - tic, (transcriber.compute - compute) / chunk.seconds
+        with self.lock:
+            self.rtfs.append(rtf)
+        last_seq = self.store.append(sid, segments)
+        self.store.save_voices(sid, transcriber.voices())
+        return f"{sid[:8]} t={chunk.t0:7.1f}s {len(segments):2d} segments seq {last_seq}  process {took:4.1f}s RTF {rtf:.3f}"
+
     def run(self, sid: str, stop: threading.Event) -> None:
         s = self.store.get(sid)
-        feed = Feed(lambda: self.connect(s.url), self.chunk_s, stop=stop, started_at=s.started_at, t=s.last_t1)
         transcriber = self.engine.open(self.store.load_voices(sid))
         try:
+            if s.kind == "video":
+                return self.run_video(s, transcriber, stop)
+            feed = Feed(lambda: self.connect(s.url), self.chunk_s, stop=stop, started_at=s.started_at, t=s.last_t1)
             for chunk in feed:
                 if s.started_at is None:
                     self.store.update(sid, started_at=feed.started_at, status="live")
                     s = self.store.get(sid)
-                tic, compute = time.perf_counter(), transcriber.compute
-                segments = transcriber.process(chunk)
-                took, rtf = time.perf_counter() - tic, (transcriber.compute - compute) / chunk.seconds
-                with self.lock:
-                    self.rtfs.append(rtf)
-                last_seq = self.store.append(sid, segments)
-                self.store.save_voices(sid, transcriber.voices())
+                line = self.transcribe(sid, transcriber, chunk)
                 lag = time.time() - feed.started_at - (chunk.t0 + chunk.seconds)
-                print(f"{sid[:8]} t={chunk.t0:7.1f}s {len(segments):2d} segments seq {last_seq}  "
-                      f"process {took:4.1f}s RTF {rtf:.3f}  lag {lag:5.1f}s  reconnects {feed.reconnects}", flush=True)
+                print(f"{line}  lag {lag:5.1f}s  reconnects {feed.reconnects}", flush=True)
             if sid in self.user_stopped or not stop.is_set():
                 self.store.update(sid, status="stopped")
         except Exception as err:
@@ -108,3 +120,20 @@ class Manager:
         finally:
             with self.lock:
                 self.workers.pop(sid, None)
+
+    def run_video(self, s, transcriber, stop: threading.Event) -> None:
+        uploaded, pcm = self.vod(s.url, s.last_t1)
+        # ponytail: an upload yt-dlp gives no time for is clocked from now; said_at is then the transcription time.
+        self.store.update(s.id, started_at=s.started_at or uploaded or time.time(), status="live")
+        if s.last_t1:
+            print(f"{s.id[:8]} resuming {s.video_id} at t={s.last_t1:.1f}s", flush=True)
+        try:
+            for chunk in vod_chunks(pcm, self.chunk_s, stop, s.last_t1):
+                print(f"{self.transcribe(s.id, transcriber, chunk)}  video {s.video_id}", flush=True)
+        finally:
+            if close := getattr(pcm, "close", None):
+                close()  # kills ffmpeg on a stop instead of waiting for garbage collection
+        if not stop.is_set():
+            self.store.update(s.id, status="stopped")
+        elif s.id in self.user_stopped:
+            self.store.update(s.id, status="error", error=f"stopped before the end of {s.video_id}")
