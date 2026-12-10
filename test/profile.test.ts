@@ -41,7 +41,8 @@ test('a pinned profile stores the photo, survives enrichment, and undoes to what
     await assert.rejects(setProfile(db, 'p:nobody', { headline: 'x' }, human), /no entity/);
   }));
 
-import { imageInfo, isPrivateIp, fetchImage, fetchPage, savePhoto } from '../src/profile.ts';
+import { imageInfo, importPhotos, isPrivateIp, fetchImage, fetchPage, savePhoto } from '../src/profile.ts';
+import { pathToFileURL } from 'node:url';
 
 export function raster(width = 128, height = 128) {
   const b = Buffer.alloc(45);
@@ -93,4 +94,22 @@ test('savePhoto stores the bytes once in photos and returns its route URL', () =
   assert.match(url, /^\/api\/profile-images\/person-test-[a-f0-9]{8}\.png$/);
   assert.equal(await savePhoto(db, 'Person:TEST', result.image), url);
   assert.deepEqual((await db.query('select count(*)::int as n, min(mime) as mime from photos')).rows[0], { n: 1, mime: 'image/png' });
+}));
+
+test('importPhotos moves files into photos and repoints /profiles URLs', () => withSchema('photo_import', async (db) => {
+  const dir = await mkdtemp(join(tmpdir(), 'photo-import-'));
+  const gif = Buffer.from('474946383961800080000000003b', 'hex');
+  await writeFile(join(dir, 'p-a-0123abcd.png'), raster());
+  await writeFile(join(dir, 'o-b-89abcdef.gif'), gif);
+  await writeFile(join(dir, 'notes.txt'), 'not a photo');
+  await writeFile(join(dir, 'p-c-00000000.png'), '<html>');
+  await db.query(`insert into entities (id, type, name, meta) values ('p:a', 'person', 'A', '{}'), ('o:b', 'org', 'B', '{"image":"/profiles/o-b-89abcdef.gif"}')`);
+  await db.query(`insert into entity_profiles (entity_id, source, image_url) values ('p:a', 'manual', '/profiles/p-a-0123abcd.png')`);
+  const url = pathToFileURL(dir + '/');
+  assert.deepEqual(await importPhotos(db, url), { imported: 2, rewritten: 2 });
+  assert.deepEqual(await importPhotos(db, url), { imported: 0, rewritten: 0 });
+  assert.deepEqual((await db.query('select name, mime from photos order by name')).rows, [{ name: 'o-b-89abcdef.gif', mime: 'image/gif' }, { name: 'p-a-0123abcd.png', mime: 'image/png' }]);
+  assert.equal((await db.query(`select image_url from entity_profiles where entity_id = 'p:a'`)).rows[0].image_url, '/api/profile-images/p-a-0123abcd.png');
+  assert.equal((await db.query(`select meta->>'image' as image from entities where id = 'o:b'`)).rows[0].image, '/api/profile-images/o-b-89abcdef.gif');
+  assert.deepEqual(await importPhotos(db, pathToFileURL(join(dir, 'missing') + '/')), { imported: 0, rewritten: 0 });
 }));

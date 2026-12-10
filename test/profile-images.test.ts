@@ -1,27 +1,23 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { GET } from '../web/app/api/profile-images/[file]/route.ts';
+import { withSchema } from './schema.ts';
 
-test('runtime profile images serve immutable bytes and refuse traversal and symlinks', async () => {
-  const cwd = process.cwd();
-  const dir = await mkdtemp(join(tmpdir(), 'profile-route-'));
-  await mkdir(join(dir, 'public', 'profiles'), { recursive: true });
+test('profile images serve immutable bytes from photos and refuse bad or unknown names', () => withSchema('profile_route', async (db) => {
+  const url = new URL(process.env.TEST_DATABASE_URL ?? 'postgres://localhost:5432/fiber_test');
+  url.searchParams.set('options', `-csearch_path=profile_route_${process.pid},public`);
+  process.env.DATABASE_URL = url.href;
+  const { GET } = await import('../web/app/api/profile-images/[file]/route.ts');
+  const { pool } = await import('../web/lib/db.ts');
   const bytes = new Uint8Array([1, 2, 3]);
-  await writeFile(join(dir, 'public', 'profiles', 'p-test-abcdef12.png'), bytes);
-  await symlink(join(dir, 'public', 'profiles', 'p-test-abcdef12.png'), join(dir, 'public', 'profiles', 'p-link-abcdef12.png'));
+  await db.query(`insert into photos (name, mime, bytes) values ('p-test-abcdef12.png', 'image/png', $1)`, [bytes]);
   const get = (file: string) => GET(new Request('https://fiber.test'), { params: Promise.resolve({ file }) });
   try {
-    process.chdir(dir);
     const found = await get('p-test-abcdef12.png');
     assert.equal(found.status, 200); assert.equal(found.headers.get('content-type'), 'image/png');
     assert.equal(found.headers.get('x-content-type-options'), 'nosniff');
     assert.equal(found.headers.get('cache-control'), 'public, max-age=31536000, immutable');
     assert.deepEqual(new Uint8Array(await found.arrayBuffer()), bytes);
     assert.equal((await get('../p-test-abcdef12.png')).status, 400);
-    assert.equal((await get('p-link-abcdef12.png')).status, 404);
     assert.equal((await get('p-missing-abcdef12.png')).status, 404);
-  } finally { process.chdir(cwd); await rm(dir, { recursive: true, force: true }); }
-});
+  } finally { await pool.end(); }
+}));

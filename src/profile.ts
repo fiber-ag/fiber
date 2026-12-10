@@ -2,7 +2,7 @@ import { lookup as dnsLookup } from 'node:dns/promises';
 import { request as httpsRequest } from 'node:https';
 import { isIP } from 'node:net';
 import { createHash } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import type pg from 'pg';
 import { transaction, type Db } from './db/pool.ts';
 import { revise, type Actor } from './identity.ts';
@@ -238,6 +238,27 @@ export async function fetchPage(url: string, opts: FetchOptions = {}): Promise<{
     const { bytes, finalUrl } = await requestBytes(url, opts, true);
     return { ok: true, finalUrl, html: new TextDecoder().decode(bytes) };
   } catch (err) { return { ok: false, error: err instanceof Error ? err.message : String(err) }; }
+}
+
+/**
+ * Copies photo files written before photos lived in the database (web/public/profiles/) into `photos`, and repoints
+ * any '/profiles/<name>' URL at '/api/profile-images/<name>'. Safe to rerun: existing names are left alone.
+ */
+export async function importPhotos(db: Db, dir: URL): Promise<{ imported: number; rewritten: number }> {
+  let files: string[];
+  try { files = await readdir(dir); }
+  catch (err) { if (err instanceof Error && 'code' in err && err.code === 'ENOENT') files = []; else throw err; }
+  let imported = 0;
+  for (const name of files) {
+    if (!/^[a-z0-9-]+-[a-f0-9]{8}\.(jpg|png|webp|gif)$/.test(name)) continue;
+    const bytes = await readFile(new URL(name, dir));
+    const mime = sniffImage(bytes);
+    if (!mime) continue;
+    imported += (await db.query('insert into photos (name, mime, bytes) values ($1, $2, $3) on conflict (name) do nothing', [name, mime, bytes])).rowCount ?? 0;
+  }
+  const rewritten = ((await db.query(`update entity_profiles set image_url = '/api/profile-images/' || substr(image_url, 11) where image_url like '/profiles/%'`)).rowCount ?? 0)
+    + ((await db.query(`update entities set meta = jsonb_set(meta, '{image}', to_jsonb('/api/profile-images/' || substr(meta->>'image', 11))) where meta->>'image' like '/profiles/%'`)).rowCount ?? 0);
+  return { imported, rewritten };
 }
 
 /** Stores a photo's bytes under its content-addressed name and returns the URL the web app serves it at. */
