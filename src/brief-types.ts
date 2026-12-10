@@ -2,6 +2,7 @@ export type BriefItem = { text: string; claims: string[] };
 export type Brief = {
   headline: string;
   timeline: (BriefItem & { date: string })[];
-  views: (BriefItem & { stance: 'bullish' | 'bearish' | 'neutral' })[];
+  /** `point` is a verbatim span of `text` the page highlights; briefs before story-brief v2 have none. */
+  views: (BriefItem & { stance: 'bullish' | 'bearish' | 'neutral'; point?: string })[];
   open_questions: BriefItem[];
 };

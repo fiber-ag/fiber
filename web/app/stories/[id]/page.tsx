@@ -11,10 +11,23 @@ import { getStory } from "@/lib/stories";
 export const dynamic = "force-dynamic";
 
 const STANCES = [
-  { stance: "bullish", title: "Bullish", text: "text-bull" },
-  { stance: "bearish", title: "Bearish", text: "text-bear" },
-  { stance: "neutral", title: "Neutral", text: "text-ink-soft" },
+  { stance: "bullish", title: "Bullish", text: "text-bull", mark: "bg-bull/12" },
+  { stance: "bearish", title: "Bearish", text: "text-bear", mark: "bg-bear/12" },
+  { stance: "neutral", title: "Neutral", text: "text-ink-soft", mark: "bg-sunk" },
 ] as const;
+
+/** The view's text with its point marked, so a skimming reader catches the gist; text without a point renders plain. */
+function WithPoint({ text, point, mark }: { text: string; point?: string; mark: string }) {
+  const at = point ? text.indexOf(point) : -1;
+  if (!point || at < 0) return <>{text}</>;
+  return (
+    <>
+      {text.slice(0, at)}
+      <mark className={`rounded-[3px] px-0.5 font-medium text-ink [box-decoration-break:clone] ${mark}`}>{point}</mark>
+      {text.slice(at + point.length)}
+    </>
+  );
+}
 
 function Cites({ ids }: { ids: string[] }) {
   return (
@@ -116,7 +129,7 @@ export default async function StoryPage({ params }: { params: Promise<{ id: stri
           {brief && brief.views.length > 0 && (
             <Section title="Who says what">
               <div className="space-y-4">
-                {STANCES.map(({ stance, title, text }) => {
+                {STANCES.map(({ stance, title, text, mark }) => {
                   const items = brief.views.filter((v) => v.stance === stance);
                   return items.length > 0 && (
                     <div key={stance}>
@@ -127,7 +140,7 @@ export default async function StoryPage({ params }: { params: Promise<{ id: stri
                           return (
                             <li key={i} className="flex gap-3">
                               {people.length > 0 ? <Faces people={people} /> : <span className="mt-2.5 size-1.5 shrink-0 rounded-full bg-ink-faint" />}
-                              <p>{v.text}<Cites ids={v.claims} /></p>
+                              <p><WithPoint text={v.text} point={v.point} mark={mark} /><Cites ids={v.claims} /></p>
                             </li>
                           );
                         })}

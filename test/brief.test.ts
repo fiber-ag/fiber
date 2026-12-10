@@ -152,3 +152,26 @@ test('briefsOnce waits for 3 live claims before a first brief', async () => {
     assert.equal((await briefsOnce(db, { run: writes(good) })).calls, 1);
   });
 });
+
+test('a view point is kept only when the view text contains it', async () => {
+  await withSchema('brief_point', async (db) => {
+    await seed(db, 3);
+    const views = [
+      { stance: 'bearish', text: 'Analyst says bitcoin keeps sliding', point: 'bitcoin keeps sliding', claims: ['1'] },
+      { stance: 'neutral', text: 'Trader says wait and see', point: 'a crash is coming', claims: ['2'] },
+    ];
+    await briefsOnce(db, { run: writes({ ...good, views }) });
+    const body = (await db.query(`select body from story_briefs`)).rows[0].body;
+    assert.deepEqual(body.views.map((v: { point?: string }) => v.point ?? null), ['bitcoin keeps sliding', null]);
+  });
+});
+
+test('an open story whose brief came from an older prompt is rewritten once', async () => {
+  await withSchema('brief_upgrade', async (db) => {
+    await seed(db, 3);
+    await briefsOnce(db, { run: writes(good) });
+    await db.query(`update llm_calls set prompt_version = 'v1' where step = 'story-brief'`);
+    assert.equal((await briefsOnce(db, { run: writes(good) })).written, 1);
+    assert.equal((await briefsOnce(db, { run: writes(good) })).calls, 0);
+  });
+});

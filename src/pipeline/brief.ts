@@ -4,7 +4,7 @@ import type { RunClaude } from '../llm.ts';
 import type { Brief, BriefItem } from '../brief-types.ts';
 import { MAX_ATTEMPTS } from './resolve.ts';
 
-export const BRIEF_PROMPT = 'v1';
+export const BRIEF_PROMPT = 'v2';
 const NEW_CLAIMS = 3;
 const MAX_TIMELINE = 6;
 const MAX_VIEWS = 4;
@@ -90,7 +90,7 @@ export function briefAgent(prompt: Prompt, claims: BriefClaim[]): Agent<BriefInp
       properties: {
         headline: { type: 'string', minLength: 1 },
         timeline: { type: 'array', maxItems: MAX_TIMELINE, items: itemSchema({ date: { type: 'string', format: 'date' } }) },
-        views: { type: 'array', maxItems: MAX_VIEWS, items: itemSchema({ stance: { enum: [...STANCES] } }) },
+        views: { type: 'array', maxItems: MAX_VIEWS, items: itemSchema({ stance: { enum: [...STANCES] }, point: { type: 'string', minLength: 1 } }) },
         open_questions: { type: 'array', maxItems: MAX_QUESTIONS, items: itemSchema() },
       },
     }),
@@ -108,7 +108,9 @@ export function briefAgent(prompt: Prompt, claims: BriefClaim[]): Agent<BriefInp
       });
       const views = asItems(o.views, 'views', MAX_VIEWS).map((x, i) => {
         if (!STANCES.includes(x.stance as never)) throw new Error(`views ${i} has no stance`);
-        return x as BriefItem & { stance: (typeof STANCES)[number] };
+        // A point the text does not contain verbatim is dropped, not rejected: the view still stands without a highlight.
+        const point = typeof x.point === 'string' && x.point.trim() && (x.text as string).includes(x.point.trim()) ? x.point.trim() : undefined;
+        return { text: x.text, claims: x.claims, stance: x.stance, ...(point && { point }) } as Brief['views'][number];
       });
       const open_questions = asItems(o.open_questions, 'open_questions', MAX_QUESTIONS) as BriefItem[];
       const brief: Brief = { headline: o.headline.trim(), timeline, views, open_questions };
@@ -133,9 +135,13 @@ async function pendingStories(db: Db, limit: number | null): Promise<{ id: strin
      cross join lateral (
        select count(*) from edges e join claims c on c.id::text = e.src_id and c.status = 'live'
        where e.rel = 'in_story' and e.dst_kind = 'story' and e.dst_id = s.id::text and e.retracted_at is null) n
-     left join lateral (select claim_count from story_briefs b where b.story_id = s.id order by b.version desc limit 1) last on true
+     left join lateral (
+       select b.claim_count, l.prompt_version from story_briefs b left join llm_calls l on l.id = b.call_id
+       where b.story_id = s.id order by b.version desc limit 1) last on true
      where s.status <> 'merged'
-       and n.count - coalesce(last.claim_count, 0) >= $2
+       and (n.count - coalesce(last.claim_count, 0) >= $2
+            -- An open story's brief from an older prompt is rewritten once, so a new brief field reaches live stories.
+            or (s.status = 'open' and last.claim_count is not null and n.count >= $2 and last.prompt_version is distinct from $1))
        and not exists (select 1 from llm_calls l where l.step = 'story-brief' and l.subject_kind = 'story' and l.subject_id = s.id || '@' || n.count
                        and l.prompt_version = $1 and l.error is null)
        and (select count(*) from llm_calls l where l.step = 'story-brief' and l.subject_kind = 'story' and l.subject_id = s.id || '@' || n.count
