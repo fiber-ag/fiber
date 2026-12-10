@@ -135,13 +135,34 @@ async function markPolled(db: Db, sourceId: string, error: string | null) {
 }
 
 const MAX_BACKOFF_MS = 3_600_000;
+const MAX_RETRY_AFTER_MS = 86_400_000;
 
-/** When a source answering 429 may be asked again: what Retry-After says (seconds or a date), else 1, 2, 4... minutes, at most an hour. */
+/** An HTTP-date (RFC 9110 5.6.7: IMF-fixdate, RFC 850 or asctime) as epoch ms, else NaN. */
+function httpDate(v: string, now: number): number {
+  let m = v.match(/^(\w{3}), (\d{2}) (\w{3}) (\d{4}) (\d{2}:\d{2}:\d{2}) GMT$/)?.slice(1);
+  const rfc850 = v.match(/^(Mon|Tues|Wednes|Thurs|Fri|Satur|Sun)day, (\d{2})-(\w{3})-(\d{2}) (\d{2}:\d{2}:\d{2}) GMT$/);
+  if (rfc850) {
+    // A two-digit year more than 50 years ahead is in the past century.
+    const year = 2000 + Number(rfc850[4]);
+    m = [rfc850[1].slice(0, 3), rfc850[2], rfc850[3], String(year > new Date(now).getUTCFullYear() + 50 ? year - 100 : year), rfc850[5]];
+  }
+  const asc = v.match(/^(\w{3}) (\w{3}) ([ \d]\d) (\d{2}:\d{2}:\d{2}) (\d{4})$/);
+  if (asc) m = [asc[1], asc[3].trim().padStart(2, '0'), asc[2], asc[5], asc[4]];
+  if (!m) return NaN;
+  const imf = `${m[0]}, ${m[1]} ${m[2]} ${m[3]} ${m[4]} GMT`;
+  const t = Date.parse(imf);
+  // The round trip rejects out-of-range fields and a weekday that does not match the date.
+  return Number.isFinite(t) && new Date(t).toUTCString() === imf ? t : NaN;
+}
+
+/**
+ * When a source answering 429 may be asked again: what a valid Retry-After says (delay-seconds or an HTTP-date, RFC 9110
+ * 10.2.3), at most a day; otherwise 1, 2, 4... minutes, at most an hour.
+ */
 export function backoffUntil(now: number, fails: number, retryAfter: string | null): number {
-  const secs = Number(retryAfter);
-  const at = retryAfter && Number.isFinite(secs) ? now + secs * 1000 : Date.parse(retryAfter ?? '');
-  const wait = Number.isFinite(at) ? at - now : 60_000 * 2 ** (fails - 1);
-  return now + Math.min(Math.max(wait, 0), MAX_BACKOFF_MS);
+  const at = retryAfter === null ? NaN : /^\d+$/.test(retryAfter) ? now + Math.min(Number(retryAfter) * 1000, MAX_RETRY_AFTER_MS) : httpDate(retryAfter, now);
+  if (Number.isFinite(at)) return now + Math.min(Math.max(at - now, 0), MAX_RETRY_AFTER_MS);
+  return now + Math.min(60_000 * 2 ** (fails - 1), MAX_BACKOFF_MS);
 }
 
 // Per process: a restart polls every source once, which costs one more 429 at most.

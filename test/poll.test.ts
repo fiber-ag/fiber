@@ -43,6 +43,23 @@ test('backoff waits what Retry-After asks, else doubles from a minute up to an h
   assert.equal(backoffUntil(now, 10, 'soon'), now + 3_600_000);
 });
 
+test('backoff honors a valid Retry-After up to a day and ignores malformed ones', () => {
+  const now = Date.parse('2026-12-10T11:00:00Z');
+  const half = Date.parse('2026-12-10T11:30:00Z');
+  assert.equal(backoffUntil(now, 1, '0'), now);
+  assert.equal(backoffUntil(now, 1, '7200'), now + 7_200_000);
+  assert.equal(backoffUntil(now, 1, '172800'), now + 86_400_000);
+  assert.equal(backoffUntil(now, 1, '9'.repeat(400)), now + 86_400_000);
+  assert.equal(backoffUntil(now, 1, 'Sat, 12 Dec 2026 11:00:00 GMT'), now + 86_400_000);
+  assert.equal(backoffUntil(now, 1, 'Thu, 10 Dec 2026 10:00:00 GMT'), now);
+  assert.equal(backoffUntil(now, 1, 'Thursday, 10-Dec-26 11:30:00 GMT'), half);
+  assert.equal(backoffUntil(now, 1, 'Thu Dec 10 11:30:00 2026'), half);
+  for (const bad of ['-5', '1.5', '1e3', ' 120', '120s', '0x10', '', 'soon', '2026-12-10T11:30:00Z',
+    'Thu, 10 Dec 2026 11:30:00 +0000', 'Thu, 31 Feb 2026 11:30:00 GMT', 'Fri, 10 Dec 2026 11:30:00 GMT', 'Thu, 10 Dec 2026 25:30:00 GMT']) {
+    assert.equal(backoffUntil(now, 2, bad), now + 120_000, bad);
+  }
+});
+
 test('a feed answering 429 is not polled again until its backoff ends', () => withSchema('poll_backoff', async (db) => {
   let hits = 0;
   const server = createServer((_req, res) => { hits++; res.writeHead(429, { 'retry-after': '600' }).end('slow down'); });
