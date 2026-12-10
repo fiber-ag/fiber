@@ -101,6 +101,7 @@ export type SpeechHealth =
 /** The GPU box pushes to `fiber speech serve` every few seconds; each sync rewrites the one speech_host row. */
 export async function speechHealth(): Promise<SpeechHealth> {
   const host = "the GPU box";
+  if (!process.env.SPEECH_TOKEN) return { ok: false, host, error: "not live yet: SPEECH_TOKEN is not set on this server" };
   const { rows } = await pool.query<{ health: { profile: string; device: string; asr: string; active_sessions: number; capacity: number | null }; age: number }>(
     "select health, extract(epoch from now() - seen_at)::int as age from speech_host where id = 1",
   );

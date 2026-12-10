@@ -675,7 +675,11 @@ try {
     }
     case 'speech': {
       const [sub, source] = args;
-      if (sub === 'serve') {
+      if (sub === 'serve' && !process.env.SPEECH_TOKEN) {
+        // Idles rather than exits: `pnpm start` would restart a crash every 10 s and fill speech.log.
+        console.log('speech: GPU box not live yet (SPEECH_TOKEN is not set); not serving /speech/sync');
+        await new Promise(() => setInterval(() => {}, 1 << 30)); // the timer keeps the process alive
+      } else if (sub === 'serve') {
         const server = await serveSpeech(db);
         await new Promise((resolve) => server.on('close', resolve));
       } else if ((sub === 'on' || sub === 'off') && source) await setSpeech(db, source, sub === 'on');
