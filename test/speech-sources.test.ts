@@ -147,6 +147,21 @@ test('a sync stamps polled_at only for a live session in a non-error status; an 
   });
 });
 
+test('a healthy live session wins over an old error session for the same source in one sync', async () => {
+  await withSchema('sp_polled_mixed', async (db) => {
+    await db.query(SOURCES);
+    await db.query(`insert into sources (id, kind, url, tier, speech, poll_error) values
+      ('live-x', 'stream', 'https://www.youtube.com/@x/live', 2, true, null)`);
+    const live = (id: string, status: SyncSession['status'], error: string | null): SyncSession => ({ id, source_id: 'live-x',
+      video_id: `v-${id}`, kind: 'live', status, error, started_at: '2026-12-10T11:00:00+00:00', model: 'm', diarization: false, segments: [], voices: [] });
+    const row = async () => (await db.query(`select polled_at is not null as polled, poll_error from sources where id = 'live-x'`)).rows[0];
+    await applySync(db, { host, refused: [], sessions: [live('old', 'error', 'stream ended unexpectedly')] });
+    assert.deepEqual(await row(), { polled: false, poll_error: 'stream ended unexpectedly' });
+    await applySync(db, { host, refused: [], sessions: [live('old', 'error', 'stream ended unexpectedly'), live('new', 'live', null)] });
+    assert.deepEqual(await row(), { polled: true, poll_error: null });
+  });
+});
+
 test('a session that does not match its source is skipped', async () => {
   await withSchema('sp_skip', async (db) => {
     await db.query(SOURCES);

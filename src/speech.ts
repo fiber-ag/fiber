@@ -164,7 +164,7 @@ export async function applySync(db: Db, req: SyncRequest): Promise<SyncResponse>
   const errors = [
     ...live.filter((s) => s.status === 'error').map((s) => ({ source_id: s.source_id, message: s.error })),
     ...req.refused.filter((r) => r.reason === 'error'),
-  ];
+  ].filter((r) => !ok.includes(r.source_id)); // a healthy session wins for its source, even beside an old one in 'error'
   await db.query(`update sources set polled_at = now(), poll_error = null where kind = 'stream' and speech and id = any($1::text[])`, [ok]);
   await db.query(
     `update sources s set poll_error = coalesce(r.message, s.poll_error)
