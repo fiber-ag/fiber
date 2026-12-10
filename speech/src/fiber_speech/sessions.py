@@ -42,8 +42,7 @@ class Manager:
         rtf = self.rtf()
         return None if rtf is None else int(LOAD_LIMIT / max(rtf, 1e-6))
 
-    def start(self, url: str) -> str:
-        # ponytail: probes yt-dlp on every call, even for a broadcast already running; cache by url if polling gets slow.
+    def start(self, url: str, source_id: str | None = None) -> str:
         video_id = self.probe(url)
         url = f"https://www.youtube.com/watch?v={video_id}"
         with self.lock:
@@ -51,7 +50,7 @@ class Manager:
                 return existing[0]
             if self.workers and (self.rtf() is None or (len(self.workers) + 1) * self.rtf() > LOAD_LIMIT):
                 raise Full(f"{len(self.workers)} sessions use the GPU; measured capacity is {self.capacity()}")
-            sid = self.store.create(url, video_id, self.engine.model, self.engine.diarization)
+            sid = self.store.create(url, video_id, self.engine.model, self.engine.diarization, source_id)
             self.spawn(sid)
         return sid
 

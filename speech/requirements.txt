@@ -7,15 +7,9 @@ aiosignal==1.4.0
 alembic==1.20.1
     # via optuna
 annotated-doc==0.0.7
-    # via
-    #   fastapi
-    #   typer
+    # via typer
 annotated-types==0.8.0
     # via pydantic
-anyio==4.16.0
-    # via
-    #   fastapi
-    #   starlette
 asteroid-filterbanks==0.4.0
     # via pyannote-audio
 attrs==26.1.0
@@ -30,8 +24,6 @@ cffi==2.1.1
     # via soundfile
 charset-normalizer==3.5.3
     # via requests
-click==8.5.1
-    # via uvicorn
 cloudpickle==3.1.3
     # via joblib
 colorama==0.4.6 ; sys_platform == 'win32'
@@ -55,8 +47,6 @@ docopt==0.6.2
     #   pyannote-pipeline
 einops==0.8.2
     # via pyannote-audio
-fastapi==0.165.1
-    # via fiber-speech
 faster-whisper==1.2.1
     # via fiber-speech
 filelock==4.3.2
@@ -78,8 +68,6 @@ fsspec==2026.9.0
     #   lightning
     #   pytorch-lightning
     #   torch
-h11==0.16.0
-    # via uvicorn
 hf-xet==1.8.0 ; platform_machine == 'aarch64' or platform_machine == 'amd64' or platform_machine == 'arm64' or platform_machine == 'x86_64'
     # via huggingface-hub
 huggingface-hub==0.36.2
@@ -93,7 +81,6 @@ hyperpyyaml==1.2.3
     # via speechbrain
 idna==3.20
     # via
-    #   anyio
     #   requests
     #   yarl
 jinja2==3.1.6
@@ -216,8 +203,6 @@ omegaconf==2.4.0
     # via pyannote-audio
 onnxruntime==1.32.0
     # via faster-whisper
-opentelemetry-api==1.45.3
-    # via fastapi
 optuna==5.1.0
     # via pyannote-pipeline
 packaging==26.4
@@ -269,9 +254,7 @@ pyannote-pipeline==3.0.1
 pycparser==3.12 ; implementation_name != 'PyPy'
     # via cffi
 pydantic==2.14.4
-    # via
-    #   fastapi
-    #   typer
+    # via typer
 pydantic-core==2.50.5
     # via pydantic
 pygments==2.21.0
@@ -348,8 +331,6 @@ sqlalchemy==2.1.9
     # via
     #   alembic
     #   optuna
-starlette==1.10.0
-    # via fastapi
 sympy==1.14.0
     # via
     #   pyannote-metrics
@@ -411,34 +392,26 @@ typing-extensions==4.16.0
     #   aiohttp
     #   aiosignal
     #   alembic
-    #   anyio
     #   asteroid-filterbanks
-    #   fastapi
     #   huggingface-hub
     #   lightning
     #   lightning-utilities
-    #   opentelemetry-api
     #   pyannote-core
     #   pydantic
     #   pydantic-core
     #   pytorch-lightning
     #   soundfile
     #   sqlalchemy
-    #   starlette
     #   torch
     #   typing-inspection
 typing-inspection==0.4.5
-    # via
-    #   fastapi
-    #   pydantic
+    # via pydantic
 tzdata==2026.6
     # via
     #   pandas
     #   python-dateutil
 urllib3==2.8.0
     # via requests
-uvicorn==0.55.0
-    # via fiber-speech
 yarl==1.25.1
     # via aiohttp
 yt-dlp==2026.11.23

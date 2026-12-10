@@ -1,11 +1,9 @@
 [project]
 name = "fiber-speech"
 version = "0.1.0"
-description = "Live YouTube audio to speaker-labelled transcript segments, served over HTTP"
+description = "Live YouTube audio to speaker-labelled transcript segments, pushed to Fiber over HTTPS"
 requires-python = ">=3.11,<3.13"
 dependencies = [
-  "fastapi>=0.115",
-  "uvicorn>=0.32",
   "yt-dlp",
   "numpy",
   "faster-whisper>=1.1",
@@ -18,10 +16,10 @@ dependencies = [
 ]
 
 [project.scripts]
-fiber-speech = "fiber_speech.app:main"
+fiber-speech = "fiber_speech.main:main"
 
 [dependency-groups]
-dev = ["pytest", "httpx2"]
+dev = ["pytest"]
 
 [build-system]
 requires = ["hatchling"]
