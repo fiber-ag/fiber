@@ -93,6 +93,19 @@ test('fetchVideos does not count videos dropped by --since against the limit', a
   });
 });
 
+test('fetchVideos --latest fetches only the newest uploads per channel and skips older ones', async () => {
+  await withSchema('vf_latest', async (db) => {
+    await db.query(seed(['newest', 'second', 'third', 'oldest']));
+    await db.query(`update videos set published_at = case video_id when 'newest' then '2026-12-01T00:00:00Z'::timestamptz
+      when 'second' then '2026-11-01T00:00:00Z'::timestamptz when 'third' then '2026-10-01T00:00:00Z'::timestamptz else '2026-09-01T00:00:00Z'::timestamptz end`);
+    await db.query(`update videos set status = 'fetched' where video_id = 'newest'`);
+    const r = await fetchVideos(db, { limit: 10, latest: 3, ytdlp: stubFetch(), sleep: noSleep });
+    assert.equal(r.fetched, 2);
+    const st = (await db.query(`select video_id, status from videos order by video_id`)).rows.map((x) => `${x.video_id}:${x.status}`);
+    assert.deepEqual(st, ['newest:fetched', 'oldest:pending', 'second:fetched', 'third:fetched']);
+  });
+});
+
 test('the legacy poll window pass turns no fetched video captions into items', async () => {
   await withSchema('vf_poll', async (db) => {
     await db.query(seed(['abc']));

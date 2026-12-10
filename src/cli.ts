@@ -702,7 +702,7 @@ try {
         console.log(`videos: ${r.listed} listed, ${r.added} new`);
       } else if (sub === 'fetch' || sub === 'sync') {
         const limit = flag(args, '--limit') ? Number(flag(args, '--limit')) : Infinity;
-        if (!(limit > 0)) throw new Error(`usage: fiber videos ${sub} [--limit N] [--match REGEX] [--ids a,b,c] [--with-speaker] [--since YYYY-MM-DD]`);
+        if (!(limit > 0)) throw new Error(`usage: fiber videos ${sub} [--limit N] [--match REGEX] [--ids a,b,c] [--with-speaker] [--since YYYY-MM-DD] [--latest N]`);
         // sync is the hourly service pass: new uploads, a few captions, then the review and verdict steps for what the
         // main pipeline extracted since the last pass. Extraction itself stays in `fiber pipeline`.
         const youtube = async () => {
@@ -721,6 +721,7 @@ try {
           const r = await fetchVideos(db, {
             limit, match: match ? new RegExp(match, 'i') : undefined, ids: flag(args, '--ids')?.split(',').filter(Boolean),
             withSpeaker: args.includes('--with-speaker'), since: flag(args, '--since') ? new Date(`${flag(args, '--since')}T00:00:00Z`) : undefined,
+            latest: flag(args, '--latest') ? Number(flag(args, '--latest')) : undefined,
           });
           console.log(`videos: ${r.fetched} fetched, ${r.noCaptions} without captions, ${r.tooOld} older than --since, ${r.errors} errors`);
           if (r.blocked) {
@@ -743,7 +744,7 @@ try {
       } else if (sub === 'report') {
         const { videosReport, formatVideosReport } = await import('./videos/report.ts');
         console.log(formatVideosReport(await videosReport(db)));
-      } else throw new Error('usage: fiber videos <list [--source ID] [--url URL] | fetch|sync --limit N [--match REGEX] [--ids a,b,c] [--with-speaker] [--since YYYY-MM-DD] | report>');
+      } else throw new Error('usage: fiber videos <list [--source ID] [--url URL] | fetch|sync --limit N [--match REGEX] [--ids a,b,c] [--with-speaker] [--since YYYY-MM-DD] [--latest N] | report>');
       break;
     }
     case 'verdicts': {

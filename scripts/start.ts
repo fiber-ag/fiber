@@ -13,8 +13,8 @@ const TASKS: Record<string, string[]> = {
   // No limit: each pass drains every queue. After a long outage the first pass is hours long and new articles wait behind it.
   pipeline: ['fiber', 'pipeline', '--concurrency', '4', '--gate-concurrency', '6'],
   moves: ['fiber', 'moves', '--watch'],
-  // New uploads, every pending caption from 2026 on (10-20 s apart), then review and verdicts. A YouTube block exits 0 and waits its hour.
-  videos: ['fiber', 'videos', 'sync', '--with-speaker', '--since', '2026-01-01'],
+  // New uploads, captions for each channel's 20 newest 2026 talks (10-20 s apart), then review and verdicts. A YouTube block exits 0 and waits its hour.
+  videos: ['fiber', 'videos', 'sync', '--with-speaker', '--since', '2026-01-01', '--latest', '20'],
   // One-shot passes over their own pending queues, rerun every EVERY seconds once they exit cleanly.
   classify: ['fiber', 'classify'],
   review: ['fiber', 'review'],

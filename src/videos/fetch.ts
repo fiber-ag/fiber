@@ -146,21 +146,27 @@ export async function linkTitleSpeaker(db: Db, videoId: string, title: string, s
 }
 
 export async function fetchVideos(db: Db, opts: {
-  limit: number; match?: RegExp; ids?: string[]; withSpeaker?: boolean; since?: Date;
+  limit: number; match?: RegExp; ids?: string[]; withSpeaker?: boolean; since?: Date; latest?: number;
   ytdlp?: YtDlp; sleep?: (ms: number) => Promise<void>; random?: () => number;
 }): Promise<{ fetched: number; noCaptions: number; tooOld: number; errors: number; blocked: string | null }> {
   const ytdlp = opts.ytdlp ?? defaultYtDlp;
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const random = opts.random ?? Math.random;
   const rows = (await db.query(
-    `select video_id, title from videos v
-     where (status = 'pending' or (status = 'error' and attempts < $1)) and ($2::text[] is null or video_id = any($2))
+    `select video_id, title, source_id, (status = 'pending' or (status = 'error' and attempts < $1)) as todo from videos v
+     where ($2::text[] is null or video_id = any($2))
        and ($3::timestamptz is null or published_at >= $3)
        -- a channel with speech on is transcribed by the GPU box instead
        and not exists (select 1 from sources s where s.id = v.source_id and s.speech)
-     order by listed_at, video_id`, [MAX_ATTEMPTS, opts.ids ?? null, opts.since ?? null])).rows as { video_id: string; title: string }[];
+     order by published_at desc nulls last, video_id`, [MAX_ATTEMPTS, opts.ids ?? null, opts.since ?? null]))
+    .rows as { video_id: string; title: string; source_id: string; todo: boolean }[];
+  const wanted = rows.filter((v) => (!opts.match || opts.match.test(v.title)) && (!opts.withSpeaker || titleSpeaker(v.title)));
+  // --latest N: only each channel's N newest wanted uploads, whatever their state, so a pass fills the gaps in that
+  // window and an older upload is never fetched. What was fetched before it slid out is kept.
+  const seen = new Map<string, number>();
+  const inWindow = opts.latest ? wanted.filter((v) => { const n = (seen.get(v.source_id) ?? 0) + 1; seen.set(v.source_id, n); return n <= opts.latest!; }) : wanted;
   // Not sliced to the limit: a video dropped as older than --since does not use up one of the pass's slots.
-  const todo = rows.filter((v) => (!opts.match || opts.match.test(v.title)) && (!opts.withSpeaker || titleSpeaker(v.title)));
+  const todo = inWindow.filter((v) => v.todo);
 
   const out = { fetched: 0, noCaptions: 0, tooOld: 0, errors: 0, blocked: null as string | null };
   for (const [i, v] of todo.entries()) {
