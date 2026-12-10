@@ -17,6 +17,8 @@ export type SourceStatus = {
   items24h: number;
   in24h: number;
   pending: number;
+  /** A YouTube channel's RSS feed: grouped apart from news on /status. */
+  youtube: boolean;
 };
 
 /** Per source: last fetch, the last day's items and how many were triaged in, and items still waiting for extraction
@@ -25,6 +27,7 @@ export async function sourceStatus(): Promise<SourceStatus[]> {
   const { rows } = await pool.query<{
     id: string;
     kind: SourceKind;
+    url: string;
     about: string | null;
     extract: "always" | "gate";
     polled_at: Date | null;
@@ -34,7 +37,7 @@ export async function sourceStatus(): Promise<SourceStatus[]> {
     in_24h: number;
     pending: number;
   }>(
-    `select s.id, s.kind, s.about, s.extract, s.polled_at, s.poll_error,
+    `select s.id, s.kind, s.url, s.about, s.extract, s.polled_at, s.poll_error,
        (select max(i.ingested_at) from items i where i.source_id = s.id) as last_item_at,
        (select count(*) from items i where i.source_id = s.id and i.ingested_at > now() - interval '24 hours')::int as items_24h,
        (select count(*) from items i where i.source_id = s.id and i.ingested_at > now() - interval '24 hours' and i.triage = 'in')::int as in_24h,
@@ -58,15 +61,16 @@ export async function sourceStatus(): Promise<SourceStatus[]> {
     items24h: r.items_24h,
     in24h: r.in_24h,
     pending: r.pending,
+    youtube: r.kind === "rss" && r.url.startsWith("https://www.youtube.com/feeds/videos.xml?channel_id="),
   }));
 }
 
-export type SessionRow = { id: string; source: string; videoId: string; status: SessionStatus; state: LiveState; startedAt: string | null; lastSegmentAt: string | null };
+export type SessionRow = { id: string; kind: "live" | "video"; source: string; videoId: string; status: SessionStatus; state: LiveState; startedAt: string | null; lastSegmentAt: string | null };
 
 /** Sessions on air or starting, and any that ran in the last day. */
 export async function streamSessions(): Promise<SessionRow[]> {
-  const { rows } = await pool.query<{ id: string; source_id: string; video_id: string; status: SessionStatus; started_at: Date | null; last_segment_at: Date | null }>(
-    `select s.id, s.source_id, s.video_id, s.status, s.started_at,
+  const { rows } = await pool.query<{ id: string; kind: "live" | "video"; source_id: string; video_id: string; status: SessionStatus; started_at: Date | null; last_segment_at: Date | null }>(
+    `select s.id, s.kind, s.source_id, s.video_id, s.status, s.started_at,
        (select max(g.created_at) from stream_segments g where g.session_id = s.id) as last_segment_at
      from stream_sessions s
      where s.status in ('live', 'starting') or s.created_at > now() - interval '24 hours'
@@ -78,6 +82,7 @@ export async function streamSessions(): Promise<SessionRow[]> {
     const lastSegmentAt = r.last_segment_at?.toISOString() ?? null;
     return {
       id: r.id,
+      kind: r.kind,
       source: sourceName(r.source_id),
       videoId: r.video_id,
       status: r.status,

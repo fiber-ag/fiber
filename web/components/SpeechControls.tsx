@@ -55,7 +55,7 @@ export function AdminLogin() {
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-wrap items-center gap-2 border-t border-line p-3 text-[13px]">
+    <form onSubmit={submit} className="flex flex-wrap items-center gap-2 text-[13px]">
       <label htmlFor="admin-token" className="text-ink-faint">
         Admin token
       </label>
