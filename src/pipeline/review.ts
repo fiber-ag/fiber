@@ -149,7 +149,7 @@ export type ReviewSummary = { reviewed: number; calls: number; errors: number; s
 
 // Samples the newest production arguments calls that filed claims and have no review at this version yet.
 // subjects 'window' reviews the windows of fetched videos instead, at the video review version.
-export async function reviewOnce(db: Db, { limit = 10, dir, subjects = 'episode', ...opts }: ReviewOpts & { limit?: number; dir?: URL; subjects?: 'episode' | 'window' } = {}): Promise<ReviewSummary> {
+export async function reviewOnce(db: Db, { limit = 10, dir, subjects = 'episode', ...opts }: ReviewOpts & { limit?: number | null; dir?: URL; subjects?: 'episode' | 'window' } = {}): Promise<ReviewSummary> {
   const version = opts.prompt?.version ?? opts.version ?? (subjects === 'window' ? VIDEO_REVIEW_PROMPT : REVIEW_PROMPT);
   opts = { ...opts, version };
   const video = subjects === 'window';

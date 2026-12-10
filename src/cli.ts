@@ -533,7 +533,7 @@ try {
       break;
     }
     case 'review': {
-      const s = await reviewOnce(db, { limit: flag(args, '--limit') ? Number(flag(args, '--limit')) : undefined, version: flag(args, '--prompt'), subjects: args.includes('--windows') ? 'window' : 'episode' });
+      const s = await reviewOnce(db, { limit: flag(args, '--limit') ? Number(flag(args, '--limit')) : null, version: flag(args, '--prompt'), subjects: args.includes('--windows') ? 'window' : 'episode' });
       console.log(`${C.bold}review${C.reset}: ${s.reviewed} claims reviewed, ${s.calls} calls, ${s.errors} errors, ${s.lessons} lessons created, cost_usd ${s.cost_usd.toFixed(4)}`);
       console.log(`  scores: ${JSON.stringify(s.scores)}`);
       break;
@@ -701,8 +701,8 @@ try {
         const r = await listVideos(db, flag(args, '--source') ?? 'solana-foundation-yt', flag(args, '--url') ?? 'https://www.youtube.com/@solana');
         console.log(`videos: ${r.listed} listed, ${r.added} new`);
       } else if (sub === 'fetch' || sub === 'sync') {
-        const limit = Number(flag(args, '--limit'));
-        if (!(limit > 0)) throw new Error(`usage: fiber videos ${sub} --limit N [--match REGEX] [--ids a,b,c] [--with-speaker] [--since YYYY-MM-DD]`);
+        const limit = flag(args, '--limit') ? Number(flag(args, '--limit')) : Infinity;
+        if (!(limit > 0)) throw new Error(`usage: fiber videos ${sub} [--limit N] [--match REGEX] [--ids a,b,c] [--with-speaker] [--since YYYY-MM-DD]`);
         // sync is the hourly service pass: new uploads, a few captions, then the review and verdict steps for what the
         // main pipeline extracted since the last pass. Extraction itself stays in `fiber pipeline`.
         const youtube = async () => {
@@ -733,7 +733,7 @@ try {
           // A service pass: a YouTube block or a box without yt-dlp still reviews and checks what is already there, and
           // exits 0 so the runner waits its hour instead of retrying YouTube every 10 s.
           try { await youtube(); } catch (err) { console.error(`videos: ${(err as Error).message}`); }
-          const rv = await reviewOnce(db, { subjects: 'window' });
+          const rv = await reviewOnce(db, { subjects: 'window', limit: null });
           console.log(`${C.bold}review${C.reset}: ${rv.reviewed} claims reviewed, ${rv.calls} calls, ${rv.errors} errors, cost_usd ${rv.cost_usd.toFixed(4)}`);
           const { verdictsOnce } = await import('./verdicts/run.ts');
           const v = await verdictsOnce(db, {});

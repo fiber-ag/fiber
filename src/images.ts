@@ -108,7 +108,7 @@ export async function fetchImages(db: Db, limit = 100, concurrency = 4) {
  */
 export async function fetchArticleText(
   db: Db,
-  opts: { limit?: number; concurrency?: number; maxAgeDays?: number | null; lookUp?: (url: string) => Promise<Page> } = {},
+  opts: { limit?: number | null; concurrency?: number; maxAgeDays?: number | null; lookUp?: (url: string) => Promise<Page> } = {},
 ): Promise<{ checked: number; found: number; none: number; retry: number }> {
   const { limit = 100, concurrency = 4, maxAgeDays = null, lookUp: fetchPage = lookUp } = opts;
   const { rows } = await db.query<{ id: string; url: string }>(
