@@ -43,6 +43,18 @@ test('a filing with no long <p> reads its innermost <div> blocks, as inline XBRL
   assert.deepEqual(articleParagraphs(`<div><p>${p}</p><div>${p} Again, from a div that must not count.</div></div>`, true), [p]);
 });
 
+test('a filing\'s hidden inline XBRL header and display:none blocks are not read as its text', () => {
+  const visible = 'Item 7.01 Regulation FD Disclosure. The Company issued a press release today.';
+  const meta = 'dei:EntityCentralIndexKey 0000040533 dei:AmendmentFlag false dei:DocumentType 8-K '.repeat(5).slice(0, 400);
+  const html = `<div style="display:none"><ix:header><ix:hidden><ix:nonNumeric name="dei:Meta">${meta}</ix:nonNumeric></ix:hidden></ix:header></div>
+    <div style="DISPLAY: none;"><div>${meta}</div></div>
+    <IX:HEADER>
+      <div>${meta}</div>
+    </IX:HEADER>
+    <div><div>${visible}</div></div>`;
+  assert.deepEqual(articleParagraphs(html, true), [visible]);
+});
+
 const PAYWALL = `<div class="paywall"><div>Subscribe now to keep reading this article and get unlimited access to every story, newsletter and podcast we publish.</div>
   <div>Already a subscriber? Sign in to continue. Create a free account to read three articles a month and receive our daily briefing in your inbox.</div>
   <div>By signing up you agree to our Terms of Service and Privacy Policy and consent to receive marketing email from us and our partners.</div></div>`;

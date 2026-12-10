@@ -26,6 +26,24 @@ export function ogImage(html: string, pageUrl: string): string | null {
   return null;
 }
 
+/** `html` without inline XBRL headers and `display:none` elements (nested same-name tags counted): metadata no reader sees. */
+function stripHidden(html: string): string {
+  let out = html.replace(/<ix:header\b[\s\S]*?<\/ix:header>/gi, ' ');
+  const open = /<([a-z][\w:-]*)\b[^>]*\bstyle\s*=\s*["'][^"']*display\s*:\s*none[^>]*>/i;
+  for (let m = out.match(open); m; m = out.match(open)) {
+    const tag = new RegExp(`<(/?)${m[1]}\\b[^>]*>`, 'gi');
+    tag.lastIndex = m.index! + m[0].length;
+    let depth = 1;
+    let end = m.index! + m[0].length; // void or unclosed: drop only the tag
+    for (let t = tag.exec(out); t; t = tag.exec(out)) {
+      depth += t[1] ? -1 : 1;
+      if (!depth) { end = t.index + t[0].length; break; }
+    }
+    out = out.slice(0, m.index) + ' ' + out.slice(end);
+  }
+  return out;
+}
+
 /** Paragraph text shorter than this is navigation, captions or bylines rather than the story. */
 const MIN_PARAGRAPH = 60;
 
@@ -36,7 +54,8 @@ const MIN_PARAGRAPH = 60;
  * bylines) are dropped.
  */
 export function articleParagraphs(html: string, filing = false): string[] {
-  const body = html.replace(/<(script|style|noscript|svg|nav|header|footer|aside|form)\b[\s\S]*?<\/\1>/gi, ' ');
+  const shown = filing ? stripHidden(html) : html;
+  const body = shown.replace(/<(script|style|noscript|svg|nav|header|footer|aside|form)\b[\s\S]*?<\/\1>/gi, ' ');
   const scope = body.match(/<article\b[\s\S]*<\/article>/i)?.[0] ?? body;
   const blocks = (re: RegExp) => {
     const seen = new Set<string>();
