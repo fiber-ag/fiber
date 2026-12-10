@@ -40,7 +40,7 @@
 ### Task 1: Schema for stories
 
 **Files:**
-- Create: `db/migrations/030_stories.sql`
+- Create: `db/migrations/034_stories.sql`
 - Modify: `src/graph.ts:3` (add `'in_story'` to `RELS`)
 - Modify: `src/agent.ts` (`Subject.kind` gains `'story'`)
 - Test: `test/graph-schema.test.ts`
