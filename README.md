@@ -101,9 +101,7 @@ Without `ANTHROPIC_API_KEY`, the extraction and classification steps call a logg
 
 ## Running Fiber
 
-To keep Fiber live, run `pnpm dev`. Turbo starts the web app and the poll, pipeline, moves and videos loops, one pane each. Arrow keys pick a service, `i` attaches to it, and Ctrl-C stops all of them. To run one service alone, use `pnpm svc:<name>`, for example `pnpm svc:poll`. Each service also writes `logs/<name>.log`.
-
-`pnpm start` runs the same services in one terminal with prefixed logs. It restarts a service that exits after 10 seconds.
+To keep Fiber live, run `pnpm start`. It runs the web app and every pipeline loop (poll, speech, pipeline, moves, videos, plus the hourly classify, review, clean, enrich and avatars passes) in one terminal with prefixed logs, and restarts a service 10 seconds after it exits. To run some services alone, name them: `pnpm start poll pipeline`. Each service also writes `logs/<name>.log`.
 
 Sector moves need `moves --watch`. It snapshots CoinGecko's category market caps every pass, and a fresh database has no earlier snapshots to measure from.
 

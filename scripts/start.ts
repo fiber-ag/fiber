@@ -1,6 +1,5 @@
 // One command for the whole app: the web app plus the poll, pipeline, price and video loops, with prefixed logs.
 // A loop that exits is restarted after 10 s; Ctrl-C stops them all.  Usage: pnpm start [task ...]
-// `pnpm dev` runs each task through this script in its own turbo pane.
 // Each task's output also goes to logs/<task>.log, which the monitor page shows when you hover a stage.
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createWriteStream, mkdirSync, type WriteStream } from 'node:fs';

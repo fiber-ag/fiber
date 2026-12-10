@@ -10,12 +10,6 @@
     "test": "node --test --test-concurrency=1 'test/**/*.test.ts'",
     "web": "pnpm --dir web dev",
     "start": "node scripts/start.ts",
-    "dev": "turbo run svc:web svc:poll svc:pipeline svc:moves svc:videos",
-    "svc:web": "node scripts/start.ts web",
-    "svc:poll": "node scripts/start.ts poll",
-    "svc:pipeline": "node scripts/start.ts pipeline",
-    "svc:moves": "node scripts/start.ts moves",
-    "svc:videos": "node scripts/start.ts videos",
     "ssh": "bash scripts/ssh.sh"
   },
   "dependencies": {
@@ -23,8 +17,5 @@
     "fast-xml-parser": "^5.12.1",
     "pg": "^8.23.1"
   },
-  "packageManager": "pnpm@10.28.2",
-  "devDependencies": {
-    "turbo": "2.11.14"
-  }
+  "packageManager": "pnpm@10.28.2"
 }
