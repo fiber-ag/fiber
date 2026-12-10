@@ -60,16 +60,20 @@ test('backoff honors a valid Retry-After up to a day and ignores malformed ones'
   }
 });
 
-test('a feed answering 429 is not polled again until its backoff ends', () => withSchema('poll_backoff', async (db) => {
+test('a feed answering 429 with Retry-After: 600 is skipped at +61s and polled again at +601s', () => withSchema('poll_backoff', async (db) => {
   let hits = 0;
   const server = createServer((_req, res) => { hits++; res.writeHead(429, { 'retry-after': '600' }).end('slow down'); });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
   try {
     const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/rss`;
     await db.query(`insert into sources (id, kind, url, tier) values ('limited', 'rss', $1, 1)`, [url]);
-    await pollOnce(db);
-    await pollOnce(db);
+    const t0 = Date.parse('2026-12-10T11:00:00Z');
+    await pollOnce(db, () => t0);
     assert.equal(hits, 1);
+    await pollOnce(db, () => t0 + 61_000);
+    assert.equal(hits, 1);
+    await pollOnce(db, () => t0 + 601_000);
+    assert.equal(hits, 2);
     const { rows } = await db.query(`select poll_error, polled_at is not null as polled from sources where id = 'limited'`);
     assert.deepEqual(rows, [{ poll_error: 'HTTP 429', polled: true }]);
   } finally {

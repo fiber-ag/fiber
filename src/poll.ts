@@ -188,7 +188,7 @@ async function pollTreasury(db: Db) {
   }
 }
 
-export async function pollOnce(db: Db) {
+export async function pollOnce(db: Db, now: () => number = Date.now) {
   const match = buildMatcher(await loadAliases(db));
   const sources: { id: string; kind: string; url: string; about: string | null }[] = (
     await db.query('select id, kind, url, about from sources where kind = any($1) order by id', [Object.keys(FETCHERS)])
@@ -197,7 +197,7 @@ export async function pollOnce(db: Db) {
   await Promise.all(
     sources.map(async (s) => {
       const b = backoff.get(s.id);
-      if (b && Date.now() < b.until) return;
+      if (b && now() < b.until) return;
       try {
         const r = await ingest(db, s.id, await FETCHERS[s.kind](s.url), s.about ? withPublisher(match, s.about, s.id) : match);
         console.log(`${s.id}: fetched ${r.fetched}, new ${r.inserted} (${r.triagedIn} in, ${r.inserted - r.triagedIn} out)`);
@@ -207,7 +207,7 @@ export async function pollOnce(db: Db) {
         let wait = '';
         if (err instanceof HttpError && err.status === 429) {
           const fails = (b?.fails ?? 0) + 1;
-          const until = backoffUntil(Date.now(), fails, err.retryAfter);
+          const until = backoffUntil(now(), fails, err.retryAfter);
           backoff.set(s.id, { until, fails });
           wait = `; next try ${new Date(until).toISOString()}`;
         }
