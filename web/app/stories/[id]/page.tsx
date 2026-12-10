@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { ClaimCard } from "@/components/ClaimCard";
 import { EntityChip } from "@/components/EntityChip";
 import { Avatar } from "@/components/Avatar";
-import { Activity, MoveList } from "@/components/StoryRow";
+import { MoveList, StoryPulse } from "@/components/StoryRow";
 import { dayLabel, entityHref, idType, sourceName } from "@/lib/format";
 import type { ClaimView } from "@/lib/claims";
 import { getStory } from "@/lib/stories";
@@ -92,7 +92,7 @@ export default async function StoryPage({ params }: { params: Promise<{ id: stri
       <Link href="/" className="text-[13px] text-ink-faint hover:text-ink">← Stories</Link>
       <h1 className="mt-6 text-[26px] leading-tight font-semibold">{story.title}</h1>
       <p className="mt-2 flex flex-wrap gap-x-3 text-[13px] text-ink-faint tabular-nums">
-        <Activity story={story} />
+        <StoryPulse story={story} />
         <span>day {story.day}</span>
         <span>{story.claims} claims · {story.sources} sources</span>
       </p>

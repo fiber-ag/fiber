@@ -101,13 +101,13 @@ async function dailyFor(db: pg.Pool, ids: string[]): Promise<Map<string, number[
   return out;
 }
 
-export type Activity = "new" | "heating" | "steady" | "cooling" | "quiet";
+export type Momentum = "new" | "heating" | "steady" | "cooling" | "quiet";
 
 /**
  * The story's momentum in one word: heat against the 24h before, with a 20% band either way counted as steady. Heating
  * also needs 2+ sources today, so one lone report after a quiet day reads steady, not hot.
  */
-export function activityOf(s: Pick<StoryRowView, "heat" | "heat_prev" | "today" | "day">): Activity {
+export function activityOf(s: Pick<StoryRowView, "heat" | "heat_prev" | "today" | "day">): Momentum {
   if (!s.today.claims) return "quiet";
   if (s.day <= 1) return "new";
   if (s.heat > s.heat_prev * 1.2 && s.today.sources >= 2) return "heating";
@@ -134,7 +134,7 @@ async function shape(db: pg.Pool, rows: Record<string, any>[]): Promise<StoryRow
   }));
 }
 
-const RANK: Record<Activity, number> = { heating: 0, new: 1, steady: 2, cooling: 3, quiet: 4 };
+const RANK: Record<Momentum, number> = { heating: 0, new: 1, steady: 2, cooling: 3, quiet: 4 };
 
 /** Open stories that are worth a reader's time (3+ live claims from 2+ sources): heating first, then by heat. */
 export async function listStories(db: pg.Pool = pool): Promise<StoryRowView[]> {

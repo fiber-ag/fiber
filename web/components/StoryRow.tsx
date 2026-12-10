@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { entityHref } from "@/lib/format";
-import { activityOf, type Activity as ActivityState, type StoryMove, type StoryRowView } from "@/lib/stories";
+import { activityOf, type Momentum, type StoryMove, type StoryRowView } from "@/lib/stories";
 import { Avatar } from "./Avatar";
 import { EntityChip } from "./EntityChip";
 
@@ -99,7 +99,7 @@ const Dash = () => (
   <svg viewBox="0 0 12 12" className="size-3" aria-hidden><path stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" d="M2.5 6h7" /></svg>
 );
 
-const ACTIVITY: Record<ActivityState, { label: string; badge: string; bar: string; icon: React.ReactNode }> = {
+const ACTIVITY: Record<Momentum, { label: string; badge: string; bar: string; icon: React.ReactNode }> = {
   heating: { label: "Heating", badge: "bg-warn/12 text-warn", bar: "bg-warn", icon: <Flame /> },
   new: { label: "New", badge: "bg-accent-chip text-accent", bar: "bg-accent", icon: <Spark /> },
   steady: { label: "Steady", badge: "bg-sunk text-ink-soft", bar: "bg-ink-soft", icon: <Dash /> },
@@ -124,7 +124,7 @@ function DailyBars({ daily, bar }: { daily: number[]; bar: string }) {
 }
 
 /** How busy the story is: a state badge, a week of daily claims, and today's sources and claims that rank it. */
-export function Activity({ story: s }: { story: Pick<StoryRowView, "heat" | "heat_prev" | "today" | "yesterday" | "daily" | "day"> }) {
+export function StoryPulse({ story: s }: { story: Pick<StoryRowView, "heat" | "heat_prev" | "today" | "yesterday" | "daily" | "day"> }) {
   const state = ACTIVITY[activityOf(s)];
   const title = `Last 24h: ${plural(s.today.sources, "source")}, ${plural(s.today.claims, "claim")}. The 24h before: ${plural(s.yesterday.sources, "source")}, ${plural(s.yesterday.claims, "claim")}. Bars: claims per day, last 7 days.`;
   return (
@@ -147,7 +147,7 @@ export function StoryRow({ story: s }: { story: StoryRowView }) {
         <Link href={`/stories/${s.id}`} className="hover:underline">{s.title}</Link>
       </h2>
       <p className="mt-1 flex flex-wrap items-center gap-x-3 text-[13px] text-ink-faint tabular-nums">
-        <Activity story={s} />
+        <StoryPulse story={s} />
         <span>day {s.day}</span>
         <span>{s.claims} claims · {s.sources} sources</span>
       </p>
