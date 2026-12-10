@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import type { Peek } from "@/app/api/peek/route";
 import { Avatar } from "./Avatar";
 
@@ -25,8 +25,22 @@ function Sparkline({ points, up }: { points: number[]; up: boolean }) {
   );
 }
 
+type Props = {
+  id: string;
+  name: string;
+  image: string | null;
+  href: string;
+  person: boolean;
+  /** Replaces the default logo-and-name chip, e.g. a bare avatar or a logo beside a number. */
+  children?: ReactNode;
+  /** A line under the name in the peek card, saying why this entity is shown here. */
+  note?: ReactNode;
+  /** Stretch the custom trigger to the full row width. */
+  wide?: boolean;
+};
+
 /** A named entity as a chip with its logo; hovering it opens a peek card with, for a token, its price and 7-day line. */
-export function EntityChip({ id, name, image, href, person }: { id: string; name: string; image: string | null; href: string; person: boolean }) {
+export function EntityChip({ id, name, image, href, person, children, note, wide }: Props) {
   const [open, setOpen] = useState(false);
   const [peek, setPeek] = useState<Peek | null | undefined>(undefined);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -45,14 +59,18 @@ export function EntityChip({ id, name, image, href, person }: { id: string; name
   const up = (m?.change24h ?? 0) >= 0;
 
   return (
-    <span className="relative inline-flex" onMouseEnter={show} onMouseLeave={hide} onFocus={show} onBlur={hide}>
-      <Link
-        href={href}
-        className="inline-flex items-center gap-1.5 rounded-[4px] border border-line bg-bg/60 py-[2px] pr-2 pl-1 text-ink-soft transition-colors hover:border-ink-faint hover:text-ink"
-      >
-        <Avatar name={name} image={image} person={person} className="size-[18px] text-[8px]" />
-        {name}
-      </Link>
+    <span className={`relative ${wide ? "flex" : "inline-flex"}`} onMouseEnter={show} onMouseLeave={hide} onFocus={show} onBlur={hide}>
+      {children ? (
+        <Link href={href} aria-label={name} className={wide ? "flex w-full rounded-md" : "inline-flex items-center rounded-full"}>{children}</Link>
+      ) : (
+        <Link
+          href={href}
+          className="inline-flex items-center gap-1.5 rounded-[4px] border border-line bg-bg/60 py-[2px] pr-2 pl-1 text-ink-soft transition-colors hover:border-ink-faint hover:text-ink"
+        >
+          <Avatar name={name} image={image} person={person} className="size-[18px] text-[8px]" />
+          {name}
+        </Link>
+      )}
       {open && (
         <span
           role="tooltip"
@@ -65,6 +83,7 @@ export function EntityChip({ id, name, image, href, person }: { id: string; name
               <span className="block truncate text-[12px] text-ink-faint">{peek?.headline ?? (peek ? KIND[peek.type] ?? peek.type : "…")}</span>
             </span>
           </span>
+          {note && <span className="mt-2 block text-[12px] leading-snug text-ink-soft">{note}</span>}
           {peek === undefined && <span className="mt-3 block h-14 animate-pulse rounded-md bg-sunk" />}
           {m && (
             <>
@@ -84,7 +103,7 @@ export function EntityChip({ id, name, image, href, person }: { id: string; name
               </span>
             </>
           )}
-          {peek && !m && <span className="mt-2 block text-[12px] text-ink-faint">No market price for this {(KIND[peek.type] ?? peek.type).toLowerCase()}.</span>}
+          {peek && !m && peek.type !== "person" && <span className="mt-2 block text-[12px] text-ink-faint">No market price for this {(KIND[peek.type] ?? peek.type).toLowerCase()}.</span>}
         </span>
       )}
     </span>

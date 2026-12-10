@@ -56,7 +56,14 @@ test("heat uses distinct sources and live claims in 24h", () =>
     assert.ok(Math.abs(row.heat_prev - 1 * Math.log(2)) < 1e-9, "the claim 30h ago is in the prior window");
     assert.equal(row.day, 3);
     assert.equal(row.headline, "Latest", "the highest brief version");
-    assert.deepEqual(row.moves, [{ target: "coin:solana", label: "Solana", pct_move: 10, benchmark: "bitcoin", benchmark_pct: 2 }]);
+    assert.deepEqual(row.today, { sources: 2, claims: 3 });
+    assert.deepEqual(row.yesterday, { sources: 1, claims: 1 });
+    await db.query(`insert into entities (id, type, name, meta) values ('cg:solana', 'asset', 'Solana', '{"image": "https://img/sol.png"}')`);
+    const [withLogo] = await listStories(db);
+    assert.deepEqual(withLogo.moves, [{
+      target: "coin:solana", label: "Solana", pct_move: 10, benchmark: "bitcoin", benchmark_pct: 2,
+      entity: { id: "cg:solana", name: "Solana", image: "https://img/sol.png" },
+    }]);
   }));
 
 test("stories under 3 claims or 1 source are hidden", () =>

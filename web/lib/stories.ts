@@ -3,13 +3,23 @@ import type { Brief } from "../../src/brief-types.ts";
 import { claimsByIds, type ClaimView } from "./claims.ts";
 import { pool } from "./db.ts";
 
-export type StoryMove = { target: string; label: string | null; pct_move: number; benchmark: string; benchmark_pct: number };
+export type StoryMove = {
+  target: string;
+  label: string | null;
+  pct_move: number;
+  benchmark: string;
+  benchmark_pct: number;
+  entity: { id: string; name: string; image: string | null } | null;
+};
 
 export type StoryRowView = {
   id: string;
   title: string;
   heat: number;
   heat_prev: number;
+  /** The heat inputs a reader can follow: distinct sources and claims in the last 24h, and in the 24h before. */
+  today: { sources: number; claims: number };
+  yesterday: { sources: number; claims: number };
   day: number;
   claims: number;
   sources: number;
@@ -49,6 +59,7 @@ const ROWS = `
     a.claims::int, a.sources::int,
     (a.sources_now * ln(1 + a.claims_now))::float8 as heat,
     (a.sources_prev * ln(1 + a.claims_prev))::float8 as heat_prev,
+    a.sources_now::int, a.claims_now::int, a.sources_prev::int, a.claims_prev::int,
     (select b.body->>'headline' from story_briefs b where b.story_id = s.id order by b.version desc limit 1) as headline
   from stories s join agg a on a.story_id = s.id`;
 
@@ -56,11 +67,18 @@ async function movesFor(db: pg.Pool, ids: string[]): Promise<Map<string, StoryMo
   const out = new Map<string, StoryMove[]>();
   if (!ids.length) return out;
   const { rows } = await db.query(
-    `select story_id::text as story_id, target, label, pct_move, benchmark, benchmark_pct from story_moves
-     where story_id = any($1::bigint[]) order by abs(pct_move) desc, target`, [ids]);
+    `select m.story_id::text as story_id, m.target, m.label, m.pct_move, m.benchmark, m.benchmark_pct,
+       e.id as entity_id, e.name as entity_name, ei.image_url as entity_image
+     from story_moves m
+     left join entities e on e.id = 'cg:' || split_part(m.target, ':', 2)
+     left join entity_images ei on ei.entity_id = e.id
+     where m.story_id = any($1::bigint[]) order by abs(m.pct_move) desc, m.target`, [ids]);
   for (const r of rows) {
     const list = out.get(r.story_id) ?? [];
-    list.push({ target: r.target, label: r.label, pct_move: r.pct_move, benchmark: r.benchmark, benchmark_pct: r.benchmark_pct });
+    list.push({
+      target: r.target, label: r.label, pct_move: r.pct_move, benchmark: r.benchmark, benchmark_pct: r.benchmark_pct,
+      entity: r.entity_id ? { id: r.entity_id, name: r.entity_name, image: r.entity_image ?? null } : null,
+    });
     out.set(r.story_id, list);
   }
   return out;
@@ -73,6 +91,8 @@ async function shape(db: pg.Pool, rows: Record<string, any>[]): Promise<StoryRow
     title: r.title,
     heat: r.heat,
     heat_prev: r.heat_prev,
+    today: { sources: r.sources_now, claims: r.claims_now },
+    yesterday: { sources: r.sources_prev, claims: r.claims_prev },
     day: Math.floor(Number(r.age_s) / 86400) + 1,
     claims: r.claims,
     sources: r.sources,
