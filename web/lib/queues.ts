@@ -138,8 +138,8 @@ export type QueueCounts = Record<"videos" | "gate" | "full_text" | "noise" | "li
 /** What each stage still has to do, in pipeline order. `articles` is the arguments backlog monitor() already counts. */
 export function queueRows(q: QueueCounts, articles: number, maxAgeDays: number): QueueRow[] {
   return [
-    { id: "videos", stage: "Video captions", waiting: q.videos, drains: "videos service, 10 an hour" },
-    { id: "gate", stage: "Gate", waiting: q.gate, drains: `pipeline pass; articles from the last ${maxAgeDays} days` },
+    { id: "videos", stage: "Video captions", waiting: q.videos, drains: "videos service, 30 an hour" },
+    { id: "gate", stage: "Gate", waiting: q.gate, drains: `pipeline pass, 6 at a time; articles from the last ${maxAgeDays} days` },
     { id: "full_text", stage: "Full text", waiting: q.full_text, drains: "pipeline pass, 100 at a time" },
     { id: "noise", stage: "Noise labels", waiting: q.noise, drains: "pipeline pass" },
     { id: "articles", stage: "Arguments · articles", waiting: articles, drains: "pipeline pass; listed below" },

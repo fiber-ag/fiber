@@ -257,9 +257,9 @@ export type PipelineSummary = { episodes: number; calls: number; errors: number;
 
 export async function pipelineOnce(
   db: Db,
-  { limit = null, run, version = ARGUMENTS_PROMPT, prompt, streams = true, context = MEMORY_CONTEXT, maxAgeDays = null, concurrency = 1, lookUp }:
+  { limit = null, run, version = ARGUMENTS_PROMPT, prompt, streams = true, context = MEMORY_CONTEXT, maxAgeDays = null, concurrency = 1, gateConcurrency = concurrency, lookUp }:
     // maxAgeDays: articles published longer ago are never argued; old news is not worth a model call. null = no cutoff.
-    { limit?: number | null; run?: RunClaude; version?: string; prompt?: Prompt; streams?: boolean | 'only'; context?: boolean; maxAgeDays?: number | null; concurrency?: number; lookUp?: (url: string) => Promise<Page> } = {},
+    { limit?: number | null; run?: RunClaude; version?: string; prompt?: Prompt; streams?: boolean | 'only'; context?: boolean; maxAgeDays?: number | null; concurrency?: number; gateConcurrency?: number; lookUp?: (url: string) => Promise<Page> } = {},
 ): Promise<PipelineSummary> {
   const sum: PipelineSummary = { episodes: 0, calls: 0, errors: 0, filed: 0, dropped: 0, cost_usd: 0 };
   const argueAndCount = async (agent: Agent<EpisodeInput, ArgumentsDraft, Filed>, subject: { kind: 'episode' | 'window'; id: string }, input: EpisodeInput) => {
@@ -274,7 +274,7 @@ export async function pipelineOnce(
   if (streams !== 'only') {
     if (limit !== 0) {
       // No cutoff here means the gate's own default, not every historical item.
-      sum.cost_usd += (await gateUntriaged(db, { limit, maxAgeDays: maxAgeDays ?? undefined, run, concurrency })).cost_usd;
+      sum.cost_usd += (await gateUntriaged(db, { limit, maxAgeDays: maxAgeDays ?? undefined, run, concurrency: gateConcurrency })).cost_usd;
       await fetchArticleText(db, { maxAgeDays, lookUp });
     }
     sum.episodes += (await buildArticleEpisodes(db, { limit, maxAgeDays })).episodes;

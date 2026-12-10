@@ -86,10 +86,17 @@ function publishedAt(info: Info): Date | null {
 
 const SUB_LANGS = ['en', 'en-orig', 'en-US'];
 
-async function fetchOne(db: Db, row: { video_id: string; title: string }, r: Awaited<ReturnType<YtDlp>>): Promise<'fetched' | 'no_captions'> {
+async function fetchOne(db: Db, row: { video_id: string; title: string }, r: Awaited<ReturnType<YtDlp>>, since?: Date): Promise<'fetched' | 'no_captions' | 'too_old'> {
   const id = row.video_id;
   const files = readdirSync(r.dir);
   const info: Info = JSON.parse(readFileSync(join(r.dir, `${id}.info.json`), 'utf8'));
+  // The listed date is approximate ("11 months ago" can land a month late), so the exact one decides. The video keeps
+  // its exact date and stays pending, which the --since filter then never picks again.
+  const exact = publishedAt(info);
+  if (since && exact && exact < since) {
+    await db.query(`update videos set published_at = $2 where video_id = $1`, [id, exact]);
+    return 'too_old';
+  }
   const has = (l: string) => files.includes(`${id}.${l}.json3`);
   const english = (m?: Record<string, unknown>) => Object.keys(m ?? {}).filter((k) => /^en(-|$)/.test(k) && has(k));
   const pick = (keys: string[]) => SUB_LANGS.find((l) => keys.includes(l)) ?? keys[0];
@@ -141,7 +148,7 @@ export async function linkTitleSpeaker(db: Db, videoId: string, title: string, s
 export async function fetchVideos(db: Db, opts: {
   limit: number; match?: RegExp; ids?: string[]; withSpeaker?: boolean; since?: Date;
   ytdlp?: YtDlp; sleep?: (ms: number) => Promise<void>; random?: () => number;
-}): Promise<{ fetched: number; noCaptions: number; errors: number; blocked: string | null }> {
+}): Promise<{ fetched: number; noCaptions: number; tooOld: number; errors: number; blocked: string | null }> {
   const ytdlp = opts.ytdlp ?? defaultYtDlp;
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const random = opts.random ?? Math.random;
@@ -152,10 +159,12 @@ export async function fetchVideos(db: Db, opts: {
        -- a channel with speech on is transcribed by the GPU box instead
        and not exists (select 1 from sources s where s.id = v.source_id and s.speech)
      order by listed_at, video_id`, [MAX_ATTEMPTS, opts.ids ?? null, opts.since ?? null])).rows as { video_id: string; title: string }[];
-  const todo = rows.filter((v) => (!opts.match || opts.match.test(v.title)) && (!opts.withSpeaker || titleSpeaker(v.title))).slice(0, opts.limit);
+  // Not sliced to the limit: a video dropped as older than --since does not use up one of the pass's slots.
+  const todo = rows.filter((v) => (!opts.match || opts.match.test(v.title)) && (!opts.withSpeaker || titleSpeaker(v.title)));
 
-  const out = { fetched: 0, noCaptions: 0, errors: 0, blocked: null as string | null };
+  const out = { fetched: 0, noCaptions: 0, tooOld: 0, errors: 0, blocked: null as string | null };
   for (const [i, v] of todo.entries()) {
+    if (out.fetched + out.noCaptions + out.errors >= opts.limit) break;
     if (i > 0) await sleep(10000 + random() * 10000);
     let dir: string | null = null;
     try {
@@ -170,8 +179,9 @@ export async function fetchVideos(db: Db, opts: {
         return out;
       }
       if (r.code !== 0) throw new Error(r.stderr.trim().split('\n').pop() || `yt-dlp exited ${r.code}`);
-      const status = await fetchOne(db, v, r);
+      const status = await fetchOne(db, v, r, opts.since);
       if (status === 'fetched') out.fetched++;
+      else if (status === 'too_old') out.tooOld++;
       else {
         out.noCaptions++;
         await db.query(`update videos set status = 'no_captions', error = null where video_id = $1`, [v.video_id]);
