@@ -53,6 +53,7 @@ const MAIN: Item[] = [
 ];
 const DEV: Item[] = [
   { href: "/monitor", label: "Monitor", icon: I.monitor },
+  { href: "/streams", label: "Streams", icon: I.live },
   { href: "/agents", label: "Agents", icon: I.agents },
   { href: "/status", label: "Status", icon: I.status },
   { href: "/logs", label: "Logs", icon: I.logs },
