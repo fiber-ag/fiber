@@ -1,7 +1,13 @@
 # Fiber: HTTPS for fiber.ag (automatic Let's Encrypt) in front of the app on :3100. Installed at /etc/caddy/Caddyfile on the prod box; needs ports 80 and 443 open.
 fiber.ag {
 	encode zstd gzip
-	reverse_proxy localhost:3100
+	# The GPU box behind campus NAT pushes transcripts here (fiber speech serve).
+	handle /speech/* {
+		reverse_proxy localhost:3200
+	}
+	handle {
+		reverse_proxy localhost:3100
+	}
 }
 
 www.fiber.ag {

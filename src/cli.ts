@@ -6,7 +6,7 @@ import { pollForever, pollOnce } from './poll.ts';
 import { extractForever, extractOnce, type Summary } from './extract.ts';
 import { loadPrompt } from './prompt.ts';
 import { pct, score } from './score.ts';
-import { startStream, stopStream, streamStatus } from './speech.ts';
+import { serveSpeech, stopStream, streamStatus } from './speech.ts';
 import { evalCommand } from './eval.ts';
 import { findAvatars } from './avatar.ts';
 import { enrich } from './enrich.ts';
@@ -672,12 +672,17 @@ try {
       for (const i of r.issuers) console.log(`  ${i.id.padEnd(30)} ${String(i.balances).padStart(3)} balances, ${i.splits} splits, ${i.priced} priced`);
       break;
     }
+    case 'speech': {
+      if (args[0] !== 'serve') throw new Error('usage: fiber speech serve');
+      const server = await serveSpeech(db);
+      await new Promise((resolve) => server.on('close', resolve));
+      break;
+    }
     case 'stream': {
       const [sub, arg] = args;
-      if (sub === 'start' && arg) await startStream(db, arg);
-      else if (sub === 'stop' && arg) await stopStream(db, arg);
+      if (sub === 'stop' && arg) await stopStream(db, arg);
       else if (sub === 'status') await streamStatus(db);
-      else throw new Error('usage: fiber stream <start <youtube-url> | stop <session-id> | status>');
+      else throw new Error('usage: fiber stream <stop <session-id> | status>');
       break;
     }
     case 'videos': {
@@ -768,7 +773,7 @@ try {
       break;
     }
     default:
-      console.log('usage: fiber <migrate | seed | avatars [ID...] [--limit N] [--concurrency N] [--force] [--dry-run] | images [--limit N] | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | stories [--since YYYY-MM-DD] [--limit N] [--once] | pipeline [--once] [--streams] [--limit N] [--max-age-days N] [--concurrency N] [--prompt vN] [--context | --no-context] | unmerge CALL_ID | lessons <list [--agent A] [--status S] | add --agent A --scope SCOPE --body TEXT | retire ID --reason TEXT | promote ID --to TEXT | mine> | review [--windows] [--limit N] [--prompt vN] | review-set arguments [--n N] | review-eval <arguments | review> --prompt vN [--judge vN] [--context] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | alias <add FROM TO --reason TEXT [--name NAME] | retract FROM --reason TEXT | list> | speaker retract SESSION LABEL --reason TEXT [--to PERSON] | clean [--limit N] [--prompt vN] | clean pending | clean <approve | reject> ID --reason TEXT | edit <merge CLAIM CLAIM | retract-edge EDGE | rename ENTITY NAME | span-speaker SPAN PERSON|none | noise SPAN LABEL | reextract CLAIM> --reason TEXT | revisions [--limit N] [--actor A] | undo REVISION --reason TEXT | profile set ENTITY [--image URL|PATH] [--headline TEXT] [--url URL] | identity | stream <start URL | stop ID | status> | treasury backfill [ID...] | verdicts [--limit N] | mcp [all | coingecko | wiki | web] [--pro] | eval <set | v2 | report> [--n N]>');
+      console.log('usage: fiber <migrate | seed | avatars [ID...] [--limit N] [--concurrency N] [--force] [--dry-run] | images [--limit N] | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | stories [--since YYYY-MM-DD] [--limit N] [--once] | pipeline [--once] [--streams] [--limit N] [--max-age-days N] [--concurrency N] [--prompt vN] [--context | --no-context] | unmerge CALL_ID | lessons <list [--agent A] [--status S] | add --agent A --scope SCOPE --body TEXT | retire ID --reason TEXT | promote ID --to TEXT | mine> | review [--windows] [--limit N] [--prompt vN] | review-set arguments [--n N] | review-eval <arguments | review> --prompt vN [--judge vN] [--context] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | alias <add FROM TO --reason TEXT [--name NAME] | retract FROM --reason TEXT | list> | speaker retract SESSION LABEL --reason TEXT [--to PERSON] | clean [--limit N] [--prompt vN] | clean pending | clean <approve | reject> ID --reason TEXT | edit <merge CLAIM CLAIM | retract-edge EDGE | rename ENTITY NAME | span-speaker SPAN PERSON|none | noise SPAN LABEL | reextract CLAIM> --reason TEXT | revisions [--limit N] [--actor A] | undo REVISION --reason TEXT | profile set ENTITY [--image URL|PATH] [--headline TEXT] [--url URL] | identity | stream <stop ID | status> | speech serve | treasury backfill [ID...] | verdicts [--limit N] | mcp [all | coingecko | wiki | web] [--pro] | eval <set | v2 | report> [--n N]>');
       process.exitCode = cmd ? 1 : 0;
   }
 } finally {

@@ -9,6 +9,8 @@ const TASKS: Record<string, string[]> = {
   // NODE_ENV=production serves the built app (run `pnpm --dir web build` first): editing routes stay off.
   web: process.env.NODE_ENV === 'production' ? ['--dir', 'web', 'start'] : ['web'],
   poll: ['fiber', 'poll'],
+  // Receives the GPU box's pushes on 127.0.0.1:3200; Caddy routes fiber.ag/speech/* here.
+  speech: ['fiber', 'speech', 'serve'],
   // Small passes, so an article that arrives mid-backlog is argued within a pass or two, not after the whole backlog.
   pipeline: ['fiber', 'pipeline', '--limit', '20', '--concurrency', '4'],
   moves: ['fiber', 'moves', '--watch'],

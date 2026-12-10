@@ -1,15 +1,15 @@
 # fiber-speech
 
-fiber-speech turns a YouTube live stream into transcript segments with speaker labels and serves them over HTTP. fiber, on the Mac, pulls new segments each poll cycle and feeds them to its triage and extraction pipeline.
+fiber-speech turns YouTube live streams into transcript segments with speaker labels and pushes them to fiber over HTTPS. The GPU host sits behind campus NAT, so fiber cannot reach it: every few seconds the host dials out to `$FIBER_URL/speech/sync`, sends what fiber has not acked yet, and gets back which stream sources to transcribe and which sessions to stop.
 
 ```
 GPU host:  yt-dlp -> ffmpeg 16 kHz mono -> faster-whisper large-v3 (word timestamps)
            -> pyannote speaker-diarization-3.1 on the last 60 s -> session speaker ids S1, S2, ...
            -> SQLite, one gapless seq per session
-Mac:       fiber poll -> GET /sessions/{id}/segments?after=<last seq> -> Postgres stream_segments
+           -> every --sync-s: POST $FIBER_URL/speech/sync (segments past the acked seq) -> Postgres stream_segments
 ```
 
-The Mac pulls, so a dropped connection or a sleeping Mac loses nothing: the next poll resumes from its cursor.
+SQLite is the outbox, so a dropped connection or a fiber restart loses nothing: the next push resends everything past the last ack.
 
 ## Assumptions
 
@@ -18,7 +18,7 @@ The Mac pulls, so a dropped connection or a sleeping Mac loses nothing: the next
 
 ## Windows host (WSL2)
 
-Windows shortcut: after `setup-wsl.sh`, `deploy/setup-windows.ps1` in an admin PowerShell does the Windows steps below (mirrored networking, firewall, the keep-alive task, never sleep) and checks `/health`. It asks for your Windows password once, so the task runs with nobody logged on. Safe to re-run.
+Windows shortcut: after `setup-wsl.sh`, `deploy/setup-windows.ps1` in an admin PowerShell does the Windows steps below (the keep-alive task, never sleep). It asks for your Windows password once, so the task runs with nobody logged on. Safe to re-run.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File \\wsl$\Ubuntu-24.04\home\<you>\fiber\speech\deploy\setup-windows.ps1
@@ -43,20 +43,6 @@ printf '[boot]\nsystemd=true\n' | sudo tee /etc/wsl.conf
 ```
 
 Then run `wsl --shutdown` in PowerShell and open Ubuntu again.
-
-For the Mac to reach the service on the campus network, WSL must share the PC's network address. Windows 11 22H2 or newer. Create `%UserProfile%\.wslconfig` on Windows:
-
-```ini
-[wsl2]
-networkingMode=mirrored
-```
-
-Then open port 8100 in both Windows firewalls, in an admin PowerShell, and run `wsl --shutdown`:
-
-```powershell
-New-NetFirewallRule -DisplayName fiber-speech -Direction Inbound -Protocol TCP -LocalPort 8100 -Action Allow
-New-NetFirewallHyperVRule -Name fiber-speech -DisplayName fiber-speech -Direction Inbound -VMCreatorId '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}' -Protocol TCP -LocalPorts 8100
-```
 
 WSL stops its VM when no Windows process uses it, which also stops systemd services. To keep it up, create a Task Scheduler task on the PC:
 
@@ -99,10 +85,10 @@ Put the secrets in an env file that only you can read:
 
 ```sh
 umask 077
-printf 'SPEECH_TOKEN=%s\nHF_TOKEN=%s\n' "$(openssl rand -hex 32)" "hf_..." > ~/.config/fiber-speech.env
+printf 'FIBER_URL=https://fiber.ag\nSPEECH_TOKEN=%s\nHF_TOKEN=%s\n' "$(openssl rand -hex 32)" "hf_..." > ~/.config/fiber-speech.env
 ```
 
-Use the same `SPEECH_TOKEN` in fiber's `.env` on the Mac.
+Use the same `SPEECH_TOKEN` in fiber's `.env` on the fiber host, where `fiber speech serve` checks it.
 
 ## Run
 
@@ -135,10 +121,9 @@ A flag given with `--profile` overrides that one setting. For example, `--profil
 | `--speaker-threshold` | `0.7` | cosine similarity that keeps a speaker id across windows |
 | `--chunk-s` | `30` | audio per ASR call |
 | `--db` | `$SPEECH_DB` or `speech.sqlite` | sessions and segments; keep it on the Linux filesystem, SQLite WAL fails on `/mnt/` drives |
-| `--host` | `$SPEECH_HOST` or `127.0.0.1` | `0.0.0.0` to serve the campus network |
-| `--port` | `8100` | |
+| `--sync-s` | `5` | seconds between pushes to fiber |
 
-The service refuses to start without `SPEECH_TOKEN`. Every endpoint except `GET /health` needs `Authorization: Bearer $SPEECH_TOKEN`.
+The service refuses to start without `FIBER_URL` and `SPEECH_TOKEN`. It listens on no port.
 
 ## Keep it running with systemd
 
@@ -173,48 +158,37 @@ SPEECH_SSH=user@campus-pc speech/deploy/deploy.sh   # pushes main; SPEECH_BRANCH
 ```sh
 docker build -t fiber-speech .
 docker run -d --name fiber-speech --gpus all --restart unless-stopped \
-  --env-file ~/.config/fiber-speech.env -v fiber-speech:/data -p 127.0.0.1:8100:8100 fiber-speech
+  --env-file ~/.config/fiber-speech.env -v fiber-speech:/data fiber-speech
 ```
 
 The image needs the NVIDIA Container Toolkit. Models and the SQLite file live in the `fiber-speech` volume.
 
-## Reach it from the Mac
+## Point it at fiber
 
-The Mac and the PC are on the same campus network. Add `SPEECH_HOST=0.0.0.0` to `~/.config/fiber-speech.env` so the service listens on the network, not only on localhost. Find the PC's address with `ipconfig` in PowerShell (IPv4 Address of the active adapter), and set it in fiber's `.env` on the Mac:
-
-```
-SPEECH_URL=http://<pc ip>:8100
-```
-
-Campus DHCP can change that address; update `SPEECH_URL` when it does. The connection is plain HTTP, so the bearer token crosses the campus network unencrypted, and anyone on that network can reach `/health`. Every other endpoint needs the token.
+On the fiber host, `fiber speech serve` (one of the `pnpm start` tasks) listens on `127.0.0.1:3200`, and Caddy routes `https://fiber.ag/speech/*` to it (`ops/omarchy/Caddyfile`). It needs the same `SPEECH_TOKEN` in fiber's `.env`.
 
 ## Verify
 
 ```sh
-curl http://127.0.0.1:8100/health
+journalctl --user -u fiber-speech -f
 ```
 
-```json
-{"device":"cuda","cuda":true,"models":{"asr":"faster-whisper large-v3 float16","diarization":"pyannote/speaker-diarization-3.1"},"active_sessions":0}
-```
-
-`"cuda": false` on the GPU host means faster-whisper cannot see the GPU. Check `nvidia-smi` and the driver version.
+`fiber-speech pushing to https://fiber.ag every 5 s: ...` means the models loaded. `sync failed: HTTP Error 401` means the two `SPEECH_TOKEN`s differ. On the fiber host, `pnpm fiber stream status` prints how many seconds ago the host last synced, its profile, `rtf` and capacity, and why any live source is not being transcribed.
 
 ## Capacity
 
-All sessions share one GPU. Each chunk logs `RTF`: the GPU seconds the chunk took per second of audio. Time spent waiting for other sessions is not counted. `/health` reports the mean over the last 20 chunks as `rtf`, and `capacity` as `0.8 / rtf` rounded down.
+All sessions share one GPU. Each chunk logs `RTF`: the GPU seconds the chunk took per second of audio. Time spent waiting for other sessions is not counted. Each push reports the mean over the last 20 chunks as `rtf`, and `capacity` as `0.8 / rtf` rounded down.
 
-A new session is admitted only while the running sessions plus the new one, times `rtf`, stay at or under 0.8. Otherwise `POST /sessions` returns `503`. Until a chunk has been measured, only one session runs. `pnpm fiber stream status` prints these numbers. If `lag` in the log keeps growing with one session, the profile is too heavy for the GPU. Move one step down the profile table.
+A new session is admitted only while the running sessions plus the new one, times `rtf`, stay at or under 0.8. Otherwise the source is refused as `full`, and lower tiers are not tried that round. Until a chunk has been measured, only one session runs. `pnpm fiber stream status` prints these numbers. If `lag` in the log keeps growing with one session, the profile is too heavy for the GPU. Move one step down the profile table.
 
-## API
+## Push protocol
 
-| Request | Response |
-|---|---|
-| `POST /sessions {"url": "...", "start": "live_edge"}` | `{"id"}`. `url` is a watch URL or a channel's `/live` page. A second POST for a broadcast with a live session returns that session. `400` if nothing is live there. `503` if the GPU is full. |
-| `GET /sessions/{id}` | `{id, url, video_id, status, error, started_at, last_seq, model, diarization}`. `status` is `starting`, `live`, `stopped` or `error`. |
-| `GET /sessions/{id}/segments?after=<seq>&limit=500` | `[{seq, t0, t1, text, speaker}]`, oldest first. `t0` and `t1` are seconds since `started_at`. |
-| `POST /sessions/{id}/stop` | the session. It reads `stopped` once the last chunk is written. |
-| `GET /health` | `{device, cuda, models, profile, active_sessions, rtf, capacity}`. No token needed. |
+`POST $FIBER_URL/speech/sync` with `Authorization: Bearer $SPEECH_TOKEN`. The types are in `src/speech.ts` (`SyncRequest`, `SyncResponse`).
+
+- The request carries the host's health, every session fiber has not stored in full (its segments past the acked seq, at most 500, and its voices), and the sources refused since: `not_live`, `full` or `error`.
+- The response acks the highest seq stored per session, lists the stream sources in tier order, and names the sessions an operator stopped with `pnpm fiber stream stop`.
+- A session reports `stopped` or `error` only in the request that carries its last segment; until then it reports `live`.
+- A source without a running session is probed with yt-dlp at most once a minute.
 
 ## Test
 

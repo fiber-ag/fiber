@@ -17,7 +17,10 @@ create table if not exists sessions (
   started_at  real,
   model       text not null,
   diarization integer not null,
-  created_at  real not null
+  created_at  real not null,
+  source_id   text,
+  acked_seq   integer not null default 0,
+  delivered   integer not null default 0
 );
 create table if not exists segments (
   session_id text not null references sessions,
@@ -57,25 +60,37 @@ class Session:
     started_at: float | None
     model: str
     diarization: bool
+    source_id: str | None
+    acked_seq: int
     last_seq: int
     last_t1: float
 
 
 class Store:
-    """Sessions and their segments. seq is per session, gapless and increasing, so a client resumes from a cursor."""
+    """Sessions and their segments. seq is per session, gapless and increasing, so Fiber's ack is a cursor: everything up to it is stored there."""
 
     def __init__(self, path: str):
         self.db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         self.db.execute("pragma journal_mode = wal")
         self.db.executescript(SCHEMA)
         self.lock = threading.Lock()
+        cols = {r[1] for r in self.db.execute("pragma table_info(sessions)")}
+        if "source_id" not in cols:
+            # A session from before push has no source to report it under, so it is not resumed.
+            self.db.execute("alter table sessions add column source_id text")
+            self.db.execute("update sessions set status = 'stopped' where status in (?, ?)", ACTIVE)
+        if "acked_seq" not in cols:
+            self.db.execute("alter table sessions add column acked_seq integer not null default 0")
+        if "delivered" not in cols:
+            self.db.execute("alter table sessions add column delivered integer not null default 0")
 
-    def create(self, url: str, video_id: str, model: str, diarization: bool) -> str:
+    def create(self, url: str, video_id: str, model: str, diarization: bool, source_id: str | None = None) -> str:
         sid = str(uuid.uuid4())
         with self.lock:
             self.db.execute(
-                "insert into sessions (id, url, video_id, status, model, diarization, created_at) values (?, ?, ?, 'starting', ?, ?, ?)",
-                (sid, url, video_id, model, int(diarization), time.time()),
+                """insert into sessions (id, url, video_id, status, model, diarization, created_at, source_id)
+                   values (?, ?, ?, 'starting', ?, ?, ?, ?)""",
+                (sid, url, video_id, model, int(diarization), time.time(), source_id),
             )
         return sid
 
@@ -83,7 +98,7 @@ class Store:
         with self.lock:
             row = self.db.execute(
                 """select s.id, s.url, s.video_id, s.status, s.error, s.started_at, s.model, s.diarization,
-                          coalesce(max(g.seq), 0), coalesce(max(g.t1), 0)
+                          s.source_id, s.acked_seq, coalesce(max(g.seq), 0), coalesce(max(g.t1), 0)
                    from sessions s left join segments g on g.session_id = s.id
                    where s.id = ? group by s.id""",
                 (sid,),
@@ -96,6 +111,17 @@ class Store:
                 "select id from sessions where status in (?, ?) and (? is null or url = ?) order by created_at",
                 (*ACTIVE, url, url),
             ).fetchall()
+        return [r[0] for r in rows]
+
+    def active_sources(self) -> set[str]:
+        with self.lock:
+            rows = self.db.execute("select source_id from sessions where status in (?, ?) and source_id is not null", ACTIVE).fetchall()
+        return {r[0] for r in rows}
+
+    def undelivered(self) -> list[str]:
+        """Sessions Fiber has not yet stored in full: still running, or a final status or segments not acked."""
+        with self.lock:
+            rows = self.db.execute("select id from sessions where source_id is not null and not delivered order by created_at").fetchall()
         return [r[0] for r in rows]
 
     def update(self, sid: str, **fields) -> None:

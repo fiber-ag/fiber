@@ -56,7 +56,7 @@ set_var() {  # set_var NAME VALUE: replace or append one line, never echoing the
   mv "$ENV_FILE.tmp" "$ENV_FILE" && chmod 600 "$ENV_FILE"
 }
 grep -q '^SPEECH_TOKEN=.' "$ENV_FILE" || set_var SPEECH_TOKEN "$(openssl rand -hex 32)"
-set_var SPEECH_HOST 0.0.0.0
+grep -q '^FIBER_URL=.' "$ENV_FILE" || set_var FIBER_URL "${FIBER_URL:-https://fiber.ag}"
 set_var SPEECH_DB "$HOME/.local/share/fiber-speech/speech.sqlite"
 if [ "${NO_DIARIZE:-0}" = 1 ]; then
   set_var SPEECH_ARGS --no-diarize
@@ -103,27 +103,26 @@ cp "$SPEECH_DIR"/deploy/fiber-speech{,-update}.service "$SPEECH_DIR/deploy/fiber
 systemctl --user daemon-reload
 systemctl --user enable fiber-speech >/dev/null
 systemctl --user enable --now fiber-speech-update.timer >/dev/null   # auto-pull every 5 min
+started=$(date "+%Y-%m-%d %H:%M:%S")
 systemctl --user restart fiber-speech
 sudo loginctl enable-linger "$USER"
 
-step "Waiting for http://127.0.0.1:8100/health (up to 3 min)"
+step "Waiting for the models to load (up to 3 min)"
 for _ in $(seq 90); do
-  if health=$(curl -fsS http://127.0.0.1:8100/health 2>/dev/null); then break; fi
+  journalctl --user -u fiber-speech --since "$started" --no-pager | grep -q 'fiber-speech pushing to' && break
   sleep 2
 done
-[ -n "${health:-}" ] || { journalctl --user -u fiber-speech -n 40 --no-pager; die "service did not come up; log above."; }
-echo "$health"
-
-ip=$(ip -4 -o addr show scope global | awk '{print $4}' | cut -d/ -f1 | grep -v '^10\.255\.' | head -1)
+journalctl --user -u fiber-speech --since "$started" --no-pager | grep -q 'fiber-speech pushing to' \
+  || { journalctl --user -u fiber-speech -n 40 --no-pager; die "service did not come up; log above."; }
 cat <<EOF
 
 $(printf '\033[1;32mfiber-speech is running.\033[0m')
 
-On the Mac, add to fiber/.env:
-  SPEECH_URL=http://$ip:8100
+It pushes to $(grep '^FIBER_URL=' "$ENV_FILE" | cut -d= -f2-)/speech/sync. On that Fiber host, add to fiber/.env:
   SPEECH_TOKEN=<run: grep SPEECH_TOKEN ~/.config/fiber-speech.env>
+Until it has the same token, every push is refused (journalctl shows "sync failed: HTTP Error 401").
 
-Still to do once on Windows, if not done yet (firewall, keep-alive task, no sleep), in an admin PowerShell:
+Still to do once on Windows, if not done yet (keep-alive task, no sleep), in an admin PowerShell:
   powershell -ExecutionPolicy Bypass -File "\\\\wsl\$\\$WSL_DISTRO_NAME$(printf '%s' "$SPEECH_DIR" | tr / '\\\\')\\deploy\\setup-windows.ps1" -Distro $WSL_DISTRO_NAME
 
 Logs:    journalctl --user -u fiber-speech -f

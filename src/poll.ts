@@ -6,7 +6,6 @@ import { loadAliases } from './registry.ts';
 import { fetchImages } from './images.ts';
 import { fetchFeed, itemId, type FeedItem } from './rss.ts';
 import { fetchChannel } from './telegram.ts';
-import { pullStreams, watchStreams } from './speech.ts';
 import { buildMatcher, withPublisher, type Matcher } from './triage.ts';
 
 export async function insertItem(
@@ -174,12 +173,6 @@ export async function pollOnce(db: Db) {
     }),
   );
   await pollTreasury(db);
-  try {
-    await watchStreams(db);
-    await pullStreams(db);
-  } catch (err) {
-    console.log(`streams: speech failed: ${(err as Error).message}`);
-  }
   try {
     await windowStreams(db, match);
   } catch (err) {

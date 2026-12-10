@@ -5,7 +5,7 @@ import { migrate } from '../src/db/migrate.ts';
 import { closedWindows, turnLines, windowStreams } from '../src/poll.ts';
 import { buildMatcher } from '../src/triage.ts';
 import { withSchema } from './schema.ts';
-import { pullStreams, SpeechError, streamStatus, watchStreams, type RemoteSegment, type RemoteSession, type Speech } from '../src/speech.ts';
+import { applySync, serveSpeech, stopStream, streamStatus, type SyncRequest, type SyncSession } from '../src/speech.ts';
 
 const seg = (id: string, t0: number, text = id, speaker: string | null = null) => ({ id, t0, t1: t0 + 20, text, speaker });
 
@@ -81,164 +81,139 @@ test('windowing a live session twice creates each window item once', async () =>
   }
 });
 
-test('pulling a remote session pages by cursor, skips seqs it has, and syncs status', async () => {
-  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://localhost:5432/fiber_test');
-  try {
-    await migrate(db);
-    await db.query('truncate stream_segments, stream_sessions, labels, signal_entities, signals, llm_calls, item_mentions, items, entity_aliases, entities, sources cascade');
-    await db.query(`insert into sources values ('bloomberg-live', 'stream', 'https://www.youtube.com/watch?v=vid', 2)`);
-    const local = (await db.query(
-      `insert into stream_sessions (source_id, video_id, status, remote_id) values ('bloomberg-live', 'vid', 'starting', 'r1') returning id`,
-    )).rows[0].id;
+const host = { profile: 'balanced', device: 'cuda', asr: 'faster-whisper large-v3-turbo int8_float16',
+  diarization: 'pyannote/speaker-diarization-3.1', active_sessions: 1, capacity: 2, rtf: 0.31 };
+const lines = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) =>
+  ({ seq: from + i, t0: (from + i) * 10, t1: (from + i) * 10 + 5, text: `line ${from + i}`, speaker: 'S1' }));
+const remote = (over: Partial<SyncSession> = {}): SyncSession => ({ id: 'r1', source_id: 'bloomberg-live', video_id: 'vid',
+  status: 'live', error: null, started_at: '2026-12-04T14:00:00+00:00', model: 'm', diarization: true, segments: [], voices: [], ...over });
+const sync = (sessions: SyncSession[], refused: SyncRequest['refused'] = []): SyncRequest => ({ host, sessions, refused });
+const SOURCES = `insert into sources values
+  ('quiet', 'stream', 'https://www.youtube.com/@quiet/live', 2),
+  ('bloomberg-live', 'stream', 'https://www.youtube.com/@markets/live', 2),
+  ('yahoo-finance', 'stream', 'https://www.youtube.com/@YahooFinance/live', 1),
+  ('feed', 'rss', 'https://example.com/feed', 1)`;
 
-    const remote: RemoteSession = { id: 'r1', url: 'u', video_id: 'vid', status: 'live', error: null,
-      started_at: '2026-12-04T14:00:00+00:00', last_seq: 0, model: 'faster-whisper small int8', diarization: true };
-    const segments: RemoteSegment[] = [1, 2, 3].map((seq) => ({ seq, t0: seq * 10, t1: seq * 10 + 5, text: `line ${seq}`, speaker: `S${seq % 2 + 1}` }));
-    const paths: string[] = [];
-    const fake: Speech = async <T,>(_method: string, path: string): Promise<T> => {
-      paths.push(path);
-      const m = path.match(/segments\?after=(\d+)/);
-      if (path.endsWith('/voices')) return [] as T;
-      return (m ? segments.filter((g) => g.seq > Number(m[1])).slice(0, 2) : remote) as T;
-    };
+test('a sync records a new session for its source, stores its segments and voices, and acks the highest seq', async () => {
+  await withSchema('sync_new', async (db) => {
+    await db.query(SOURCES);
+    const res = await applySync(db, sync([remote({ segments: lines(1, 3), voices: [{ speaker: 'S1', n: 4, embedding: [1, 0, 0] }] })]));
+    assert.deepEqual(res, {
+      acked: { r1: 3 },
+      streams: [
+        { source_id: 'yahoo-finance', url: 'https://www.youtube.com/@YahooFinance/live' },
+        { source_id: 'bloomberg-live', url: 'https://www.youtube.com/@markets/live' },
+        { source_id: 'quiet', url: 'https://www.youtube.com/@quiet/live' },
+      ],
+      stop: [],
+    });
+    assert.deepEqual((await db.query('select source_id, video_id, status, started_at, asr_model, remote_id, last_seq::int from stream_sessions')).rows,
+      [{ source_id: 'bloomberg-live', video_id: 'vid', status: 'live', started_at: new Date('2026-12-04T14:00:00Z'), asr_model: 'm', remote_id: 'r1', last_seq: 3 }]);
+    assert.deepEqual((await db.query('select seq::int, t0, text, speaker from stream_segments order by seq')).rows,
+      [{ seq: 1, t0: 10, text: 'line 1', speaker: 'S1' }, { seq: 2, t0: 20, text: 'line 2', speaker: 'S1' }, { seq: 3, t0: 30, text: 'line 3', speaker: 'S1' }]);
+    assert.deepEqual((await db.query('select label, embedding, n from session_voices')).rows, [{ label: 'S1', embedding: [1, 0, 0], n: 4 }]);
+    const h = (await db.query('select health from speech_host')).rows[0].health;
+    assert.deepEqual(h, { ...host, refused: [] });
+  });
+});
 
-    await pullStreams(db, () => fake);
-    assert.deepEqual(paths, ['/sessions/r1', '/sessions/r1/segments?after=0&limit=500', '/sessions/r1/segments?after=2&limit=500',
-      '/sessions/r1/segments?after=3&limit=500', '/sessions/r1/voices']);
+test('a retried sync changes nothing, and a later batch acks past the earlier one', async () => {
+  await withSchema('sync_retry', async (db) => {
+    await db.query(SOURCES);
+    const first = sync([remote({ segments: lines(1, 3), voices: [{ speaker: 'S1', n: 4, embedding: [1, 0, 0] }] })]);
+    await applySync(db, first);
+    const snapshot = async () => (await db.query(
+      `select s.id, s.status, s.last_seq::int, (select count(*)::int from stream_segments) as segments,
+              (select json_agg(v.updated_at) from session_voices v) as voices from stream_sessions s`)).rows;
+    const before = await snapshot();
+    assert.deepEqual((await applySync(db, first)).acked, { r1: 3 });
+    assert.deepEqual(await snapshot(), before);
+    assert.deepEqual((await applySync(db, sync([remote({ segments: lines(4, 5) })]))).acked, { r1: 5 });
+    assert.equal((await db.query('select count(*)::int as n from stream_sessions')).rows[0].n, 1);
+  });
+});
 
-    await db.query('update stream_sessions set last_seq = 1');
-    segments.push({ seq: 4, t0: 40, t1: 45, text: 'line 4', speaker: null });
-    remote.status = 'stopped';
-    await pullStreams(db, () => fake);
-    await pullStreams(db, () => { throw new Error('a stopped session is not pulled again'); });
+test('a final status lands with its last segment, and a late retry of an older batch never reopens the session', async () => {
+  await withSchema('sync_final', async (db) => {
+    await db.query(SOURCES);
+    await applySync(db, sync([remote({ segments: lines(1, 2) })]));
+    const live = sync([remote({ segments: lines(3, 3) })]);
+    assert.deepEqual((await applySync(db, sync([remote({ status: 'stopped', segments: lines(3, 4) })]))).acked, { r1: 4 });
+    assert.deepEqual((await db.query('select status, last_seq::int from stream_sessions')).rows, [{ status: 'stopped', last_seq: 4 }]);
+    await applySync(db, live);
+    assert.deepEqual((await db.query('select status, last_seq::int from stream_sessions')).rows, [{ status: 'stopped', last_seq: 4 }]);
+    assert.deepEqual((await db.query('select seq::int from stream_segments order by seq')).rows.map((r) => r.seq), [1, 2, 3, 4]);
+  });
+});
 
-    const rows = (await db.query('select seq::int, t0, text, speaker from stream_segments order by seq')).rows;
-    assert.deepEqual(rows.map((r) => [r.seq, r.t0, r.text, r.speaker]), [
-      [1, 10, 'line 1', 'S2'], [2, 20, 'line 2', 'S1'], [3, 30, 'line 3', 'S2'], [4, 40, 'line 4', null],
+test('a session for an unknown source is skipped and the rest of the sync is stored', async () => {
+  await withSchema('sync_unknown', async (db) => {
+    await db.query(SOURCES);
+    const logs: string[] = [];
+    console.log = (line: string) => logs.push(line);
+    const res = await applySync(db, sync([
+      remote({ id: 'r0', source_id: 'gone', segments: lines(1, 1) }),
+      remote({ id: 'r9', source_id: 'feed', segments: lines(1, 1) }),
+      remote({ segments: lines(1, 1) }),
+    ], [{ source_id: 'quiet', reason: 'not_live', message: 'https://www.youtube.com/@quiet/live is not live: not_live' }]));
+    assert.deepEqual(res.acked, { r1: 1 });
+    assert.deepEqual(logs.filter((l) => l.includes('skipped')), [
+      'speech: skipped session r0: gone is not a stream source',
+      'speech: skipped session r9: feed is not a stream source',
     ]);
-    const session = (await db.query('select status, started_at, last_seq::int, asr_model from stream_sessions where id = $1', [local])).rows[0];
-    assert.deepEqual(session, { status: 'stopped', started_at: new Date('2026-12-04T14:00:00Z'), last_seq: 4, asr_model: 'faster-whisper small int8' });
-  } finally {
-    await db.end();
-  }
+    assert.deepEqual((await db.query('select remote_id from stream_sessions')).rows, [{ remote_id: 'r1' }]);
+    assert.deepEqual((await db.query('select health from speech_host')).rows[0].health.refused,
+      [{ source_id: 'quiet', reason: 'not_live', message: 'https://www.youtube.com/@quiet/live is not live: not_live' }]);
+  });
 });
 
-test('an unreachable speech service fails one session and the cycle carries on', async () => {
-  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://localhost:5432/fiber_test');
-  const logs: string[] = [];
-  const log = console.log;
-  try {
-    await migrate(db);
-    await db.query('truncate stream_segments, stream_sessions, sources cascade');
-    await db.query(`insert into sources values ('bloomberg-live', 'stream', 'https://www.youtube.com/watch?v=vid', 2)`);
-    await db.query(`insert into stream_sessions (source_id, video_id, status, remote_id) values ('bloomberg-live', 'vid', 'live', 'r1')`);
-    console.log = (line: string) => logs.push(line);
-    await pullStreams(db, () => async () => { throw new Error('speech service unreachable at http://127.0.0.1:8100: connect ECONNREFUSED'); });
-  } finally {
-    console.log = log;
-    await db.end();
-  }
-  assert.deepEqual(logs, ['bloomberg-live: speech pull failed: speech service unreachable at http://127.0.0.1:8100: connect ECONNREFUSED']);
+test('stream stop asks the GPU box to stop a running session until it reports it stopped', async () => {
+  await withSchema('sync_stop', async (db) => {
+    await db.query(SOURCES);
+    await applySync(db, sync([remote(), remote({ id: 'r2', source_id: 'quiet' })]));
+    const id = (await db.query(`select id from stream_sessions where remote_id = 'r2'`)).rows[0].id;
+    await stopStream(db, id);
+    await assert.rejects(stopStream(db, '00000000-0000-0000-0000-000000000000'), /no remote stream session/);
+    assert.deepEqual((await applySync(db, sync([]))).stop, ['r2']);
+    assert.deepEqual((await applySync(db, sync([remote({ id: 'r2', source_id: 'quiet', status: 'stopped' })]))).stop, []);
+  });
 });
 
-test('watching stream sources starts one session per live broadcast in tier order and skips channels that are not live', async () => {
-  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://localhost:5432/fiber_test');
-  const logs: string[] = [];
-  const log = console.log;
-  try {
-    await migrate(db);
-    await db.query('truncate stream_segments, stream_sessions, sources cascade');
-    await db.query(`insert into sources values
-      ('quiet', 'stream', 'https://www.youtube.com/@quiet/live', 2),
-      ('yahoo-finance', 'stream', 'https://www.youtube.com/@YahooFinance/live', 1),
-      ('another-live', 'stream', 'https://www.youtube.com/@another/live', 3),
-      ('broken', 'stream', 'https://www.youtube.com/@broken/live', 2),
-      ('blocked', 'stream', 'https://www.youtube.com/@blocked/live', 2)`);
-    const remote: RemoteSession = { id: 'r1', url: 'https://www.youtube.com/watch?v=vid', video_id: 'vid', status: 'starting', error: null,
-      started_at: null, last_seq: 0, model: 'faster-whisper large-v3 float16', diarization: true };
-    const fake: Speech = async <T,>(method: string, path: string, body?: unknown): Promise<T> => {
-      if (method === 'GET') return remote as T;
-      const { url } = body as { url: string };
-      if (url.includes('@quiet')) throw new SpeechError(400, `speech POST /sessions: 400 ${url} is not live: not_live`);
-      if (url.includes('@blocked')) throw new SpeechError(400, `speech POST /sessions: 400 ${url} is blocked in this region`);
-      if (url.includes('@another')) throw new SpeechError(503, 'speech POST /sessions: 503 1 sessions use the GPU; measured capacity is 1');
-      if (url.includes('@broken')) throw new SpeechError(500, 'speech POST /sessions: 500 Internal Server Error');
-      return { id: 'r1' } as T;
-    };
+test('stream status shows how long ago the GPU box synced, what it refused, and each session', async () => {
+  await withSchema('sync_status', async (db) => {
+    const logs: string[] = [];
     console.log = (line: string) => logs.push(line);
-    await watchStreams(db, () => fake);
-    await watchStreams(db, () => fake);
-  } finally {
-    console.log = log;
-  }
-  try {
-    const rows = (await db.query('select source_id, video_id, status, remote_id from stream_sessions')).rows;
-    assert.deepEqual(rows, [{ source_id: 'yahoo-finance', video_id: 'vid', status: 'starting', remote_id: 'r1' }]);
+    await streamStatus(db);
+    await db.query(SOURCES);
+    await applySync(db, sync([remote({ segments: lines(1, 2) })], [{ source_id: 'yahoo-finance', reason: 'full', message: '1 sessions use the GPU; measured capacity is 1' }]));
+    await db.query(`update speech_host set seen_at = now() - interval '42 s'`);
+    logs.length = 0;
+    await streamStatus(db);
     const id = (await db.query('select id from stream_sessions')).rows[0].id;
-    const blocked = 'blocked: speech start failed: speech POST /sessions: 400 https://www.youtube.com/@blocked/live is blocked in this region';
-    const full = 'another-live: live, but the speech GPU is full: speech POST /sessions: 503 1 sessions use the GPU; measured capacity is 1';
-    const broken = 'broken: speech start failed: speech POST /sessions: 500 Internal Server Error';
     assert.deepEqual(logs, [
-      `session ${id}: yahoo-finance vid starting, faster-whisper large-v3 float16, diarization on (remote r1)`,
-      blocked, broken, full,
-      blocked, broken, full,
+      'speech: last heard 42 s ago; profile balanced, faster-whisper large-v3-turbo int8_float16 on cuda, diarization on; 1 live of 2 it can carry (rtf 0.31)',
+      '  yahoo-finance: full: 1 sessions use the GPU; measured capacity is 1',
+      `${id} bloomberg-live vid live     started 2026-12-04 14:00  seq 2  2 segments (2 pending)  m`,
     ]);
-  } finally {
-    await db.end();
-  }
+  });
 });
 
-test('stream status reports what the speech GPU can carry, or why it cannot be asked', async () => {
-  const db = makePool(process.env.TEST_DATABASE_URL ?? 'postgres://localhost:5432/fiber_test');
-  const logs: string[] = [];
-  const log = console.log;
-  try {
-    await migrate(db);
-    await db.query('truncate stream_segments, stream_sessions cascade');
-    console.log = (line: string) => logs.push(line);
-    const health = { profile: 'balanced', device: 'cuda', cuda: true, models: { asr: 'faster-whisper large-v3-turbo int8_float16',
-      diarization: 'pyannote/speaker-diarization-3.1' }, active_sessions: 2, rtf: 0.31, capacity: 2 };
-    await streamStatus(db, () => async <T,>() => health as T);
-    await streamStatus(db, () => async <T,>() => ({ ...health, active_sessions: 0, rtf: null, capacity: null }) as T);
-    await streamStatus(db, () => { throw new Error('SPEECH_TOKEN is not set'); });
-  } finally {
-    console.log = log;
-    await db.end();
-  }
-  assert.deepEqual(logs, [
-    'speech: profile balanced, faster-whisper large-v3-turbo int8_float16 on cuda, diarization on; 2 live of 2 it can carry (rtf 0.31)',
-    'speech: profile balanced, faster-whisper large-v3-turbo int8_float16 on cuda, diarization on; 0 live of ? it can carry (rtf not measured yet)',
-    'speech: SPEECH_TOKEN is not set',
-  ]);
-});
-
-test('pulling stores each voice embedding, and a speech service without /voices still pulls segments', async () => {
-  await withSchema('pull_voices', async (db) => {
-    await db.query(`insert into sources values ('bloomberg-live', 'stream', 'https://www.youtube.com/watch?v=vid', 2)`);
-    await db.query(`insert into stream_sessions (source_id, video_id, status, remote_id) values
-      ('bloomberg-live', 'vid', 'live', 'r1'), ('bloomberg-live', 'vid', 'live', 'r2')`);
-    const remote = (id: string): RemoteSession => ({ id, url: 'u', video_id: 'vid', status: 'live', error: null,
-      started_at: '2026-12-04T14:00:00+00:00', last_seq: 1, model: 'm', diarization: true });
-    let voices: { speaker: string; n: number; embedding: number[] }[] = [{ speaker: 'S1', n: 4, embedding: [1, 0, 0] }];
-    const fake: Speech = async <T,>(_method: string, path: string): Promise<T> => {
-      const [, id, rest] = path.match(/^\/sessions\/(r\d)(.*)$/)!;
-      if (rest === '/voices') {
-        if (id === 'r2') throw new SpeechError(404, 'speech GET /voices: 404 Not Found');
-        return voices as T;
-      }
-      if (rest.startsWith('/segments')) return (rest.includes('after=0') ? [{ seq: 1, t0: 0, t1: 5, text: `hi ${id}`, speaker: 'S1' }] : []) as T;
-      return remote(id) as T;
-    };
-    await pullStreams(db, () => fake);
-    voices = [{ speaker: 'S1', n: 6, embedding: [0.5, 0.5, 0] }, { speaker: 'S2', n: 1, embedding: [0, 0, 1] }];
-    await pullStreams(db, () => fake);
-    const rows = (await db.query(
-      `select s.remote_id, v.label, v.embedding, v.n from session_voices v join stream_sessions s on s.id = v.session_id order by v.label`)).rows;
-    assert.deepEqual(rows, [
-      { remote_id: 'r1', label: 'S1', embedding: [0.5, 0.5, 0], n: 6 },
-      { remote_id: 'r1', label: 'S2', embedding: [0, 0, 1], n: 1 },
-    ]);
-    assert.deepEqual((await db.query('select text from stream_segments order by text')).rows.map((r) => r.text), ['hi r1', 'hi r2']);
-    assert.deepEqual((await db.query(`select status from stream_sessions where remote_id = 'r2'`)).rows, [{ status: 'live' }]);
+test('the sync endpoint needs the bearer token and a well-formed body', async () => {
+  await withSchema('sync_http', async (db) => {
+    await db.query(SOURCES);
+    const server = await serveSpeech(db, 0, 'secret');
+    const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/speech/sync`;
+    const post = (auth: string, body: unknown) => fetch(url, { method: 'POST', headers: { authorization: auth, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    try {
+      assert.equal((await post('Bearer wrong', sync([]))).status, 401);
+      assert.equal((await post('', sync([]))).status, 401);
+      const bad = await post('Bearer secret', { ...sync([]), host: { ...host, capacity: 'two' } });
+      assert.deepEqual([bad.status, await bad.json()], [400, { error: 'host.capacity: expected a non-negative integer' }]);
+      const ok = await post('Bearer secret', sync([remote({ segments: lines(1, 2) })]));
+      assert.equal(ok.status, 200);
+      assert.deepEqual((await ok.json()).acked, { r1: 2 });
+    } finally {
+      await new Promise((r) => server.close(r));
+    }
   });
 });
