@@ -6,15 +6,15 @@ import { mergeArguments, type ReadyClaim } from './merge.ts';
 import { mineLessons } from './memory.ts';
 import { loadEpisodeInput, loadWindowInput, MAX_ATTEMPTS } from './run.ts';
 
-export const REVIEW_PROMPT = 'v2';
+export const REVIEW_PROMPT = 'v4';
 
 export const VIDEO_REVIEW_PROMPT = 'v3';
 
-export const CRITERIA = ['grounded', 'faithful', 'entities', 'target', 'no_outlet', 'prediction', 'speaker', 'kind'] as const;
+export const CRITERIA = ['grounded', 'faithful', 'entities', 'target', 'no_outlet', 'prediction', 'speaker', 'kind', 'certainty'] as const;
 export type Criterion = (typeof CRITERIA)[number];
-// Review v1 judged the prediction inside target, so its verdicts have no prediction field; speaker and kind arrive with v3 (videos).
-export type Verdict = { key: string } & Record<Exclude<Criterion, 'prediction' | 'speaker' | 'kind'>, boolean> & { prediction?: boolean; speaker?: boolean; kind?: boolean; note: string };
-const SINCE: Partial<Record<Criterion, string>> = { prediction: 'v2', speaker: 'v3', kind: 'v3' };
+// Review v1 judged the prediction inside target, so its verdicts have no prediction field; speaker and kind arrive with v3 (videos), certainty with v4.
+export type Verdict = { key: string } & Record<Exclude<Criterion, 'prediction' | 'speaker' | 'kind' | 'certainty'>, boolean> & { prediction?: boolean; speaker?: boolean; kind?: boolean; certainty?: boolean; note: string };
+const SINCE: Partial<Record<Criterion, string>> = { prediction: 'v2', speaker: 'v3', kind: 'v3', certainty: 'v4' };
 const versionNo = (v: string) => Number(/^v(\d+)$/.exec(v)?.[1] ?? Infinity);
 export const criteriaFor = (version: string): readonly Criterion[] => CRITERIA.filter((c) => versionNo(version) >= versionNo(SINCE[c] ?? 'v1'));
 // A criterion the judge did not score does not fail the claim.
@@ -68,6 +68,7 @@ export function reviewMessage({ input, claims }: ReviewInput): string {
       `stance: ${c.stance ? `${c.stance.value} on ${c.stance.entity_id}` : 'none'}`,
       `target: ${c.target ?? 'none'}`,
       `prediction: ${c.prediction ? JSON.stringify(c.prediction) : 'none'}`,
+      `certainty: ${c.certainty}; condition: ${c.condition ?? 'none'}`,
       ...(c.kind ? [`kind: ${c.kind}`] : []),
       `about: ${c.about.map((id) => `${id} (${names.get(id) ?? '?'})`).join(', ')}`,
       'evidence:',

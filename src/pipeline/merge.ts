@@ -24,17 +24,25 @@ export function mergeArguments(draft: ArgumentsDraft, input: EpisodeInput): { cl
   const dropped: string[] = [];
   const spans = new Map(input.spans.map((s) => [s.ord, s]));
   const types = new Map<EntityId, EntityType>(input.candidates.map((c) => [c.id, c.type]));
+  const names = new Map<EntityId, string>(input.candidates.map((c) => [c.id, c.name]));
   const tradable = new Set(input.candidates.filter((c) => c.tradable).map((c) => c.id));
   const claims: ReadyClaim[] = [];
 
   for (const c of draft.claims) {
     const evidence: ReadyClaim['evidence'] = [];
-    for (const ev of c.evidence) {
+    for (let ev of c.evidence) {
       const span = spans.get(ev.span);
-      const speaker = ev.speaker.entity_id as EntityId | null;
+      let speaker = ev.speaker.entity_id as EntityId | null;
+      // A coin or a topic never speaks: the evidence loses only the speaker id, like a bad stance loses only the lean.
+      // Primary evidence then falls back to the turn's verified voice, so the attribution checks below still apply.
+      if (speaker !== null && !['person', 'org'].includes(types.get(speaker) ?? '')) {
+        dropped.push(`speaker ${speaker} is not a candidate person or org`);
+        speaker = ev.attribution === 'primary' ? (span?.person_id as EntityId | null | undefined) ?? null : null;
+        // The voice replaces the rejected attribution whole: its name and role described someone else.
+        ev = { ...ev, speaker: speaker === null ? { ...ev.speaker, entity_id: null } : { entity_id: speaker, name: names.get(speaker) ?? null, role: null } };
+      }
       if (!span) dropped.push(`span ${ev.span} not in episode`);
       else if (!isGrounded(ev.quote, '', span.text)) dropped.push(`quote not in span ${ev.span}`);
-      else if (speaker !== null && !['person', 'org'].includes(types.get(speaker) ?? '')) dropped.push(`speaker ${speaker} is not a candidate person or org`);
       else if (ev.attribution === 'primary' && speaker !== null && span.person_id && speaker !== span.person_id) dropped.push(`speaker ${speaker} is not the voice of span ${ev.span}`);
       else {
         const source = speaker === null ? null : speaker === input.episode.title_speaker?.id ? 'title' : speaker === span.person_id ? 'transcript' : null;
@@ -63,7 +71,10 @@ export function mergeArguments(draft: ArgumentsDraft, input: EpisodeInput): { cl
         : null;
       if (bad) { dropped.push(`claim ${c.key}: ${bad}`); stance = null; }
     }
-    claims.push({ key: c.key, statement: c.statement, stance, certainty: c.certainty, condition: c.condition, target: c.target, prediction: c.prediction, kind, first_said_at, about, evidence });
+    // Nothing about the future is certain, however firmly it is worded ("will launch in 2027"): a forecast is at most likely.
+    let certainty = c.certainty;
+    if (c.prediction !== null && certainty === 'certain') { dropped.push(`claim ${c.key}: certain on a forecast, filed as likely`); certainty = 'likely'; }
+    claims.push({ key: c.key, statement: c.statement, stance, certainty, condition: c.condition, target: c.target, prediction: c.prediction, kind, first_said_at, about, evidence });
   }
 
   const kept = new Set(claims.map((c) => c.key));

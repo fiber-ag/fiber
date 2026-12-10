@@ -83,6 +83,15 @@ export async function argumentsAgent(
 
 export const MAX_ATTEMPTS = 3;
 
+// The mentioned entities (`ids`, one column of entity ids) and, for a company org, its Solana xStock: a bare company
+// name finds only the org, and a price prediction needs an asset to price.
+const candidatesSql = (ids: string) => `with ids as (${ids})
+     select e.id, e.name, e.type, ${TRADABLE_SQL} as tradable from entities e
+     where e.id in (select * from ids)
+        or (e.type = 'asset' and e.meta->>'coingecko_id' in (
+          select o.meta->>'coingecko_stock_id' from entities o where o.type = 'org' and o.id in (select * from ids)))
+     order by e.id`;
+
 export async function loadEpisodeInput(db: Db, episodeId: string): Promise<EpisodeInput> {
   const { rows: [episode] } = await db.query(
     `select e.id::text, e.source_id, e.kind, e.title, e.url, coalesce(e.published_at, e.created_at) as published_at from episodes e where e.id = $1`, [episodeId]);
@@ -90,12 +99,10 @@ export async function loadEpisodeInput(db: Db, episodeId: string): Promise<Episo
   // A span marked as noise (by a person or the clean agent) is left out of what is argued.
   const spans = (await db.query(
     `select id::text, ord, text, char_start, char_end, said_at from spans where episode_id = $1 and (noise is null or noise = 'conversation') order by ord`, [episodeId])).rows;
-  const candidates = (await db.query(
-    `select e.id, e.name, e.type, ${TRADABLE_SQL} as tradable from entities e where e.id in (
+  const candidates = (await db.query(candidatesSql(`
        select m.entity_id from span_mentions m join spans s on s.id = m.span_id where s.episode_id = $1
        union
-       select im.entity_id from item_mentions im join episode_items ei on ei.item_id = im.item_id where ei.episode_id = $1)
-     order by e.id`, [episodeId])).rows;
+       select im.entity_id from item_mentions im join episode_items ei on ei.item_id = im.item_id where ei.episode_id = $1`), [episodeId])).rows;
   return { episode, spans, candidates };
 }
 
@@ -170,14 +177,12 @@ export async function loadWindowInput(db: Db, episodeId: string, bucket: number)
   // The speaker a video's title names, resolved when the video was fetched.
   const titleSpeaker = (await db.query(
     `select p.id, p.name from videos v join episodes e on e.stream_session_id = v.session_id::text join entities p on p.id = v.speaker_id where e.id = $1`, [episodeId])).rows[0] ?? null;
-  const candidates = (await db.query(
-    `select e.id, e.name, e.type, ${TRADABLE_SQL} as tradable from entities e where e.id in (
+  const candidates = (await db.query(candidatesSql(`
        select m.entity_id from span_mentions m where m.span_id = any($1::bigint[])
        union
        select sp.person_id from spans sp where sp.id = any($1::bigint[]) and sp.person_id is not null
        union
-       select $2::text where $2::text is not null)
-     order by e.id`, [spans.map((sp) => sp.id), titleSpeaker?.id ?? null])).rows;
+       select $2::text where $2::text is not null`), [spans.map((sp) => sp.id), titleSpeaker?.id ?? null])).rows;
   return { episode: { ...w, published_at: spans[0].said_at, ...(titleSpeaker ? { title_speaker: titleSpeaker } : {}) }, spans, candidates, windowId: `${episodeId}:${bucket}` };
 }
 

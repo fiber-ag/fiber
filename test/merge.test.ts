@@ -42,7 +42,7 @@ test('mergeArguments keeps grounded evidence, drops each broken part with a reas
   ]);
 });
 
-test('mergeArguments drops unknown spans, non-person speakers, bad targets and predictions, and dates the claim by its earliest evidence', () => {
+test('mergeArguments drops unknown spans, bad targets and predictions, and dates the claim by its earliest evidence', () => {
   const out = mergeArguments({
     claims: [
       claim('a', { about: [id('t:rates')], evidence: [ev(7, 'x'), ev(2, 'SOL rallied', 'p:powell'), ev(1, 'rate cut', 'p:powell')] }),
@@ -52,10 +52,12 @@ test('mergeArguments drops unknown spans, non-person speakers, bad targets and p
     ],
     links: [],
   }, fixture);
-  assert.deepEqual(out.claims.map((c) => c.key), ['a']);
+  assert.deepEqual(out.claims.map((c) => c.key), ['a', 'b']);
   assert.equal(out.claims[0].first_said_at.toISOString(), '2026-12-01T10:00:00.000Z');
+  // An asset never speaks: the evidence stands with no speaker id, so the claim is not lost with it.
+  assert.deepEqual(out.claims[1].evidence.map((e) => e.speaker.entity_id), [null]);
   assert.deepEqual(out.dropped, [
-    'span 7 not in episode', 'speaker cg:solana is not a candidate person or org', 'claim b: no evidence',
+    'span 7 not in episode', 'speaker cg:solana is not a candidate person or org',
     'claim c: target moon not allowed', 'claim d: target_time not after said_at',
   ]);
 });
@@ -71,6 +73,35 @@ test('mergeArguments drops primary evidence credited to someone other than the v
   const out = mergeArguments({ claims: [primary('p:x'), primary('p:guy'), primary(null), primary('p:x', 'reported')], links: [] }, stream);
   assert.deepEqual(out.claims.map((c) => c.key), ['p:guy', 'none', 'p:x']);
   assert.deepEqual(out.dropped, ['speaker p:x is not the voice of span 0', 'claim p:x: no evidence']);
+});
+
+test('mergeArguments credits primary evidence with an invalid speaker id to the voice of the turn, and keeps it', () => {
+  const stream: EpisodeInput = {
+    ...fixture,
+    episode: { ...fixture.episode, kind: 'stream' },
+    spans: [{ ...fixture.spans[1], ord: 0, voice_label: 'S1', person_id: 'p:guy', speaker: 'Guy' }, { ...fixture.spans[0], ord: 1, person_id: null }],
+    candidates: [...fixture.candidates, { id: id('p:guy'), name: 'Guy', type: 'person' }],
+  };
+  const primary = (key: string, span: number, quote: string, who: string) => claim(key, { about: [id('cg:solana')], evidence: [{ ...ev(span, quote, who), attribution: 'primary' }] });
+  const out = mergeArguments({ claims: [primary('asset', 0, 'SOL rallied', 'cg:solana'), primary('unknown', 0, 'SOL rallied', 'o:nobody'), primary('no-voice', 1, 'rate cut', 'cg:solana')], links: [] }, stream);
+  assert.deepEqual(out.claims.map((c) => [c.key, c.evidence.map((e) => [e.speaker.entity_id, e.speaker_source])]), [
+    ['asset', [['p:guy', 'transcript']]], ['unknown', [['p:guy', 'transcript']]], ['no-voice', [[null, null]]],
+  ]);
+  assert.deepEqual(out.dropped, [
+    'speaker cg:solana is not a candidate person or org', 'speaker o:nobody is not a candidate person or org', 'speaker cg:solana is not a candidate person or org',
+  ]);
+});
+
+test('evidence credited to the voice of the turn takes that voice\'s name and drops the rejected role', () => {
+  const stream: EpisodeInput = {
+    ...fixture,
+    episode: { ...fixture.episode, kind: 'stream' },
+    spans: [{ ...fixture.spans[1], ord: 0, voice_label: 'S1', person_id: 'p:guy', speaker: 'Guy' }],
+    candidates: [...fixture.candidates, { id: id('p:guy'), name: 'Guy Young', type: 'person' }],
+  };
+  const out = mergeArguments({ claims: [claim('c1', { about: [id('cg:solana')], evidence: [{ span: 0, quote: 'SOL rallied', attribution: 'primary',
+    speaker: { entity_id: id('cg:solana'), name: 'Solana Foundation', role: 'issuer' } }] })], links: [] }, stream);
+  assert.deepEqual(out.claims[0].evidence[0].speaker, { entity_id: 'p:guy', name: 'Guy Young', role: null });
 });
 
 test('mergeArguments keeps a stance only on a tradable it is about, and keeps the claim either way', () => {
@@ -180,4 +211,18 @@ test('evidence records where its speaker came from', () => {
   }, input);
   assert.deepEqual(out.dropped, []);
   assert.deepEqual(out.claims[0].evidence.map((e) => e.speaker_source), ['title', null, 'transcript']);
+});
+
+test('a forecast is never filed as certain: mergeArguments files it as likely and says so', () => {
+  const forecast = { type: 'event' as const, resolves_if: 'The Fed cuts by 2027-03-31', threshold: null, target_time: '2027-03-31' };
+  const out = mergeArguments({
+    claims: [
+      claim('f', { about: [id('t:rates')], certainty: 'certain', prediction: forecast, evidence: [ev(1, 'rate cut is coming in March')] }),
+      claim('p', { about: [id('t:rates')], certainty: 'possible', prediction: forecast, evidence: [ev(1, 'rate cut is coming in March')] }),
+      claim('n', { about: [id('cg:solana')], certainty: 'certain', evidence: [ev(2, 'SOL rallied 5%')] }),
+    ],
+    links: [],
+  }, fixture);
+  assert.deepEqual(out.claims.map((c) => [c.key, c.certainty]), [['f', 'likely'], ['p', 'possible'], ['n', 'certain']]);
+  assert.deepEqual(out.dropped, ['claim f: certain on a forecast, filed as likely']);
 });

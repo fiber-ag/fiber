@@ -110,3 +110,36 @@ test('the stream schema has no new entities', () => {
   assert.ok(!JSON.stringify(s).includes('new:'));
   assert.ok((argumentsSchema(fixture) as any).properties.new_entities);
 });
+
+test('a price forecast about a company named only by its bare name is filed on its xStock and can be priced', () => withSchema('arguments_company_xstock', async (db) => {
+  await db.query(`
+    insert into sources (id, kind, url, tier) values ('s-rss', 'rss', 'https://example.com/feed', 1);
+    insert into items (id, source_id, url, title, body, published_at, triage) values
+      ('a1', 's-rss', 'https://example.com/a1', 'Chip news', E'Nvidia will top $250 by March. ' || repeat('Chip demand remained strong across data centers. ', 8), '2026-12-01T10:00:00Z', 'in');
+    insert into entities (id, type, name, meta) values
+      ('o:nvidia', 'org', 'NVIDIA', '{"coingecko_stock_id": "nvidia-xstock"}'),
+      ('cg:nvidia-xstock', 'asset', 'NVIDIA xStock', '{"coingecko_id": "nvidia-xstock", "platforms": {"solana": "Xsc9qvGR1efVDFGLrVsmkzv3qi45LTBjeUKSPmx9qEh"}}');
+    insert into entity_aliases (entity_id, alias, mode) values ('o:nvidia', 'Nvidia', 'word_ci'), ('cg:nvidia-xstock', 'NVDAx', 'exact_cs');
+  `);
+  await buildArticleEpisodes(db);
+  const { rows: [ep] } = await db.query('select id::text from episodes');
+  const input = await loadEpisodeInput(db, ep.id);
+  assert.deepEqual(input.candidates, [
+    { id: 'cg:nvidia-xstock', name: 'NVIDIA xStock', type: 'asset', tradable: true },
+    { id: 'o:nvidia', name: 'NVIDIA', type: 'org', tradable: true },
+  ]);
+  const agent = await argumentsAgent('v6', { version: 'v6', body: 'test' }, { enableCoinGeckoTools: false });
+  const prediction = { type: 'price', asset: 'cg:nvidia-xstock', threshold: { direction: 'up', value: 250, unit: 'usd' }, target_time: '2027-03-31' };
+  const run: RunClaude = async () => ({
+    output: { claims: [{ ...draftClaim('c1', 'o:nvidia', 1, 'Nvidia will top $250 by March', null), kind: 'prediction', prediction }], links: [], new_entities: [] },
+    meta: meta(),
+  });
+  const r = await runAgent(db, agent, { kind: 'episode', id: ep.id }, input, run);
+  assert.equal(r.error, null);
+  assert.deepEqual((await db.query(`select dropped from llm_calls`)).rows, [{ dropped: [] }]);
+  assert.deepEqual((await db.query(
+    `select c.kind, e.dst_id as about, a.meta->>'coingecko_id' as coingecko_id
+     from claims c join edges e on e.src_id = c.id::text and e.rel = 'about'
+     left join entities a on a.id = c.prediction->>'asset'`)).rows,
+    [{ kind: 'prediction', about: 'o:nvidia', coingecko_id: 'nvidia-xstock' }]);
+}));
