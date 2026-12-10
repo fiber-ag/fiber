@@ -92,6 +92,18 @@ test('mergeArguments credits primary evidence with an invalid speaker id to the 
   ]);
 });
 
+test('evidence credited to the voice of the turn takes that voice\'s name and drops the rejected role', () => {
+  const stream: EpisodeInput = {
+    ...fixture,
+    episode: { ...fixture.episode, kind: 'stream' },
+    spans: [{ ...fixture.spans[1], ord: 0, voice_label: 'S1', person_id: 'p:guy', speaker: 'Guy' }],
+    candidates: [...fixture.candidates, { id: id('p:guy'), name: 'Guy Young', type: 'person' }],
+  };
+  const out = mergeArguments({ claims: [claim('c1', { about: [id('cg:solana')], evidence: [{ span: 0, quote: 'SOL rallied', attribution: 'primary',
+    speaker: { entity_id: id('cg:solana'), name: 'Solana Foundation', role: 'issuer' } }] })], links: [] }, stream);
+  assert.deepEqual(out.claims[0].evidence[0].speaker, { entity_id: 'p:guy', name: 'Guy Young', role: null });
+});
+
 test('mergeArguments keeps a stance only on a tradable it is about, and keeps the claim either way', () => {
   const input: EpisodeInput = {
     ...fixture,

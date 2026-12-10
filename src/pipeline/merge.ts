@@ -24,6 +24,7 @@ export function mergeArguments(draft: ArgumentsDraft, input: EpisodeInput): { cl
   const dropped: string[] = [];
   const spans = new Map(input.spans.map((s) => [s.ord, s]));
   const types = new Map<EntityId, EntityType>(input.candidates.map((c) => [c.id, c.type]));
+  const names = new Map<EntityId, string>(input.candidates.map((c) => [c.id, c.name]));
   const tradable = new Set(input.candidates.filter((c) => c.tradable).map((c) => c.id));
   const claims: ReadyClaim[] = [];
 
@@ -37,7 +38,8 @@ export function mergeArguments(draft: ArgumentsDraft, input: EpisodeInput): { cl
       if (speaker !== null && !['person', 'org'].includes(types.get(speaker) ?? '')) {
         dropped.push(`speaker ${speaker} is not a candidate person or org`);
         speaker = ev.attribution === 'primary' ? (span?.person_id as EntityId | null | undefined) ?? null : null;
-        ev = { ...ev, speaker: { ...ev.speaker, entity_id: speaker } };
+        // The voice replaces the rejected attribution whole: its name and role described someone else.
+        ev = { ...ev, speaker: speaker === null ? { ...ev.speaker, entity_id: null } : { entity_id: speaker, name: names.get(speaker) ?? null, role: null } };
       }
       if (!span) dropped.push(`span ${ev.span} not in episode`);
       else if (!isGrounded(ev.quote, '', span.text)) dropped.push(`quote not in span ${ev.span}`);
