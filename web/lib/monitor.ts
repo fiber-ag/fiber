@@ -271,6 +271,7 @@ export async function monitor(): Promise<Monitor> {
 }
 
 const QUEUE_TTL_MS = 30_000;
+/** `at` is when the query settled; Infinity while it runs, so a slow run is never doubled. */
 let queueCounts: { at: number; counts: Promise<QueueCounts> } | undefined;
 
 /**
@@ -280,10 +281,14 @@ let queueCounts: { at: number; counts: Promise<QueueCounts> } | undefined;
 export async function queues(articles: number): Promise<QueueRow[]> {
   if (!queueCounts || Date.now() - queueCounts.at > QUEUE_TTL_MS) {
     const counts = pool.query<QueueCounts>(queuesSql(MAX_AGE_DAYS)).then((r) => r.rows[0]);
-    queueCounts = { at: Date.now(), counts };
-    counts.catch(() => {
-      if (queueCounts?.counts === counts) queueCounts = undefined;
-    });
+    const entry = { at: Infinity, counts };
+    queueCounts = entry;
+    counts.then(
+      () => (entry.at = Date.now()),
+      () => {
+        if (queueCounts === entry) queueCounts = undefined;
+      },
+    );
   }
   return queueRows(await queueCounts.counts, articles, MAX_AGE_DAYS);
 }
