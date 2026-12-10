@@ -18,11 +18,19 @@ export async function POST(req: Request) {
   const parsed = parseBatch(body);
   if (!parsed.ok) return Response.json({ error: parsed.error }, { status: parsed.status });
 
+  const b = parsed.batch;
   try {
-    const { turns } = await applyBatch(pool, parsed.batch);
+    const { turns } = await applyBatch(pool, b);
+    // A heartbeat-only batch arrives every 15 s and stays quiet; the monitor's live-streams log shows the rest.
+    if (turns || b.sessions.length || b.speakers.length) {
+      console.log(`box ${b.box_id}: ${turns} new turns, ${b.sessions.length} sessions, ${b.speakers.length} speakers`);
+    }
     return Response.json({ ok: true, turns });
   } catch (e) {
-    if (e instanceof BatchRejected) return Response.json({ error: e.message }, { status: 400 });
+    if (e instanceof BatchRejected) {
+      console.log(`box ${b.box_id}: batch rejected: ${e.message}`);
+      return Response.json({ error: e.message }, { status: 400 });
+    }
     throw e;
   }
 }

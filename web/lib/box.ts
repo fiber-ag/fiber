@@ -23,6 +23,28 @@ export type IngestBatch = {
   turns: { session_id: string; seq: number; t0: number; t1: number; speaker_id: string | null; text: string }[];
 };
 
+export type BoxHealth =
+  | { ok: true; boxId: string; ageS: number; slotsUsed: number | null; maxSlots: number | null; outboxDepth: number | null; version: string | null }
+  | { ok: false; error: string };
+
+export const BOX_STALE_S = 60;
+
+const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+
+/** The box pushes a heartbeat every 15 s; the newest box_status row says whether it is up. */
+export async function boxHealth(db: Db): Promise<BoxHealth> {
+  const r = (await db.query(
+    `select box_id, payload, extract(epoch from now() - received_at)::int as age from box_status order by received_at desc limit 1`,
+  )).rows[0];
+  if (!r) return { ok: false, error: "never heard from it" };
+  if (r.age > BOX_STALE_S) return { ok: false, error: `last heard ${r.age} s ago` };
+  const p = r.payload ?? {};
+  return {
+    ok: true, boxId: r.box_id, ageS: r.age, slotsUsed: num(p.slots_used), maxSlots: num(p.max_slots),
+    outboxDepth: num(p.outbox_depth), version: typeof p.version === "string" ? p.version : null,
+  };
+}
+
 export const MAX_TURNS = 500;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STATUSES = ["starting", "live", "stopped", "error"];
