@@ -93,6 +93,9 @@ test("listClaims shapes claims with evidence, speakers and links; getClaim follo
     assert.equal(merged!.claim.merged_into, "1");
     await db.query(`update edges set retracted_at = now() where src_id = '1' and rel = 'about' and dst_id = 'cg:solana'`);
     assert.equal((await getClaim("1", db))!.claim.stance, null, "a stance whose instrument lost its about edge is not shown");
+    await db.query(`update claims set status = 'retracted' where id = 3`);
+    assert.equal((await getClaim("3", db))!.claim.status, "retracted", "a retracted claim is served as retracted, not live");
+    await db.query(`update claims set status = 'live' where id = 3`);
     assert.equal(await getClaim("999999", db), null);
     assert.equal(await getClaim("99999999999999999999", db), null, "an id beyond bigint is not found");
     assert.deepEqual((await listClaims({ db, cursor: "1|1" })).claims.map((c) => c.id), ["1", "3"], "a malformed cursor gives the first page");
