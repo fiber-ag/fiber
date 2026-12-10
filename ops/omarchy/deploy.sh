@@ -19,11 +19,7 @@ echo "deploying $(git log --oneline -1)"
 pnpm install --frozen-lockfile
 pnpm --dir web install --frozen-lockfile
 pnpm fiber migrate
-# One-shot for the photos cutover: copies web/public/profiles into Postgres before the new route goes live.
-pnpm fiber photos import
 # ponytail: builds in place, so the running site can error for the build's minute; build to a second distDir and swap if that matters.
 NODE_ENV=production pnpm --dir web build
 systemctl --user restart fiber.service
-# Again, for any photo the old avatar process wrote during the build.
-pnpm fiber photos import
 echo "deployed $(git rev-parse --short HEAD)"

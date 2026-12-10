@@ -6,3 +6,6 @@ __pycache__/
 .pytest_cache/
 .playwright-mcp/
 *cookies*.txt
+
+# Entity photos live in the photos table since 2026-12-10.
+web/public/profiles/
