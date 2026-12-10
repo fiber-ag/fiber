@@ -6,7 +6,7 @@ import { EntityChip } from "./EntityChip";
 
 const percent = new Intl.NumberFormat("en", { style: "percent", maximumFractionDigits: 2, signDisplay: "exceptZero" });
 export const formatMove = (value: number) => percent.format(value / 100);
-const BENCHMARK: Record<string, string> = { bitcoin: "BTC", ethereum: "ETH", solana: "SOL" };
+export const BENCHMARK: Record<string, string> = { bitcoin: "BTC", ethereum: "ETH", solana: "SOL" };
 const tone = (v: number) => (v > 0 ? "text-bull" : v < 0 ? "text-bear" : "text-ink-soft");
 
 export function moveName(m: StoryMove) {

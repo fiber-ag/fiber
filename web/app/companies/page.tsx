@@ -161,7 +161,7 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
           <Tabs tabs={tabs} label="Explore" />
         </>
       }
-      rail={<PageRail claims={day} board={board} search={false} />}
+      rail={<PageRail search={false} />}
     >
       {body}
     </Column>

@@ -2,11 +2,9 @@ import Link from "next/link";
 import { Avatar } from "@/components/Avatar";
 import { Column, ColumnTitle, Panel, Tabs } from "@/components/Column";
 import { PageRail } from "@/components/Rail";
-import { marketBoard } from "@/lib/coingecko";
 import { entityHref, formatAgo } from "@/lib/format";
 import { listVoices, type Voice } from "@/lib/claims";
 import { editable } from "@/lib/profile-edit";
-import { signalsInWindow } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
 
@@ -42,7 +40,7 @@ function VoiceRow({ person: e, tab }: { person: Voice; tab: TabId }) {
 export default async function VoicesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const raw = (await searchParams).tab;
   const tab: TabId = raw === "news" ? "news" : "speaking";
-  const [people, day, board] = await Promise.all([listVoices(["person"]), signalsInWindow(), marketBoard().catch(() => [])]);
+  const people = await listVoices(["person"]);
   const { pick, rank } = TABS[tab];
   const shown = people.filter(pick).sort((a, b) => rank(b) - rank(a) || Date.parse(b.lastAt) - Date.parse(a.lastAt));
   const tabs = (Object.keys(TABS) as TabId[]).map((id) => ({
@@ -66,7 +64,7 @@ export default async function VoicesPage({ searchParams }: { searchParams: Promi
           <Tabs tabs={tabs} label="Voices" />
         </>
       }
-      rail={<PageRail claims={day} board={board} />}
+      rail={<PageRail />}
     >
       <Panel>
         {shown.length === 0 ? (

@@ -1,28 +1,22 @@
 import Link from "next/link";
 import { Column, Tabs } from "@/components/Column";
 import { ClaimFeed } from "@/components/ClaimFeed";
-import { ClaimTimeline } from "@/components/ClaimTimeline";
 import { PageRail, SearchBox } from "@/components/Rail";
-import { marketBoard } from "@/lib/coingecko";
 import { filterParams, parseFilter } from "@/lib/filters";
 import { StoryRow } from "@/components/StoryRow";
 import { listClaims } from "@/lib/claims";
-import { signalsInWindow } from "@/lib/queries";
 import { listStories } from "@/lib/stories";
 import { SOURCE_GROUPS, SOURCE_GROUP_LABEL } from "@/lib/sources";
 
 export const dynamic = "force-dynamic";
 
-/** The home page: the hottest open stories beside the day's news, topics and events. A source tab or a search shows the claim feed instead. */
+/** The home page: the hottest open stories beside the market, moves after claims, how claims lean and what is heating up. A source tab or a search shows the claim feed instead. */
 export default async function Home({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const filter = parseFilter(await searchParams);
   const claimFeed = !!(filter.source || filter.q);
-  const [feed, stories, latest, day, board] = await Promise.all([
+  const [feed, stories] = await Promise.all([
     claimFeed ? listClaims({ source: filter.source, q: filter.q }) : null,
     claimFeed ? [] : listStories(),
-    listClaims({ limit: 6 }),
-    signalsInWindow(),
-    marketBoard().catch(() => []),
   ]);
   const query = new URLSearchParams({ ...(filter.source && { source: filter.source }), ...(filter.q && { q: filter.q }) }).toString();
   const tabs = [null, ...SOURCE_GROUPS].map((source) => {
@@ -48,7 +42,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
           )}
         </>
       }
-      rail={<PageRail claims={day} board={board} q={filter.q} lead={<ClaimTimeline claims={latest.claims} />} />}
+      rail={<PageRail q={filter.q} />}
     >
       {feed ? (
         <ClaimFeed key={query} initial={feed.claims} cursor={feed.next_cursor} query={query} />
