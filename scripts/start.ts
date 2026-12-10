@@ -20,7 +20,7 @@ const TASKS: Record<string, string[]> = {
   review: ['fiber', 'review'],
   clean: ['fiber', 'clean'],
   enrich: ['fiber', 'enrich'],
-  avatars: ['fiber', 'avatars', '--limit', '10'],
+  avatars: ['fiber', 'avatars'],
 };
 const EVERY: Record<string, number> = { classify: 60, review: 3600, clean: 3600, enrich: 3600, avatars: 3600, videos: 3600 };
 const COLORS = [36, 33, 35, 32, 34, 31, 96, 93];

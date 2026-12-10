@@ -307,8 +307,8 @@ export const AVATAR_FINALS: readonly Final<AvatarSession, Done>[] = [
 ];
 
 export async function pendingAvatars(db: Db, opts: AvatarOptions = {}): Promise<string[]> {
-  const limit = opts.limit ?? 20;
-  if (!Number.isInteger(limit) || limit < 1) throw new Error('avatar limit must be a positive integer');
+  const limit = opts.limit ?? null;
+  if (limit !== null && (!Number.isInteger(limit) || limit < 1)) throw new Error('avatar limit must be a positive integer');
   const { rows } = await db.query(
     `select e.id from entities e left join entity_profiles p on p.entity_id = e.id
      left join entity_avatars a on a.entity_id = e.id left join entity_images ei on ei.entity_id = e.id

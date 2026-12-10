@@ -440,7 +440,7 @@ try {
     case 'avatars': {
       const ids = args.filter((a, i) => !a.startsWith('--') && !['--limit', '--concurrency'].includes(args[i - 1]));
       const results = await findAvatars(db, {
-        ids, limit: flag(args, '--limit') ? Number(flag(args, '--limit')) : 20,
+        ids, limit: flag(args, '--limit') ? Number(flag(args, '--limit')) : undefined,
         concurrency: flag(args, '--concurrency') ? Number(flag(args, '--concurrency')) : 2,
         force: args.includes('--force'), dryRun: args.includes('--dry-run'),
       });

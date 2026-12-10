@@ -291,3 +291,10 @@ test('known organisation domain icon remains available after seed failure withou
   if (result.kind === 'done') assert.equal(result.value.kind, 'found');
   assert.deepEqual(fetched, ['https://official.example/broken.png', icon]);
 }));
+
+test('pendingAvatars returns every pending entity when no limit is given', () => withSchema('avatar_unlimited', async (db) => {
+  await db.query(`insert into entities (id, type, name) select 'p:n' || i, 'person', 'Person ' || i from generate_series(1, 25) i`);
+  assert.equal((await pendingAvatars(db)).length, 25);
+  assert.equal((await pendingAvatars(db, { limit: 3 })).length, 3);
+  await assert.rejects(pendingAvatars(db, { limit: 0 }), /positive integer/);
+}));
