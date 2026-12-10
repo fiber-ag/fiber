@@ -42,7 +42,7 @@ export function ClaimFeed({ initial, cursor, query }: { initial: ClaimView[]; cu
 
   return (
     <div>
-      <div className="divide-y divide-line">
+      <div className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-bg px-5">
         {items.map((c) => (
           <ClaimCard key={c.id} claim={c} />
         ))}

@@ -29,7 +29,7 @@ export default async function AgentsPage() {
         return (
           <section key={g} className="space-y-2">
             <h2 className="text-[13px] font-semibold tracking-wider text-ink-faint uppercase">{g}</h2>
-            <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+            <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-bg">
               {rows.map((a) => {
                 const info = AGENT_INFO[a.id];
                 return (

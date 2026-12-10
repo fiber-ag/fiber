@@ -41,7 +41,7 @@ export function Column({
         <div className="sticky top-12 z-20 -mx-4 space-y-4 bg-canvas/95 px-4 pt-6 backdrop-blur lg:top-0 lg:mx-0 lg:px-0">{header}</div>
         <div className="pb-10">{children}</div>
       </div>
-      <aside className="hidden border-l border-line lg:block">
+      <aside className="hidden border-l border-line bg-bg lg:block">
         <div className="sticky top-0 flex max-h-dvh flex-col">{rail}</div>
       </aside>
     </div>
@@ -55,7 +55,7 @@ export function ColumnTitle({ children }: { children: React.ReactNode }) {
 
 /** A ruled list of rows: hairlines above and below, no card. */
 export function Panel({ children, className = "" }: { children: React.ReactNode; className?: string }) {
-  return <div className={`overflow-hidden border-y border-line ${className}`}>{children}</div>;
+  return <div className={`mt-4 overflow-hidden rounded-xl border border-line bg-bg ${className}`}>{children}</div>;
 }
 
 /** The scrolling part of the rail: sections ruled off by hairlines. (The CoinGecko credit moved to the sidebar.) */

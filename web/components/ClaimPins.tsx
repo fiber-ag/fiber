@@ -188,7 +188,7 @@ export function ClaimPins({ api, bars, last, barMs, claims, selected, onSelect, 
             // Open below a pin in the upper half of the chart, above it (clear of the 28px avatar) in the lower half.
             ...(openPin.y < boxH / 2 ? { top: openPin.y + 12 } : { bottom: boxH - openPin.y + 48 }),
           }}
-          className="pointer-events-auto absolute max-h-[70%] overflow-y-auto rounded-xl border border-line bg-surface shadow-2xl shadow-black/40"
+          className="pointer-events-auto absolute max-h-[70%] overflow-y-auto rounded-xl border border-line bg-bg shadow-2xl shadow-black/40"
         >
           {claim ? (
             <ClaimDetail

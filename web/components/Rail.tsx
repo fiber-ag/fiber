@@ -58,7 +58,7 @@ export function SearchBox({ q }: { q: string | null }) {
         defaultValue={q ?? ""}
         placeholder="Search claims, people, tokens"
         aria-label="Search claims, quotes and names"
-        className="h-10 w-full rounded-md border border-line bg-transparent pr-4 pl-11 text-[14px] text-ink placeholder:text-ink-faint focus:border-ink-faint focus:outline-none"
+        className="h-10 w-full rounded-md border border-line bg-bg pr-4 pl-11 text-[14px] text-ink placeholder:text-ink-faint focus:border-ink-faint focus:outline-none"
       />
     </form>
   );

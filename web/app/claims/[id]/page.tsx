@@ -12,7 +12,7 @@ export default async function ClaimPage({ params }: { params: Promise<{ id: stri
   return (
     <div className="mx-auto max-w-2xl py-8">
       <Link href="/" className="text-[13px] text-ink-faint hover:text-ink">← Feed</Link>
-      <div className="mt-6">
+      <div className="mt-6 rounded-xl border border-line bg-bg p-6">
         <ClaimCard claim={found.claim} detail />
       </div>
     </div>

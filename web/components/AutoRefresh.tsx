@@ -16,7 +16,7 @@ export function AutoRefresh({ ms = 3000, at }: { ms?: number; at: number }) {
   }, [ms, router]);
   const age = Math.max(0, Math.round((now - at) / 1000));
   return (
-    <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1 text-[12px] text-ink-soft" suppressHydrationWarning>
+    <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-bg px-2.5 py-1 text-[12px] text-ink-soft" suppressHydrationWarning>
       <span className="relative flex size-2">
         <span className="absolute inline-flex size-full animate-ping rounded-full bg-bull opacity-60" />
         <span className="relative inline-flex size-2 rounded-full bg-bull" />

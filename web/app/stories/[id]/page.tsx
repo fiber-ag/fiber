@@ -163,8 +163,8 @@ export default async function StoryPage({ params }: { params: Promise<{ id: stri
           <Section title="All claims">
             {days.map((d) => (
               <div key={d.label} className="mb-4">
-                <h3 className="border-b border-line pb-1 text-[13px] font-semibold text-ink-soft">{d.label}</h3>
-                <div className="divide-y divide-line">
+                <h3 className="pb-2 text-[13px] font-semibold text-ink-soft">{d.label}</h3>
+                <div className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-bg px-5">
                   {d.claims.map((c) => <ClaimCard key={c.id} claim={c} />)}
                 </div>
               </div>

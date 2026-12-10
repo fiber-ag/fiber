@@ -50,7 +50,7 @@ export default async function DatabasePage({ searchParams }: { searchParams: Pro
       {erd ? (
         <SchemaGraph schema={db} />
       ) : (
-        <div className="flex min-h-0 flex-1 overflow-hidden rounded-md border border-line">
+        <div className="flex min-h-0 flex-1 overflow-hidden rounded-md border border-line bg-bg">
           <aside className="w-[220px] shrink-0 overflow-y-auto border-r border-line bg-surface py-2">
             {db.tables.map((t) => (
               <Link

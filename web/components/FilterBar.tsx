@@ -76,7 +76,7 @@ export function FilterBar({ filter, basePath, keep = {} }: { filter: Filter; bas
           placeholder="Search claims"
           aria-label="Search claims, quotes and names"
           aria-keyshortcuts="/"
-          className="h-8 w-full rounded-md border border-line bg-surface pr-8 pl-3 text-[13px] text-ink placeholder:text-ink-faint focus:border-accent focus:outline-none"
+          className="h-8 w-full rounded-md border border-line bg-bg pr-8 pl-3 text-[13px] text-ink placeholder:text-ink-faint focus:border-accent focus:outline-none"
         />
         {filter.q ? (
           <Link href={href({ ...filter, q: null })} scroll={false} aria-label="Clear search" className="absolute top-1/2 right-2 -translate-y-1/2 text-ink-faint hover:text-ink">

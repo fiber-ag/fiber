@@ -105,7 +105,7 @@ export function Dropdown<T extends string>({ label, value, options, onChange, ch
       {open && (
         <div
           style={{ width }}
-          className={`absolute top-full ${align === "right" ? "right-0" : "left-0"} z-40 mt-1 overflow-hidden rounded-lg border border-line bg-surface shadow-2xl shadow-black/50`}
+          className={`absolute top-full ${align === "right" ? "right-0" : "left-0"} z-40 mt-1 overflow-hidden rounded-lg border border-line bg-bg shadow-2xl shadow-black/50`}
         >
           {searchable && (
             <div className="flex items-center gap-2 border-b border-line px-2.5">

@@ -17,7 +17,7 @@ export function Evidence({ evidence, role }: { evidence: string; role: string | 
       <span
         id={id}
         role="tooltip"
-        className="pointer-events-none absolute top-full right-0 left-0 z-30 mt-1.5 hidden rounded-lg border border-line bg-surface p-3 text-left text-[13px] font-normal leading-snug whitespace-normal text-ink-soft shadow-lg group-focus-within:block group-hover:block sm:right-auto sm:w-72"
+        className="pointer-events-none absolute top-full right-0 left-0 z-30 mt-1.5 hidden rounded-lg border border-line bg-bg p-3 text-left text-[13px] font-normal leading-snug whitespace-normal text-ink-soft shadow-lg group-focus-within:block group-hover:block sm:right-auto sm:w-72"
       >
         <EvidenceText evidence={evidence} role={role} />
       </span>

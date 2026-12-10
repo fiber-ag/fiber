@@ -61,7 +61,7 @@ export default async function PersonPage({ params, searchParams }: Props) {
                       <h3 className="text-[13px] font-medium text-ink-soft">
                         {g.label} ({g.rows.length})
                       </h3>
-                      <ul className="divide-y divide-line border-y border-line">
+                      <ul className="mt-2 divide-y divide-line overflow-hidden rounded-xl border border-line bg-bg">
                         {g.rows.map((p) => (
                           <PredictionItem key={p.claim_id} p={p} showSpeaker={false} />
                         ))}

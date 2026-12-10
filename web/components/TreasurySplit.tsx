@@ -32,7 +32,7 @@ export function TreasurySplit({ splits }: { splits: TreasurySplitRow[] }) {
   const newest = periods.slice(0, SHOWN);
   const older = periods.slice(SHOWN);
   return (
-    <section className="rounded-xl border border-line bg-surface p-5">
+    <section className="rounded-xl border border-line bg-bg p-5">
       <h2 className="text-[15px] font-semibold">SOL treasury: what changed the dollar value</h2>
       <p className="mt-1 text-[13px] text-ink-soft">
         Between two reported balances: SOL added or removed (valued at the later close) and SOL&apos;s price move on the

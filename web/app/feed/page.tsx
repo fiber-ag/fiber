@@ -74,7 +74,7 @@ export default async function FeedPage() {
     <div className="mx-auto max-w-3xl">
       <h1 className="text-[30px] leading-tight font-light tracking-tight text-ink">Claims</h1>
       <p className="mt-1 text-[13px] text-ink-faint">What people said, with the quote and the price move after.</p>
-      {claims.length ? <ul className="mt-4">{claims.map((c) => <Claim key={c.id} claim={c} />)}</ul> : <p className="mt-6 text-[13px] text-ink-faint">No claims yet.</p>}
+      {claims.length ? <ul className="mt-4 rounded-xl border border-line bg-bg px-5 [&>li:last-child]:border-b-0">{claims.map((c) => <Claim key={c.id} claim={c} />)}</ul> : <p className="mt-6 text-[13px] text-ink-faint">No claims yet.</p>}
     </div>
   );
 }

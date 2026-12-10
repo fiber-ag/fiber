@@ -441,7 +441,7 @@ export function PipelineFlow({ totals, failedCalls, now }: { totals: Record<stri
   });
 
   return (
-    <div ref={map} className="relative h-[1180px] overflow-hidden rounded-xl border border-line bg-surface" data-pipeline-map>
+    <div ref={map} className="relative h-[1180px] overflow-hidden rounded-xl border border-line bg-bg" data-pipeline-map>
       {focus && focusAt && map.current && (
         <LogPanel
           key={focus}

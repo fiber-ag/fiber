@@ -62,7 +62,7 @@ export function SignalCard({ signal: s, fresh = false, detailed = false }: { sig
       tabIndex={0}
       onKeyDown={onKeyDown}
       aria-label={`Claim: ${s.statement}`}
-      className={`rounded-xl border border-line bg-surface p-5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${fresh ? "flash" : ""}`}
+      className={`rounded-xl border border-line bg-bg p-5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${fresh ? "flash" : ""}`}
       data-signal={s.id}
       data-status={s.status}
     >

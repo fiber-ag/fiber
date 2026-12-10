@@ -18,7 +18,7 @@ export default async function PredictionsPage() {
       {rows.length === 0 ? (
         <p className="py-16 text-center text-ink-soft">No open predictions yet.</p>
       ) : (
-        <ul className="divide-y divide-line border-y border-line">
+        <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-bg">
           {rows.map((p) => (
             <PredictionItem key={p.claim_id} p={p} />
           ))}

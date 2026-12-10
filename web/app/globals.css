@@ -6,7 +6,7 @@
      Bullish and bearish are the only colours on a page, muted so they read as marks in the margin, not alarms. */
   color-scheme: light;
   --bg: #ffffff;
-  --canvas: #ffffff;
+  --canvas: #f3f4f1;
   --surface: #f6f6f5;
   --sunk: #efefed;
   --line: #e5e5e2;

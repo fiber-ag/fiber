@@ -55,7 +55,7 @@ function Section({ title, note, children }: { title: string; note?: React.ReactN
         <h2 className="text-[13px] font-semibold tracking-wider text-ink-faint uppercase">{title}</h2>
         {note && <p className="mt-1 text-[13px] text-ink-faint">{note}</p>}
       </div>
-      <div className="overflow-x-auto rounded-xl border border-line bg-surface">{children}</div>
+      <div className="overflow-x-auto rounded-xl border border-line bg-bg">{children}</div>
     </section>
   );
 }
@@ -91,7 +91,7 @@ export default async function MonitorPage({ searchParams }: { searchParams: Prom
         <AutoRefresh at={now} />
       </div>
 
-      <div className="grid grid-cols-2 divide-line overflow-hidden rounded-xl border border-line bg-surface sm:grid-cols-3 lg:grid-cols-6 lg:divide-x">
+      <div className="grid grid-cols-2 divide-line overflow-hidden rounded-xl border border-line bg-bg sm:grid-cols-3 lg:grid-cols-6 lg:divide-x">
         {tiles.map((t) => (
           <Link key={t.label} href={`?tab=${t.tab}`} scroll={false} className={`px-4 py-2.5 hover:bg-sunk/60 ${tab === t.tab ? "bg-sunk/60" : ""}`}>
             <div className={`text-lg font-semibold tabular-nums ${t.tone}`}>{t.value}</div>

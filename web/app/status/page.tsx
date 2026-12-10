@@ -24,7 +24,7 @@ function Section({ title, children, note }: { title: string; children: React.Rea
         <h2 className="text-[13px] font-semibold tracking-wider text-ink-faint uppercase">{title}</h2>
         {note && <p className="mt-1 text-[13px] text-ink-faint">{note}</p>}
       </div>
-      <div className="overflow-x-auto rounded-xl border border-line bg-surface">{children}</div>
+      <div className="overflow-x-auto rounded-xl border border-line bg-bg">{children}</div>
     </section>
   );
 }

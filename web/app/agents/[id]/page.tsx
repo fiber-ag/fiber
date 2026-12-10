@@ -56,7 +56,7 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
 
       <section className="space-y-3">
         <h2 className="text-[13px] font-semibold tracking-wider text-ink-faint uppercase">Prompt versions</h2>
-        <div className="overflow-x-auto rounded-xl border border-line bg-surface">
+        <div className="overflow-x-auto rounded-xl border border-line bg-bg">
           <table className="w-full text-[14px]">
             <thead className="border-b border-line">
               <tr>
@@ -106,7 +106,7 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
           Prompt {shown?.file ? <span className="font-mono normal-case">prompts/{id}/{shown.file}.md</span> : null}
         </h2>
         {text ? (
-          <pre className="max-h-[640px] overflow-auto rounded-xl border border-line bg-surface p-4 font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap text-ink">{text}</pre>
+          <pre className="max-h-[640px] overflow-auto rounded-xl border border-line bg-bg p-4 font-mono text-[12.5px] leading-relaxed whitespace-pre-wrap text-ink">{text}</pre>
         ) : (
           <p className="text-[13px] text-ink-faint">{a.hasPrompts ? "Pick a version above." : "This agent has no prompt file; its prompt is written in code."}</p>
         )}
@@ -115,7 +115,7 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
 
       <section className="space-y-3">
         <h2 className="text-[13px] font-semibold tracking-wider text-ink-faint uppercase">Recent calls</h2>
-        <div className="overflow-x-auto rounded-xl border border-line bg-surface">
+        <div className="overflow-x-auto rounded-xl border border-line bg-bg">
           {a.calls.length === 0 ? (
             <p className="p-4 text-[14px] text-ink-soft">No calls yet.</p>
           ) : (
@@ -161,7 +161,7 @@ export default async function AgentPage({ params, searchParams }: { params: Prom
         <section className="space-y-3">
           <h2 className="text-[13px] font-semibold tracking-wider text-ink-faint uppercase">Lessons · {a.lessons.filter((l) => l.status === "active").length} active</h2>
           <p className="text-[13px] text-ink-faint">Working memory this agent reads: lessons from failed reviews, scoped to an entity, source or everything.</p>
-          <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface">
+          <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-bg">
             {a.lessons.map((l) => (
               <li key={l.id} className={`flex gap-3 px-4 py-2.5 text-[13px] ${l.status === "active" ? "" : "opacity-50"}`}>
                 <span className="w-40 shrink-0 truncate font-mono text-[12px] text-accent">{l.scope}</span>
