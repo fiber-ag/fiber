@@ -11,7 +11,7 @@ import { ARGUMENTS_PROMPT, STREAM_PROMPT, VIDEO_PROMPT, argumentsMessage, argume
 import { SHORT_EPISODE_SQL, buildArticleEpisodes } from './episodes.ts';
 import { insertClaim, mergeArguments } from './merge.ts';
 import { MEMORY_CONTEXT, assembleContext, contextTrace, lessonAgent } from './memory.ts';
-import { createAgentEntities, rewriteNew } from './new-entities.ts';
+import { createAgentEntities, linkNamedSpeakers, rewriteNew } from './new-entities.ts';
 import { noiseOnce, type NoiseSummary } from './noise.ts';
 import { assignSpeakers, nameStreamSpeakers, type SpeakerSummary } from './speaker.ts';
 import { matchVoices, storeVoiceprints } from './voiceprints.ts';
@@ -42,9 +42,11 @@ export async function argumentsAgent(
       const referenced = new Set(draft.claims.flatMap((c) => [...c.about, c.stance?.entity_id, ...c.evidence.map((e) => e.speaker.entity_id)]));
       const made = await createAgentEntities(tx, (draft.new_entities ?? []).filter((n) => referenced.has(`new:${n.key}`)), callId);
       if (made.size) draft = rewriteNew(draft, made);
+      const speakers = await linkNamedSpeakers(tx, draft);
+      draft = speakers.draft;
       let candidates = input.candidates;
       const have = new Set(candidates.map((c) => c.id));
-      const added = [...new Set(made.values())].filter((id) => !have.has(id));
+      const added = [...new Set([...made.values(), ...speakers.ids])].filter((id) => !have.has(id));
       if (added.length) {
         candidates = [...candidates, ...(await tx.query(
           `select e.id, e.name, e.type, ${TRADABLE_SQL} as tradable from entities e where e.id = any($1) order by e.id`, [added])).rows];

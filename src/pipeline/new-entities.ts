@@ -50,3 +50,28 @@ export function rewriteNew(draft: ArgumentsDraft, made: Map<string, EntityId>): 
     })),
   };
 }
+
+// A speaker the agent names but leaves without an id ("Kyle Samani says ...") is linked to the one person or org of that
+// name or alias, so the claim gets its voice. A name shared by two entities, or held by no person or org, stays unlinked.
+export async function linkNamedSpeakers(tx: pg.PoolClient, draft: ArgumentsDraft): Promise<{ draft: ArgumentsDraft; ids: Set<EntityId> }> {
+  const names = [...new Set(draft.claims.flatMap((c) => c.evidence.filter((e) => !e.speaker.entity_id && e.speaker.name).map((e) => e.speaker.name!.trim().toLowerCase())))];
+  if (!names.length) return { draft, ids: new Set() };
+  const { rows } = await tx.query(
+    `select n.name, min(coalesce(c.canonical, e.id)) as id from unnest($1::text[]) n(name)
+     join entities e on e.type in ('person', 'org')
+       and (lower(e.name) = n.name or exists (select 1 from entity_aliases a where a.entity_id = e.id and lower(a.alias) = n.name))
+     left join entity_canonical c on c.id = e.id
+     group by n.name having count(distinct coalesce(c.canonical, e.id)) = 1`, [names]);
+  const found = new Map<string, EntityId>(rows.map((r) => [r.name, r.id]));
+  const id = (name: string | null) => (name ? found.get(name.trim().toLowerCase()) ?? null : null);
+  return {
+    draft: {
+      ...draft,
+      claims: draft.claims.map((c) => ({
+        ...c,
+        evidence: c.evidence.map((e) => (e.speaker.entity_id || !id(e.speaker.name) ? e : { ...e, speaker: { ...e.speaker, entity_id: id(e.speaker.name) } })),
+      })),
+    },
+    ids: new Set(found.values()),
+  };
+}

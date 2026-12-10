@@ -42,7 +42,7 @@ test('mergeArguments keeps grounded evidence, drops each broken part with a reas
   ]);
 });
 
-test('mergeArguments drops unknown spans, non-person speakers, bad targets and predictions, and dates the claim by its earliest evidence', () => {
+test('mergeArguments drops unknown spans, bad targets and predictions, and dates the claim by its earliest evidence', () => {
   const out = mergeArguments({
     claims: [
       claim('a', { about: [id('t:rates')], evidence: [ev(7, 'x'), ev(2, 'SOL rallied', 'p:powell'), ev(1, 'rate cut', 'p:powell')] }),
@@ -52,10 +52,12 @@ test('mergeArguments drops unknown spans, non-person speakers, bad targets and p
     ],
     links: [],
   }, fixture);
-  assert.deepEqual(out.claims.map((c) => c.key), ['a']);
+  assert.deepEqual(out.claims.map((c) => c.key), ['a', 'b']);
   assert.equal(out.claims[0].first_said_at.toISOString(), '2026-12-01T10:00:00.000Z');
+  // An asset never speaks: the evidence stands with no speaker id, so the claim is not lost with it.
+  assert.deepEqual(out.claims[1].evidence.map((e) => e.speaker.entity_id), [null]);
   assert.deepEqual(out.dropped, [
-    'span 7 not in episode', 'speaker cg:solana is not a candidate person or org', 'claim b: no evidence',
+    'span 7 not in episode', 'speaker cg:solana is not a candidate person or org',
     'claim c: target moon not allowed', 'claim d: target_time not after said_at',
   ]);
 });

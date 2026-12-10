@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createAgentEntities, entityId } from '../src/pipeline/new-entities.ts';
+import type { ArgumentsDraft, EvidenceDraft } from '../src/pipeline/arguments.ts';
+import { createAgentEntities, entityId, linkNamedSpeakers } from '../src/pipeline/new-entities.ts';
 import { withSchema } from './schema.ts';
 
 test('entityId slugs a name into a person or org id', () => {
@@ -50,4 +51,22 @@ test('createAgentEntities files the new alias case-sensitive, so an ordinary wor
   try {
     assert.deepEqual([...await createAgentEntities(tx2, [{ key: 'b', name: 'BLOCK', type: 'org' }], '2')], [['new:b', 'o:block']], 'reuse stays case-insensitive');
   } finally { tx2.release(); }
+}));
+
+test('a speaker named with no id is linked to the one person or org with that name or alias', () => withSchema('new_entities_speakers', async (db) => {
+  await db.query(`insert into entities (id, type, name) values ('o:binance', 'org', 'Binance'), ('p:kyle-samani', 'person', 'Kyle Samani'),
+      ('cg:anthropic-ondo-tokenized-stock', 'asset', 'Anthropic'), ('p:ali', 'person', 'Ali'), ('o:ali', 'org', 'Ali');
+    insert into entity_aliases (entity_id, alias, mode) values ('o:binance', 'Binance', 'word_ci')`);
+  const ev = (name: string | null, entity_id: string | null = null): EvidenceDraft => ({ span: 0, quote: 'q', attribution: 'reported', speaker: { entity_id: entity_id as never, name, role: null } });
+  const draft: ArgumentsDraft = { links: [], new_entities: [], claims: [{
+    key: 'c1', statement: 's', stance: null, certainty: 'likely', condition: null, target: null, prediction: null, about: [],
+    evidence: [ev('kyle samani'), ev('BINANCE'), ev('Anthropic'), ev('Ali'), ev(null), ev('Kyle Samani', 'p:other')],
+  }] };
+  const tx = await db.connect();
+  try {
+    const { draft: out, ids } = await linkNamedSpeakers(tx, draft);
+    // An asset is never a speaker, and a name two entities share is left for no one.
+    assert.deepEqual(out.claims[0].evidence.map((e) => e.speaker.entity_id), ['p:kyle-samani', 'o:binance', null, null, null, 'p:other']);
+    assert.deepEqual([...ids].sort(), ['o:binance', 'p:kyle-samani']);
+  } finally { tx.release(); }
 }));

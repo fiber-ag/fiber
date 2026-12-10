@@ -3,7 +3,7 @@ import type { Certainty, ClaimStance, EntityId, EntityType, Prediction, Target }
 import type { SpanText } from './episodes.ts';
 import { contextBlock, type Context } from './memory.ts';
 
-export const ARGUMENTS_PROMPT = 'v6';
+export const ARGUMENTS_PROMPT = 'v7';
 // Stream windows use their own instructions: a transcript of speaker turns, not an article.
 export const STREAM_PROMPT = 'stream-v4';
 // Recorded talks (YouTube captions): like stream-v4, but opinions are filed.

@@ -29,12 +29,17 @@ export function mergeArguments(draft: ArgumentsDraft, input: EpisodeInput): { cl
 
   for (const c of draft.claims) {
     const evidence: ReadyClaim['evidence'] = [];
-    for (const ev of c.evidence) {
+    for (let ev of c.evidence) {
       const span = spans.get(ev.span);
-      const speaker = ev.speaker.entity_id as EntityId | null;
+      let speaker = ev.speaker.entity_id as EntityId | null;
+      // A coin or a topic never speaks: the evidence loses only the speaker id, like a bad stance loses only the lean.
+      if (speaker !== null && !['person', 'org'].includes(types.get(speaker) ?? '')) {
+        dropped.push(`speaker ${speaker} is not a candidate person or org`);
+        speaker = null;
+        ev = { ...ev, speaker: { ...ev.speaker, entity_id: null } };
+      }
       if (!span) dropped.push(`span ${ev.span} not in episode`);
       else if (!isGrounded(ev.quote, '', span.text)) dropped.push(`quote not in span ${ev.span}`);
-      else if (speaker !== null && !['person', 'org'].includes(types.get(speaker) ?? '')) dropped.push(`speaker ${speaker} is not a candidate person or org`);
       else if (ev.attribution === 'primary' && speaker !== null && span.person_id && speaker !== span.person_id) dropped.push(`speaker ${speaker} is not the voice of span ${ev.span}`);
       else {
         const source = speaker === null ? null : speaker === input.episode.title_speaker?.id ? 'title' : speaker === span.person_id ? 'transcript' : null;
