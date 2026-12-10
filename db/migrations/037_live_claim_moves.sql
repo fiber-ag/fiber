@@ -8,3 +8,5 @@ end $$;
 
 create trigger claims_drop_moves after update of status on claims
   for each row when (new.status <> 'live' and old.status = 'live') execute function drop_moves_of_dead_claim();
+
+delete from claim_moves m using claims c where c.id = m.claim_id and c.status <> 'live';
