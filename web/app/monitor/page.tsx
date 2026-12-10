@@ -4,7 +4,7 @@ import { AutoRefresh } from "@/components/AutoRefresh";
 import { Tabs } from "@/components/Column";
 import { PipelineFlow } from "@/components/PipelineFlow";
 import { TokenUsage } from "@/components/TokenUsage";
-import { MAX_AGE_DAYS, monitor } from "@/lib/monitor";
+import { MAX_AGE_DAYS, monitor, queues } from "@/lib/monitor";
 import { pipelineNow } from "@/lib/pipeline-now";
 
 export const dynamic = "force-dynamic";
@@ -65,6 +65,7 @@ export default async function MonitorPage({ searchParams }: { searchParams: Prom
   const asked = (await searchParams).tab;
   const tab = TABS.find((t) => t.id === asked)?.id ?? "overview";
   const [{ totals, agents, calls, drops, reviews, evals, pending, pendingList, tokens }, now_] = await Promise.all([monitor(), pipelineNow()]);
+  const backlog = tab === "queue" ? await queues(pending) : [];
   const working = now_.state === "arguing" ? now_.working : [];
   const tokenTotal = tokens.totals.input + tokens.totals.cacheWrite + tokens.totals.cacheRead + tokens.totals.output;
   const stale = totals.stale ?? 0;
@@ -72,7 +73,7 @@ export default async function MonitorPage({ searchParams }: { searchParams: Prom
   const now = Date.now();
   const dropped = totals.drops ?? 0;
   const tiles = [
-    { label: "Episodes pending", value: n(pending), tone: "", tab: "queue" },
+    { label: "Articles to argue", value: n(pending), tone: "", tab: "queue" },
     { label: "Agent calls ok", value: n(agents.reduce((a, r) => a + r.ok, 0)), tone: "text-bull", tab: "calls" },
     { label: "Failed calls", value: n(failed), tone: failed ? "text-bear" : "", tab: "calls" },
     { label: "Parts dropped", value: n(dropped), tone: dropped ? "text-warn" : "", tab: "quality" },
@@ -107,6 +108,29 @@ export default async function MonitorPage({ searchParams }: { searchParams: Prom
           <p className="text-[13px] text-ink-faint">Hover a stage for its live log; click to pin it. A moving dot means the stage wrote something in the last 2 minutes; dashed lines are planned.</p>
           <PipelineFlow totals={totals} failedCalls={agents.filter((a) => a.step === "arguments").reduce((x, r) => x + r.errors, 0)} now={now} />
         </section>
+      )}
+
+      {tab === "queue" && (
+        <Section title="Backlog by stage" note="What each stage still has to do, in pipeline order. Items that failed 3 times are dropped and not counted.">
+          <table className="w-full text-[14px]" data-backlog>
+            <thead className="border-b border-line">
+              <tr>
+                <th className={th}>Stage</th>
+                <th className={`${th} text-right`}>Waiting</th>
+                <th className={th}>Drained by</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {backlog.map((q) => (
+                <tr key={q.id} data-queue={q.id}>
+                  <td className={`${td} font-medium text-ink`}>{q.stage}</td>
+                  <td className={`${num} ${q.waiting ? "text-ink" : "text-ink-faint"}`}>{n(q.waiting)}</td>
+                  <td className={`${td} text-ink-soft`}>{q.drains}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </Section>
       )}
 
       {tab === "queue" && (

@@ -1,5 +1,6 @@
 import "server-only";
 import { pool } from "./db.ts";
+import { queueRows, queuesSql, type QueueCounts, type QueueRow } from "./queues.ts";
 
 export type AgentRow = { step: string; version: string; calls: number; ok: number; errors: number; cost: number; avgMs: number; lastAt: string | null };
 
@@ -264,4 +265,9 @@ export async function monitor(): Promise<Monitor> {
   const x = counts.rows[0];
   return { totals: x, agents: agents.rows, calls: calls.rows, drops: drops.rows, reviews: reviews.rows, evals: evals.rows, pending: x.pending, pendingList: pendingList.rows,
     tokens: { totals: tokTotals.rows[0], hourly: tokHourly.rows, breakdown: tokBreakdown.rows } };
+}
+
+/** Every stage's backlog. Run only for the Queue tab: these predicates are heavier than the 3-second overview refresh should pay. */
+export async function queues(articles: number): Promise<QueueRow[]> {
+  return queueRows((await pool.query<QueueCounts>(queuesSql(MAX_AGE_DAYS))).rows[0], articles, MAX_AGE_DAYS);
 }
