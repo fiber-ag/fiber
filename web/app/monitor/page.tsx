@@ -6,6 +6,8 @@ import { PipelineFlow } from "@/components/PipelineFlow";
 import { TokenUsage } from "@/components/TokenUsage";
 import { MAX_AGE_DAYS, monitor, queues } from "@/lib/monitor";
 import { pipelineNow } from "@/lib/pipeline-now";
+import { CHECKS, REVIEW_CHECKS, explainDrop, type AgentChecks, type DropKind } from "@/lib/quality";
+import type { AgentRow, DropReason, ReviewRow } from "@/lib/monitor";
 
 export const dynamic = "force-dynamic";
 
@@ -57,6 +59,145 @@ function Section({ title, note, children }: { title: string; note?: React.ReactN
       </div>
       <div className="overflow-x-auto rounded-xl border border-line bg-bg">{children}</div>
     </section>
+  );
+}
+
+const stepCalls = (agents: AgentRow[], step: string) => agents.filter((a) => a.step === step).reduce((x, a) => x + a.calls, 0);
+const pct = (x: number) => `${Math.round(x * 100)}%`;
+const KIND: Record<DropKind, { label: string; bar: string; chip: string }> = {
+  caught: { label: "Mistakes caught", bar: "bg-warn", chip: "bg-warn/10 text-warn" },
+  guard: { label: "Guard working", bar: "bg-ink-soft", chip: "bg-sunk text-ink-soft" },
+  harmless: { label: "Harmless", bar: "bg-line", chip: "bg-sunk text-ink-faint" },
+};
+
+// Articles, streams and videos share the arguments step; the prompt version says which one filed the claim.
+const sourceOf = (r: ReviewRow) => (r.version.startsWith("video-") ? "Videos" : r.version.startsWith("stream-") ? "Live streams" : r.stage === "arguments" ? "Articles" : r.stage);
+
+/** Per source, the review row of the newest prompt: older prompts' scores would drag today's picture down. */
+function latestReviews(reviews: ReviewRow[]): (ReviewRow & { source: string })[] {
+  const by = new Map<string, ReviewRow & { source: string }>();
+  for (const r of reviews) {
+    const source = sourceOf(r);
+    const cur = by.get(source);
+    if (!cur || (r.lastAt ?? "") > (cur.lastAt ?? "")) by.set(source, { ...r, source });
+  }
+  return [...by.values()].sort((a, b) => b.reviewed - a.reviewed);
+}
+
+function Stat({ value, label, sub, tone = "" }: { value: string; label: string; sub: string; tone?: string }) {
+  return (
+    <div className="rounded-lg border border-line bg-bg px-4 py-3">
+      <div className={`text-[22px] font-semibold tabular-nums ${tone}`}>{value}</div>
+      <div className="text-[13px] font-medium text-ink">{label}</div>
+      <div className="mt-0.5 text-[12px] leading-snug text-ink-faint">{sub}</div>
+    </div>
+  );
+}
+
+/** Three answers up front: are filed claims good, how often does code catch the agent, and is the merge guard busy. */
+function QualitySummary({ reviews, drops, agents, drafted }: { reviews: ReviewRow[]; drops: DropReason[]; agents: AgentRow[]; drafted: number }) {
+  const latest = latestReviews(reviews);
+  const reviewed = latest.reduce((x, r) => x + r.reviewed, 0);
+  const pass = reviewed ? latest.reduce((x, r) => x + r.pass * r.reviewed, 0) / reviewed : null;
+  const sum = (step: string) => drops.filter((d) => d.step === step).reduce((x, d) => x + d.count, 0);
+  const thrownOut = drops.filter((d) => d.step === "arguments" && explainDrop(d.step, d.reason).title === "Claim thrown out").reduce((x, d) => x + d.count, 0);
+  return (
+    <div className="grid gap-3 sm:grid-cols-3" data-quality-summary>
+      <Stat
+        value={pass === null ? "-" : pct(pass)}
+        label="Claims pass review"
+        tone={pass !== null && pass < 0.8 ? "text-warn" : "text-bull"}
+        sub={pass === null ? "No claims reviewed yet." : `Correct on every check below: ${latest.map((r) => `${r.source.toLowerCase()} ${pct(r.pass)} of ${n(r.reviewed)}`).join(", ")} sampled claims, newest prompts.`}
+      />
+      <Stat
+        value={n(sum("arguments"))}
+        label="Mistakes caught by code"
+        sub={`Bad quotes, speakers and dates removed from ${n(drafted)} drafted claims; ${n(thrownOut)} claims thrown out whole.`}
+      />
+      <Stat value={n(sum("resolve"))} label="Wrong merges blocked" sub={`Times the resolver called two different claims the same, out of ${n(stepCalls(agents, "resolve"))} pairs compared.`} />
+    </div>
+  );
+}
+
+/** Pass rate of each review check for the newest prompt, as bars with what the check asks. */
+function ReviewChecks({ reviews }: { reviews: ReviewRow[] }) {
+  const latest = latestReviews(reviews);
+  if (!latest.length) return null;
+  return (
+    <Section title="Where filed claims go wrong" note="A review agent rereads a sample of filed claims against their source and answers six questions. Below 80% is highlighted.">
+      <div className="grid gap-x-8 gap-y-5 p-4 md:grid-cols-2">
+        {latest.map((r) => (
+          <div key={r.source} data-review-checks={r.source}>
+            <div className="mb-2 text-[13px] text-ink-faint">
+              <span className="font-medium text-ink">{r.source}</span> · {pct(r.pass)} pass all · prompt {r.version}, judged by review {r.judge} · {n(r.reviewed)} claims · last <Ago iso={r.lastAt} />
+            </div>
+            <ul className="space-y-2">
+              {Object.entries(REVIEW_CHECKS).map(([key, [label, meaning]]) => {
+                const x = r[key as keyof typeof REVIEW_CHECKS & keyof ReviewRow] as number | null;
+                if (x === null || x === undefined) return null;
+                return (
+                  <li key={key} className="grid grid-cols-[96px_1fr_44px] items-center gap-3" title={meaning}>
+                    <span className="text-[13px] text-ink">{label}</span>
+                    <span className="h-2 overflow-hidden rounded-full bg-sunk">
+                      <span className={`block h-full rounded-full ${x < 0.8 ? "bg-warn" : "bg-bull"}`} style={{ width: pct(x) }} />
+                    </span>
+                    <span className={`text-right text-[13px] tabular-nums ${x < 0.8 ? "text-warn" : "text-ink-soft"}`}>{pct(x)}</span>
+                    <span className="col-start-2 col-end-4 -mt-1 text-[12px] text-ink-faint">{meaning}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </Section>
+  );
+}
+
+/** One agent's drops merged by plain-language rule, largest first, with a bar per rule. */
+function DropGroup({ step, info, drops, calls }: { step: string; info: AgentChecks; drops: DropReason[]; calls: number }) {
+  const rows = new Map<string, { title: string; meaning: string | null; count: number; lastAt: string }>();
+  for (const d of drops) {
+    const e = explainDrop(d.step, d.reason);
+    const cur = rows.get(e.title + e.meaning) ?? { ...e, count: 0, lastAt: d.lastAt };
+    rows.set(e.title + e.meaning, { ...cur, count: cur.count + d.count, lastAt: d.lastAt > cur.lastAt ? d.lastAt : cur.lastAt });
+  }
+  const list = [...rows.values()].sort((a, b) => b.count - a.count);
+  const max = Math.max(1, ...list.map((r) => r.count));
+  const total = list.reduce((x, r) => x + r.count, 0);
+  const k = KIND[info.kind];
+  return (
+    <div className="p-4" data-drop-group={step}>
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h3 className="text-[15px] font-semibold text-ink">{info.title}</h3>
+        <span className={`rounded-sm px-1.5 text-[11px] font-medium ${k.chip}`}>{k.label}</span>
+        <span className="text-[13px] text-ink-faint tabular-nums">
+          {n(total)} {calls ? `across ${n(calls)} ${step} calls` : ""}
+        </span>
+      </div>
+      <p className="mt-1 max-w-3xl text-[13px] leading-snug text-ink-soft">{info.intro}</p>
+      {list.length === 0 ? (
+        <p className="mt-3 text-[13px] text-ink-faint">Nothing rejected.</p>
+      ) : (
+        <ul className="mt-3 space-y-2.5">
+          {list.map((r) => (
+            <li key={r.title + r.meaning} className="grid grid-cols-[minmax(0,1fr)_minmax(80px,220px)_48px_70px] items-center gap-3" data-drop={r.title}>
+              <span className="min-w-0">
+                <span className="block truncate text-[13.5px] text-ink">{r.title}</span>
+                {r.meaning && <span className="block text-[12px] leading-snug text-ink-faint">{r.meaning}</span>}
+              </span>
+              <span className="h-2 overflow-hidden rounded-full bg-sunk">
+                <span className={`block h-full rounded-full ${k.bar}`} style={{ width: `${(100 * r.count) / max}%` }} />
+              </span>
+              <span className="text-right text-[13px] tabular-nums text-ink">{n(r.count)}</span>
+              <span className="text-right text-[12px] whitespace-nowrap text-ink-faint">
+                <Ago iso={r.lastAt} />
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
 
@@ -244,39 +385,26 @@ export default async function MonitorPage({ searchParams }: { searchParams: Prom
 
       {tab === "quality" && (
         <div className="space-y-8">
+          <QualitySummary reviews={reviews} drops={drops} agents={agents} drafted={totals.drafted ?? 0} />
+          <ReviewChecks reviews={reviews} />
+          <Section
+            title="What the code checks rejected"
+            note="Every agent answer passes through code checks before anything is saved. Grouped by agent, with what each rule means. Bars are relative within each agent."
+          >
+            <div className="divide-y divide-line">
+              {Object.entries(CHECKS).map(([step, info]) => (
+                <DropGroup key={step} step={step} info={info} drops={drops.filter((d) => d.step === step)} calls={stepCalls(agents, step)} />
+              ))}
+              {drops.some((d) => !CHECKS[d.step]) && (
+                <DropGroup step="other" info={{ title: "Other agents", kind: "caught", intro: "Checks on agents without a description yet.", rules: [] }} drops={drops.filter((d) => !CHECKS[d.step])} calls={0} />
+              )}
+            </div>
+          </Section>
+          <details className="group">
+            <summary className="cursor-pointer text-[13px] font-medium text-ink-soft select-none hover:text-ink">Detail for prompt work: review scores by version and eval runs</summary>
+            <div className="mt-4 space-y-8">
         <Section
-          title="Why drafts were dropped"
-          note="Each part of an answer the code checks rejected, grouped by rule. A claim can lose one bad quote and still be filed. Calls from before drops were stored have no reasons."
-        >
-          {drops.length === 0 ? (
-            <p className="p-4 text-[14px] text-ink-soft">Nothing dropped yet.</p>
-          ) : (
-            <table className="w-full text-[14px]">
-              <thead className="border-b border-line">
-                <tr>
-                  <th className={th}>Agent</th>
-                  <th className={th}>Reason</th>
-                  <th className={`${th} text-right`}>Count</th>
-                  <th className={th}>Last seen</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line">
-                {drops.map((d) => (
-                  <tr key={`${d.step}-${d.reason}`} data-drop={d.reason}>
-                    <td className={`${td} font-medium`}>{d.step}</td>
-                    <td className={td}>{d.reason}</td>
-                    <td className={num}>{n(d.count)}</td>
-                    <td className={`${td} whitespace-nowrap`}>
-                      <Ago iso={d.lastAt} />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </Section>
-        <Section
-          title="Review scores"
+          title="Review scores by prompt version"
           note={
             <>
               Production claims the review agent checked, by the prompt that filed them and the review prompt that judged them. Run <code>fiber review</code> to sample more.
@@ -376,6 +504,8 @@ export default async function MonitorPage({ searchParams }: { searchParams: Prom
             </table>
           )}
         </Section>
+            </div>
+          </details>
         </div>
       )}
 

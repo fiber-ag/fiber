@@ -222,7 +222,7 @@ export async function monitor(): Promise<Monitor> {
        from (select step, created_at,
                regexp_replace(regexp_replace(regexp_replace(r, '^claim [^:]+: ', ''), '(speaker|target|non-asset|link) \\S+', '\\1 …', 'g'), '\\d+', 'N', 'g') as reason
              from llm_calls, unnest(dropped) r where subject_kind is distinct from 'eval') x
-       group by 1, 2 order by 3 desc, 1, 2 limit 20`,
+       group by 1, 2 order by 3 desc, 1, 2 limit 100`,
     ),
     // Production reviews only: each review call is keyed by the call it reviewed; eval runs are in eval_runs.
     pool.query<ReviewRow>(
