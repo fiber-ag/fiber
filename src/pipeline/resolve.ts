@@ -15,21 +15,30 @@ export const WINDOW_DAYS = 7;
 export const MAX_ATTEMPTS = 3;
 
 const ACTIVE = `retracted_at is null`;
+// Join on dst_id::bigint, not s.id::text: the text side blocks spans_pkey, and this runs once per candidate pair (prod 2026-12-10: 345 s -> 28 s).
 const spansOf = (claim: string) =>
-  `select s.id, s.text from edges e join spans s on s.id::text = e.dst_id
+  `select s.id, s.text from edges e join spans s on s.id = e.dst_id::bigint
    where e.rel = 'evidenced_by' and e.src_kind = 'claim' and e.src_id = ${claim}.id::text and e.${ACTIVE}`;
 
-/** Live claim pairs worth asking the resolve agent about, as [lo, hi] ids. */
-export async function pendingPairs(db: Db, version: string, limit: number | null): Promise<[string, string][]> {
-  // ponytail: nested loop over live claims, each probing a 14-day range of claims_live_said; add a statement `%` prefilter when weeks get dense.
+/**
+ * Live claim pairs worth asking the resolve agent about, as [lo, hi] ids. With `since`, only pairs whose newer claim
+ * has a higher id: a pair's similarity never changes, so a pass need only score the claims filed after the last one.
+ */
+export async function pendingPairs(db: Db, version: string, limit: number | null, since: string | null = null): Promise<[string, string][]> {
+  // ponytail: a full scan scores every same-entity pair in the window with similarity() (prod 2026-12-10: 1,764 live claims, 24 s);
+  // a `since` pass takes 1 s. A trigram-index (`%`) prefilter measured slower at these thresholds.
+  // Entities as one array per claim, joined, not an `exists`: the planner flattened that into every same-entity pair (1.6M) before `since` applied.
   const { rows } = await db.query(
-    `select b.id::text as lo, a.id::text as hi from claims a join claims b on b.id < a.id
+    `with about as (
+       select src_id::bigint as claim, array_agg(dst_id) as entities from edges
+       where rel = 'about' and src_kind = 'claim' and dst_kind = 'entity' and ${ACTIVE} group by 1)
+     select b.id::text as lo, a.id::text as hi
+     from claims a join about ea on ea.claim = a.id join claims b on b.id < a.id join about eb on eb.claim = b.id
      where a.status = 'live' and b.status = 'live'
+       and ($7::bigint is null or a.id > $7)
        and a.call_id is distinct from b.call_id
        and b.first_said_at between a.first_said_at - make_interval(days => $3) and a.first_said_at + make_interval(days => $3)
-       and exists (select 1 from edges x join edges y on y.dst_kind = 'entity' and y.dst_id = x.dst_id
-                   where x.rel = 'about' and x.src_kind = 'claim' and x.src_id = a.id::text and x.${ACTIVE}
-                     and y.rel = 'about' and y.src_kind = 'claim' and y.src_id = b.id::text and y.${ACTIVE})
+       and ea.entities && eb.entities
        and (similarity(a.statement, b.statement) >= $4
             or exists (select 1 from (${spansOf('a')}) sa, (${spansOf('b')}) sb where sa.id <> sb.id and similarity(sa.text, sb.text) >= $5))
        and not exists (select 1 from edges l where l.rel in ('supports', 'attacks') and l.src_kind = 'claim' and l.dst_kind = 'claim' and l.${ACTIVE}
@@ -40,7 +49,7 @@ export async function pendingPairs(db: Db, version: string, limit: number | null
             and c.prompt_version = $1) < $6
      order by b.id, a.id
      limit $2`,
-    [version, limit, WINDOW_DAYS, MIN_STATEMENT_SIM, MIN_SPAN_SIM, MAX_ATTEMPTS]);
+    [version, limit, WINDOW_DAYS, MIN_STATEMENT_SIM, MIN_SPAN_SIM, MAX_ATTEMPTS, since]);
   return rows.map((r) => [r.lo, r.hi]);
 }
 
@@ -340,15 +349,16 @@ export async function eventsAgent(version: string = EVENTS_PROMPT, prompt?: Prom
   };
 }
 
-export type ResolveSummary = { pairs: number; merged: number; re_reports: number; events: number; refers: number; calls: number; errors: number; dropped: number; cost_usd: number };
+// newest: the highest claim id when pairs were read; pass it back as `since` once a pass has drained its pairs.
+export type ResolveSummary = { pairs: number; newest: string | null; merged: number; re_reports: number; events: number; refers: number; calls: number; errors: number; dropped: number; cost_usd: number };
 
 /** Stage 6: resolve candidate pairs into one claim, then link live claims to events. Pairs are re-checked live before each call, so a chain in one pass costs no call. */
 export async function resolveOnce(
   db: Db,
-  { limit = null, run, version = RESOLVE_PROMPT, prompt, eventsVersion = EVENTS_PROMPT, eventsPrompt, concurrency = 1 }:
-    { limit?: number | null; run?: RunClaude; version?: string; prompt?: Prompt; eventsVersion?: string; eventsPrompt?: Prompt; concurrency?: number } = {},
+  { limit = null, run, version = RESOLVE_PROMPT, prompt, eventsVersion = EVENTS_PROMPT, eventsPrompt, concurrency = 1, since = null }:
+    { limit?: number | null; run?: RunClaude; version?: string; prompt?: Prompt; eventsVersion?: string; eventsPrompt?: Prompt; concurrency?: number; since?: string | null } = {},
 ): Promise<ResolveSummary> {
-  const sum: ResolveSummary = { pairs: 0, merged: 0, re_reports: 0, events: 0, refers: 0, calls: 0, errors: 0, dropped: 0, cost_usd: 0 };
+  const sum: ResolveSummary = { pairs: 0, newest: null, merged: 0, re_reports: 0, events: 0, refers: 0, calls: 0, errors: 0, dropped: 0, cost_usd: 0 };
   // A survivor retracted since (its article re-read under a new prompt) would strand what merged into it: put those back live to resolve again.
   const stranded = await db.query(
     `select e.id::text from edges e join claims c on c.id::text = e.dst_id
@@ -357,7 +367,8 @@ export async function resolveOnce(
     const loser = await transaction(db, (tx) => unmerge(tx, id));
     if (loser) console.log(`resolve: undid merge of ${loser} (edge ${id}), its survivor was retracted`);
   }
-  const pairs = await pendingPairs(db, version, limit);
+  sum.newest = (await db.query('select max(id)::text as id from claims')).rows[0].id;
+  const pairs = await pendingPairs(db, version, limit, since);
   sum.pairs = pairs.length;
   const agent = pairs.length ? await resolveAgent(version, prompt) : null;
   // Pairs sharing a claim never run together: A:B merging B away must finish before B:C is re-checked and skipped.

@@ -85,6 +85,8 @@ test('pendingPairs finds same-entity pairs within 7 days and skips same-call, li
     for (let i = 0; i < 3; i++) await call(db, '11:12', 'boom');
     assert.deepEqual(await pendingPairs(db, 'v1', null), [], 'a pair that failed 3 times is given up');
     assert.deepEqual(await pendingPairs(db, 'v2', 1), [['1', '2']], 'a new prompt version re-checks, limited');
+    assert.deepEqual(await pendingPairs(db, 'v2', null, '2'), [['11', '12']], 'since drops pairs whose newer claim was already scored');
+    assert.deepEqual(await pendingPairs(db, 'v2', null, '12'), [], 'nothing past the newest claim');
   });
 });
 

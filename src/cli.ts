@@ -480,7 +480,12 @@ try {
       const maxAgeDays = Number(flag(args, '--max-age-days') ?? 7) || null;
       const concurrency = Number(flag(args, '--concurrency') ?? 1) || 1;
       const version = flag(args, '--prompt');
+      // Resolve scores only pairs with a claim newer than `since`; an hourly full sweep catches the rest (a retried error,
+      // an entity edge added to an old claim, a merge or link undone).
+      let since: string | null = null;
+      let sweptAt = 0;
       do {
+        let full = false;
         try {
           const s = await pipelineOnce(db, { limit, version, maxAgeDays, concurrency, streams: args.includes('--streams') ? 'only' : true, ...(args.includes('--no-context') ? { context: false } : args.includes('--context') ? { context: true } : {}) });
           console.log(`${C.bold}pipeline${C.reset}: ${s.episodes} episodes, ${s.calls} calls, ${s.filed} filed, ${s.dropped} dropped, ${s.errors} errors, cost_usd ${s.cost_usd.toFixed(4)}`);
@@ -491,14 +496,22 @@ try {
               + `speaker ${st.speaker.named} named in ${st.speaker.calls} calls (${st.speaker.errors} errors), ${st.assigned} turns attributed, ${st.windows} windows`);
           }
           if (s.reextract) console.log(`  ${reextractLine(s.reextract)}`);
-          const r = await resolveOnce(db, { limit, concurrency });
+          // A pass that used its whole limit left a backlog: start the next one without the pause.
+          full = limit !== null && s.calls >= limit;
+          const sweep = Date.now() - sweptAt > 3_600_000;
+          const r = await resolveOnce(db, { limit, concurrency, since: sweep ? null : since });
+          // A pass that hit its limit left older pairs pending: keep the watermark until one drains.
+          if (limit === null || r.pairs < limit) {
+            since = r.newest;
+            if (sweep) sweptAt = Date.now();
+          }
           console.log(`${C.bold}resolve${C.reset}: ${r.pairs} pairs, ${r.merged} merged, ${r.re_reports} re-reports, ${r.refers} refers (${r.events} new events), ${r.dropped} dropped, ${r.errors} errors, cost_usd ${r.cost_usd.toFixed(4)}`);
           for (const line of storyStageLines(await storyStagesOnce(db, { limit, holdForArguments: { maxAgeDays, ...(version ? { version } : {}) } }), C.bold, C.reset)) console.log(line);
         } catch (err) {
           if (args.includes('--once')) throw err;
           console.error(`pipeline: ${(err as Error).message}`);
         }
-        if (!args.includes('--once')) await new Promise((r) => setTimeout(r, 30_000));
+        if (!args.includes('--once') && !full) await new Promise((r) => setTimeout(r, 30_000));
       } while (!args.includes('--once'));
       break;
     }
