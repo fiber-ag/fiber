@@ -15,5 +15,4 @@ COPY src ./src
 RUN uv sync --frozen --no-dev
 
 VOLUME /data
-EXPOSE 8100
-ENTRYPOINT ["uv", "run", "--frozen", "--no-dev", "fiber-speech", "--db", "/data/speech.sqlite", "--host", "0.0.0.0"]
+ENTRYPOINT ["uv", "run", "--frozen", "--no-dev", "fiber-speech", "--db", "/data/speech.sqlite"]

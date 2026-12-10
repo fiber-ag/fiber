@@ -47,9 +47,10 @@ done
 systemctl --user daemon-reload
 
 # Live sessions resume after a restart on the same clock and seq.
+started=$(date "+%Y-%m-%d %H:%M:%S")
 systemctl --user restart fiber-speech
 for _ in $(seq 90); do
-  if curl -fsS http://127.0.0.1:8100/health >/dev/null 2>&1; then
+  if journalctl --user -u fiber-speech --since "$started" --no-pager | grep -q 'fiber-speech pushing to'; then
     echo "fiber-speech up at $(git -C "$REPO" rev-parse --short HEAD)"
     exit 0
   fi

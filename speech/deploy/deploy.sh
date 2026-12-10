@@ -6,4 +6,4 @@ set -euo pipefail
 : "${SPEECH_SSH:?set SPEECH_SSH=user@host for the campus PC (WSL Ubuntu)}"
 
 git push origin "${SPEECH_BRANCH:-main}"   # the branch the PC tracks
-ssh "$SPEECH_SSH" "FORCE=${FORCE:-0} bash ~/fiber-speech/deploy/update.sh && curl -fsS http://127.0.0.1:8100/health; echo"
+ssh "$SPEECH_SSH" "FORCE=${FORCE:-0} bash ~/fiber-speech/deploy/update.sh"
