@@ -14,8 +14,8 @@ const TASKS: Record<string, string[]> = {
   // Small passes, so an article that arrives mid-backlog is argued within a pass or two, not after the whole backlog.
   pipeline: ['fiber', 'pipeline', '--limit', '20', '--concurrency', '4'],
   moves: ['fiber', 'moves', '--watch'],
-  // New uploads, 10 captions (paced inside), then review and verdicts. A YouTube block exits 0 and waits its hour.
-  videos: ['fiber', 'videos', 'sync', '--limit', '10', '--with-speaker'],
+  // New uploads, 10 captions from 2026 on (paced inside), then review and verdicts. A YouTube block exits 0 and waits its hour.
+  videos: ['fiber', 'videos', 'sync', '--limit', '10', '--with-speaker', '--since', '2026-01-01'],
   // One-shot passes over their own pending queues, rerun every EVERY seconds once they exit cleanly.
   classify: ['fiber', 'classify'],
   review: ['fiber', 'review'],

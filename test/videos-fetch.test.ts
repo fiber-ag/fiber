@@ -53,6 +53,16 @@ test('fetchVideos stores one session per video and is idempotent', async () => {
   });
 });
 
+test('fetchVideos --since skips videos published before the date and ones with no date', async () => {
+  await withSchema('vf_since', async (db) => {
+    await db.query(seed(['old', 'new', 'nodate']));
+    await db.query(`update videos set published_at = case video_id when 'old' then '2025-12-31T23:00:00Z'::timestamptz when 'new' then '2026-01-02T00:00:00Z'::timestamptz end`);
+    await fetchVideos(db, { limit: 5, since: new Date('2026-01-01T00:00:00Z'), ytdlp: stubFetch(), sleep: noSleep });
+    const st = (await db.query(`select video_id, status from videos order by 1`)).rows.map((r) => `${r.video_id}:${r.status}`);
+    assert.deepEqual(st, ['new:fetched', 'nodate:pending', 'old:pending']);
+  });
+});
+
 test('the legacy poll window pass turns no fetched video captions into items', async () => {
   await withSchema('vf_poll', async (db) => {
     await db.query(seed(['abc']));
@@ -164,7 +174,7 @@ test('listVideos upserts both tabs', async () => {
       const url = args[args.length - 1];
       urls.push(url);
       const tab = url.endsWith('/streams') ? 's' : 'v';
-      return { code: 0, stdout: `${tab}1|120|First | pipe title\n${tab}2|NA|Second\n`, stderr: '', dir: mkdtempSync(join(tmpdir(), 'ytstub-')) };
+      return { code: 0, stdout: `${tab}1|120|1767225600|First | pipe title\n${tab}2|NA|NA|Second\n`, stderr: '', dir: mkdtempSync(join(tmpdir(), 'ytstub-')) };
     };
     assert.deepEqual(await listVideos(db, 'yt', 'https://www.youtube.com/@solana', ytdlp), { listed: 4, added: 4 });
     assert.deepEqual(urls, ['https://www.youtube.com/@solana/videos', 'https://www.youtube.com/@solana/streams']);
@@ -172,6 +182,8 @@ test('listVideos upserts both tabs', async () => {
     const rows = (await db.query('select video_id, title, duration_s, live_replay from videos order by video_id')).rows;
     assert.deepEqual(rows.map((r) => [r.video_id, r.live_replay, r.duration_s]), [['s1', true, 120], ['s2', true, null], ['v1', false, 120], ['v2', false, null]]);
     assert.equal(rows[0].title, 'First | pipe title');
+    const dated = (await db.query(`select video_id from videos where published_at = '2026-01-01T00:00:00Z' order by 1`)).rows.map((r) => r.video_id);
+    assert.deepEqual(dated, ['s1', 'v1']);
   });
 });
 

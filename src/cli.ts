@@ -693,7 +693,7 @@ try {
         console.log(`videos: ${r.listed} listed, ${r.added} new`);
       } else if (sub === 'fetch' || sub === 'sync') {
         const limit = Number(flag(args, '--limit'));
-        if (!(limit > 0)) throw new Error(`usage: fiber videos ${sub} --limit N [--match REGEX] [--ids a,b,c] [--with-speaker]`);
+        if (!(limit > 0)) throw new Error(`usage: fiber videos ${sub} --limit N [--match REGEX] [--ids a,b,c] [--with-speaker] [--since YYYY-MM-DD]`);
         // sync is the hourly service pass: new uploads, a few captions, then the review and verdict steps for what the
         // main pipeline extracted since the last pass. Extraction itself stays in `fiber pipeline`.
         const youtube = async () => {
@@ -704,7 +704,7 @@ try {
           const match = flag(args, '--match');
           const r = await fetchVideos(db, {
             limit, match: match ? new RegExp(match, 'i') : undefined, ids: flag(args, '--ids')?.split(',').filter(Boolean),
-            withSpeaker: args.includes('--with-speaker'),
+            withSpeaker: args.includes('--with-speaker'), since: flag(args, '--since') ? new Date(`${flag(args, '--since')}T00:00:00Z`) : undefined,
           });
           console.log(`videos: ${r.fetched} fetched, ${r.noCaptions} without captions, ${r.errors} errors`);
           if (r.blocked) {
@@ -727,7 +727,7 @@ try {
       } else if (sub === 'report') {
         const { videosReport, formatVideosReport } = await import('./videos/report.ts');
         console.log(formatVideosReport(await videosReport(db)));
-      } else throw new Error('usage: fiber videos <list [--source ID] [--url URL] | fetch|sync --limit N [--match REGEX] [--ids a,b,c] [--with-speaker] | report>');
+      } else throw new Error('usage: fiber videos <list [--source ID] [--url URL] | fetch|sync --limit N [--match REGEX] [--ids a,b,c] [--with-speaker] [--since YYYY-MM-DD] | report>');
       break;
     }
     case 'verdicts': {

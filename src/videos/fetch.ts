@@ -42,19 +42,25 @@ export async function listVideos(db: Db, sourceId: string, channelUrl: string, y
   let listed = 0;
   let added = 0;
   for (const tab of ['videos', 'streams']) {
-    const r = await ytdlp(['--flat-playlist', '--print', '%(id)s|%(duration)s|%(title)s', `${channelUrl.replace(/\/$/, '')}/${tab}`]);
+    // approximate_date turns the tab's "3 weeks ago" into a timestamp, so fetch can skip by year before downloading;
+    // fetch overwrites it with the exact one.
+    const r = await ytdlp(['--flat-playlist', '--extractor-args', 'youtubetab:approximate_date',
+      '--print', '%(id)s|%(duration)s|%(timestamp)s|%(title)s', `${channelUrl.replace(/\/$/, '')}/${tab}`]);
     await rm(r.dir, { recursive: true, force: true });
     if (r.code !== 0) throw new Error(`yt-dlp list ${tab} failed: ${r.stderr.trim().split('\n').pop()}`);
     for (const line of r.stdout.split('\n')) {
-      const m = /^([^|]+)\|([^|]*)\|(.*)$/.exec(line.trim());
+      const m = /^([^|]+)\|([^|]*)\|([^|]*)\|(.*)$/.exec(line.trim());
       if (!m) continue;
       listed++;
       const duration = Number(m[2]);
+      const ts = Number(m[3]);
       const res = await db.query(
-        `insert into videos (video_id, source_id, title, duration_s, live_replay) values ($1, $2, $3, $4, $5)
-         on conflict (video_id) do nothing`,
-        [m[1], sourceId, m[3], Number.isFinite(duration) && m[2] !== '' ? Math.round(duration) : null, tab === 'streams']);
-      added += res.rowCount ?? 0;
+        `insert into videos (video_id, source_id, title, duration_s, live_replay, published_at) values ($1, $2, $3, $4, $5, to_timestamp($6))
+         on conflict (video_id) do update set published_at = coalesce(videos.published_at, excluded.published_at)
+         returning (xmax = 0) as inserted`,
+        [m[1], sourceId, m[4], Number.isFinite(duration) && m[2] !== '' ? Math.round(duration) : null, tab === 'streams',
+          Number.isFinite(ts) && m[3] !== '' ? ts : null]);
+      if (res.rows[0]?.inserted) added++;
     }
   }
   return { listed, added };
@@ -119,7 +125,7 @@ async function fetchOne(db: Db, row: { video_id: string; title: string }, r: Awa
 }
 
 export async function fetchVideos(db: Db, opts: {
-  limit: number; match?: RegExp; ids?: string[]; withSpeaker?: boolean;
+  limit: number; match?: RegExp; ids?: string[]; withSpeaker?: boolean; since?: Date;
   ytdlp?: YtDlp; sleep?: (ms: number) => Promise<void>; random?: () => number;
 }): Promise<{ fetched: number; noCaptions: number; errors: number; blocked: string | null }> {
   const ytdlp = opts.ytdlp ?? defaultYtDlp;
@@ -128,7 +134,8 @@ export async function fetchVideos(db: Db, opts: {
   const rows = (await db.query(
     `select video_id, title from videos
      where (status = 'pending' or (status = 'error' and attempts < $1)) and ($2::text[] is null or video_id = any($2))
-     order by listed_at, video_id`, [MAX_ATTEMPTS, opts.ids ?? null])).rows as { video_id: string; title: string }[];
+       and ($3::timestamptz is null or published_at >= $3)
+     order by listed_at, video_id`, [MAX_ATTEMPTS, opts.ids ?? null, opts.since ?? null])).rows as { video_id: string; title: string }[];
   const todo = rows.filter((v) => (!opts.match || opts.match.test(v.title)) && (!opts.withSpeaker || titleSpeaker(v.title))).slice(0, opts.limit);
 
   const out = { fetched: 0, noCaptions: 0, errors: 0, blocked: null as string | null };
