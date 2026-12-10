@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { entityHref } from "@/lib/format";
-import type { StoryMove, StoryRowView } from "@/lib/stories";
+import { activityOf, type Activity as ActivityState, type StoryMove, type StoryRowView } from "@/lib/stories";
 import { Avatar } from "./Avatar";
 import { EntityChip } from "./EntityChip";
 
@@ -86,14 +86,55 @@ export function MoveChips({ moves }: { moves: StoryMove[] }) {
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-/** How busy the story is: the sources and claims of the last 24h that rank it, rising or cooling against the day before. */
-export function Activity({ story: s }: { story: Pick<StoryRowView, "heat" | "heat_prev" | "today" | "yesterday"> }) {
-  const title = `Ranked by activity. Last 24h: ${plural(s.today.sources, "source")}, ${plural(s.today.claims, "claim")}. The 24h before: ${plural(s.yesterday.sources, "source")}, ${plural(s.yesterday.claims, "claim")}.`;
-  if (!s.today.claims) return <span title={title}>quiet today</span>;
-  const up = s.heat >= s.heat_prev;
+const Flame = () => (
+  <svg viewBox="0 0 12 12" className="size-3" aria-hidden><path fill="currentColor" d="M6.4.6c.3 1.8-.6 2.8-1.4 3.7C4.2 5.1 3.5 6 3.5 7.3a2.5 2.5 0 0 0 5 .1c0-.7-.2-1.2-.5-1.7.9.4 1.6 1.4 1.6 2.6A3.6 3.6 0 0 1 6 11.6a3.8 3.8 0 0 1-3.8-3.8c0-1.9 1-3 1.9-4C5 2.8 5.9 1.9 6.4.6Z" /></svg>
+);
+const Spark = () => (
+  <svg viewBox="0 0 12 12" className="size-3" aria-hidden><path fill="currentColor" d="M6 .8 7.3 4.7 11.2 6 7.3 7.3 6 11.2 4.7 7.3.8 6l3.9-1.3Z" /></svg>
+);
+const Down = () => (
+  <svg viewBox="0 0 12 12" className="size-3" aria-hidden><path fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" d="M6 2v8M2.5 6.5 6 10l3.5-3.5" /></svg>
+);
+const Dash = () => (
+  <svg viewBox="0 0 12 12" className="size-3" aria-hidden><path stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" d="M2.5 6h7" /></svg>
+);
+
+const ACTIVITY: Record<ActivityState, { label: string; badge: string; bar: string; icon: React.ReactNode }> = {
+  heating: { label: "Heating", badge: "bg-warn/12 text-warn", bar: "bg-warn", icon: <Flame /> },
+  new: { label: "New", badge: "bg-accent-chip text-accent", bar: "bg-accent", icon: <Spark /> },
+  steady: { label: "Steady", badge: "bg-sunk text-ink-soft", bar: "bg-ink-soft", icon: <Dash /> },
+  cooling: { label: "Cooling", badge: "bg-sunk text-ink-faint", bar: "bg-ink-faint", icon: <Down /> },
+  quiet: { label: "Quiet", badge: "text-ink-faint ring-1 ring-line ring-inset", bar: "bg-ink-faint", icon: null },
+};
+
+/** Claims per day over the last week as small bars; today's bar takes the state's colour. */
+function DailyBars({ daily, bar }: { daily: number[]; bar: string }) {
+  const max = Math.max(...daily, 1);
   return (
-    <span className={up ? "text-bull" : "text-ink-soft"} title={title}>
-      {up ? "▲ heating" : "▼ cooling"} · {plural(s.today.sources, "source")}, {plural(s.today.claims, "claim")} today
+    <span className="flex h-[18px] items-end gap-[2px]" aria-hidden>
+      {daily.map((n, i) => (
+        <span
+          key={i}
+          className={`w-1 rounded-[1px] ${i === daily.length - 1 ? bar : "bg-ink-faint/50"}`}
+          style={{ height: `${n ? Math.max(18, (n / max) * 100) : 8}%` }}
+        />
+      ))}
+    </span>
+  );
+}
+
+/** How busy the story is: a state badge, a week of daily claims, and today's sources and claims that rank it. */
+export function Activity({ story: s }: { story: Pick<StoryRowView, "heat" | "heat_prev" | "today" | "yesterday" | "daily" | "day"> }) {
+  const state = ACTIVITY[activityOf(s)];
+  const title = `Last 24h: ${plural(s.today.sources, "source")}, ${plural(s.today.claims, "claim")}. The 24h before: ${plural(s.yesterday.sources, "source")}, ${plural(s.yesterday.claims, "claim")}. Bars: claims per day, last 7 days.`;
+  return (
+    <span className="inline-flex items-center gap-2" title={title}>
+      <span className={`inline-flex items-center gap-1 rounded-full px-2 py-[1px] text-[12px] font-medium ${state.badge}`}>
+        {state.icon}
+        {state.label}
+      </span>
+      <DailyBars daily={s.daily} bar={state.bar} />
+      {s.today.claims > 0 && <span>{plural(s.today.claims, "claim")} · {plural(s.today.sources, "source")} today</span>}
     </span>
   );
 }

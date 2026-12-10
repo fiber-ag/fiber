@@ -20,6 +20,8 @@ export type StoryRowView = {
   /** The heat inputs a reader can follow: distinct sources and claims in the last 24h, and in the 24h before. */
   today: { sources: number; claims: number };
   yesterday: { sources: number; claims: number };
+  /** Live claims per 24h window over the last 7 days, oldest first; the last entry is the last 24h. */
+  daily: number[];
   day: number;
   claims: number;
   sources: number;
@@ -84,8 +86,38 @@ async function movesFor(db: pg.Pool, ids: string[]): Promise<Map<string, StoryMo
   return out;
 }
 
+const DAYS = 7;
+
+async function dailyFor(db: pg.Pool, ids: string[]): Promise<Map<string, number[]>> {
+  const out = new Map<string, number[]>(ids.map((id) => [id, Array(DAYS).fill(0)]));
+  if (!ids.length) return out;
+  const { rows } = await db.query(
+    `select e.dst_id as story_id, floor(extract(epoch from now() - c.first_said_at) / 86400)::int as ago, count(*)::int as n
+     from edges e join claims c on c.id::text = e.src_id and c.status = 'live'
+     where e.rel = 'in_story' and e.src_kind = 'claim' and e.dst_kind = 'story' and e.retracted_at is null
+       and e.dst_id = any($1::text[]) and c.first_said_at > now() - make_interval(days => $2)
+     group by 1, 2`, [ids, DAYS]);
+  for (const r of rows) if (r.ago >= 0 && r.ago < DAYS) out.get(r.story_id)![DAYS - 1 - r.ago] = r.n;
+  return out;
+}
+
+export type Activity = "new" | "heating" | "steady" | "cooling" | "quiet";
+
+/**
+ * The story's momentum in one word: heat against the 24h before, with a 20% band either way counted as steady. Heating
+ * also needs 2+ sources today, so one lone report after a quiet day reads steady, not hot.
+ */
+export function activityOf(s: Pick<StoryRowView, "heat" | "heat_prev" | "today" | "day">): Activity {
+  if (!s.today.claims) return "quiet";
+  if (s.day <= 1) return "new";
+  if (s.heat > s.heat_prev * 1.2 && s.today.sources >= 2) return "heating";
+  if (s.heat < s.heat_prev * 0.8) return "cooling";
+  return "steady";
+}
+
 async function shape(db: pg.Pool, rows: Record<string, any>[]): Promise<StoryRowView[]> {
-  const moves = await movesFor(db, rows.map((r) => r.id));
+  const ids = rows.map((r) => r.id);
+  const [moves, daily] = await Promise.all([movesFor(db, ids), dailyFor(db, ids)]);
   return rows.map((r) => ({
     id: r.id,
     title: r.title,
@@ -93,6 +125,7 @@ async function shape(db: pg.Pool, rows: Record<string, any>[]): Promise<StoryRow
     heat_prev: r.heat_prev,
     today: { sources: r.sources_now, claims: r.claims_now },
     yesterday: { sources: r.sources_prev, claims: r.claims_prev },
+    daily: daily.get(r.id) ?? Array(DAYS).fill(0),
     day: Math.floor(Number(r.age_s) / 86400) + 1,
     claims: r.claims,
     sources: r.sources,

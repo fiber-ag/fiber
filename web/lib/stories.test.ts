@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { makePool } from "../../src/db/pool.ts";
 import { migrate } from "../../src/db/migrate.ts";
-import { getStory, listStories } from "./stories.ts";
+import { activityOf, getStory, listStories } from "./stories.ts";
 
 async function withDb(fn: (db: ReturnType<typeof makePool>) => Promise<void>) {
   const url = new URL(process.env.TEST_DATABASE_URL ?? "postgres://localhost:5432/fiber_test");
@@ -58,6 +58,7 @@ test("heat uses distinct sources and live claims in 24h", () =>
     assert.equal(row.headline, "Latest", "the highest brief version");
     assert.deepEqual(row.today, { sources: 2, claims: 3 });
     assert.deepEqual(row.yesterday, { sources: 1, claims: 1 });
+    assert.deepEqual(row.daily, [0, 0, 0, 0, 0, 1, 3], "oldest first; the claim 30h ago lands one day back");
     await db.query(`insert into entities (id, type, name, meta) values ('cg:solana', 'asset', 'Solana', '{"image": "https://img/sol.png"}')`);
     const [withLogo] = await listStories(db);
     assert.deepEqual(withLogo.moves, [{
@@ -119,3 +120,13 @@ test("getStory of a merged story returns the survivor", () =>
     assert.equal(await getStory("99", db), null);
     assert.equal(await getStory("x", db), null);
   }));
+
+test("activity names the momentum with a steady band around the day before", () => {
+  const base = { heat: 5, heat_prev: 5, today: { sources: 2, claims: 3 }, day: 4 };
+  assert.equal(activityOf({ ...base, today: { sources: 0, claims: 0 } }), "quiet");
+  assert.equal(activityOf({ ...base, day: 1 }), "new");
+  assert.equal(activityOf({ ...base, heat: 7 }), "heating");
+  assert.equal(activityOf({ ...base, heat: 3 }), "cooling");
+  assert.equal(activityOf({ ...base, heat: 5.5 }), "steady");
+  assert.equal(activityOf({ heat: 0.7, heat_prev: 0, today: { sources: 1, claims: 1 }, day: 4 }), "steady", "one lone report is not heating");
+});
