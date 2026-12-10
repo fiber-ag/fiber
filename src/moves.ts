@@ -3,6 +3,7 @@ import { CoinGeckoError } from './market-data.ts';
 import { benchmarkFor, claimStart, elapsedWindows, type ClaimKind, moveTargets, RETENTION_DAYS, type MoveWindow } from './move-math.ts';
 import { captureCategories, categoryMove, coinMove, poolMove } from './move-prices.ts';
 import { SOL_MINT } from './solana-registry.ts';
+import { ON_SOLANA_SQL } from './registry.ts';
 
 type Claim = {
   id: string;
@@ -101,7 +102,7 @@ async function loadClaims(db: Db, now: number, backfill: boolean) {
               select 'coin:' || (e.meta->>'coingecko_id')
               from edges a join entities e on e.id = a.dst_id
               where a.src_kind = 'claim' and a.src_id = c.id::text and a.rel = 'about' and a.dst_kind = 'entity'
-                and a.retracted_at is null and e.type = 'asset' and e.meta->>'coingecko_id' is not null
+                and a.retracted_at is null and e.type = 'asset' and e.meta->>'coingecko_id' is not null and ${ON_SOLANA_SQL}
             ) as linked,
             array(
               select e.meta->>'market'

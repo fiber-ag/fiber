@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canonical, holderEntity, isTradable, loadAliases, loadHandWritten } from '../src/registry.ts';
+import { assetEntity, canonical, holderEntity, isTradable, loadAliases, loadHandWritten, preferXStocks } from '../src/registry.ts';
 import { buildMatcher } from '../src/triage.ts';
 import { withSchema } from './schema.ts';
 import { MACRO_MARKETS } from '../src/classify.ts';
@@ -34,6 +34,9 @@ test('isTradable: a coin, or an org with a US ticker', () => {
   assert.equal(isTradable({ type: 'person', meta: {} }), false);
   assert.equal(isTradable({ type: 'person', meta: { us_ticker: 'COIN' } }), false);
   assert.equal(isTradable({ type: 'topic' }), false);
+  assert.equal(isTradable({ type: 'asset', meta: { coingecko_id: 'nvidia-bstocks' } }), false, 'a tokenized stock off Solana');
+  assert.equal(isTradable({ type: 'asset', meta: { coingecko_id: 'nvidia-xstock', platforms: { solana: 'Xsc9qvGR' } } }), true);
+  assert.equal(isTradable({ type: 'asset', meta: { coingecko_id: 'bitcoin' } }), true, 'a coin needs no Solana mint');
 });
 
 test('ordinary-word company names keep only their extra aliases', () => {
@@ -70,3 +73,16 @@ test('aliases follow alias_of to the canonical entity, and a retracted alias is 
   assert.equal(await canonical(db, 'p:p-olson'), 'p:parmy-olson');
   assert.equal(await canonical(db, 'p:x'), 'p:x');
 }));
+
+test('preferXStocks gives a company name to its xStock, not the Ondo wrapper', () => {
+  const coin = (id: string, name: string, symbol: string) => assetEntity({ id, name, symbol, market_cap_rank: null });
+  const [ondo, x, onlyOndo] = preferXStocks([
+    coin('anthropic-ondo-tokenized-stock', 'Anthropic (Ondo Tokenized Stock)', 'anton'),
+    coin('anthropic-xstock', 'Anthropic xStock', 'antx'),
+    coin('micron-technology-ondo-tokenized-stock', 'Micron Technology (Ondo Tokenized Stock)', 'muon'),
+  ]);
+  const names = (e: typeof x) => e.aliases.map((a) => a.alias).sort();
+  assert.deepEqual(names(ondo), ['$ANTON', 'ANTON']);
+  assert.deepEqual(names(x), ['$ANTX', 'ANTX', 'Anthropic', 'Anthropic xStock']);
+  assert.deepEqual(names(onlyOndo), ['$MUON', 'MUON', 'Micron Technology'], 'with no xStock the Ondo wrapper keeps the name');
+});

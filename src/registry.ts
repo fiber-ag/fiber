@@ -14,11 +14,20 @@ export type Entity = {
   meta: Record<string, unknown>;
   aliases: { alias: string; mode: Mode }[];
 };
+// CoinGecko ids of backed tokenized stocks. Fiber reads stocks on Solana only: xStocks and Ondo carry a Solana mint,
+// bStocks live on BNB Chain alone, so a tokenized stock without a mint in meta.platforms.solana is not tradable here.
+export const TOKENIZED_STOCK_ID = /-(xstocks?|ondo-tokenized-stock|bstocks|bstocks-tokenized-stock)$/;
+// An asset row `e` that is not a tokenized stock stranded off Solana.
+export const ON_SOLANA_SQL = `not (coalesce(e.meta->>'coingecko_id', '') ~ '${TOKENIZED_STOCK_ID.source}' and e.meta#>>'{platforms,solana}' is null)`;
 // What a claim can take a stance on: a coin, or a company listed on a US exchange or as a backed tokenized stock.
-export const TRADABLE_SQL = "(e.type = 'asset' or (e.type = 'org' and (nullif(e.meta->>'us_ticker', '') is not null or nullif(e.meta->>'coingecko_stock_id', '') is not null)))";
+export const TRADABLE_SQL = `((e.type = 'asset' and ${ON_SOLANA_SQL}) or (e.type = 'org' and (nullif(e.meta->>'us_ticker', '') is not null or nullif(e.meta->>'coingecko_stock_id', '') is not null)))`;
 export function isTradable(e: { type: EntityType; meta?: Record<string, unknown> }): boolean {
   const set = (k: string) => typeof e.meta?.[k] === 'string' && (e.meta[k] as string).length > 0;
-  return e.type === 'asset' || (e.type === 'org' && (set('us_ticker') || set('coingecko_stock_id')));
+  if (e.type === 'asset') {
+    const mint = (e.meta?.platforms as { solana?: unknown } | undefined)?.solana;
+    return !(TOKENIZED_STOCK_ID.test(String(e.meta?.coingecko_id ?? '')) && !mint);
+  }
+  return e.type === 'org' && (set('us_ticker') || set('coingecko_stock_id'));
 }
 
 export type Coin = { id: string; symbol: string; name: string; market_cap_rank: number | null; image?: string | null };
@@ -79,6 +88,27 @@ export function assetEntity(coin: Coin): Entity {
     meta: { symbol, coingecko_id: coin.id, market_cap_rank: coin.market_cap_rank, image: coin.image ?? null },
     aliases: [...aliases].map(([alias, mode]) => ({ alias, mode })),
   };
+}
+
+const XSTOCK_ID = /-xstocks?$/;
+const underlying = (e: Entity) => e.name.replace(/\s*xStock$/, '').toLowerCase();
+
+/**
+ * CoinGecko names Ondo and bStocks wrappers after the bare company ("Anthropic"), xStocks as "Anthropic xStock", so the
+ * company's name would link claims to the lower-volume wrapper. Where a company has an xStock, its bare-name alias moves
+ * from the other wrappers to the xStock: xStocks are minted on Solana and trade several times the volume.
+ */
+export function preferXStocks(assets: Entity[]): Entity[] {
+  const xstock = new Map(assets.filter((e) => XSTOCK_ID.test(String(e.meta.coingecko_id))).map((e) => [underlying(e), e]));
+  for (const e of assets) {
+    const id = String(e.meta.coingecko_id);
+    const target = TOKENIZED_STOCK_ID.test(id) && !XSTOCK_ID.test(id) ? xstock.get(underlying(e)) : undefined;
+    if (!target) continue;
+    const moved = e.aliases.filter((a) => a.alias.toLowerCase() === underlying(e));
+    e.aliases = e.aliases.filter((a) => !moved.includes(a));
+    for (const a of moved) if (!target.aliases.some((t) => t.alias === a.alias)) target.aliases.push(a);
+  }
+  return assets;
 }
 
 export type TreasuryHolder = { id: string; symbol: string | null; name: string; country: string | null };
@@ -172,7 +202,7 @@ export async function seed(db: Db): Promise<{ entities: number; aliases: number 
     if (pool) entity.meta.solana_pool = pool;
     assets.set(coin.id, entity);
   }
-  const entities = [...assets.values(), ...holders, ...hand];
+  const entities = [...preferXStocks([...assets.values()]), ...holders, ...hand];
   const sources = await readJson<{ id: string; kind: string; url: string; tier: number; about?: string; extract?: 'gate' | 'always' }[]>('sources.json');
   const client = await db.connect();
   try {
@@ -200,6 +230,7 @@ export async function seed(db: Db): Promise<{ entities: number; aliases: number 
         [s.id, s.kind, s.url, s.tier, s.about ?? null, s.extract ?? 'always'],
       );
     }
+    await relinkToXStocks(client, entities.filter((e) => e.type === 'asset'));
     await client.query('commit');
   } catch (err) {
     await client.query('rollback');
@@ -211,6 +242,41 @@ export async function seed(db: Db): Promise<{ entities: number; aliases: number 
     await db.query('select (select count(*) from entities)::int as entities, (select count(*) from entity_aliases)::int as aliases')
   ).rows;
   return { entities: n, aliases: a };
+}
+
+/**
+ * Claims linked to another wrapper of a company that has an xStock move to the xStock: the old about edge is retracted,
+ * a new one added, the stance follows, and the wrapper's price moves are dropped for the moves job to redo on the xStock.
+ * Safe to rerun: a second pass finds no active edge to move.
+ */
+export async function relinkToXStocks(db: Db | pg.PoolClient, assets: Entity[]): Promise<number> {
+  const xstock = new Map(assets.filter((e) => XSTOCK_ID.test(String(e.meta.coingecko_id))).map((e) => [underlying(e), e]));
+  let moved = 0;
+  for (const e of assets) {
+    const id = String(e.meta.coingecko_id);
+    const to = TOKENIZED_STOCK_ID.test(id) && !XSTOCK_ID.test(id) ? xstock.get(underlying(e)) : undefined;
+    if (!to) continue;
+    const { rows } = await db.query<{ claim_id: string }>(
+      `with old as (
+         update edges set retracted_at = now()
+         where rel = 'about' and src_kind = 'claim' and dst_kind = 'entity' and dst_id = $1 and retracted_at is null
+         returning src_id, confidence, meta, call_id
+       ), added as (
+         insert into edges (src_kind, src_id, rel, dst_kind, dst_id, confidence, meta, call_id)
+         select 'claim', src_id, 'about', 'entity', $2, confidence, meta, call_id from old
+         on conflict do nothing
+       )
+       select src_id as claim_id from old`,
+      [e.id, to.id],
+    );
+    if (!rows.length) continue;
+    const ids = rows.map((r) => r.claim_id);
+    await db.query('update claims set stance_entity_id = $2 where stance_entity_id = $1 and id::text = any($3)', [e.id, to.id, ids]);
+    await db.query('delete from claim_moves where target = $1 and claim_id::text = any($2)', [`coin:${id}`, ids]);
+    console.log(`relinked ${rows.length} claims ${e.id} -> ${to.id}`);
+    moved += rows.length;
+  }
+  return moved;
 }
 
 // Every alias names its canonical entity: an entity joined to another by alias_of is read as that other one.
