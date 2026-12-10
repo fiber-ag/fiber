@@ -64,9 +64,25 @@ test('a speaker named with no id is linked to the one person or org with that na
   }] };
   const tx = await db.connect();
   try {
-    const { draft: out, ids } = await linkNamedSpeakers(tx, draft);
+    const { draft: out, ids } = await linkNamedSpeakers(tx, draft, 'Kyle Samani said Binance, Anthropic and Ali agree.');
     // An asset is never a speaker, and a name two entities share is left for no one.
     assert.deepEqual(out.claims[0].evidence.map((e) => e.speaker.entity_id), ['p:kyle-samani', 'o:binance', null, null, null, 'p:other']);
     assert.deepEqual([...ids].sort(), ['o:binance', 'p:kyle-samani']);
+  } finally { tx.release(); }
+}));
+
+test('a named speaker is linked only when the quote or item text names it, in the alias\'s own case rule', () => withSchema('new_entities_speakers_evidence', async (db) => {
+  await db.query(`insert into entities (id, type, name) values ('o:binance', 'org', 'Binance'), ('p:smith', 'person', 'Smith');
+    insert into entity_aliases (entity_id, alias, mode) values ('o:binance', 'Binance', 'word_ci'), ('p:smith', 'Smith', 'exact_cs')`);
+  const ev = (name: string, quote: string): EvidenceDraft => ({ span: 0, quote, attribution: 'reported', speaker: { entity_id: null, name, role: null } });
+  const draft: ArgumentsDraft = { links: [], new_entities: [], claims: [{
+    key: 'c1', statement: 's', stance: null, certainty: 'likely', condition: null, target: null, prediction: null, about: [],
+    evidence: [ev('Binance', 'SOL rallied'), ev('binance', 'binance lists SOL'), ev('smith', 'Smith said so'), ev('Smith', 'Smith said so'), ev('Smith', 'smith said so')],
+  }] };
+  const tx = await db.connect();
+  try {
+    const { draft: out, ids } = await linkNamedSpeakers(tx, draft, 'SOL rallied. Smith said so.');
+    assert.deepEqual(out.claims[0].evidence.map((e) => e.speaker.entity_id), [null, 'o:binance', null, 'p:smith', 'p:smith']);
+    assert.deepEqual([...ids].sort(), ['o:binance', 'p:smith']);
   } finally { tx.release(); }
 }));

@@ -381,12 +381,16 @@ test('pipelineOnce with no age cutoff keeps the gate to its own 7-day default', 
   assert.deepEqual((await db.query(`select item_id from llm_calls where step = 'gate' order by item_id`)).rows, [{ item_id: 'new' }]);
 }));
 
-test('a speaker the agent names without an id gets a voices edge from the registry entity of that name', () => withSchema('pipeline_named_speaker', async (db) => {
+test('a speaker the agent names without an id gets a voices edge only when the article names that entity', () => withSchema('pipeline_named_speaker', async (db) => {
   await db.query(ARTICLE_SQL + `insert into entities (id, type, name) values ('o:binance', 'org', 'Binance');`);
   const named: RunClaude = async () => ({
-    output: { claims: [{ ...draftClaim('c1', 'cg:solana', 2, 'SOL rallied', null), evidence: [{ span: 2, quote: 'SOL rallied', attribution: 'reported', speaker: { entity_id: null, name: 'Binance', role: null } }] }], links: [] },
+    output: { claims: [
+      { ...draftClaim('c1', 't:rates', 1, 'Powell said rate cut ahead', null), evidence: [{ span: 1, quote: 'Powell said rate cut ahead', attribution: 'reported', speaker: { entity_id: null, name: 'Powell', role: null } }] },
+      // Binance appears nowhere in the article: naming it is no evidence that it spoke.
+      { ...draftClaim('c2', 'cg:solana', 2, 'SOL rallied', null), evidence: [{ span: 2, quote: 'SOL rallied', attribution: 'reported', speaker: { entity_id: null, name: 'Binance', role: null } }] },
+    ], links: [] },
     meta: meta(),
   });
-  assert.equal((await pipelineOnce(db, { run: named, streams: false })).filed, 1);
-  assert.deepEqual((await db.query(`select src_id from edges where rel = 'voices'`)).rows, [{ src_id: 'o:binance' }]);
+  assert.equal((await pipelineOnce(db, { run: named, streams: false })).filed, 2);
+  assert.deepEqual((await db.query(`select src_id from edges where rel = 'voices'`)).rows, [{ src_id: 'p:powell' }]);
 }));

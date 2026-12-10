@@ -42,7 +42,7 @@ export async function argumentsAgent(
       const referenced = new Set(draft.claims.flatMap((c) => [...c.about, c.stance?.entity_id, ...c.evidence.map((e) => e.speaker.entity_id)]));
       const made = await createAgentEntities(tx, (draft.new_entities ?? []).filter((n) => referenced.has(`new:${n.key}`)), callId);
       if (made.size) draft = rewriteNew(draft, made);
-      const speakers = await linkNamedSpeakers(tx, draft);
+      const speakers = await linkNamedSpeakers(tx, draft, [input.episode.title, ...input.spans.map((s) => s.text)].join('\n'));
       draft = speakers.draft;
       let candidates = input.candidates;
       const have = new Set(candidates.map((c) => c.id));
