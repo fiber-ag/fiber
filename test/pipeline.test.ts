@@ -18,7 +18,7 @@ const claim = (key: string, about: string, span: number, quote: string, who: str
 });
 const run: RunClaude = async () => ({
   output: {
-    claims: [claim('c1', 't:rates', 1, 'Powell said rate cut ahead', 'p:powell'), { ...claim('c2', 'cg:solana', 2, 'SOL rallied', null), stance: { value: 'bullish', entity_id: 'cg:solana' } },
+    claims: [{ ...claim('c1', 't:rates', 1, 'Powell said rate cut ahead', 'p:powell'), kind: 'fact' }, { ...claim('c2', 'cg:solana', 2, 'SOL rallied', null), stance: { value: 'bullish', entity_id: 'cg:solana' }, kind: 'opinion' },
       claim('c3', 'cg:solana', 2, 'SOL crashed', null)],
     links: [{ from: 'c2', rel: 'supports', to: 'c1' }],
   },
@@ -54,9 +54,9 @@ test('pipelineOnce builds episodes, files claims with edges, and is idempotent',
     assert.equal(edges.find((e) => e.rel === 'voices').src_kind, 'entity');
     assert.deepEqual((await db.query(`select step, subject_kind, prompt_version, dropped from llm_calls`)).rows,
       [{ step: 'arguments', subject_kind: 'episode', prompt_version: 'v6', dropped: ['quote not in span 2', 'claim c3: no evidence'] }], 'drop reasons are stored on the call');
-    assert.deepEqual((await db.query(`select statement, stance, stance_entity_id from claims order by statement`)).rows, [
-      { statement: 'c1', stance: null, stance_entity_id: null },
-      { statement: 'c2', stance: 'bullish', stance_entity_id: 'cg:solana' },
+    assert.deepEqual((await db.query(`select statement, stance, stance_entity_id, kind from claims order by statement`)).rows, [
+      { statement: 'c1', stance: null, stance_entity_id: null, kind: 'fact' },
+      { statement: 'c2', stance: 'bullish', stance_entity_id: 'cg:solana', kind: 'opinion' },
     ], 'a coin candidate is tradable, so its stance is filed with it');
 
     console.log = () => {};
@@ -317,14 +317,13 @@ test('video windows use video-v1 and live windows keep stream-v4', () => withSch
     }
     if (props.speakers) return { output: { speakers: [] }, meta };
     messages.push(req.user);
-    const kind = props.claims.items.properties.kind;
-    return { output: { claims: [{ ...claim('c1', 'cg:bitcoin', 0, 'Bitcoin', null), ...(kind ? { kind: 'opinion' } : {}) }], links: [] }, meta };
+    return { output: { claims: [{ ...claim('c1', 'cg:bitcoin', 0, 'Bitcoin', null), kind: 'opinion' }], links: [] }, meta };
   };
   await pipelineOnce(db, { run, streams: 'only' });
   const rows = (await db.query(`select prompt_version, count(*)::int n from llm_calls where step = 'arguments' group by 1 order by 1`)).rows;
   assert.deepEqual(rows, [{ prompt_version: 'stream-v4', n: 1 }, { prompt_version: 'video-v1', n: 1 }]);
   assert.equal(messages.filter((m) => m.includes('Likely speaker (from title): Greg Osuri [p:greg-osuri]')).length, 1);
-  assert.deepEqual((await db.query(`select kind from claims order by id`)).rows.map((r) => r.kind).sort(), [null, 'opinion']);
+  assert.deepEqual((await db.query(`select kind from claims order by id`)).rows.map((r) => r.kind), ['opinion', 'opinion'], 'live windows file a kind too');
   assert.equal((await db.query(`select count(*)::int n from video_claims`)).rows[0].n, 1);
   assert.equal((await pipelineOnce(db, { run, streams: 'only' })).calls, 0);
 }));

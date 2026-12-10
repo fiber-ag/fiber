@@ -6,7 +6,7 @@ import { contextBlock, type Context } from './memory.ts';
 export const ARGUMENTS_PROMPT = 'v6';
 // Stream windows use their own instructions: a transcript of speaker turns, not an article.
 export const STREAM_PROMPT = 'stream-v4';
-// Recorded talks (YouTube captions): like stream-v4, but opinions are filed and every claim has a kind.
+// Recorded talks (YouTube captions): like stream-v4, but opinions are filed.
 export const VIDEO_PROMPT = 'video-v1';
 export const CLAIM_KINDS = ['prediction', 'fact', 'opinion'] as const;
 
@@ -39,7 +39,7 @@ export type ClaimDraft = {
   condition: string | null;
   target: Target | null;
   prediction: Prediction | null;
-  // Set by the video prompt only.
+  // Absent only in outputs of prompts older than the kind field.
   kind?: 'prediction' | 'fact' | 'opinion';
   about: EntityId[];
   evidence: EvidenceDraft[];
@@ -66,7 +66,7 @@ const date = { type: 'string', format: 'date' };
 // The CLI sends the schema ahead of the system prompt, so it must not change between episodes: a per-episode enum of
 // tradable ids made each new candidate set rewrite the whole cached prefix. It varies only by episode kind and agent
 // version. mergeArguments drops a stance on a candidate that is not tradable, and store verifies unverified orgs first.
-export function argumentsSchema(input?: EpisodeInput, opts?: { withKind?: boolean }): object {
+export function argumentsSchema(input?: EpisodeInput): object {
   const articles = input?.episode.kind !== 'stream';
   const stance = nullable({
     type: 'object',
@@ -93,7 +93,7 @@ export function argumentsSchema(input?: EpisodeInput, opts?: { withKind?: boolea
         items: {
           type: 'object',
           additionalProperties: false,
-          required: ['key', 'statement', 'stance', 'certainty', 'condition', 'target', 'prediction', ...(opts?.withKind ? ['kind'] : []), 'about', 'evidence'],
+          required: ['key', 'statement', 'stance', 'certainty', 'condition', 'target', 'prediction', 'kind', 'about', 'evidence'],
           properties: {
             key: { type: 'string', minLength: 1 },
             statement: { type: 'string', minLength: 1, maxLength: 199 },
@@ -117,7 +117,7 @@ export function argumentsSchema(input?: EpisodeInput, opts?: { withKind?: boolea
                 },
               ],
             }),
-            ...(opts?.withKind ? { kind: { type: 'string', enum: CLAIM_KINDS } } : {}),
+            kind: { type: 'string', enum: CLAIM_KINDS },
             about: { type: 'array', minItems: 1, items: { type: 'string' } },
             evidence: {
               type: 'array',

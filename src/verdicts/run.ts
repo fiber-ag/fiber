@@ -31,22 +31,25 @@ export type DueClaim = {
   coingecko_id: string | null;
 };
 
-// Video claims with no verdict yet that passed review and have a known speaker: a primary piece of the claim's own
-// evidence (not one a merge copied in) whose speaker came from the title or the transcript and who voices the claim. Facts are due at once, predictions once
-// their target date is over; opinions and undated predictions never are. A claim that failed MAX_ATTEMPTS times is not due.
+// Claims with no verdict yet that passed review and have a known speaker: a piece of the claim's own evidence (not one a
+// merge copied in) whose speaker voices the claim. A video claim's evidence must also be primary, its speaker from the
+// title or the transcript, since captions carry no voices; an article names its speaker in the text. Facts are due at
+// once, predictions once their target date is over; opinions and undated predictions never are. A claim that failed
+// MAX_ATTEMPTS times is not due.
 export async function dueClaims(db: Db, limit: number): Promise<DueClaim[]> {
   const { rows } = await db.query(
     `select c.id::text, c.statement, c.kind, c.prediction, to_char(c.target_time, 'YYYY-MM-DD') as target_time, c.first_said_at as said_at,
             ev.meta->>'quote' as quote, coalesce(p.name, ev.meta->>'speaker_name') as speaker, a.meta->>'coingecko_id' as coingecko_id
-     from video_claims vc
-     join claims c on c.id = vc.claim_id
+     from claims c
+     left join video_claims vc on vc.claim_id = c.id
      join claim_reviews r on r.claim_id = c.id and r.passed
      join lateral (
        select e.meta from edges e
        join edges v on v.rel = 'voices' and v.src_kind = 'entity' and v.src_id = e.meta->>'speaker_id'
          and v.dst_kind = 'claim' and v.dst_id = c.id::text and v.retracted_at is null and not (v.meta ? 'merged_from')
        where e.rel = 'evidenced_by' and e.src_kind = 'claim' and e.src_id = c.id::text and e.retracted_at is null
-         and not (e.meta ? 'merged_from') and e.meta->>'attribution' = 'primary' and e.meta->>'speaker_source' is not null
+         and not (e.meta ? 'merged_from')
+         and (vc.claim_id is null or (e.meta->>'attribution' = 'primary' and e.meta->>'speaker_source' is not null))
        order by e.id limit 1
      ) ev on true
      left join entities p on p.id = ev.meta->>'speaker_id'

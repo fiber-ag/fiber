@@ -85,6 +85,36 @@ test('a speaker merged in from another claim does not make a claim due', () => w
   assert.deepEqual((await dueClaims(db, 20)).map((c) => c.id), ['1', '2']);
 }));
 
+test('news facts and past-due news predictions with a known speaker are due', () => withSchema('verdicts_due_news', async (db) => {
+  await seed(db, []);
+  await db.query(`
+    insert into sources (id, kind, url, tier) values ('rss', 'rss', 'https://example.com/feed', 1);
+    insert into episodes (id, source_id, kind, url, title, published_at) values (2, 'rss', 'article', 'https://example.com/a', 'News', '${SAID}');
+    insert into spans (id, episode_id, ord, text, char_start, char_end, said_at) values (3, 2, 0, 'Firedancer launched on mainnet.', 0, 31, '${SAID}');
+    insert into llm_calls (id, step, prompt_version, model, input, subject_kind, subject_id) values (9, 'arguments', 'v6', 't', '', 'episode', '2');`);
+  const event = (target: string) => ({ type: 'event', resolves_if: 'Firedancer ships', threshold: null, target_time: target });
+  const news = [
+    { id: 11, kind: 'fact', prediction: null, target: null, speaker: 'p:greg' },
+    { id: 12, kind: 'prediction', prediction: event('2025-01-31'), target: '2025-01-31', speaker: 'p:greg' },
+    { id: 13, kind: 'prediction', prediction: event('2999-01-31'), target: '2999-01-31', speaker: 'p:greg' },
+    { id: 14, kind: 'opinion', prediction: null, target: null, speaker: 'p:greg' },
+    { id: 15, kind: 'fact', prediction: null, target: null, speaker: null },
+  ];
+  for (const c of news) {
+    await db.query(
+      `insert into claims (id, statement, certainty, prediction, target_time, first_said_at, call_id, kind, draft_key) values ($1, $2, 'likely', $3, $4, $5, 9, $6, $7)`,
+      [c.id, `news ${c.id}`, c.prediction && JSON.stringify(c.prediction), c.target, SAID, c.kind, `c${c.id}`]);
+    // An article relays what its speaker said: attribution reported, and no speaker_source (that is the video trust check).
+    const evMeta = { quote: 'Firedancer launched on mainnet', attribution: 'reported', speaker_name: c.speaker && 'Greg Osuri', speaker_role: null, speaker_id: c.speaker, speaker_source: null };
+    await db.query(`insert into edges (src_kind, src_id, rel, dst_kind, dst_id, meta, call_id) values ('claim', $1, 'evidenced_by', 'span', '3', $2, 9)`, [String(c.id), JSON.stringify(evMeta)]);
+    if (c.speaker) await db.query(`insert into edges (src_kind, src_id, rel, dst_kind, dst_id, call_id) values ('entity', $1, 'voices', 'claim', $2, 9)`, [c.speaker, String(c.id)]);
+  }
+  await db.query(`insert into llm_calls (id, step, prompt_version, model, input, subject_kind, subject_id, output) values (10, 'review', 'v3', 't', '', 'call', '9', $1)`,
+    [JSON.stringify({ reviews: news.map((c) => ({ key: `c${c.id}`, ...PASS })) })]);
+  const due = await dueClaims(db, 20);
+  assert.deepEqual(due.map((c) => [c.id, c.kind, c.speaker]), [['11', 'fact', 'Greg Osuri'], ['12', 'prediction', 'Greg Osuri']]);
+}));
+
 test('verdictsOnce settles a price prediction in code', () => withSchema('verdicts_price', async (db) => {
   await seed(db);
   await seedSolPrices(db);

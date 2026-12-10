@@ -13,7 +13,7 @@ export type ReadyClaim = {
   condition: string | null;
   target: Target | null;
   prediction: Prediction | null;
-  kind: 'prediction' | 'fact' | 'opinion' | null;
+  kind: 'prediction' | 'fact' | 'opinion';
   first_said_at: Date;
   about: EntityId[];
   evidence: (EvidenceDraft & { span_id: string; speaker_source?: 'title' | 'transcript' | null })[];
@@ -45,11 +45,11 @@ export function mergeArguments(draft: ArgumentsDraft, input: EpisodeInput): { cl
     if (about.length === 0) { dropped.push(`claim ${c.key}: no entity`); continue; }
     if (evidence.length === 0) { dropped.push(`claim ${c.key}: no evidence`); continue; }
     if (c.target !== null && !(TARGETS as readonly string[]).includes(c.target)) { dropped.push(`claim ${c.key}: target ${c.target} not allowed`); continue; }
-    // Video drafts carry a kind: it must be a known one and agree with the prediction (a prediction is exactly a claim with a forecast).
-    if (c.kind != null) {
-      if (!(CLAIM_KINDS as readonly string[]).includes(c.kind)) { dropped.push(`claim ${c.key}: kind ${c.kind} not allowed`); continue; }
-      if ((c.kind === 'prediction') !== (c.prediction !== null)) { dropped.push(`claim ${c.key}: kind ${c.kind} does not match prediction`); continue; }
-    }
+    // The kind must be a known one and agree with the prediction (a prediction is exactly a claim with a forecast). Outputs
+    // of prompts that predate kind (eval sets, cached calls) filed only checkable claims: a forecast or a fact.
+    const kind = c.kind ?? (c.prediction ? 'prediction' : 'fact');
+    if (!(CLAIM_KINDS as readonly string[]).includes(kind)) { dropped.push(`claim ${c.key}: kind ${kind} not allowed`); continue; }
+    if ((kind === 'prediction') !== (c.prediction !== null)) { dropped.push(`claim ${c.key}: kind ${kind} does not match prediction`); continue; }
     const first_said_at = new Date(Math.min(...evidence.map((e) => spans.get(e.span)!.said_at.getTime())));
     const bad = checkPrediction(c.prediction, first_said_at.toISOString(), types);
     if (bad) { dropped.push(`claim ${c.key}: ${bad}`); continue; }
@@ -63,7 +63,7 @@ export function mergeArguments(draft: ArgumentsDraft, input: EpisodeInput): { cl
         : null;
       if (bad) { dropped.push(`claim ${c.key}: ${bad}`); stance = null; }
     }
-    claims.push({ key: c.key, statement: c.statement, stance, certainty: c.certainty, condition: c.condition, target: c.target, prediction: c.prediction, kind: c.kind ?? null, first_said_at, about, evidence });
+    claims.push({ key: c.key, statement: c.statement, stance, certainty: c.certainty, condition: c.condition, target: c.target, prediction: c.prediction, kind, first_said_at, about, evidence });
   }
 
   const kept = new Set(claims.map((c) => c.key));
