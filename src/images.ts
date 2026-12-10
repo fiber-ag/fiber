@@ -55,7 +55,8 @@ export function articleParagraphs(html: string, filing = false): string[] {
 
 type Outcome = 'found' | 'none' | 'retry';
 
-export type Page = { outcome: Outcome; image: string | null; text: string | null };
+// `limited`: the host answered 429, so the rest of its articles wait for the next pass.
+export type Page = { outcome: Outcome; image: string | null; text: string | null; limited?: boolean };
 
 const SEC_INDEX = /^https:\/\/www\.sec\.gov\/Archives\/.*-index\.html?$/;
 
@@ -79,7 +80,8 @@ async function lookUp(url: string): Promise<Page> {
       filing = true;
     }
     // Rate limits and outages are temporary; paywalls and missing pages are not.
-    if (res.status === 429 || res.status >= 500) return { outcome: 'retry', image: null, text: null };
+    if (res.status === 429) return { outcome: 'retry', image: null, text: null, limited: true };
+    if (res.status >= 500) return { outcome: 'retry', image: null, text: null };
     if (!res.ok) return { outcome: 'none', image: null, text: null };
     const html = (await res.text()).slice(0, PAGE_BYTES);
     const image = ogImage(html.slice(0, HEAD_BYTES), res.url || url);
@@ -97,7 +99,8 @@ async function runLookUps(
   fetchPage: (url: string) => Promise<Page>,
 ): Promise<{ checked: number; found: number; none: number; retry: number }> {
   const tally: Record<Outcome, number> = { found: 0, none: 0, retry: 0 };
-  // A host that rate-limits or fails is not asked again this pass: hammering it gets the whole host (feed included) blocked.
+  // A host that rate-limits is not asked again this pass: hammering it gets the whole host (feed included) blocked.
+  // A 5xx or timeout is that article's own failure, so the host's other articles are still fetched.
   const resting = new Set<string>();
   let next = 0;
   async function worker() {
@@ -109,7 +112,7 @@ async function runLookUps(
         continue;
       }
       const r = await fetchPage(item.url);
-      if (r.outcome === 'retry') resting.add(host);
+      if (r.limited) resting.add(host);
       tally[r.outcome]++;
       if (r.outcome !== 'retry') {
         await db.query(`update items set image_url = $2, article_text = $3, image_checked_at = now() where id = $1`, [item.id, r.image, r.text]);

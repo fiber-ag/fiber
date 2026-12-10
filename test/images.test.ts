@@ -149,7 +149,7 @@ test('a filing index whose Seq 1 row has no link yields no document rather than 
   assert.equal(filingDocUrl(html, index), null);
 });
 
-test('fetchArticleText asks a host that answered retry nothing more in the same pass', () => withSchema('images_host_retry', async (db) => {
+test('fetchArticleText asks a host that answered 429 nothing more in the same pass', () => withSchema('images_host_retry', async (db) => {
   await db.query(`insert into sources (id, kind, url, tier) values ('s-rss', 'rss', 'https://example.com/feed', 1)`);
   await db.query(`
     insert into items (id, source_id, url, title, body, triage, ingested_at) values
@@ -162,11 +162,32 @@ test('fetchArticleText asks a host that answered retry nothing more in the same 
     concurrency: 1,
     lookUp: async (url) => {
       seen.push(url);
-      return url.includes('blocked') ? { outcome: 'retry', image: null, text: null } : { outcome: 'none', image: null, text: 'x'.repeat(400) };
+      return url.includes('blocked') ? { outcome: 'retry', image: null, text: null, limited: true } : { outcome: 'none', image: null, text: 'x'.repeat(400) };
     },
   });
   assert.deepEqual(seen, ['https://blocked.example/1', 'https://open.example/1']);
   assert.deepEqual(r, { checked: 3, found: 0, none: 1, retry: 2 });
   const { rows } = await db.query(`select id, image_checked_at is not null as checked from items order by id`);
   assert.deepEqual(rows, [{ id: 'a1', checked: false }, { id: 'a2', checked: false }, { id: 'b1', checked: true }]);
+}));
+
+test('a 5xx from one article leaves only that article unchecked; the rest of its host is still fetched', () => withSchema('images_host_5xx', async (db) => {
+  await db.query(`insert into sources (id, kind, url, tier) values ('s-rss', 'rss', 'https://example.com/feed', 1)`);
+  await db.query(`
+    insert into items (id, source_id, url, title, body, triage, ingested_at) values
+      ('broken', 's-rss', 'https://same.example/broken', 'Broken', $1, 'in', now()),
+      ('good', 's-rss', 'https://same.example/good', 'Good', $1, 'in', now() - interval '1 minute')`,
+    ['h'.repeat(120)]);
+  const seen: string[] = [];
+  const r = await fetchArticleText(db, {
+    concurrency: 1,
+    lookUp: async (url) => {
+      seen.push(url);
+      return url.endsWith('broken') ? { outcome: 'retry', image: null, text: null } : { outcome: 'none', image: null, text: 'y'.repeat(400) };
+    },
+  });
+  assert.deepEqual(seen, ['https://same.example/broken', 'https://same.example/good']);
+  assert.deepEqual(r, { checked: 2, found: 0, none: 1, retry: 1 });
+  const { rows } = await db.query(`select id, image_checked_at is not null as checked, article_text from items order by id`);
+  assert.deepEqual(rows, [{ id: 'broken', checked: false, article_text: null }, { id: 'good', checked: true, article_text: 'y'.repeat(400) }]);
 }));
