@@ -33,6 +33,7 @@ const I = {
     "M6 6a2 2 0 1 0 0 .01M18 6a2 2 0 1 0 0 .01M12 18a2 2 0 1 0 0 .01M7.5 7.5l3.5 9M16.5 7.5l-3.5 9M8 6h8",
   monitor: "M4 5h16v11H4zM8 20h8M12 16v4",
   status: "M3 12h4l3-8 4 16 3-8h4",
+  pipeline: "M6 5a2 2 0 1 0 0 .01M18 12a2 2 0 1 0 0 .01M6 19a2 2 0 1 0 0 .01M8 5h4a4 4 0 0 1 4 4v1M8 19h4a4 4 0 0 0 4-4v-1",
   profiles:
     "M4 5h16v14H4zM9 10a2 2 0 1 0 0 .01M7 16c.5-2 3.5-2 4 0M14 10h4M14 14h3",
   database:
@@ -54,6 +55,7 @@ const MAIN: Item[] = [
 const DEV: Item[] = [
   { href: "/monitor", label: "Monitor", icon: I.monitor },
   { href: "/streams", label: "Streams", icon: I.live },
+  { href: "/pipeline", label: "Pipeline", icon: I.pipeline },
   { href: "/agents", label: "Agents", icon: I.agents },
   { href: "/status", label: "Status", icon: I.status },
   { href: "/logs", label: "Logs", icon: I.logs },
