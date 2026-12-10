@@ -82,7 +82,7 @@ test('a stock wrapper gives its bare company name to an org, so a company mentio
   const preIpo = coin('openai-republic-pre-ipo', 'OpenAI', 'preopai');
   const mstr = coin('microstrategy-ondo-tokenized-stock', 'MicroStrategy (Ondo Tokenized Stock)', 'mstron');
   const bstock = coin('nvidia-bstocks', 'NVIDIA', 'nvdab');
-  const orgs = companiesOfWrappers([ondo, x, preIpo, mstr, bstock], new Set(['microstrategy']));
+  const orgs = companiesOfWrappers([ondo, x, preIpo, mstr, bstock], new Map([['microstrategy', { id: 'o:strategy', type: 'org', name: 'Strategy', meta: {}, aliases: [] }]]));
   const names = (e: { aliases: { alias: string }[] }) => e.aliases.map((a) => a.alias).sort();
   assert.deepEqual(names(ondo), ['$ANTON', 'ANTON']);
   assert.deepEqual(names(x), ['$ANTX', 'ANTX', 'Anthropic xStock'], 'the xStock is named only as the instrument');
@@ -93,6 +93,24 @@ test('a stock wrapper gives its bare company name to an org, so a company mentio
     { id: 'o:anthropic', type: 'org', name: 'Anthropic', meta: { coingecko_stock_id: 'anthropic-xstock' }, aliases: [{ alias: 'Anthropic', mode: 'word_ci' }] },
     { id: 'o:openai', type: 'org', name: 'OpenAI', meta: {}, aliases: [{ alias: 'OpenAI', mode: 'word_ci' }] },
     { id: 'o:nvidia', type: 'org', name: 'NVIDIA', meta: {}, aliases: [{ alias: 'NVIDIA', mode: 'word_ci' }] },
+  ]);
+});
+
+test('an xStock prices the company another entity already holds, and an xStock-only company gets its org', () => {
+  const coin = (id: string, name: string, symbol: string) => assetEntity({ id, name, symbol, market_cap_rank: null });
+  const onSolana = (e: ReturnType<typeof coin>) => Object.assign(e, { meta: { ...e.meta, platforms: { solana: 'Xs' + e.meta.symbol } } });
+  const tslaOndo = coin('tesla-ondo-tokenized-stock', 'Tesla (Ondo Tokenized Stock)', 'tslaon');
+  const tslaX = onSolana(coin('tesla-xstock', 'Tesla xStock', 'tslax'));
+  const appleX = onSolana(coin('apple-xstock', 'Apple xStock', 'aaplx'));
+  const coinX = onSolana(coin('coinbase-xstock', 'Coinbase xStock', 'coinx'));
+  const offSolana = coin('amazon-xstock', 'Amazon xStock', 'amznx');
+  const tesla = { id: 'o:tesla', type: 'org' as const, name: 'Tesla', meta: { us_ticker: 'TSLA' } as Record<string, unknown>, aliases: [{ alias: 'Tesla', mode: 'exact_cs' as const }] };
+  const coinbase = { id: 'o:coinbase', type: 'org' as const, name: 'Coinbase', meta: {} as Record<string, unknown>, aliases: [{ alias: 'Coinbase', mode: 'word_ci' as const }] };
+  const orgs = companiesOfWrappers([tslaOndo, tslaX, appleX, coinX, offSolana], new Map([['tesla', tesla], ['coinbase', coinbase]]));
+  assert.deepEqual(tesla.meta, { us_ticker: 'TSLA', coingecko_stock_id: 'tesla-xstock' });
+  assert.deepEqual(coinbase.meta, { coingecko_stock_id: 'coinbase-xstock' });
+  assert.deepEqual(orgs, [
+    { id: 'o:apple', type: 'org', name: 'Apple', meta: { coingecko_stock_id: 'apple-xstock' }, aliases: [{ alias: 'Apple', mode: 'word_ci' }] },
   ]);
 });
 
