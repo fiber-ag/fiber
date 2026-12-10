@@ -39,7 +39,7 @@ export function SpeechToggle({ id, name, on }: { id: string; name: string; on: b
   );
 }
 
-export function AdminLogin() {
+export function AdminLogin({ label = "Log in to switch" }: { label?: string }) {
   const router = useRouter();
   const [token, setToken] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -68,7 +68,7 @@ export function AdminLogin() {
         className="rounded-md border border-line bg-bg px-2 py-1"
       />
       <button type="submit" disabled={!token} className="rounded-md border border-line px-2.5 py-1 font-semibold disabled:opacity-50">
-        Log in to switch
+        {label}
       </button>
       {error && <span className="text-bear">{error}</span>}
     </form>

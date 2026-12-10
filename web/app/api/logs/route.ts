@@ -1,5 +1,4 @@
-import { open } from "node:fs/promises";
-import path from "node:path";
+import { tail } from "@/lib/logs";
 import { editable } from "@/lib/profile-edit";
 
 export const dynamic = "force-dynamic";
@@ -29,8 +28,6 @@ const STAGES: Record<string, { task: string; match?: RegExp }> = {
   clean: { task: "clean" },
   lessons: { task: "review", match: /lesson/ },
 };
-const LOGS = path.join(process.cwd(), "..", "logs");
-const TAIL_BYTES = 64 * 1024;
 
 /** The last lines of a stage's process log, newest last. Local development only: logs can hold hosts and errors. */
 export async function GET(req: Request) {
@@ -38,31 +35,10 @@ export async function GET(req: Request) {
   if (!editable() && process.env.FIBER_PUBLIC_LOGS !== "1") return Response.json({ error: "logs are available only in local development" }, { status: 404 });
   const stage = STAGES[new URL(req.url).searchParams.get("stage") ?? ""];
   if (!stage) return Response.json({ error: "unknown stage" }, { status: 400 });
-  const file = path.join(LOGS, `${stage.task}.log`);
-  let text = "";
-  let at: string | null = null;
-  let cut = false;
-  try {
-    const fh = await open(file);
-    try {
-      const { size, mtime } = await fh.stat();
-      const start = Math.max(0, size - TAIL_BYTES);
-      cut = start > 0;
-      const buf = Buffer.alloc(size - start);
-      await fh.read(buf, 0, buf.length, start);
-      text = buf.toString("utf8");
-      at = mtime.toISOString();
-    } finally {
-      await fh.close();
-    }
-  } catch {
-    return Response.json({ task: stage.task, at: null, lines: [] });
-  }
-  const lines = text
-    .replace(/\x1b\[[0-9;]*m/g, "")
-    .split("\n")
-    .slice(cut ? 1 : 0) // the first line of a cut tail is partial
-    .filter((l) => l.trim() && !/^\S+ (> |$)/.test(l) && (!stage.match || stage.match.test(l)))
-    .slice(-40);
-  return Response.json({ task: stage.task, at, lines });
+  const { at, lines } = await tail(stage.task);
+  return Response.json({
+    task: stage.task,
+    at,
+    lines: lines.filter((l) => !/^\S+ (> |$)/.test(l) && (!stage.match || stage.match.test(l))).slice(-40),
+  });
 }
