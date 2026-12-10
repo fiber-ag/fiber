@@ -101,7 +101,7 @@ test('a failed video session counts one attempt, and the upload is offered again
   });
 });
 
-test('a sync records when the GPU box last checked each stream switched on, and the error it reported', async () => {
+test('a sync records when the GPU box last checked each stream it refused, and the error it reported', async () => {
   await withSchema('sp_polled', async (db) => {
     await db.query(SOURCES);
     await db.query(`insert into sources (id, kind, url, tier, speech) values ('live-bad', 'stream', 'https://www.youtube.com/@bad/live', 2, true)`);
@@ -113,6 +113,24 @@ test('a sync records when the GPU box last checked each stream switched on, and 
       { id: 'live-bad', polled: true, poll_error: 'is blocked in this region' },
       { id: 'live-off', polled: false, poll_error: null },
       { id: 'live-on', polled: true, poll_error: null },
+    ]);
+  });
+});
+
+test('a sync stamps only the streams it reports on: a live session or a refusal, not every stream switched on', async () => {
+  await withSchema('sp_polled_scope', async (db) => {
+    await db.query(SOURCES);
+    await db.query(`insert into sources (id, kind, url, tier, speech, poll_error) values
+      ('live-seen', 'stream', 'https://www.youtube.com/@seen/live', 2, true, null),
+      ('live-unseen', 'stream', 'https://www.youtube.com/@unseen/live', 2, true, 'old error')`);
+    await applySync(db, { host, refused: [], sessions: [{ id: 'l1', source_id: 'live-seen', video_id: 'x1', kind: 'live', status: 'live',
+      error: null, started_at: '2026-12-10T11:00:00+00:00', model: 'm', diarization: false, segments: [], voices: [] }] });
+    const { rows } = await db.query(`select id, polled_at is not null as polled, poll_error from sources where kind = 'stream' order by id`);
+    assert.deepEqual(rows, [
+      { id: 'live-off', polled: false, poll_error: null },
+      { id: 'live-on', polled: false, poll_error: null },
+      { id: 'live-seen', polled: true, poll_error: null },
+      { id: 'live-unseen', polled: false, poll_error: 'old error' },
     ]);
   });
 });

@@ -157,13 +157,15 @@ export async function applySync(db: Db, req: SyncRequest): Promise<SyncResponse>
      on conflict (id) do update set health = excluded.health, seen_at = excluded.seen_at`,
     [{ ...req.host, refused: req.refused }],
   );
-  // Streams are pushed, not polled: a sync is the GPU box checking every stream switched on, so it stands in for a poll.
+  // Streams are pushed, not polled: a stream the sync reports on (a live session or a refusal) was checked by the GPU box,
+  // so the sync stands in for its poll. A stream the box did not report on keeps its last poll.
   const errors = req.refused.filter((r) => r.reason === 'error');
+  const seen = [...req.sessions.filter((s) => s.kind === 'live'), ...req.refused].map((r) => r.source_id);
   await db.query(
     `update sources s set polled_at = now(),
        poll_error = (select r.message from unnest($1::text[], $2::text[]) as r(source_id, message) where r.source_id = s.id limit 1)
-     where s.kind = 'stream' and s.speech`,
-    [errors.map((r) => r.source_id), errors.map((r) => r.message)],
+     where s.kind = 'stream' and s.speech and s.id = any($3::text[])`,
+    [errors.map((r) => r.source_id), errors.map((r) => r.message), seen],
   );
   const acked: Record<string, number> = {};
   for (const s of req.sessions) {
