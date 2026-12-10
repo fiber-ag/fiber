@@ -33,10 +33,11 @@ export function mergeArguments(draft: ArgumentsDraft, input: EpisodeInput): { cl
       const span = spans.get(ev.span);
       let speaker = ev.speaker.entity_id as EntityId | null;
       // A coin or a topic never speaks: the evidence loses only the speaker id, like a bad stance loses only the lean.
+      // Primary evidence then falls back to the turn's verified voice, so the attribution checks below still apply.
       if (speaker !== null && !['person', 'org'].includes(types.get(speaker) ?? '')) {
         dropped.push(`speaker ${speaker} is not a candidate person or org`);
-        speaker = null;
-        ev = { ...ev, speaker: { ...ev.speaker, entity_id: null } };
+        speaker = ev.attribution === 'primary' ? (span?.person_id as EntityId | null | undefined) ?? null : null;
+        ev = { ...ev, speaker: { ...ev.speaker, entity_id: speaker } };
       }
       if (!span) dropped.push(`span ${ev.span} not in episode`);
       else if (!isGrounded(ev.quote, '', span.text)) dropped.push(`quote not in span ${ev.span}`);

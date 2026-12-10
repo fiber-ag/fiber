@@ -75,6 +75,23 @@ test('mergeArguments drops primary evidence credited to someone other than the v
   assert.deepEqual(out.dropped, ['speaker p:x is not the voice of span 0', 'claim p:x: no evidence']);
 });
 
+test('mergeArguments credits primary evidence with an invalid speaker id to the voice of the turn, and keeps it', () => {
+  const stream: EpisodeInput = {
+    ...fixture,
+    episode: { ...fixture.episode, kind: 'stream' },
+    spans: [{ ...fixture.spans[1], ord: 0, voice_label: 'S1', person_id: 'p:guy', speaker: 'Guy' }, { ...fixture.spans[0], ord: 1, person_id: null }],
+    candidates: [...fixture.candidates, { id: id('p:guy'), name: 'Guy', type: 'person' }],
+  };
+  const primary = (key: string, span: number, quote: string, who: string) => claim(key, { about: [id('cg:solana')], evidence: [{ ...ev(span, quote, who), attribution: 'primary' }] });
+  const out = mergeArguments({ claims: [primary('asset', 0, 'SOL rallied', 'cg:solana'), primary('unknown', 0, 'SOL rallied', 'o:nobody'), primary('no-voice', 1, 'rate cut', 'cg:solana')], links: [] }, stream);
+  assert.deepEqual(out.claims.map((c) => [c.key, c.evidence.map((e) => [e.speaker.entity_id, e.speaker_source])]), [
+    ['asset', [['p:guy', 'transcript']]], ['unknown', [['p:guy', 'transcript']]], ['no-voice', [[null, null]]],
+  ]);
+  assert.deepEqual(out.dropped, [
+    'speaker cg:solana is not a candidate person or org', 'speaker o:nobody is not a candidate person or org', 'speaker cg:solana is not a candidate person or org',
+  ]);
+});
+
 test('mergeArguments keeps a stance only on a tradable it is about, and keeps the claim either way', () => {
   const input: EpisodeInput = {
     ...fixture,
