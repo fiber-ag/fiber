@@ -130,3 +130,16 @@ test("activity names the momentum with a steady band around the day before", () 
   assert.equal(activityOf({ ...base, heat: 5.5 }), "steady");
   assert.equal(activityOf({ heat: 0.7, heat_prev: 0, today: { sources: 1, claims: 1 }, day: 4 }), "steady", "one lone report is not heating");
 });
+
+test("heating stories lead the list, then by heat", () =>
+  withDb(async (db) => {
+    await db.query(`insert into sources (id, kind, url, tier) select 's-' || i, 'rss', 'https://' || i || '.example/feed', 1 from generate_series(1, 9) i`);
+    await story(db, 1, "Hotter but cooling");
+    for (let i = 1; i <= 6; i++) await claim(db, i, 1, `s-${i}`, 30);
+    for (let i = 7; i <= 9; i++) await claim(db, i, 1, `s-${i}`, 1);
+    await story(db, 2, "Cooler but heating");
+    for (const [id, src, h] of [[10, "s-a", 1], [11, "s-b", 2], [12, "s-a", 40]] as const) await claim(db, id, 2, src, h);
+    const rows = await listStories(db);
+    assert.ok(rows[1].heat > rows[0].heat, "the cooling story has more heat, so only the state can put the other first");
+    assert.deepEqual(rows.map((s) => s.title), ["Cooler but heating", "Hotter but cooling"]);
+  }));

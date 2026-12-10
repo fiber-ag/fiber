@@ -134,11 +134,18 @@ async function shape(db: pg.Pool, rows: Record<string, any>[]): Promise<StoryRow
   }));
 }
 
-/** Open stories that are worth a reader's time (3+ live claims from 2+ sources), hottest first. */
+const RANK: Record<Activity, number> = { heating: 0, new: 1, steady: 2, cooling: 3, quiet: 4 };
+
+/** Open stories that are worth a reader's time (3+ live claims from 2+ sources): heating first, then by heat. */
 export async function listStories(db: pg.Pool = pool): Promise<StoryRowView[]> {
+  // ponytail: ranks every qualifying open story in memory; page in SQL if open stories reach the thousands.
   const { rows } = await db.query(
-    `${ROWS} where s.status = 'open' and a.claims >= 3 and a.sources >= 2 order by heat desc, s.last_claim_at desc, s.id limit $1`, [LIMIT]);
-  return shape(db, rows);
+    `${ROWS} where s.status = 'open' and a.claims >= 3 and a.sources >= 2 order by heat desc, s.last_claim_at desc, s.id`);
+  const day = (r: Record<string, any>) => Math.floor(Number(r.age_s) / 86400) + 1;
+  const rank = (r: Record<string, any>) =>
+    RANK[activityOf({ heat: r.heat, heat_prev: r.heat_prev, today: { sources: r.sources_now, claims: r.claims_now }, day: day(r) })];
+  const top = rows.map((r, i) => ({ r, i, k: rank(r) })).sort((a, b) => a.k - b.k || a.i - b.i).slice(0, LIMIT).map((x) => x.r);
+  return shape(db, top);
 }
 
 /** Drops a brief item whose cited claims are all no longer live; an item citing nothing stays. */
