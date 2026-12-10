@@ -139,6 +139,16 @@ test('an EDGAR filing index points to its primary document, unwrapping the inlin
   assert.equal(filingDocUrl('<p>no table</p>', index), null);
 });
 
+test('a filing index whose Seq 1 row has no link yields no document rather than the next row\'s exhibit', () => {
+  const index = 'https://www.sec.gov/Archives/edgar/data/40533/000119312526488476/0001193125-26-488476-index.htm';
+  const html = `<table class="tableFile">
+    <tr><th>Seq</th><th>Description</th><th>Document</th><th>Type</th></tr>
+    <tr><td scope="row">1</td><td scope="row">8-K</td><td scope="row">&nbsp;</td><td scope="row">8-K</td></tr>
+    <tr><td scope="row">2</td><td scope="row">EX-99.1</td><td scope="row"><a href="/Archives/edgar/data/40533/000119312526488476/ex99.htm">ex99.htm</a></td><td scope="row">EX-99.1</td></tr>
+  </table>`;
+  assert.equal(filingDocUrl(html, index), null);
+});
+
 test('fetchArticleText asks a host that answered retry nothing more in the same pass', () => withSchema('images_host_retry', async (db) => {
   await db.query(`insert into sources (id, kind, url, tier) values ('s-rss', 'rss', 'https://example.com/feed', 1)`);
   await db.query(`

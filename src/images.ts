@@ -61,7 +61,8 @@ const SEC_INDEX = /^https:\/\/www\.sec\.gov\/Archives\/.*-index\.html?$/;
 
 /** The primary document of an EDGAR filing index (its Seq 1 row), or null. The inline XBRL viewer wrapper is dropped. */
 export function filingDocUrl(html: string, indexUrl: string): string | null {
-  const href = html.match(/<td[^>]*>\s*1\s*<\/td>[\s\S]*?href="(?:\/ix\?doc=)?([^"]+)"/i)?.[1];
+  const row = html.match(/<tr\b[^>]*>\s*<td[^>]*>\s*1\s*<\/td>((?:(?!<\/?tr\b)[\s\S])*)/i)?.[1];
+  const href = row?.match(/href="(?:\/ix\?doc=)?([^"]+)"/i)?.[1];
   return href ? new URL(href, indexUrl).toString() : null;
 }
 
