@@ -301,3 +301,24 @@ test('videosReport handles an empty database cleanly', () => withSchema('vf_repo
   assert.deepEqual(r.verdicts, { true: 0, false: 0, unresolved: 0 });
   assert.match(formatVideosReport(r), /hours fetched: 0\.00 h/);
 }));
+
+test('sync lists the Solana channel and every YouTube channel with speech on, and captions skip those channels', async () => {
+  await withSchema('vf_speech', async (db) => {
+    const { listedChannels } = await import('../src/videos/fetch.ts');
+    await db.query(`insert into sources (id, kind, url, tier, speech) values
+      ('solana-foundation-yt', 'rss', 'https://www.youtube.com/feeds/videos.xml?channel_id=UCsol', 2, true),
+      ('jupiter-yt', 'rss', 'https://www.youtube.com/feeds/videos.xml?channel_id=UCcCw30eydG_4EqOeHtadaWg', 2, true),
+      ('bankless-yt', 'rss', 'https://www.youtube.com/feeds/videos.xml?channel_id=UCoff', 2, false),
+      ('live', 'stream', 'https://www.youtube.com/@x/live', 2, true)`);
+    assert.deepEqual(await listedChannels(db), [
+      { id: 'solana-foundation-yt', url: 'https://www.youtube.com/@solana' },
+      { id: 'jupiter-yt', url: 'https://www.youtube.com/channel/UCcCw30eydG_4EqOeHtadaWg' },
+    ]);
+    await db.query(seed(['capt']));
+    await db.query(`insert into videos (video_id, source_id, title) values ('gpu', 'jupiter-yt', 'Talk - Greg Osuri (Akash)')`);
+    assert.deepEqual(await fetchVideos(db, { limit: 5, ytdlp: stubFetch(), sleep: noSleep }), { fetched: 1, noCaptions: 0, errors: 0, blocked: null });
+    assert.deepEqual((await db.query('select video_id, status from videos order by video_id')).rows,
+      [{ video_id: 'capt', status: 'fetched' }, { video_id: 'gpu', status: 'pending' }]);
+    assert.deepEqual((await db.query('select kind from stream_sessions')).rows, [{ kind: 'video' }]);
+  });
+});

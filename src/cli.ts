@@ -686,7 +686,7 @@ try {
       break;
     }
     case 'videos': {
-      const { listVideos, fetchVideos } = await import('./videos/fetch.ts');
+      const { listVideos, listedChannels, fetchVideos } = await import('./videos/fetch.ts');
       const [sub] = args;
       if (sub === 'list') {
         const r = await listVideos(db, flag(args, '--source') ?? 'solana-foundation-yt', flag(args, '--url') ?? 'https://www.youtube.com/@solana');
@@ -698,8 +698,15 @@ try {
         // main pipeline extracted since the last pass. Extraction itself stays in `fiber pipeline`.
         const youtube = async () => {
           if (sub === 'sync') {
-            const l = await listVideos(db, 'solana-foundation-yt', 'https://www.youtube.com/@solana');
-            console.log(`videos: ${l.listed} listed, ${l.added} new`);
+            for (const c of await listedChannels(db)) {
+              // One channel failing to list must not keep the others, or the captions below, from their pass.
+              try {
+                const l = await listVideos(db, c.id, c.url);
+                console.log(`videos: ${c.id}: ${l.listed} listed, ${l.added} new`);
+              } catch (err) {
+                console.error(`videos: ${c.id}: ${(err as Error).message}`);
+              }
+            }
           }
           const match = flag(args, '--match');
           const r = await fetchVideos(db, {

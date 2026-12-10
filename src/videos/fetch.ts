@@ -66,6 +66,16 @@ export async function listVideos(db: Db, sourceId: string, channelUrl: string, y
   return { listed, added };
 }
 
+// The channels `fiber videos sync` lists: the Solana channel, whose captions the video path started with, and every
+// YouTube channel with speech on, whose uploads the GPU box transcribes.
+export async function listedChannels(db: Db): Promise<{ id: string; url: string }[]> {
+  const on = (await db.query(
+    `select id, substring(url from 'channel_id=([\\w-]+)') as channel from sources
+     where speech and kind = 'rss' and url ~ '^https://www\\.youtube\\.com/feeds/videos\\.xml\\?channel_id=' order by id`)).rows;
+  return [{ id: 'solana-foundation-yt', url: 'https://www.youtube.com/@solana' },
+    ...on.filter((r) => r.id !== 'solana-foundation-yt').map((r) => ({ id: r.id, url: `https://www.youtube.com/channel/${r.channel}` }))];
+}
+
 type Info = { timestamp?: number; release_timestamp?: number; upload_date?: string; subtitles?: Record<string, unknown>; automatic_captions?: Record<string, unknown> };
 
 function publishedAt(info: Info): Date | null {
@@ -99,8 +109,8 @@ async function fetchOne(db: Db, row: { video_id: string; title: string }, r: Awa
 
   const sessionId = await transaction(db, async (c) => {
     const s = (await c.query(
-      `insert into stream_sessions (source_id, video_id, started_at, status, asr_model)
-       select source_id, video_id, $2, 'stopped', $3 from videos where video_id = $1 returning id`,
+      `insert into stream_sessions (source_id, video_id, kind, started_at, status, asr_model)
+       select source_id, video_id, 'video', $2, 'stopped', $3 from videos where video_id = $1 returning id`,
       [id, at, manual ? 'youtube-captions:manual' : 'youtube-captions:auto'])).rows[0].id as string;
     // windowed = true keeps poll's legacy windowStreams from turning a video's captions into stream items.
     await c.query(
@@ -136,9 +146,11 @@ export async function fetchVideos(db: Db, opts: {
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const random = opts.random ?? Math.random;
   const rows = (await db.query(
-    `select video_id, title from videos
+    `select video_id, title from videos v
      where (status = 'pending' or (status = 'error' and attempts < $1)) and ($2::text[] is null or video_id = any($2))
        and ($3::timestamptz is null or published_at >= $3)
+       -- a channel with speech on is transcribed by the GPU box instead
+       and not exists (select 1 from sources s where s.id = v.source_id and s.speech)
      order by listed_at, video_id`, [MAX_ATTEMPTS, opts.ids ?? null, opts.since ?? null])).rows as { video_id: string; title: string }[];
   const todo = rows.filter((v) => (!opts.match || opts.match.test(v.title)) && (!opts.withSpeaker || titleSpeaker(v.title))).slice(0, opts.limit);
 
