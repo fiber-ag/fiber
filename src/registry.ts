@@ -203,7 +203,7 @@ export async function seed(db: Db): Promise<{ entities: number; aliases: number 
     assets.set(coin.id, entity);
   }
   const entities = [...preferXStocks([...assets.values()]), ...holders, ...hand];
-  const sources = await readJson<{ id: string; kind: string; url: string; tier: number; about?: string; extract?: 'gate' | 'always' }[]>('sources.json');
+  const sources = await readJson<{ id: string; kind: string; url: string; tier: number; about?: string; extract?: 'gate' | 'always'; speech?: boolean }[]>('sources.json');
   const client = await db.connect();
   try {
     await client.query('begin');
@@ -224,10 +224,11 @@ export async function seed(db: Db): Promise<{ entities: number; aliases: number 
     // After entities: sources.about references them.
     for (const s of sources) {
       await client.query(
-        `insert into sources (id, kind, url, tier, about, extract) values ($1, $2, $3, $4, $5, $6)
+        // speech is the operator's switch (`fiber speech on|off`): the registry only sets it for a new source.
+        `insert into sources (id, kind, url, tier, about, extract, speech) values ($1, $2, $3, $4, $5, $6, $7)
          on conflict (id) do update set kind = excluded.kind, url = excluded.url, tier = excluded.tier, about = excluded.about,
                                         extract = excluded.extract`,
-        [s.id, s.kind, s.url, s.tier, s.about ?? null, s.extract ?? 'always'],
+        [s.id, s.kind, s.url, s.tier, s.about ?? null, s.extract ?? 'always', s.speech ?? s.kind === 'stream'],
       );
     }
     await relinkToXStocks(client, entities.filter((e) => e.type === 'asset'));

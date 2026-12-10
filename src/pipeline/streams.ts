@@ -40,6 +40,8 @@ export async function buildStreamEpisodes(db: Db): Promise<{ episodes: number; s
     `select s.id, s.source_id, s.video_id, s.started_at, ${FINAL_SQL} as final
      from stream_sessions s
      where s.started_at is not null
+       -- a GPU-box video session is spanned once its upload is fetched, so a failed attempt never becomes an episode
+       and (s.kind = 'live' or exists (select 1 from videos v where v.session_id = s.id))
        and exists (select 1 from stream_segments g where g.session_id = s.id and g.span_id is null)
      order by s.started_at`)).rows;
 

@@ -111,17 +111,21 @@ async function fetchOne(db: Db, row: { video_id: string; title: string }, r: Awa
     return s;
   });
 
-  const who = titleSpeaker(row.title);
-  if (who) {
-    // The session is committed, so a failure here must not turn the video back into an error and refetch it.
-    try {
-      const e = await speakerEntity(db, who.name, sessionId, row.title);
-      if (e) await db.query(`update videos set speaker_id = $2 where video_id = $1`, [id, e.id]);
-    } catch (err) {
-      console.error(`speaker link for ${id} failed: ${(err as Error).message}`);
-    }
-  }
+  await linkTitleSpeaker(db, id, row.title, sessionId);
   return 'fetched';
+}
+
+// The speaker a title names, as the upload's speaker_id. Shared by the captions fetch and the GPU box's video sessions.
+export async function linkTitleSpeaker(db: Db, videoId: string, title: string, sessionId: string): Promise<void> {
+  const who = titleSpeaker(title);
+  if (!who) return;
+  // The session is committed, so a failure here must not turn the video back into an error and refetch it.
+  try {
+    const e = await speakerEntity(db, who.name, sessionId, title);
+    if (e) await db.query(`update videos set speaker_id = $2 where video_id = $1`, [videoId, e.id]);
+  } catch (err) {
+    console.error(`speaker link for ${videoId} failed: ${(err as Error).message}`);
+  }
 }
 
 export async function fetchVideos(db: Db, opts: {
