@@ -2,23 +2,74 @@
 
 Market intelligence from what people say. Fiber reads news feeds, central-bank and regulator releases, and live broadcasts, extracts verified claims, and tags each one with the markets and tokens it is about. Then it measures what those markets did next, using CoinGecko data and Solana DEX pools.
 
-On a live Fed broadcast, a speaker says something bearish on rates at 18:21. Fiber shows the quote and who said it, tags it `rates ▼`, and fills in what BTC and SOL did over the next 15 minutes, hour and day, each next to a benchmark. Feed claims (articles, releases) get the next hour, day and week. With `moves --watch` running, the Solana ecosystem category's market cap follows from the hour mark.
-
 Built for the CoinGecko Long Tail hackathon (Analytics, Data & Media track).
 
-[How Fiber works](docs/how-it-works.md) explains every part of the system in depth, from the schema to the price-move math.
+## Contents
 
-## Setup
+- [Overview](#overview)
+- [Architecture](#architecture)
+- [Getting started](#getting-started)
+- [Configuration](#configuration)
+- [Running Fiber](#running-fiber)
+- [Data sources](#data-sources)
+- [Accuracy rules](#accuracy-rules)
+- [Performance](#performance)
+- [Testing](#testing)
+- [Deployment](#deployment)
+- [Repository layout](#repository-layout)
+- [Documentation](#documentation)
+- [Project status](#project-status)
 
-You need Node 26, pnpm and Postgres 16+.
+## Overview
+
+On a live Fed broadcast, a speaker says something bearish on rates at 18:21. Fiber shows the quote and who said it, tags it `rates ▼`, and fills in what BTC and SOL did over the next 15 minutes, hour and day, each next to a benchmark. Feed claims (articles, releases) get the next hour, day and week. With `moves --watch` running, the Solana ecosystem category's market cap follows from the hour mark.
+
+Fiber provides:
+
+- **Grounded claims.** Every claim quotes its source word for word, with the speaker attached.
+- **Market tags.** Each claim is tagged with markets, tokens and a stance, from a fixed label list.
+- **Moves after claims.** The price move of each tagged market over fixed windows, next to a benchmark.
+- **Claim resolution.** Repeated claims are merged, re-reports are linked, and related claims are grouped into events and stories.
+- **SOL treasuries.** Treasury value changes split into SOL added or removed versus SOL's price move.
+
+## Architecture
+
+Fiber is a set of long-running loops and one web app around one Postgres database. The loops never call each other. Each loop reads what the previous one wrote and records what it has done, so each loop can crash, restart or run twice without harm.
+
+![Fiber system overview](docs/diagrams/system-overview.svg)
+
+| Service | Command | Does |
+|---|---|---|
+| poll | `pnpm fiber poll` | Fetches feeds, CoinGecko news, treasury transactions and stream windows into `items` |
+| pipeline | `pnpm fiber pipeline` | Argues claims out of new episodes, then resolves claim pairs, links events and updates stories |
+| moves | `pnpm fiber moves --watch` | Prices the move after each claim and snapshots sector market caps |
+| videos | `pnpm fiber videos sync` | Fetches YouTube captions, then reviews and scores video claims, once an hour |
+| web | `pnpm web` | Next.js app on http://localhost:3100. Pages never call CoinGecko while rendering |
+| speech | `speech/` | Python speech-to-text service for live broadcasts, run on a GPU host. See [speech/README.md](speech/README.md) |
+
+Every LLM call is logged in `llm_calls` with its step, model, duration and cost. The [Performance](#performance) numbers come from that table.
+
+## Getting started
+
+### Prerequisites
+
+- Node 26 and pnpm
+- Postgres 16 or later
+- A CoinGecko API key (Analyst/Pro, or Demo with `COINGECKO_API_PLAN=demo`)
+- An Anthropic API key, or a logged-in `claude` CLI
+- `uv`, only for the speech service
+
+### Install
 
 ```sh
-pnpm install && pnpm --dir web install
+scripts/install.sh            # pipeline, web and speech packages; NO_SPEECH=1 skips speech
 cp .env.example .env          # fill in DATABASE_URL and COINGECKO_API_KEY at least; the web app reads it too
 createdb fiber
 pnpm fiber migrate
 pnpm fiber seed               # entities: top coins, top 250 Solana ecosystem coins with pinned pools, treasury holders
 ```
+
+### Load a sample
 
 Fill the database with a small sample, then start the app. This is the bounded path we test:
 
@@ -31,17 +82,50 @@ pnpm fiber moves --backfill                # price the move after each claim, fr
 pnpm web                                   # http://localhost:3100
 ```
 
-Stories: `pnpm fiber stories --since 2026-12-01 --once` files each eligible claim since that date into a story, retires stories idle for 3 days, merges duplicate stories (at most once a day) and writes a brief for each story with enough new claims. Without `--once` it loops every 30 seconds. `pnpm fiber pipeline` runs the same stages after `resolve`.
+Drop the `--limit` flags to work through the whole backlog. That takes longer and costs more.
 
-Drop the `--limit` flags to work through the whole backlog; that takes longer and costs more.
+## Configuration
 
-To keep it live, run `pnpm dev`. Turbo starts the web app and the poll, pipeline and moves loops, one pane each: arrow keys pick a service, `i` attaches to it, Ctrl-C stops all of them. One service alone is `pnpm svc:poll`. Each loops on its own. Sector moves need `moves --watch`: it snapshots CoinGecko's category market caps every pass, and a fresh database has no earlier snapshots to measure from.
+Fiber reads `.env` at the repository root. The web app reads the same file.
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `DATABASE_URL` | Yes | Postgres connection string |
+| `COINGECKO_API_KEY` | Yes | CoinGecko API key |
+| `COINGECKO_API_PLAN` | No | `demo` for a free Demo key. Leave unset for Pro or Analyst keys |
+| `ANTHROPIC_API_KEY` | No | Claude API key. Without it, Fiber calls a logged-in `claude` CLI |
+| `FIBER_YTDLP` | No | Path to `yt-dlp` for `fiber videos`. Defaults to `yt-dlp` on `PATH` |
+| `FIBER_YT_COOKIES` | No | Netscape `cookies.txt` for YouTube, so `fiber videos fetch` is not bot-checked. Keep it out of git |
 
 Without `ANTHROPIC_API_KEY`, the extraction and classification steps call a logged-in `claude` CLI. The treasury pages and the price moves on existing claims need only the CoinGecko key.
 
-## How the CoinGecko API is used
+## Running Fiber
 
-CoinGecko data is the measuring stick for every claim. Every number Fiber shows comes from code over CoinGecko responses; the AI never writes a number.
+To keep Fiber live, run `pnpm dev`. Turbo starts the web app and the poll, pipeline, moves and videos loops, one pane each. Arrow keys pick a service, `i` attaches to it, and Ctrl-C stops all of them. To run one service alone, use `pnpm svc:<name>`, for example `pnpm svc:poll`. Each service also writes `logs/<name>.log`.
+
+`pnpm start` runs the same services in one terminal with prefixed logs. It restarts a service that exits after 10 seconds.
+
+Sector moves need `moves --watch`. It snapshots CoinGecko's category market caps every pass, and a fresh database has no earlier snapshots to measure from.
+
+Stories: `pnpm fiber stories --since 2026-12-01 --once` files each eligible claim since that date into a story, retires stories idle for 3 days, merges duplicate stories (at most once a day) and writes a brief for each story with enough new claims. Without `--once` it loops every 30 seconds. `pnpm fiber pipeline` runs the same stages after `resolve`.
+
+Other commands, all under `pnpm fiber <command>`:
+
+| Command | Does |
+|---|---|
+| `stats`, `cost` | Counts and LLM spend |
+| `tail` | Shows new extracted signals, or new items with `--items` |
+| `eval`, `score`, `label` | Extraction evals against labelled sets |
+| `review`, `review-set`, `review-eval` | Second-pass review of claims |
+| `unmerge`, `undo`, `edit`, `revisions` | Fix resolution and claim mistakes |
+| `treasury`, `stream`, `videos`, `verdicts` | Source-specific jobs |
+| `enrich`, `avatars`, `images`, `profile` | Entity profiles and images |
+
+## Data sources
+
+### CoinGecko API
+
+CoinGecko data is the measuring stick for every claim. Every number Fiber shows comes from code over CoinGecko responses. The AI never writes a number.
 
 | Endpoint | Used for |
 |---|---|
@@ -59,7 +143,7 @@ Fiber was built and tested with an Analyst (Pro) key. `COINGECKO_API_PLAN=demo` 
 
 Responses are cached in Postgres (`coingecko_cache`). Pages never call CoinGecko while rendering. Data is attributed to CoinGecko wherever it is shown.
 
-## How Solana is used
+### Solana
 
 - **Solana onchain prices.** Each Solana token in the registry has its mint address and a pinned DEX pool. Moves after a claim about JUP, BONK or SOL itself come from that pool's onchain OHLCV, benchmarked against SOL.
 - **Solana sectors.** Macro claims (rates, inflation, liquidity) are measured against SOL and the Solana ecosystem category, so you see what a Fed remark did to Solana and not only to BTC.
@@ -77,10 +161,94 @@ Responses are cached in Postgres (`coingecko_cache`). Pages never call CoinGecko
   - A feed item stamped exactly 00:00 UTC is treated as a date without a time and gets no move.
 - A macro tag maps to crypto proxies through a fixed table in `src/move-math.ts`, not through the AI. Proxy moves are labelled "via <tag>".
 
-## Built during the hackathon
+## Performance
+
+These are the core pipeline metrics. `scripts/metrics.ts` prints all three tables from `llm_calls`, `claims` and `logs/pipeline.log`:
+
+```sh
+node --env-file=.env scripts/metrics.ts 7    # window in days; run it on the prod box for prod numbers
+```
+
+The snapshot below is from prod (commit `8992022`) on 2026-12-10 at 05:30 UTC. Percentiles are nearest-rank for passes and interpolated (`percentile_cont`) for the database tables.
+
+**LLM calls, last 7 days.** Seconds per call, from `llm_calls.duration_ms`.
+
+| Step | Calls | p50 | p90 | p95 | p99 | Max | Error % | Cost $ |
+|---|---|---|---|---|---|---|---|---|
+| resolve | 7,695 | 2.2 | 4.8 | 5.6 | 8.3 | 14.2 | 0.0 | 52.14 |
+| arguments | 5,209 | 2.9 | 4.6 | 5.3 | 6.9 | 13.3 | 0.4 | 64.76 |
+| events | 3,186 | 2.0 | 3.2 | 3.9 | 5.0 | 8.8 | 0.0 | 1.10 |
+| avatar | 1,308 | 3.8 | 5.5 | 6.2 | 7.7 | 8.7 | 0.2 | 0.77 |
+| review | 450 | 3.1 | 5.3 | 5.9 | 7.2 | 8.1 | 0.0 | 2.97 |
+| clean | 134 | 2.5 | 4.3 | 5.4 | 5.8 | 6.6 | 0.0 | 1.00 |
+
+**Claim latency, last 24 hours.** Minutes between stages, per claim. `ingested` is the first `items.ingested_at` of the claim's episode.
+
+| Stage | Claims | p50 | p90 | p95 | p99 |
+|---|---|---|---|---|---|
+| Published → ingested (poll) | 864 | 7.3 | 16.1 | 19.5 | 32.6 |
+| Ingested → claim written (indexing) | 865 | 2.3 | 6.1 | 63.1 | 76.2 |
+| Claim → first resolve call | 565 | 4.1 | 9.5 | 195.0 | 475.9 |
+| Claim → events call | 777 | 4.5 | 6.3 | 6.6 | 6.9 |
+
+Only claims that share an entity with an older claim get a resolve call, so that row counts fewer claims. The tails of the last two rows come from the pipeline's limit of 20 pairs per pass: a burst of claims queues behind it. Over 7 days the p95 and p99 of the first two rows are 1.7 to 3.5 days, because 828 of those 3,561 claims came from items more than a day old (backfill).
+
+**Pipeline passes.** Seconds per phase over 148 passes, from `logs/pipeline.log` since 2026-12-09 15:00 UTC.
+
+| Phase | p50 | p90 | p95 | p99 | Max |
+|---|---|---|---|---|---|
+| Arguing up to 20 episodes, 4 at a time | 6.0 | 13.0 | 15.0 | 19.8 | 20.0 |
+| `pendingPairs` query before resolve | 288.8 | 354.9 | 358.4 | 371.8 | 375.0 |
+| Resolve LLM calls (20 pairs) | 30.0 | 55.4 | 59.9 | 65.4 | 74.3 |
+| Whole pass, including the 30 s pause | 364.2 | 431.3 | 437.4 | 451.3 | 451.5 |
+
+**Known bottleneck.** About 80% of each pass is the `pendingPairs` SQL query in `src/pipeline/resolve.ts`, not the LLM. It rescores every same-entity claim pair with trigram `similarity()` on each pass, so it slows down as claims accumulate. Commit `88ad54c` fixes it and is not deployed yet. Measured on prod, read-only:
+
+| `pendingPairs` variant | Pairs | Time |
+|---|---|---|
+| Deployed (`s.id::text = e.dst_id` join) | 362 | 365 s |
+| Join on `dst_id::bigint`, full scan (now hourly) | 362 | 25.7 s |
+| Incremental, only pairs with a claim newer than the last pass | 20 | 1.7 s |
+
+After the deploy, the `pendingPairs` row above should fall to about 2 s, with a 25 s full sweep once an hour. A pass should then take about 1 minute, and the p50 of claim → first resolve should fall from about 4 minutes to under 1. Both are estimates until `scripts/metrics.ts` is rerun after the deploy.
+
+## Testing
+
+```sh
+pnpm test                                  # pipeline tests in test/, run one file at a time
+pnpm --dir web test                        # web tests in web/lib/
+```
+
+Tests that touch the database need a local Postgres at `DATABASE_URL`.
+
+## Deployment
+
+Every push to `main` that changes code runs `.github/workflows/deploy.yml`. It runs the tests, then deploys the commit to the production host over SSH with `ops/omarchy/deploy.sh`. Pushes that change only Markdown or `docs/` skip the deploy. The systemd units and the Caddy config are in `ops/omarchy/`.
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `src/` | Pipeline CLI (`src/cli.ts`), ingest, extraction, classification and price moves |
+| `src/pipeline/` | Argue, resolve, events and story stages |
+| `prompts/` | Versioned prompts, one folder per LLM step |
+| `db/migrations/` | Postgres schema, applied by `pnpm fiber migrate` |
+| `registry/` | Seed entities and sources |
+| `web/` | Next.js app |
+| `speech/` | Speech-to-text service for live broadcasts |
+| `eval/` | Extraction eval sets and runs |
+| `scripts/` | Install, start, SSH and metrics scripts |
+| `ops/` | Service units and the deploy script |
+| `docs/` | Design docs, plans and diagrams |
+
+## Documentation
+
+- [How Fiber works](docs/how-it-works.md) explains every part of the system in depth, from the schema to the price-move math.
+- [Speech service](speech/README.md) covers the transcription host.
+- `docs/superpowers/specs/` and `docs/superpowers/plans/` hold the design specs and plans for each feature.
+
+## Project status
 
 The repository started on 2026-12-03. Everything here was built from then on, including the ingest pipeline, livestream transcription, the market classifier, Solana pool pinning, the price moves and the SOL treasury page.
 
-## Screenshots
-
-TODO: add 2–4 screenshots (feed card with tags and moves, market tally, SOL treasury split).
+Screenshots: TODO. Add 2 to 4 screenshots (feed card with tags and moves, market tally, SOL treasury split).
