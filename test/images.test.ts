@@ -149,7 +149,7 @@ test('a filing index whose Seq 1 row has no link yields no document rather than 
   assert.equal(filingDocUrl(html, index), null);
 });
 
-test('fetchArticleText asks a host that answered 429 nothing more in the same pass', () => withSchema('images_host_retry', async (db) => {
+test('fetchArticleText asks a host that answered 429 nothing more in the same pass', (t) => withSchema('images_host_retry', async (db) => {
   await db.query(`insert into sources (id, kind, url, tier) values ('s-rss', 'rss', 'https://example.com/feed', 1)`);
   await db.query(`
     insert into items (id, source_id, url, title, body, triage, ingested_at) values
@@ -158,13 +158,12 @@ test('fetchArticleText asks a host that answered 429 nothing more in the same pa
       ('b1', 's-rss', 'https://open.example/1', 'B1', $1, 'in', now() - interval '2 minutes')`,
     ['h'.repeat(120)]);
   const seen: string[] = [];
-  const r = await fetchArticleText(db, {
-    concurrency: 1,
-    lookUp: async (url) => {
-      seen.push(url);
-      return url.includes('blocked') ? { outcome: 'retry', image: null, text: null, limited: true } : { outcome: 'none', image: null, text: 'x'.repeat(400) };
-    },
+  const body = `<article><p>${'x'.repeat(400)}</p></article>`;
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    seen.push(url);
+    return url.includes('blocked') ? new Response('slow down', { status: 429 }) : new Response(body, { status: 200 });
   });
+  const r = await fetchArticleText(db, { concurrency: 1 });
   assert.deepEqual(seen, ['https://blocked.example/1', 'https://open.example/1']);
   assert.deepEqual(r, { checked: 3, found: 0, none: 1, retry: 2 });
   const { rows } = await db.query(`select id, image_checked_at is not null as checked from items order by id`);
