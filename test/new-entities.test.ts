@@ -86,3 +86,18 @@ test('a named speaker is linked only when the quote or item text names it, in th
     assert.deepEqual([...ids].sort(), ['o:binance', 'p:smith']);
   } finally { tx.release(); }
 }));
+
+test('a case-sensitive alias is not linked when quote and item text name it only in another case', () => withSchema('new_entities_speakers_case', async (db) => {
+  await db.query(`insert into entities (id, type, name) values ('p:smith', 'person', 'Smith');
+    insert into entity_aliases (entity_id, alias, mode) values ('p:smith', 'Smith', 'exact_cs')`);
+  const draft: ArgumentsDraft = { links: [], new_entities: [], claims: [{
+    key: 'c1', statement: 's', stance: null, certainty: 'likely', condition: null, target: null, prediction: null, about: [],
+    evidence: [{ span: 0, quote: 'smith said so', attribution: 'reported', speaker: { entity_id: null, name: 'Smith', role: null } }],
+  }] };
+  const tx = await db.connect();
+  try {
+    const { draft: out, ids } = await linkNamedSpeakers(tx, draft, 'smith said so.');
+    assert.deepEqual(out.claims[0].evidence.map((e) => e.speaker.entity_id), [null]);
+    assert.deepEqual([...ids], []);
+  } finally { tx.release(); }
+}));
