@@ -135,3 +135,42 @@ test('video claims get no moves', () => withSchema('moves_video', async (db) => 
   const saved = (await db.query(`select distinct claim_id from claim_moves`)).rows.map((r) => String(r.claim_id));
   assert.deepEqual(saved, ['1'], 'only the article claim is measured');
 }));
+
+test('a move insert racing a committed retraction leaves no move', () => withSchema('moves_race', async (db) => {
+  await db.query(`
+    insert into sources (id, kind, url, tier) values ('moves-test', 'rss', 'https://example.com/feed', 1);
+    insert into entities (id, type, name, meta) values ('cg:solana', 'asset', 'Solana', '{"coingecko_id":"solana","symbol":"SOL"}');
+    insert into episodes (id, source_id, kind, url, title, published_at) values (1, 'moves-test', 'article', 'https://example.com/a', 'A', '2025-01-02T10:00:00Z');
+    insert into spans (id, episode_id, ord, text, char_start, char_end, said_at) values (1, 1, 0, 'x', 0, 1, '2025-01-02T10:00:00Z');
+    insert into claims (id, statement, certainty, first_said_at) values (1, 'racing', 'likely', '2025-01-02T10:00:00Z');
+    insert into edges (src_kind, src_id, rel, dst_kind, dst_id) values
+      ('claim', '1', 'about', 'entity', 'cg:solana'), ('claim', '1', 'evidenced_by', 'span', '1');
+  `);
+  const start = Date.parse('2025-01-02T10:00:00Z');
+  const end = Date.parse('2025-01-02T11:00:00Z');
+  const now = Date.parse('2025-01-02T11:15:00Z');
+  const recentFrom = now / 1000 - 86_400 + 600;
+  for (const [coin, price] of [['bitcoin', 100], ['solana', 50]] as const) {
+    await db.query('insert into coingecko_cache (cache_key, payload, fetched_at) values ($1, $2, now())',
+      [`/coins/${coin}/market_chart/range?vs_currency=usd&from=${recentFrom}&to=${now / 1000}`, JSON.stringify({ prices: [[start, price], [end, 110]] })]);
+  }
+  // A second connection retracts the claim (its trigger deletes moves, finding none yet) and holds the transaction
+  // open while the insert runs on the pool, then commits.
+  const retractor = await db.connect();
+  try {
+    const racing = { query: async (sql: string, params?: unknown[]) => {
+      if (!sql.includes('insert into claim_moves')) return db.query(sql, params);
+      await retractor.query('begin');
+      await retractor.query(`update claims set status = 'retracted' where id = 1`);
+      const insert = db.query(sql, params);
+      await new Promise((r) => setTimeout(r, 200));
+      await retractor.query('commit');
+      return insert;
+    } } as unknown as typeof db;
+    await computeMoves(racing, now);
+  } finally {
+    retractor.release();
+  }
+  const { rows } = await db.query(`select count(*)::int as n from claim_moves where claim_id = 1`);
+  assert.equal(rows[0].n, 0);
+}));
