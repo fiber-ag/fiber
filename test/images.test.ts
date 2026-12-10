@@ -36,12 +36,42 @@ test('without an <article>, every long <p> on the page counts', () => {
   assert.deepEqual(articleParagraphs(`<div><p>${p}</p><p>tiny</p></div>`), [p]);
 });
 
-test('a page with no long <p> reads its innermost <div> blocks, as inline XBRL filings are laid out', () => {
+test('a filing with no long <p> reads its innermost <div> blocks, as inline XBRL filings are laid out', () => {
   const p = 'The Notes will mature on January 15, 2035. Interest on the Notes will be paid semi-annually in arrears.';
   const html = `<div><div style="x"><span>${p}</span></div><div>&#160;</div><div>Item 8.01 Other Events and a second long enough line.</div></div>`;
-  assert.deepEqual(articleParagraphs(html), [p]);
-  assert.deepEqual(articleParagraphs(`<div><p>${p}</p><div>${p} Again, from a div that must not count.</div></div>`), [p]);
+  assert.deepEqual(articleParagraphs(html, true), [p]);
+  assert.deepEqual(articleParagraphs(`<div><p>${p}</p><div>${p} Again, from a div that must not count.</div></div>`, true), [p]);
 });
+
+const PAYWALL = `<div class="paywall"><div>Subscribe now to keep reading this article and get unlimited access to every story, newsletter and podcast we publish.</div>
+  <div>Already a subscriber? Sign in to continue. Create a free account to read three articles a month and receive our daily briefing in your inbox.</div>
+  <div>By signing up you agree to our Terms of Service and Privacy Policy and consent to receive marketing email from us and our partners.</div></div>`;
+
+test('a publisher page with no <p> yields no article text, so paywall boilerplate never reads as the story', () => {
+  assert.deepEqual(articleParagraphs(PAYWALL), []);
+});
+
+test('fetchArticleText reads <div> text only from an EDGAR filing reached through its index', () => withSchema('images_div_scope', async (db) => {
+  const index = 'https://www.sec.gov/Archives/edgar/data/1/000000000126000001/0000000001-26-000001-index.htm';
+  const filing = 'The Company entered into a credit agreement on December 8, 2026 providing a revolving facility of $500 million.';
+  const pages: Record<string, string> = {
+    [index]: `<table><tr><td scope="row">1</td><td>8-K</td><td><a href="/ix?doc=/Archives/edgar/data/1/000000000126000001/f8k.htm">f8k.htm</a></td></tr></table>`,
+    'https://www.sec.gov/Archives/edgar/data/1/000000000126000001/f8k.htm': `<div><div>${filing}</div></div>`,
+    'https://news.example.com/paywalled': PAYWALL,
+  };
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (u: string | URL) => new Response(pages[String(u)] ?? '', { status: pages[String(u)] ? 200 : 404 })) as typeof fetch;
+  try {
+    await db.query(`insert into sources (id, kind, url, tier) values ('s-rss', 'rss', 'https://example.com/feed', 1)`);
+    await db.query(`insert into items (id, source_id, url, title, body, triage) values
+      ('sec', 's-rss', $1, '8-K', 'short', 'in'), ('pub', 's-rss', 'https://news.example.com/paywalled', 'Story', 'short', 'in')`, [index]);
+    await fetchArticleText(db, { concurrency: 1 });
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+  const { rows } = await db.query(`select id, article_text from items order by id`);
+  assert.deepEqual(rows, [{ id: 'pub', article_text: null }, { id: 'sec', article_text: filing }]);
+}));
 
 test('fetchArticleText fills article_text for short triaged-in items', () => withSchema('images_article_text', async (db) => {
   await db.query(`

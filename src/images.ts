@@ -30,11 +30,12 @@ export function ogImage(html: string, pageUrl: string): string | null {
 const MIN_PARAGRAPH = 60;
 
 /**
- * The story's paragraphs, in order: the <p> text inside <article> when the page marks one up, else every <p>, else
- * every innermost <div> (inline XBRL SEC filings have no <p>). Scripts, styles and markup are stripped; short fragments
- * (menus, captions, bylines) are dropped.
+ * The story's paragraphs, in order: the <p> text inside <article> when the page marks one up, else every <p>, else, for
+ * an SEC filing (`filing`), every innermost <div>: inline XBRL filings have no <p>, while on a publisher page <div>-only
+ * text is paywall and signup boilerplate. Scripts, styles and markup are stripped; short fragments (menus, captions,
+ * bylines) are dropped.
  */
-export function articleParagraphs(html: string): string[] {
+export function articleParagraphs(html: string, filing = false): string[] {
   const body = html.replace(/<(script|style|noscript|svg|nav|header|footer|aside|form)\b[\s\S]*?<\/\1>/gi, ' ');
   const scope = body.match(/<article\b[\s\S]*<\/article>/i)?.[0] ?? body;
   const blocks = (re: RegExp) => {
@@ -49,7 +50,7 @@ export function articleParagraphs(html: string): string[] {
     return out;
   };
   const paragraphs = blocks(/<p\b[^>]*>([\s\S]*?)<\/p>/gi);
-  return paragraphs.length ? paragraphs : blocks(/<div\b[^>]*>((?:(?!<\/?div\b)[\s\S])*)<\/div>/gi);
+  return paragraphs.length || !filing ? paragraphs : blocks(/<div\b[^>]*>((?:(?!<\/?div\b)[\s\S])*)<\/div>/gi);
 }
 
 type Outcome = 'found' | 'none' | 'retry';
@@ -68,18 +69,20 @@ async function lookUp(url: string): Promise<Page> {
   try {
     const get = (u: string) => fetch(u, { headers: { 'user-agent': USER_AGENT }, signal: AbortSignal.timeout(10_000), redirect: 'follow' });
     let res = await get(url);
+    let filing = false;
     // An 8-K feed links the filing index, whose text is a table of file names; the filing itself is its primary document.
     if (res.ok && SEC_INDEX.test(url)) {
       const doc = filingDocUrl(await res.text(), url);
       if (!doc) return { outcome: 'none', image: null, text: null };
       res = await get(doc);
+      filing = true;
     }
     // Rate limits and outages are temporary; paywalls and missing pages are not.
     if (res.status === 429 || res.status >= 500) return { outcome: 'retry', image: null, text: null };
     if (!res.ok) return { outcome: 'none', image: null, text: null };
     const html = (await res.text()).slice(0, PAGE_BYTES);
     const image = ogImage(html.slice(0, HEAD_BYTES), res.url || url);
-    const paragraphs = articleParagraphs(html);
+    const paragraphs = articleParagraphs(html, filing);
     return { outcome: image ? 'found' : 'none', image, text: paragraphs.length ? paragraphs.join('\n\n') : null };
   } catch {
     return { outcome: 'retry', image: null, text: null };
