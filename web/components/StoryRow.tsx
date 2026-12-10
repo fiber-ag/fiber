@@ -84,7 +84,7 @@ export function MoveChips({ moves }: { moves: StoryMove[] }) {
   );
 }
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 const Flame = () => (
   <svg viewBox="0 0 12 12" className="size-3" aria-hidden><path fill="currentColor" d="M6.4.6c.3 1.8-.6 2.8-1.4 3.7C4.2 5.1 3.5 6 3.5 7.3a2.5 2.5 0 0 0 5 .1c0-.7-.2-1.2-.5-1.7.9.4 1.6 1.4 1.6 2.6A3.6 3.6 0 0 1 6 11.6a3.8 3.8 0 0 1-3.8-3.8c0-1.9 1-3 1.9-4C5 2.8 5.9 1.9 6.4.6Z" /></svg>
@@ -123,7 +123,7 @@ function DailyBars({ daily, bar }: { daily: number[]; bar: string }) {
   );
 }
 
-/** How busy the story is: a state badge, a week of daily claims, and today's sources and claims that rank it. */
+/** How busy the story is: a state badge and a week of daily claims; hovering gives the 24h counts that rank it. */
 export function StoryPulse({ story: s }: { story: Pick<StoryRowView, "heat" | "heat_prev" | "today" | "yesterday" | "daily" | "day"> }) {
   const state = ACTIVITY[activityOf(s)];
   const title = `Last 24h: ${plural(s.today.sources, "source")}, ${plural(s.today.claims, "claim")}. The 24h before: ${plural(s.yesterday.sources, "source")}, ${plural(s.yesterday.claims, "claim")}. Bars: claims per day, last 7 days.`;
@@ -134,25 +134,22 @@ export function StoryPulse({ story: s }: { story: Pick<StoryRowView, "heat" | "h
         {state.label}
       </span>
       <DailyBars daily={s.daily} bar={state.bar} />
-      {s.today.claims > 0 && <span>{plural(s.today.claims, "claim")} · {plural(s.today.sources, "source")} today</span>}
     </span>
   );
 }
 
-/** One story in the ranked list: title, how busy it is, how old it is, its size, the brief's headline and its top market moves. */
+/** One story in the ranked list: title, how busy it is, the brief's headline and its top market moves. */
 export function StoryRow({ story: s }: { story: StoryRowView }) {
   return (
-    <article className="py-4">
-      <h2 className="text-[17px] leading-snug font-semibold">
-        <Link href={`/stories/${s.id}`} className="hover:underline">{s.title}</Link>
-      </h2>
-      <p className="mt-1 flex flex-wrap items-center gap-x-3 text-[13px] text-ink-faint tabular-nums">
-        <StoryPulse story={s} />
-        <span>day {s.day}</span>
-        <span>{s.claims} claims · {s.sources} sources</span>
-      </p>
-      {s.headline && <p className="mt-2 text-[15px] leading-relaxed text-ink-soft">{s.headline}</p>}
-      {s.moves.length > 0 && <div className="mt-3"><MoveChips moves={s.moves.slice(0, 4)} /></div>}
+    <article className="rounded-xl border border-line bg-bg px-6 py-5">
+      <div className="flex items-start justify-between gap-6">
+        <h2 className="text-[17px] leading-snug font-semibold">
+          <Link href={`/stories/${s.id}`} className="hover:underline">{s.title}</Link>
+        </h2>
+        <span className="shrink-0 pt-0.5 text-[13px]"><StoryPulse story={s} /></span>
+      </div>
+      {s.headline && <p className="mt-2 line-clamp-3 max-w-3xl text-[15px] leading-relaxed text-ink-soft">{s.headline}</p>}
+      {s.moves.length > 0 && <div className="mt-4"><MoveChips moves={s.moves.slice(0, 4)} /></div>}
     </article>
   );
 }

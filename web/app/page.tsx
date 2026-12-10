@@ -47,7 +47,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<Rec
       {feed ? (
         <ClaimFeed key={query} initial={feed.claims} cursor={feed.next_cursor} query={query} />
       ) : stories.length ? (
-        <div className="mt-4 divide-y divide-line overflow-hidden rounded-xl border border-line bg-bg px-5">
+        <div className="mt-4 space-y-3">
           {stories.map((s) => (
             <StoryRow key={s.id} story={s} />
           ))}
