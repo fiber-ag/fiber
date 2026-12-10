@@ -158,12 +158,13 @@ export async function computeMoves(db: Db, now = Date.now(), backfill = false) {
         const benchmark = benchmarks.get(benchmarkId);
         if (!benchmark) continue;
 
-        // The pipeline may have retracted the edges while prices loaded; write only if an origin still stands.
+        // The pipeline may have retracted the claim or its edges while prices loaded; write only if the claim is live and an origin still stands.
+        // `for share` waits out a concurrent retraction and then sees it, or makes the retraction (and its trigger's delete) wait for this insert.
         const direct = origin.linked || origin.tags.length > origin.macro.length;
         const { rowCount } = await db.query(
           `insert into claim_moves (claim_id, target, "window", start_price, end_price, pct_move, benchmark, benchmark_pct, data_source, via)
            select $1::bigint, $2, $3, $4, $5, $6, $7, $8, $9, $10
-           where exists (
+           where exists (select 1 from claims where id = $1::bigint and status = 'live' for share) and exists (
              select 1 from edges a join entities e on e.id = a.dst_id
              where a.src_kind = 'claim' and a.src_id = $1::bigint::text and a.rel = 'about' and a.dst_kind = 'entity'
                and a.retracted_at is null and (

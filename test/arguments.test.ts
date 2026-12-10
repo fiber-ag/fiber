@@ -54,12 +54,13 @@ test('parseArguments clears a pre-v5 string stance and keeps an object one', () 
   assert.deepEqual(out.claims.map((c) => c.stance), [null, { value: 'bearish', entity_id: 'cg:solana' }, null]);
 });
 
-test('video schema requires kind, stream schema does not', () => {
-  const item = (opts?: { withKind?: boolean }) => (argumentsSchema(fixture, opts) as any).properties.claims.items;
-  assert.ok(item({ withKind: true }).required.includes('kind'));
-  assert.deepEqual(item({ withKind: true }).properties.kind, { type: 'string', enum: ['prediction', 'fact', 'opinion'] });
-  assert.ok(!item().required.includes('kind'));
-  assert.equal(item().properties.kind, undefined);
+test('article, stream and video schemas all require kind', () => {
+  const stream = { ...fixture, episode: { ...fixture.episode, kind: 'stream' as const } };
+  for (const input of [fixture, stream]) {
+    const item = (argumentsSchema(input) as any).properties.claims.items;
+    assert.ok(item.required.includes('kind'));
+    assert.deepEqual(item.properties.kind, { type: 'string', enum: ['prediction', 'fact', 'opinion'] });
+  }
 });
 
 test('argumentsMessage shows the title speaker only when set', () => {

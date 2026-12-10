@@ -82,10 +82,13 @@ const ATTEMPTS = `(select count(*) from llm_calls c where c.step = 'arguments' a
 // A stream session a YouTube upload filled in is a video, not a live stream.
 const LIVE = `not exists (select 1 from videos v where v.session_id = s.id)`;
 
+// Edges of retracted or merged claims stay as history; the counts are of live claims only.
+const LIVE_CLAIM = (col: string) => `exists (select 1 from claims k where k.id::text = ${col} and k.status = 'live')`;
+const LINK = `rel in ('supports', 'attacks') and ${LIVE_CLAIM('src_id')} and ${LIVE_CLAIM('dst_id')}`;
 const rate = (c: string) => `round(avg((v->>'${c}')::bool::int), 3)::float8 as ${c}`;
 
 // ponytail: one round trip of scalar subqueries; fine at hackathon volume, move to rollup tables when it is slow.
-const COUNTS = `
+export const COUNTS = `
 with d as (select now() - interval '24 hours' as since),
 -- Reviews of production calls. Eval runs key all their calls as subject_kind 'eval' and are scored in eval_runs.
 production_reviews as (select * from llm_calls where step = 'review' and subject_kind = 'call')
@@ -102,10 +105,10 @@ select
   (select count(*) from claims, d where status = 'live' and created_at > since)::int as live_day,
   (select count(*) from claims where status = 'retracted')::int as retracted,
   (select count(*) from claims, d where status = 'retracted' and created_at > since)::int as retracted_day,
-  (select count(*) from edges where retracted_at is null and rel in ('supports', 'attacks'))::int as links,
-  (select count(*) from edges, d where retracted_at is null and rel in ('supports', 'attacks') and created_at > since)::int as links_day,
-  (select count(*) from edges where retracted_at is null and rel = 'voices')::int as voices,
-  (select count(*) from edges, d where retracted_at is null and rel = 'voices' and created_at > since)::int as voices_day,
+  (select count(*) from edges where retracted_at is null and ${LINK})::int as links,
+  (select count(*) from edges, d where retracted_at is null and ${LINK} and created_at > since)::int as links_day,
+  (select count(*) from edges where retracted_at is null and rel = 'voices' and ${LIVE_CLAIM('dst_id')})::int as voices,
+  (select count(*) from edges, d where retracted_at is null and rel = 'voices' and ${LIVE_CLAIM('dst_id')} and created_at > since)::int as voices_day,
   (select count(distinct claim_id) from claim_moves)::int as moved,
   (select count(*) from claim_moves)::int as moves,
   (select count(*) from claims c where c.status = 'live' and not exists (select 1 from claim_moves m where m.claim_id = c.id))::int as unmoved,
@@ -132,7 +135,7 @@ select
   (select count(*) from llm_calls where step = 'resolve' and error is null)::int as pairs,
   (select count(*) from claims where status = 'merged')::int as merged,
   (select count(*) from edges where rel = 're_report_of' and retracted_at is null)::int as re_reports,
-  (select count(*) from edges where rel = 'refers_to' and retracted_at is null)::int as refers,
+  (select count(*) from edges where rel = 'refers_to' and retracted_at is null and ${LIVE_CLAIM('src_id')})::int as refers,
   (select count(*) from events)::int as events,
   (select extract(epoch from max(created_at)) * 1000 from llm_calls where step in ('resolve', 'events'))::float8 as last_resolve_at,
   (select count(*) from stream_sessions s where ${LIVE})::int as sessions,
@@ -160,7 +163,7 @@ select
   (select count(*) from stories where status = 'open')::int as stories_open,
   (select count(*) from stories where status = 'merged')::int as stories_merged,
   (select count(*) from stories where status = 'closed')::int as stories_closed,
-  (select count(*) from edges where rel = 'in_story' and retracted_at is null)::int as in_story,
+  (select count(*) from edges where rel = 'in_story' and retracted_at is null and ${LIVE_CLAIM('src_id')})::int as in_story,
   (select count(*) from story_briefs)::int as briefs,
   (select count(*) from llm_calls, d where step in ('story', 'story-merge', 'story-brief') and error is not null and created_at > since)::int as story_errors_day,
   (select extract(epoch from max(created_at)) * 1000 from llm_calls where step in ('story', 'story-merge', 'story-brief'))::float8 as last_story_at,

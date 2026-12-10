@@ -573,7 +573,9 @@ try {
     }
     case 'unmerge': {
       if (!args[0]) throw new Error('usage: fiber unmerge CALL_ID');
-      console.log((await undoMerge(db, args[0])) ? 'unmerged' : 'nothing to undo');
+      if (!(await undoMerge(db, args[0]))) console.log('nothing to undo');
+      // The merge dropped the claim's moves; the moves job only revisits claims inside its window, so an older claim needs a backfill.
+      else console.log('unmerged; if the restored claim is older than the moves window, run `pnpm fiber moves --backfill` to recompute its moves');
       break;
     }
     case 'tail':

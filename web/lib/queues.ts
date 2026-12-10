@@ -115,15 +115,16 @@ export const queuesSql = (maxAgeDays: number) => `select
   ${unreviewed(false)} as review,
   ${unreviewed(true)} as video_review,
   -- src/verdicts/run.ts dueClaims
-  (select count(*) from video_claims vc
-     join claims c on c.id = vc.claim_id
+  (select count(*) from claims c
+     left join video_claims vc on vc.claim_id = c.id
      join claim_reviews r on r.claim_id = c.id and r.passed
      join lateral (
        select e.meta from edges e
        join edges v on v.rel = 'voices' and v.src_kind = 'entity' and v.src_id = e.meta->>'speaker_id'
          and v.dst_kind = 'claim' and v.dst_id = c.id::text and v.retracted_at is null and not (v.meta ? 'merged_from')
        where e.rel = 'evidenced_by' and e.src_kind = 'claim' and e.src_id = c.id::text and e.retracted_at is null
-         and not (e.meta ? 'merged_from') and e.meta->>'attribution' = 'primary' and e.meta->>'speaker_source' is not null
+         and not (e.meta ? 'merged_from')
+         and (vc.claim_id is null or (e.meta->>'attribution' = 'primary' and e.meta->>'speaker_source' is not null))
        order by e.id limit 1) ev on true
      where c.status <> 'retracted'
        and not exists (select 1 from claim_verdicts x where x.claim_id = c.id)

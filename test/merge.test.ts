@@ -147,16 +147,17 @@ test('kind must agree with prediction', () => {
   assert.deepEqual(out.dropped, ['claim c1: kind prediction does not match prediction']);
 });
 
-test('kind must be a known value; a null kind is left alone', () => {
+test('kind must be a known value; a draft without one gets it from its prediction', () => {
   const out = mergeArguments({
     claims: [
       claim('c1', { about: [id('t:rates')], evidence: [ev(2, 'SOL rallied')], kind: 'rumor' as never }),
       claim('c2', { about: [id('t:rates')], evidence: [ev(2, 'SOL rallied')], kind: null as never }),
       claim('c3', { about: [id('t:rates')], evidence: [ev(2, 'SOL rallied')], kind: 'fact' }),
+      claim('c4', { about: [id('t:rates')], evidence: [ev(2, 'SOL rallied')], prediction: { type: 'event', resolves_if: 'x', threshold: null, target_time: '2027-01-01' } }),
     ],
     links: [],
   }, fixture);
-  assert.deepEqual(out.claims.map((c) => [c.key, c.kind]), [['c2', null], ['c3', 'fact']]);
+  assert.deepEqual(out.claims.map((c) => [c.key, c.kind]), [['c2', 'fact'], ['c3', 'fact'], ['c4', 'prediction']]);
   assert.deepEqual(out.dropped, ['claim c1: kind rumor not allowed']);
 });
 
