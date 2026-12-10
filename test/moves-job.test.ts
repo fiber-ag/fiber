@@ -155,7 +155,8 @@ test('a move insert racing a committed retraction leaves no move', () => withSch
       [`/coins/${coin}/market_chart/range?vs_currency=usd&from=${recentFrom}&to=${now / 1000}`, JSON.stringify({ prices: [[start, price], [end, 110]] })]);
   }
   // A second connection retracts the claim (its trigger deletes moves, finding none yet) and holds the transaction
-  // open while the insert runs on the pool, then commits.
+  // open until Postgres reports the insert waiting on its row lock, then commits. Without `for share` the insert never
+  // waits, so the poll times out and the test fails.
   const retractor = await db.connect();
   try {
     const racing = { query: async (sql: string, params?: unknown[]) => {
@@ -163,7 +164,19 @@ test('a move insert racing a committed retraction leaves no move', () => withSch
       await retractor.query('begin');
       await retractor.query(`update claims set status = 'retracted' where id = 1`);
       const insert = db.query(sql, params);
-      await new Promise((r) => setTimeout(r, 200));
+      const deadline = Date.now() + 5_000;
+      for (;;) {
+        const { rows } = await retractor.query(`select 1 from pg_stat_activity
+          where pid <> pg_backend_pid() and datname = current_database() and wait_event_type = 'Lock'
+            and query like '%insert into claim_moves%'`);
+        if (rows.length) break;
+        if (Date.now() > deadline) {
+          await retractor.query('rollback');
+          await insert.catch(() => {});
+          throw new Error('claim_moves insert never blocked on the retraction');
+        }
+        await new Promise((r) => setTimeout(r, 10));
+      }
       await retractor.query('commit');
       return insert;
     } } as unknown as typeof db;
