@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
 const icon = (d: string) => (
@@ -29,44 +29,28 @@ const I = {
 };
 
 type Item = { href: string; label: string; icon: string };
-const TREE: { title: string; items: Item[] }[] = [
-  {
-    title: "Feed",
-    items: [
-      { href: "/?source=crypto", label: "News", icon: I.news },
-      { href: "/?source=macro", label: "Macro & regulators", icon: I.macro },
-      { href: "/?source=live", label: "Live broadcasts", icon: I.live },
-      { href: "/?source=treasury", label: "Treasury", icon: I.treasury },
-      { href: "/claims", label: "All claims", icon: I.claims },
-      { href: "/predictions", label: "Predictions", icon: I.claims },
-    ],
-  },
-  {
-    title: "Graph",
-    items: [
-      { href: "/people", label: "Voices", icon: I.voices },
-      { href: "/companies", label: "Explore", icon: I.explore },
-      { href: "/memory", label: "Memory", icon: I.memory },
-    ],
-  },
-  {
-    title: "Pipeline",
-    items: [
-      { href: "/monitor", label: "Monitor", icon: I.monitor },
-      { href: "/agents", label: "Agents", icon: I.agents },
-      { href: "/status", label: "Status", icon: I.status },
-      { href: "/profiles", label: "Profiles", icon: I.profiles },
-      { href: "/database", label: "Database", icon: I.database },
-    ],
-  },
+// ponytail: feed sources (News, Macro, Live, Treasury) live as tabs on Home, so the sidebar does not repeat them.
+const MAIN: Item[] = [
+  { href: "/", label: "Home", icon: I.home },
+  { href: "/claims", label: "Claims", icon: I.claims },
+  { href: "/predictions", label: "Predictions", icon: I.status },
+  { href: "/people", label: "People", icon: I.voices },
+  { href: "/companies", label: "Explore", icon: I.explore },
+];
+const DEV: Item[] = [
+  { href: "/monitor", label: "Monitor", icon: I.monitor },
+  { href: "/agents", label: "Agents", icon: I.agents },
+  { href: "/status", label: "Status", icon: I.status },
+  { href: "/memory", label: "Memory", icon: I.memory },
+  { href: "/profiles", label: "Profiles", icon: I.profiles },
+  { href: "/database", label: "Database", icon: I.database },
 ];
 
 function useActive() {
   const path = usePathname();
-  const source = useSearchParams().get("source");
   return (href: string) => {
     const url = new URL(href, "http://x");
-    if (url.pathname === "/") return path === "/" && source === url.searchParams.get("source");
+    if (url.pathname === "/") return path === "/";
     return path.startsWith(url.pathname);
   };
 }
@@ -102,26 +86,25 @@ export function Sidebar() {
         </Link>
       </div>
 
-      <nav className="space-y-1" aria-label="Sections">
-        <Row item={{ href: "/", label: "Home", icon: I.home }} active={active("/")} />
-        {TREE.map((g) => (
-          <details key={g.title} open className="group">
-            <summary className="flex cursor-pointer list-none items-center gap-2 rounded-md px-2 py-[5px] text-[14.5px] text-ink-faint select-none hover:text-ink [&::-webkit-details-marker]:hidden">
-              <svg viewBox="0 0 16 16" className="size-[13px] shrink-0" fill="none" stroke="currentColor" strokeWidth={1.2} aria-hidden>
-                <rect x="1.5" y="1.5" width="13" height="13" rx="1.5" />
-                <path d="M5 8h6" />
-                <path d="M8 5v6" className="group-open:hidden" />
-              </svg>
-              {g.title}
-            </summary>
-            <div className="ml-[13px] space-y-0.5 border-l border-line pl-2">
-              {g.items.map((item) => (
-                <Row key={item.href} item={item} active={active(item.href)} />
-              ))}
-            </div>
-          </details>
+      <nav className="space-y-0.5" aria-label="Sections">
+        {MAIN.map((item) => (
+          <Row key={item.href} item={item} active={active(item.href)} />
         ))}
       </nav>
+
+      <details open={DEV.some((i) => active(i.href))} className="group mt-auto border-t border-line pt-4">
+        <summary className="flex cursor-pointer list-none items-center justify-between rounded-md px-2 py-[5px] text-[12px] font-medium tracking-wide text-ink-faint uppercase select-none hover:text-ink [&::-webkit-details-marker]:hidden">
+          Developer
+          <svg viewBox="0 0 16 16" className="size-[12px] shrink-0 transition-transform group-open:rotate-180" fill="none" stroke="currentColor" strokeWidth={1.4} aria-hidden>
+            <path d="M4 6l4 4 4-4" />
+          </svg>
+        </summary>
+        <nav className="mt-1 space-y-0.5" aria-label="Developer tools">
+          {DEV.map((item) => (
+            <Row key={item.href} item={item} active={active(item.href)} />
+          ))}
+        </nav>
+      </details>
     </div>
   );
 

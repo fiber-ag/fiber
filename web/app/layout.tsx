@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
-import { Suspense } from "react";
 import { Sidebar } from "@/components/Sidebar";
 import "./globals.css";
 
@@ -19,9 +18,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" className={`${sans.variable} ${mono.variable}`} suppressHydrationWarning>
       <body className="min-h-dvh font-sans">
         <div className="lg:flex">
-          <Suspense fallback={<aside className="hidden w-[260px] shrink-0 border-r border-line lg:block" />}>
-            <Sidebar />
-          </Suspense>
+          <Sidebar />
           <main className="mx-auto min-w-0 max-w-[1180px] flex-1 px-4 py-6 sm:px-8 [&:has(>[data-bleed])]:py-0 lg:[&:has(>[data-bleed])]:pr-0 [&:has(>[data-full])]:max-w-none">{children}</main>
         </div>
       </body>
