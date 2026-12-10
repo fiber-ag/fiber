@@ -1,0 +1,358 @@
+import type { Pipeline } from "./types.ts";
+
+/**
+ * The live-stream pipeline, from a YouTube stream to filed claims. Box shapes follow stream/worker/src/contracts.ts and
+ * stream/worker/db/migrations/; Fiber tables follow db/migrations/ (checked by pipelines.test.ts).
+ */
+export const STREAM: Pipeline = {
+  id: "stream",
+  label: "Stream",
+  summary: "A YouTube live stream becomes timed words, then speakers, then turns on the GPU box; Fiber turns those into claims.",
+  steps: [
+    {
+      band: "box",
+      role: "in",
+      title: "YouTube live stream",
+      runs: "Fiber → box · GET /api/box/plan, every 15 s",
+      does: "Fiber's plan names the streams the box may run, in priority order. The box joins each live one at its live edge.",
+      produces: [
+        {
+          name: "source",
+          where: "Fiber · sources",
+          table: "sources",
+          fields: [
+            { name: "id", type: "text", key: "pk", note: "bloomberg-live" },
+            { name: "url", type: "text", note: "the channel's /live page" },
+            { name: "stream_priority", type: "int", note: "lower runs first" },
+            { name: "stream_enabled", type: "boolean" },
+          ],
+        },
+      ],
+    },
+    {
+      band: "box",
+      role: "step",
+      title: "Capture audio",
+      runs: "speech · yt-dlp, ffmpeg",
+      does: "Pulls the audio track only and decodes it. The session clock t counts seconds from the first sample.",
+      produces: [
+        {
+          name: "audio frame",
+          where: "box · audio.raw",
+          fields: [
+            { name: "t", type: "float · s", note: "session clock" },
+            { name: "samples", type: "int16[8000]", note: "0.5 s, 16 kHz mono" },
+          ],
+        },
+      ],
+    },
+    {
+      band: "box",
+      role: "step",
+      title: "Transcribe",
+      runs: "speech · Whisper large-v3 on the GPU",
+      does: "Cuts the audio at a pause into 5 to 15 s chunks and turns each chunk into timed words.",
+      produces: [
+        {
+          name: "asr.segment",
+          where: "event · speech → worker",
+          fields: [
+            { name: "t0", type: "float · s" },
+            { name: "t1", type: "float · s" },
+            { name: "text", type: "text" },
+            { name: "words[]", type: "{ w, t0, t1, p }", note: "p is the word's probability" },
+          ],
+        },
+      ],
+    },
+    {
+      band: "box",
+      role: "step",
+      title: "Separate speakers",
+      runs: "speech · pyannote on the GPU, every 10 s",
+      does: "Re-reads the last 60 s, finds who speaks when, and matches each voice to a session-wide id. Ids that turn out to be one voice are merged.",
+      produces: [
+        {
+          name: "diar.turns",
+          where: "event · speech → worker",
+          fields: [
+            { name: "window", type: "{ t0, t1 }", note: "the 60 s read" },
+            { name: "turns[]", type: "{ t0, t1, speaker_id }" },
+            { name: "matches[]", type: "{ local, speaker_id, scores }", note: "why each voice got its id" },
+          ],
+        },
+        {
+          name: "speaker.merged",
+          where: "event · speech → worker",
+          fields: [
+            { name: "speaker_id", type: "text", note: "S7" },
+            { name: "into", type: "text", note: "S2" },
+            { name: "score", type: "float", note: "voice similarity" },
+          ],
+        },
+      ],
+    },
+    {
+      band: "box",
+      role: "step",
+      title: "Assign words to speakers",
+      runs: "worker",
+      does: "Gives every word the speaker whose turn overlaps it most, under the newest diarization.",
+      produces: [
+        {
+          name: "segment",
+          where: "box · segments",
+          fields: [
+            { name: "session_id", type: "uuid", key: "fk", ref: "session" },
+            { name: "t0", type: "float · s" },
+            { name: "t1", type: "float · s" },
+            { name: "text", type: "text" },
+            { name: "words[]", type: "{ w, t0, t1, p, speaker_id }" },
+          ],
+        },
+      ],
+    },
+    {
+      band: "box",
+      role: "step",
+      title: "Name speakers",
+      runs: "worker · LLM on the transcript, vision on on-screen captions",
+      does: "Proposes a name for each voice from what is said and shown. A judge keeps a name only when its quote proves it.",
+      produces: [
+        {
+          name: "speaker",
+          where: "box · speakers",
+          fields: [
+            { name: "speaker_id", type: "text", key: "pk", note: "S1, S2…" },
+            { name: "name", type: "text", note: "null until named" },
+            { name: "role", type: "text", note: "Anchor, Fed Chair…" },
+            { name: "name_confidence", type: "float · 0–1" },
+            { name: "name_quote", type: "text", note: "the proof" },
+            { name: "name_source", type: "transcript | caption" },
+            { name: "merged_into", type: "text", key: "fk", ref: "speaker" },
+          ],
+        },
+      ],
+    },
+    {
+      band: "box",
+      role: "step",
+      title: "Settle into turns",
+      runs: "worker · 180 s behind the stream",
+      does: "Once speaker labels stop changing, joins words into runs of one speaker under 600 characters. A settled turn is numbered and never changes.",
+      produces: [
+        {
+          name: "turn",
+          where: "box · outbox_turns",
+          fields: [
+            { name: "session_id", type: "uuid", key: "pk" },
+            { name: "seq", type: "int", key: "pk", note: "gapless from 1" },
+            { name: "t0", type: "float · s" },
+            { name: "t1", type: "float · s" },
+            { name: "speaker_id", type: "text", key: "fk", ref: "speaker" },
+            { name: "text", type: "text" },
+          ],
+        },
+      ],
+    },
+    {
+      band: "https",
+      role: "step",
+      title: "Push to Fiber",
+      runs: "worker → POST /api/box/ingest, every 15 s",
+      does: "Sends unsent turns in order, with every session and speaker that changed. Retries from the same point until Fiber accepts.",
+      produces: [
+        {
+          name: "ingest batch",
+          where: "HTTPS · JSON",
+          fields: [
+            { name: "box_id", type: "text", note: "monash" },
+            { name: "sessions[]", type: "{ id, source_id, video_id, status, started_at }" },
+            { name: "speakers[]", type: "{ session_id, speaker_id, name, role, merged_into }" },
+            { name: "turns[]", type: "{ session_id, seq, t0, t1, speaker_id, text }", note: "at most 500" },
+            { name: "heartbeat", type: "{ slots_used, outbox_depth, running[] }" },
+          ],
+        },
+      ],
+    },
+    {
+      band: "fiber",
+      role: "step",
+      title: "Store",
+      runs: "web · ingest route, one transaction",
+      does: "Upserts sessions and speakers and inserts each turn once, so a batch sent twice changes nothing.",
+      produces: [
+        {
+          name: "stream_session",
+          where: "Fiber · stream_sessions",
+          table: "stream_sessions",
+          fields: [
+            { name: "id", type: "uuid", key: "pk" },
+            { name: "source_id", type: "text", key: "fk", ref: "source" },
+            { name: "video_id", type: "text" },
+            { name: "status", type: "starting | live | stopped | error" },
+            { name: "started_at", type: "timestamptz", note: "wall clock at t = 0" },
+            { name: "ended_at", type: "timestamptz" },
+          ],
+        },
+        {
+          name: "stream_speaker",
+          where: "Fiber · stream_speakers",
+          table: "stream_speakers",
+          fields: [
+            { name: "session_id", type: "uuid", key: "pk" },
+            { name: "label", type: "text", key: "pk", note: "S1" },
+            { name: "name", type: "text" },
+            { name: "role", type: "text" },
+            { name: "confidence", type: "float · 0–1" },
+            { name: "method", type: "transcript | caption | human" },
+            { name: "merged_into", type: "text", key: "fk", ref: "stream_speaker" },
+          ],
+        },
+        {
+          name: "stream_segment",
+          where: "Fiber · stream_segments",
+          table: "stream_segments",
+          fields: [
+            { name: "id", type: "bigint", key: "pk" },
+            { name: "session_id", type: "uuid", key: "fk", ref: "stream_session" },
+            { name: "seq", type: "int" },
+            { name: "t0", type: "float · s" },
+            { name: "t1", type: "float · s" },
+            { name: "speaker", type: "text", note: "speaker label" },
+            { name: "text", type: "text" },
+          ],
+        },
+      ],
+    },
+    {
+      band: "fiber",
+      role: "step",
+      title: "Build episodes and spans",
+      runs: "pipeline · buildStreamEpisodes",
+      does: "One episode per session. Consecutive turns become spans of up to 600 characters with a wall-clock time, and names they mention are matched to entities.",
+      produces: [
+        {
+          name: "episode",
+          where: "Fiber · episodes",
+          table: "episodes",
+          fields: [
+            { name: "id", type: "bigint", key: "pk" },
+            { name: "source_id", type: "text", key: "fk", ref: "source" },
+            { name: "kind", type: "stream" },
+            { name: "stream_session_id", type: "text", key: "fk", ref: "stream_session" },
+            { name: "title", type: "text" },
+          ],
+        },
+        {
+          name: "span",
+          where: "Fiber · spans",
+          table: "spans",
+          fields: [
+            { name: "id", type: "bigint", key: "pk" },
+            { name: "episode_id", type: "bigint", key: "fk", ref: "episode" },
+            { name: "ord", type: "int", note: "order in the episode" },
+            { name: "text", type: "text" },
+            { name: "t0", type: "float · s" },
+            { name: "t1", type: "float · s" },
+            { name: "said_at", type: "timestamptz" },
+            { name: "voice_label", type: "text", note: "speaker label" },
+          ],
+        },
+        {
+          name: "span_mention",
+          where: "Fiber · span_mentions",
+          table: "span_mentions",
+          fields: [
+            { name: "span_id", type: "bigint", key: "fk", ref: "span" },
+            { name: "entity_id", type: "text", key: "fk", ref: "entity" },
+            { name: "alias", type: "text", note: "the words matched" },
+          ],
+        },
+      ],
+    },
+    {
+      band: "fiber",
+      role: "step",
+      title: "Label noise",
+      runs: "pipeline · noise agent (LLM)",
+      does: "Labels every span so promos, replays and prompting stay out of claim extraction.",
+      produces: [
+        {
+          name: "span",
+          where: "Fiber · spans",
+          table: "spans",
+          updates: true,
+          fields: [{ name: "noise", type: "conversation | promo | prompting | replay | other" }],
+        },
+      ],
+    },
+    {
+      band: "fiber",
+      role: "step",
+      title: "Link speakers to people",
+      runs: "pipeline · speakerEntity, assignSpeakers",
+      does: "Finds or creates the person each named speaker is, then credits that person on the speaker's spans.",
+      produces: [
+        {
+          name: "entity",
+          where: "Fiber · entities",
+          table: "entities",
+          fields: [
+            { name: "id", type: "text", key: "pk", note: "p:lisa-abramowicz" },
+            { name: "type", type: "person" },
+            { name: "name", type: "text" },
+          ],
+        },
+        {
+          name: "stream_speaker",
+          where: "Fiber · stream_speakers",
+          table: "stream_speakers",
+          updates: true,
+          fields: [{ name: "entity_id", type: "text", key: "fk", ref: "entity" }],
+        },
+        {
+          name: "span",
+          where: "Fiber · spans",
+          table: "spans",
+          updates: true,
+          fields: [{ name: "person_id", type: "text", key: "fk", ref: "entity" }],
+        },
+      ],
+    },
+    {
+      band: "fiber",
+      role: "out",
+      title: "Extract claims",
+      runs: "pipeline · arguments agent (LLM), 180 s windows",
+      does: "Reads each window's conversation spans and files claims. Code checks every quote is in the source before anything is written.",
+      produces: [
+        {
+          name: "claim",
+          where: "Fiber · claims",
+          table: "claims",
+          fields: [
+            { name: "id", type: "bigint", key: "pk" },
+            { name: "statement", type: "text" },
+            { name: "kind", type: "prediction | fact | opinion" },
+            { name: "stance", type: "bullish | bearish | neutral" },
+            { name: "stance_entity_id", type: "text", key: "fk", ref: "entity" },
+            { name: "certainty", type: "certain | likely | possible" },
+            { name: "prediction", type: "jsonb", note: "price or event, when kind is prediction" },
+            { name: "first_said_at", type: "timestamptz" },
+          ],
+        },
+        {
+          name: "edge",
+          where: "Fiber · edges",
+          table: "edges",
+          fields: [
+            { name: "src_id", type: "text", note: "entity or claim" },
+            { name: "rel", type: "voices | evidenced_by | about", note: "person voices claim · claim evidenced by span · claim about entity" },
+            { name: "dst_id", type: "text", note: "claim, span or entity" },
+          ],
+        },
+      ],
+    },
+  ],
+};
