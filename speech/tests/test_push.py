@@ -316,11 +316,16 @@ def test_an_upload_is_transcribed_to_its_end_and_stops_with_its_last_segment_on_
     assert [(round(g["t0"], 3), round(g["t1"], 3)) for g in fiber.stored[sid].values()] == [(0.0, 0.1), (0.1, 0.2), (0.2, 0.3), (0.3, 0.4), (0.4, 0.5)]
 
 
-def test_fiber_published_time_is_the_clock_when_it_has_one(tmp_path):
+def test_the_upload_time_beats_fibers_listing_guess_which_is_the_fallback(tmp_path):
     m = video_manager(tmp_path)
     sid = m.start("https://www.youtube.com/watch?v=up1", "chan", video_id="up1", started_at=1_765_000_000.0)
     wait_for(lambda: m.store.get(sid).status == "stopped")
-    assert (m.store.get(sid).kind, m.store.get(sid).started_at) == ("video", 1_765_000_000.0)
+    assert (m.store.get(sid).kind, m.store.get(sid).started_at) == ("video", 1_793_491_200.0)
+    (tmp_path / "b").mkdir()
+    m = video_manager(tmp_path / "b", vod=short_vod(uploaded=None))
+    sid = m.start("https://www.youtube.com/watch?v=up1", "chan", video_id="up1", started_at=1_765_000_000.0)
+    wait_for(lambda: m.store.get(sid).status == "stopped")
+    assert m.store.get(sid).started_at == 1_765_000_000.0
 
 
 def test_one_upload_runs_at_a_time_after_the_live_streams_and_none_while_a_stream_waits_for_room(tmp_path):

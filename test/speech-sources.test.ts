@@ -28,7 +28,7 @@ test('only streams switched on are offered, in tier then id order', async () => 
   });
 });
 
-test('uploads are offered only for channels switched on: pending or failed under 3 times, oldest first, 5 at a time', async () => {
+test('uploads are offered only for channels switched on: dated 2026 on, pending or failed under 3 times, newest first, 5 at a time', async () => {
   await withSchema('sp_videos', async (db) => {
     await db.query(SOURCES);
     await db.query(`insert into videos (video_id, source_id, title, status, attempts, published_at, listed_at) values
@@ -40,14 +40,11 @@ test('uploads are offered only for channels switched on: pending or failed under
       ('f', 'chan-on', 'F', 'pending', 0, '2026-11-06T00:00:00Z', '2026-11-09T00:00:00Z'),
       ('g', 'chan-on', 'G', 'pending', 0, '2026-11-07T00:00:00Z', '2026-11-09T00:00:00Z'),
       ('h', 'chan-on', 'H', 'pending', 0, '2026-11-08T00:00:00Z', '2026-11-09T00:00:00Z'),
+      ('i', 'chan-on', 'I', 'pending', 0, '2025-12-31T00:00:00Z', '2026-11-09T00:00:00Z'),
+      ('j', 'chan-on', 'J', 'pending', 0, '2026-10-30T00:00:00Z', '2026-11-09T00:00:00Z'),
       ('x', 'chan-off', 'X', 'pending', 0, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`);
-    assert.deepEqual((await applySync(db, sync())).videos, [
-      { video_id: 'b', source_id: 'chan-on', url: 'https://www.youtube.com/watch?v=b', published_at: '2026-11-01T00:00:00.000Z' },
-      { video_id: 'c', source_id: 'chan-on', url: 'https://www.youtube.com/watch?v=c', published_at: '2026-11-02T00:00:00.000Z' },
-      { video_id: 'a', source_id: 'chan-on', url: 'https://www.youtube.com/watch?v=a', published_at: null },
-      { video_id: 'f', source_id: 'chan-on', url: 'https://www.youtube.com/watch?v=f', published_at: '2026-11-06T00:00:00.000Z' },
-      { video_id: 'g', source_id: 'chan-on', url: 'https://www.youtube.com/watch?v=g', published_at: '2026-11-07T00:00:00.000Z' },
-    ]);
+    const at = (id: string, day: string) => ({ video_id: id, source_id: 'chan-on', url: `https://www.youtube.com/watch?v=${id}`, published_at: `2026-11-${day}T00:00:00.000Z` });
+    assert.deepEqual((await applySync(db, sync())).videos, [at('h', '08'), at('g', '07'), at('f', '06'), at('c', '02'), at('b', '01')]);
   });
 });
 
@@ -77,10 +74,22 @@ test('a video session lands as a fetched upload, spanned only once fetched, and 
   });
 });
 
+test('an upload captions fetched first keeps its captions session when the GPU box finishes it later', async () => {
+  await withSchema('sp_race', async (db) => {
+    await db.query(SOURCES);
+    await db.query(`insert into stream_sessions (id, source_id, video_id, kind, status) values ('00000000-0000-0000-0000-00000000000c', 'chan-on', 'up1', 'video', 'stopped')`);
+    await db.query(`insert into videos (video_id, source_id, title, status, session_id) values ('up1', 'chan-on', 'Talk', 'fetched', '00000000-0000-0000-0000-00000000000c')`);
+    await applySync(db, sync([video({ status: 'stopped', segments: lines(1, 1) })]));
+    await applySync(db, sync([video({ id: 'v2', status: 'error', error: 'x' })]));
+    assert.deepEqual((await db.query('select status, session_id, attempts from videos')).rows,
+      [{ status: 'fetched', session_id: '00000000-0000-0000-0000-00000000000c', attempts: 0 }]);
+  });
+});
+
 test('a failed video session counts one attempt, and the upload is offered again until its third failure', async () => {
   await withSchema('sp_error', async (db) => {
     await db.query(SOURCES);
-    await db.query(`insert into videos (video_id, source_id, title) values ('up1', 'chan-on', 'Talk')`);
+    await db.query(`insert into videos (video_id, source_id, title, published_at) values ('up1', 'chan-on', 'Talk', '2026-11-01')`);
     const fail = (id: string) => sync([video({ id, status: 'error', error: 'HTTP Error 403' })]);
     await applySync(db, fail('v1'));
     await applySync(db, fail('v1'));
@@ -121,7 +130,8 @@ test('speech switches only streams and YouTube channels, and lists each with wha
     await db.query(SOURCES);
     await assert.rejects(setSpeech(db, 'feed', true), /feed is a rss source: speech applies only to streams and YouTube channels/);
     await assert.rejects(setSpeech(db, 'nope', true), /no source nope/);
-    await db.query(`insert into videos (video_id, source_id, title) values ('up1', 'chan-on', 'Talk'), ('up2', 'chan-on', 'Talk')`);
+    await db.query(`insert into videos (video_id, source_id, title) values ('up1', 'chan-on', 'Talk'), ('up2', 'chan-on', 'Talk'), ('old', 'chan-on', 'Talk')`);
+    await db.query(`update videos set published_at = case video_id when 'old' then '2025-06-01'::timestamptz else '2026-11-01' end`);
     await applySync(db, sync([video({ id: 'l1', kind: 'live', source_id: 'live-on', video_id: 'liv' })]));
     const logs: string[] = [];
     console.log = (line: string) => logs.push(line);

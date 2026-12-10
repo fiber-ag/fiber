@@ -123,8 +123,10 @@ class Manager:
 
     def run_video(self, s, transcriber, stop: threading.Event) -> None:
         uploaded, pcm = self.vod(s.url, s.last_t1)
-        # ponytail: an upload yt-dlp gives no time for is clocked from now; said_at is then the transcription time.
-        self.store.update(s.id, started_at=s.started_at or uploaded or time.time(), status="live")
+        # yt-dlp's exact upload time beats Fiber's (a listing's approximate date); a resumed session keeps the one it has.
+        # ponytail: an upload with neither is clocked from now; said_at is then the transcription time.
+        started = s.started_at if s.status != "starting" else uploaded or s.started_at or time.time()
+        self.store.update(s.id, started_at=started, status="live")
         if s.last_t1:
             print(f"{s.id[:8]} resuming {s.video_id} at t={s.last_t1:.1f}s", flush=True)
         try:

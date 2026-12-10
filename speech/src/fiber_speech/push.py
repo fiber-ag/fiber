@@ -48,12 +48,13 @@ class Pusher:
 
     def session(self, sid: str) -> dict:
         store = self.manager.store
+        # A starting video session's started_at is Fiber's guess until the upload is opened, so it is sent once live.
         s = store.get(sid)  # read before the segments: a session reads final only once its last segment is written
         segments = store.segments(sid, s.acked_seq, BATCH)
         last = segments[-1]["seq"] if segments else s.acked_seq
         return {"id": s.id, "source_id": s.source_id, "video_id": s.video_id, "kind": s.kind,
                 "status": s.status if s.status not in FINAL or last == s.last_seq else "live",
-                "error": s.error, "started_at": s.started_at and datetime.fromtimestamp(s.started_at, UTC).isoformat(),
+                "error": s.error, "started_at": datetime.fromtimestamp(s.started_at, UTC).isoformat() if s.started_at and s.status != "starting" else None,
                 "model": s.model, "diarization": s.diarization, "segments": segments, "voices": store.voices(sid)}
 
     def request(self) -> dict:

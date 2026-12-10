@@ -11,6 +11,8 @@ const FINAL = ['stopped', 'error'];
 const KINDS = ['live', 'video'] as const;
 const MAX_ATTEMPTS = 3;
 const VIDEOS_PER_SYNC = 5;
+// The video pipeline's scope (`fiber videos sync --since`): a channel switched on is not transcribed back to its first upload.
+const VIDEOS_SINCE = '2026-01-01T00:00:00Z';
 const REASONS = ['not_live', 'full', 'error'] as const;
 
 export type SyncHost = { profile: string; device: string; asr: string; diarization: string | null;
@@ -123,13 +125,15 @@ async function storeSession(db: Db, s: SyncSession): Promise<{ lastSeq: number; 
     if (s.kind === 'video' && FINAL.includes(s.status) && !FINAL.includes(prev ?? '')) {
       if (s.status === 'stopped') {
         const v = (await client.query(
+          // A captions fetch that landed first (the channel switched off mid-upload) keeps its session.
           `update videos set status = 'fetched', session_id = $3, published_at = coalesce($4, published_at), error = null
-           where video_id = $1 and source_id = $2 returning title`, [s.video_id, s.source_id, id, s.started_at])).rows[0];
+           where video_id = $1 and source_id = $2 and status <> 'fetched' returning title`, [s.video_id, s.source_id, id, s.started_at])).rows[0];
         if (v) fetched = { id, title: v.title as string };
         console.log(`${s.source_id}: video ${s.video_id} transcribed, ${last_seq} segments`);
       } else {
         await client.query(
-          `update videos set status = 'error', attempts = attempts + 1, error = $3 where video_id = $1 and source_id = $2`,
+          `update videos set status = 'error', attempts = attempts + 1, error = $3
+           where video_id = $1 and source_id = $2 and status <> 'fetched'`,
           [s.video_id, s.source_id, (s.error ?? 'the GPU box reported an error').slice(0, 500)]);
         console.log(`${s.source_id}: video ${s.video_id} failed on the GPU box: ${s.error}`);
       }
@@ -168,8 +172,8 @@ export async function applySync(db: Db, req: SyncRequest): Promise<SyncResponse>
   const videos: SyncVideo[] = (await db.query(
     `select v.video_id, v.source_id, 'https://www.youtube.com/watch?v=' || v.video_id as url, v.published_at
      from videos v join sources s on s.id = v.source_id
-     where s.speech and (v.status = 'pending' or (v.status = 'error' and v.attempts < $1))
-     order by coalesce(v.published_at, v.listed_at), v.video_id limit $2`, [MAX_ATTEMPTS, VIDEOS_PER_SYNC],
+     where s.speech and (v.status = 'pending' or (v.status = 'error' and v.attempts < $1)) and v.published_at >= $3
+     order by v.published_at desc, v.video_id limit $2`, [MAX_ATTEMPTS, VIDEOS_PER_SYNC, VIDEOS_SINCE],
   )).rows.map((v) => ({ ...v, published_at: v.published_at?.toISOString() ?? null }));
   // A live session of a source switched off is stopped the same way `fiber stream stop` stops one.
   const stop = (await db.query(
@@ -249,8 +253,9 @@ export async function speechList(db: Db) {
     `select s.id, s.kind, s.speech,
        (select ss.status from stream_sessions ss where ss.source_id = s.id and ss.kind = 'live' and ss.status in ('starting', 'live')
         order by ss.created_at desc limit 1) as live,
-       (select count(*)::int from videos v where v.source_id = s.id and (v.status = 'pending' or (v.status = 'error' and v.attempts < $1))) as pending
-     from sources s where ${ELIGIBLE} order by s.kind desc, s.id`, [MAX_ATTEMPTS])).rows;
+       (select count(*)::int from videos v where v.source_id = s.id and (v.status = 'pending' or (v.status = 'error' and v.attempts < $1))
+          and v.published_at >= $2) as pending
+     from sources s where ${ELIGIBLE} order by s.kind desc, s.id`, [MAX_ATTEMPTS, VIDEOS_SINCE])).rows;
   for (const r of rows) {
     const what = r.kind === 'stream' ? (r.live ? `session ${r.live}` : 'no live session') : `${r.pending} pending videos`;
     console.log(`${r.id.padEnd(28)} ${(r.kind === 'stream' ? 'stream' : 'youtube').padEnd(8)} ${r.speech ? 'on ' : 'off'}  ${what}`);
