@@ -1,4 +1,5 @@
 import { StatusBadge } from "@/components/StatusBadge";
+import { SpeechSources } from "@/components/SpeechSources";
 import { formatAgo } from "@/lib/format";
 import { SOURCE_GROUP_LABEL } from "@/lib/sources";
 import { llmCost, sourceStatus, speechHealth, streamSessions } from "@/lib/status";
@@ -55,6 +56,8 @@ export default async function StatusPage() {
           )}
         </p>
       </Section>
+
+      <SpeechSources />
 
       <Section title="Streams" note="Live while the transcript keeps arriving: a session marked live with no segment for 3 minutes shows Reconnecting.">
         {sessions.length === 0 ? (
