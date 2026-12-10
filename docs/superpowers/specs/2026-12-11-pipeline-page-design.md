@@ -28,6 +28,22 @@ how data is processed. A new **Pipeline** page in the Developer group fills that
   explain less than written labels.
 - C. An interactive zoomable graph like Monitor's. Rejected: field tables on a pan-and-zoom canvas are hard to read.
 
+## Revision (2026-12-11): a diagram
+
+The first build (a vertical list of steps with schema tables) was not readable enough. The owner asked for a diagram
+with clearer flows and click-to-expand details, so approach C is now the one built, with the same data file:
+
+- `@xyflow/react` canvas (already used by Monitor and Database). One row per step: the process node on the left, its
+  outputs framed together on the right, one line in from the previous outputs and one line out. Bands (GPU box, HTTPS,
+  Fiber) are shaded backgrounds behind their rows.
+- A data card shows its name, where it lives and its field count. Clicking a step or a card opens a side panel: a step
+  shows what it does, what it takes and what it produces; a card shows its full field table, and the steps that make and
+  read it. Every chip and foreign-key link in the panel jumps to that node. The lines around the selection light up with
+  a moving dot; everything else fades. Escape or a click on the canvas closes the panel.
+- Mouse wheel scrolls the flow; pinch or the controls zoom; the fit button shows the whole pipeline.
+
+The sections below describe the first build; the stage list, entities and drift test still apply.
+
 ## Design
 
 `/pipeline`, "Pipeline" in the sidebar's Developer group. A row of section tabs at the top (only "Stream" for now; the
