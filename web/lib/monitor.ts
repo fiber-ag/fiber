@@ -270,7 +270,20 @@ export async function monitor(): Promise<Monitor> {
     tokens: { totals: tokTotals.rows[0], hourly: tokHourly.rows, breakdown: tokBreakdown.rows } };
 }
 
-/** Every stage's backlog. Run only for the Queue tab: these predicates are heavier than the 3-second overview refresh should pay. */
+const QUEUE_TTL_MS = 30_000;
+let queueCounts: { at: number; counts: Promise<QueueCounts> } | undefined;
+
+/**
+ * Every stage's backlog. Run only for the Queue tab: these predicates are heavier than the 3-second overview refresh should pay.
+ * All viewers share one query, reused for QUEUE_TTL_MS: on prod it takes seconds, and one run per refresh per tab piled up and starved every page.
+ */
 export async function queues(articles: number): Promise<QueueRow[]> {
-  return queueRows((await pool.query<QueueCounts>(queuesSql(MAX_AGE_DAYS))).rows[0], articles, MAX_AGE_DAYS);
+  if (!queueCounts || Date.now() - queueCounts.at > QUEUE_TTL_MS) {
+    const counts = pool.query<QueueCounts>(queuesSql(MAX_AGE_DAYS)).then((r) => r.rows[0]);
+    queueCounts = { at: Date.now(), counts };
+    counts.catch(() => {
+      if (queueCounts?.counts === counts) queueCounts = undefined;
+    });
+  }
+  return queueRows(await queueCounts.counts, articles, MAX_AGE_DAYS);
 }
