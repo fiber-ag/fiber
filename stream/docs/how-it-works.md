@@ -1,0 +1,442 @@
+# How yt-stream works: data in, data out
+
+Date: 2026-12-06. Describes `main` at `c66ca76`. Every number below is a default read from the code, and every one is a
+per-session setting unless marked fixed. Where the code differs from the original design spec
+(`docs/superpowers/specs/2026-09-23-live-stream-ingestor-design.md`), this document follows the code.
+
+The aim is that nothing is a black box: for each stage, what goes in (how much, how often), what it adds, what comes out,
+and where that output is stored so it can be audited.
+
+## 1. The whole system on one page
+
+```mermaid
+flowchart LR
+  YT["YouTube<br/>live or recording"] -->|"audio only<br/>16 kHz mono PCM"| SRC
+
+  subgraph SPEECH["speech service (Python, GPU, no LLM)"]
+    SRC["Source<br/>0.5 s frames"] --> CHK["Chunker<br/>cut at silence, 5 to 15 s"]
+    CHK --> ASR["Whisper large-v3<br/>words + times + confidence"]
+    SRC --> RING["Ring buffer<br/>last 60 s"]
+    RING -->|"every 10 s"| DIAR["pyannote<br/>who speaks when, in 60 s"]
+    DIAR --> REG["Speaker registry<br/>voiceprint match, merges every 120 s"]
+    SRC --> REC[("audio.raw<br/>events.jsonl")]
+  end
+
+  ASR -->|"asr.segment"| WS
+  REG -->|"diar.turns, speaker.new,<br/>speaker.merged"| WS
+  ASR -->|"health"| WS
+
+  subgraph BACKEND["backend (TypeScript)"]
+    WS["Event intake<br/>every event stored raw"] --> ASSIGN["Word to speaker<br/>max time overlap"]
+    ASSIGN --> SEG[("segments")]
+    SEG -->|"every 30 s of stream"| EXT["Claim extraction<br/>LLM call 1"]
+    SEG -->|"every 60 s of stream"| NAME["Speaker naming<br/>LLM call 2"]
+    EXT --> CHECK1["Evidence check<br/>exact quote"]
+    NAME --> CHECK2["Judge<br/>quote, floor, name in quote"]
+    CHECK1 --> CLAIMS[("claims")]
+    CHECK2 --> SPK[("speakers,<br/>name_proposals")]
+    EXT --> CALLS[("llm_calls")]
+    NAME --> CALLS
+  end
+
+  EXT <-->|"Anthropic wire"| PROXY["llm-proxy<br/>claude -p, sonnet"]
+  NAME <--> PROXY
+
+  BACKEND -->|"SSE"| FE["Dashboard<br/>video embed, transcript,<br/>speakers, claims, audit drawer"]
+  YT -.->|"YouTube embed<br/>(not our audio)"| FE
+```
+
+Three facts to hold on to:
+
+- **Only audio is processed.** The video in the dashboard is YouTube's own embed. No frame is read anywhere.
+- **Two LLM calls exist, and only two:** claim extraction and speaker naming. Transcription and speaker separation are
+  local models on the GPU, not LLMs.
+- **One clock.** Every artifact carries `t`, seconds since the first audio sample of the session. That is how a claim joins
+  back to its transcript line, the diarization window that labelled it, and the call that produced it.
+
+## 2. Timing: what runs when, over which data
+
+All intervals are on **stream time** (seconds of audio read), not wall time. A replay at 10x makes the same calls as a
+live run, just sooner. A live stream is read from the start of the broadcast at full speed until it catches up, then in
+real time (`speech/src/speech/source.py`), so a session started two hours into a broadcast first works through the two
+hours already aired, and the LLM loops queue one run per boundary for all of it.
+
+The chart shows the first two minutes of a session. A bar is the span of audio or transcript a run reads. The run happens
+at the bar's right end.
+
+```mermaid
+gantt
+  title First 120 s of stream time: the data each run reads
+  dateFormat X
+  axisFormat %M:%S
+
+  section ASR (per chunk)
+  chunk 1                    :a1, 0, 7
+  chunk 2                    :a2, 7, 19
+  chunk 3                    :a3, 19, 26
+  chunk 4                    :a4, 26, 41
+  then one every 5 to 15 s   :a5, 41, 120
+
+  section Diarization (every 10 s, last 60 s)
+  run at 10 s reads 0 to 10     :d1, 0, 10
+  run at 20 s reads 0 to 20     :d2, 0, 20
+  run at 60 s reads 0 to 60     :d6, 0, 60
+  run at 70 s reads 10 to 70    :d7, 10, 70
+  run at 120 s reads 60 to 120  :d12, 60, 120
+  merge pass at 120 s           :m1, 119, 120
+
+  section Extraction (every 30 s)
+  run at 30 s, new lines        :e1, 0, 30
+  run at 60 s, context          :e2c, 0, 30
+  run at 60 s, new lines        :crit, e2, 30, 60
+  run at 90 s, context          :e3c, 0, 60
+  run at 90 s, new lines        :crit, e3, 60, 90
+
+  section Naming (every 60 s, last 180 s)
+  run at 60 s reads 0 to 60     :n1, 0, 60
+  run at 120 s reads 0 to 120   :n2, 0, 120
+```
+
+### Cadence table
+
+| Process | Triggered by | Runs every | Reads | Produces | Stored in |
+| --- | --- | --- | --- | --- | --- |
+| Source | ffmpeg output | continuously | YouTube audio | 0.5 s PCM frames (8,000 samples, fixed) | `data/<id>/audio.raw` |
+| ASR | chunker cut | 5 to 15 s of audio | one chunk, decoded alone | words with `t0, t1, p` | `segments` |
+| Health | each ASR chunk | 5 to 15 s | timers | `lag_s`, `gpu_ms_asr`, `gpu_ms_diar`, `buffer_s` | SSE only |
+| Diarization | stream time | 10 s (`diar_step_s`) | last 60 s (`diar_window_s`) | turns with global ids, score matrix | `diar_windows`, `turns` |
+| Registry merge | stream time | 120 s (`merge_every_s`) | all speaker centroids | `speaker.merged` | `speakers.merged_into` |
+| Word assignment | each segment, each diar window | on event | words + current turns | `speaker_id` per word | `segments.words` |
+| Extraction (LLM) | segment passing a 30 s boundary | 30 s (`extract_interval_s`) | new lines since last success (max 120 s) + 60 s context + 20 prior claims | claims | `llm_calls`, `claims` |
+| Naming (LLM) | segment passing a 60 s boundary | 60 s (`name_interval_s`) | last 180 s of lines + roster | name proposals | `llm_calls`, `name_proposals`, `speakers` |
+
+## 3. Speech service, stage by stage
+
+### 3.1 Audio in
+
+| | |
+| --- | --- |
+| Input | A YouTube URL. `yt-dlp` fetches, `ffmpeg -vn` decodes and drops the video track. |
+| Output | 16 kHz mono signed 16-bit PCM in 0.5 s frames. |
+| Adds | The clock: `t` = frames delivered x 0.5 s. A dropped connection re-reads from the top and skips what was already delivered, so `t` never jumps or repeats. |
+| Stored | Every frame appended to `audio.raw`. This is what makes replay possible. |
+
+### 3.2 ASR: chunking and Whisper
+
+```mermaid
+flowchart LR
+  F["0.5 s frames"] --> B{"buffer length"}
+  B -->|">= 15 s"| CUT["cut now"]
+  B -->|">= 5 s and last 0.5 s silent<br/>(RMS < 0.01)"| CUT
+  B -->|"otherwise"| F
+  CUT --> S{"all silent?"}
+  S -->|"yes"| DROP["dropped<br/>(Whisper invents text on silence)"]
+  S -->|"no"| W["faster-whisper large-v3<br/>beam 5, VAD on, language en,<br/>no previous-text conditioning"]
+  W --> SEG["asr.segment"]
+```
+
+| | |
+| --- | --- |
+| Input | One chunk of 5 to 15 s of audio (`chunk_min_s`, `chunk_max_s`, `silence_s` 0.5). Each chunk is decoded alone: no text from earlier chunks is fed in. |
+| Output | `asr.segment { t0, t1, text, words: [{ w, t0, t1, p }] }`. `p` is Whisper's word probability. |
+| Adds | Words and their times on the session clock (chunk offset + chunk-relative time). |
+| Not done | No forced alignment, no punctuation model, no speaker. |
+
+### 3.3 Diarization: who speaks when
+
+Every 10 s of stream time, the last 60 s of audio goes through pyannote's diarization pipeline
+(`pyannote/speaker-diarization-community-1`). pyannote's own clustering finds the speakers **inside that window** (local
+labels like `SPEAKER_00`). The registry then links local labels to session-wide ids (`S1`, `S2`, ...).
+
+```mermaid
+flowchart TB
+  W["Last 60 s of audio"] --> P["pyannote pipeline"]
+  P --> L["Local speakers in this window<br/>each: turns + one voiceprint (embedding)"]
+  L --> U{"speech >= 1.5 s<br/>and voiceprint valid?"}
+  U -->|"no"| SKIP["skipped: turns get no id<br/>(recorded in matches with speaker_id null)"]
+  U -->|"yes"| COS["cosine similarity against<br/>every registry centroid"]
+  COS --> PAIR["pairs >= 0.6, best first,<br/>one local per global id"]
+  PAIR -->|"matched"| OLD["reuse id, fold voiceprint<br/>into centroid (running mean)"]
+  PAIR -->|"no match"| NEW["new id S(n+1)<br/>emit speaker.new"]
+  OLD --> T["diar.turns: window, turns with global ids,<br/>matches with full score matrix"]
+  NEW --> T
+
+  M["every 120 s"] --> MM{"any two centroids<br/>>= 0.75 alike?"}
+  MM -->|"yes"| MRG["fold the newer into the older<br/>emit speaker.merged, repeat"]
+```
+
+| | |
+| --- | --- |
+| Input | The last 60 s of audio, every 10 s. So each instant is examined by up to 6 windows. |
+| Output | `diar.turns { window, turns: [{ t0, t1, speaker_id }], matches: [{ local, speech_s, speaker_id, scores, new }], gpu_ms }`, plus `speaker.new` and `speaker.merged`. |
+| Adds | Speaker ids on time ranges. The score matrix is the audit trail for every label. |
+| Thresholds | `match_threshold` 0.6, `merge_threshold` 0.75, `min_speech_s` 1.5. |
+| Known weakness | One local speaker per global id per window: if pyannote splits one voice into two locals, the weaker one becomes a new speaker even when it scores above 0.6 (S12/S13 in the phase 2 walk). Overlapping speech is flattened, so every word has one speaker. |
+
+### 3.4 Events sent to the backend
+
+| Event | When | Payload |
+| --- | --- | --- |
+| `session.started` | once | `started_at` (UTC), source, models, config |
+| `asr.segment` | each non-silent chunk | `t0, t1, text, words[]` |
+| `health` | each chunk | `t, lag_s, gpu_ms_asr, gpu_ms_diar, buffer_s` |
+| `diar.turns` | every 10 s | `window, turns[], matches[], gpu_ms` |
+| `speaker.new` | registry creates an id | `speaker_id, first_seen_t` |
+| `speaker.merged` | merge pass folds one | `speaker_id, into, score` |
+| `session.ended` | last | `reason: stopped / source_ended / error, message` |
+
+## 4. Backend: from events to lines
+
+```mermaid
+sequenceDiagram
+  participant S as speech
+  participant B as backend
+  participant DB as Postgres
+  participant UI as dashboard (SSE)
+
+  S->>B: asr.segment (words, no speakers)
+  B->>DB: events (raw copy)
+  B->>B: assign each word the turn with most overlap (current timeline)
+  B->>DB: segments (words with speaker_id, may be null)
+  B->>UI: segment
+  B->>B: advance extraction and naming loops to segment.t1
+
+  S->>B: diar.turns (window 60 s)
+  B->>DB: diarization window + turns + matches
+  B->>B: timeline: newest window wins for its range
+  B->>DB: re-assign every segment the window touches
+  B->>UI: segment.updated (only where a speaker changed)
+  B->>UI: speaker (talk time, first/last seen)
+
+  S->>B: speaker.merged S7 into S2
+  B->>DB: S7.merged_into = S2, S2 keeps the more confident name
+  B->>UI: speaker
+```
+
+### 4.1 When is a word's speaker final?
+
+A word arrives from ASR before the diarization window that covers its end has run, so its first label can be `null` or
+provisional. Every new window re-labels the words it covers. The timeline keeps the 12 most recent windows; for any instant,
+the window with the latest start that covers it wins. With a 10 s step and 60 s window, an instant gets its final verdict
+from the window in which it sits in the first 10 s, which is about **50 to 60 s after it was spoken**. The dashboard shows
+each relabel as a flash.
+
+### 4.2 Lines: the unit the LLMs see
+
+Segments are turned into **lines**: one line per run of consecutive words by the same speaker. A word with no speaker takes
+its previous neighbour's (or the first labelled one when it leads), so a filler word never splits a sentence. A line is
+rendered as:
+
+```
+[mm:ss S3] text              before a name is known
+[mm:ss S3 Jane Doe] text     after (extraction only; naming shows ids only)
+[mm:ss --] text              no speaker at all
+```
+
+`mm:ss` is the line's start on the stream clock. The quote check (5.3) attributes a claim to the line its quote starts in.
+
+## 5. LLM call 1: claim extraction
+
+```mermaid
+flowchart TB
+  TICK["segment passes a 30 s boundary<br/>run queued for upTo = boundary"] --> LOAD["load segments ending by upTo<br/>build lines, labels as of now"]
+  LOAD --> WIN{"any lines after the cursor?"}
+  WIN -->|"no"| STOP["no call"]
+  WIN -->|"yes"| BUILD["fresh = lines after max(cursor, last - 120 s)<br/>context = 60 s of lines before that<br/>prior = latest 20 claims<br/>names = current speaker names"]
+  BUILD --> CALL["sonnet, prompt extract/v2<br/>system = prompt + JSON schema<br/>user = rendered window"]
+  CALL --> PARSE{"answer matches schema?"}
+  PARSE -->|"no, attempt 1"| RETRY["attempt 2: same input + bad answer + what was wrong"]
+  RETRY --> PARSE
+  PARSE -->|"no, attempt 2"| FAIL["call stored with error, no claims<br/>cursor stays: next window covers these lines"]
+  PARSE -->|"yes"| EACH["for each claim"]
+  EACH --> DUP{"same claim text or same quote<br/>as one of the 20 prior?"}
+  DUP -->|"yes"| D["status duplicate"]
+  DUP -->|"no"| Q{"quote found word for word<br/>(whitespace forgiven) in context + fresh?"}
+  Q -->|"yes"| OK["status ok<br/>speaker, t0, t1 taken from the line<br/>(the model never chooses who spoke)"]
+  Q -->|"no"| UNV["status unverified<br/>speaker and time null"]
+  OK --> SAVE["claims stored, cursor = window end<br/>SSE: call, claims.new"]
+  UNV --> SAVE
+  D --> SAVE
+```
+
+### Input
+
+| Part | Duration / size | Content |
+| --- | --- | --- |
+| System prompt | fixed | `backend/src/agents/prompts/extract/v2.md` + the output JSON schema |
+| `## already extracted` | last 20 claims (`dedupe_n`) | one `- claim` line each, any time back |
+| `## context` | 60 s before the fresh part (`context_tail_s`) | rendered lines, for reference only |
+| `## new lines` | everything since the last successful call, normally about 30 s, capped at 120 s (`extract_max_s`) | rendered lines; the only part claims may come from |
+
+Example of the user message as sent:
+
+```
+## already extracted
+- The Federal Reserve is expected to cut rates in December.
+
+## context (already handled, for reference only)
+[04:12 S2 Henrietta Trace] I think the market is underpricing a pause in January.
+[04:31 S1] Let's get to the earnings.
+
+## new lines (extract from these)
+[04:35 S1] Nvidia reports after the bell and the bar is high.
+[04:41 S4] data center revenue more than doubled last quarter and we expect another beat
+```
+
+### Output (model)
+
+```json
+{ "claims": [ { "claim": "Nvidia's data centre revenue more than doubled last quarter.",
+                "topics": ["nvidia", "earnings"], "polarity": "bullish",
+                "quote": "data center revenue more than doubled last quarter" } ] }
+```
+
+### Output (after the evidence check, stored)
+
+| Field | Source |
+| --- | --- |
+| `claim`, `topics`, `polarity`, `quote` | the model |
+| `speaker_id`, `t0`, `t1` | the line the quote is found in (null when not found) |
+| `quote_verified`, `status` (`ok` / `unverified` / `duplicate`) | the check |
+| `call_id` | the `llm_calls` row: full input, raw output, parse result, tokens, cost, latency |
+
+Notes:
+
+- The cursor moves only when a call succeeds, so a proxy outage loses nothing; the next window is longer (up to 120 s).
+- The claim's speaker is fixed at extraction. A later diarization relabel of that line does not change the claim; a later
+  **name** does show up, because names are resolved through the speaker at display time.
+- Transport: one retry after 2 s if the proxy is unreachable; 300 s timeout. Every attempt is its own `llm_calls` row.
+- Measured: 18 to 20 calls per 10 min, mean 7 to 10 s, max 29 s, about 0.5 to 0.7 USD per 10 min (subscription rail,
+  counterfactual price).
+
+## 6. LLM call 2: speaker naming
+
+```mermaid
+flowchart TB
+  TICK["segment passes a 60 s boundary"] --> LOAD["lines of the last 180 s up to the latest segment<br/>labels resolved through merges"]
+  LOAD --> NEED{"anyone speaking here with no name,<br/>or a name under 0.7?"}
+  NEED -->|"no"| STOP["no call"]
+  NEED -->|"yes"| SAME{"same window end as the<br/>last answered call?"}
+  SAME -->|"yes"| STOP
+  SAME -->|"no"| CALL["sonnet, prompt name/v1<br/>user = roster + transcript"]
+  CALL --> J["judge each proposal, in order"]
+  J --> J1{"speaker speaks in the window?"}
+  J1 -->|"no"| R["rejected, reason stored"]
+  J1 -->|"yes"| J2{"quote word for word in the window?"}
+  J2 -->|"no"| R
+  J2 -->|"yes"| J3{"confidence >= 0.7?"}
+  J3 -->|"no"| R
+  J3 -->|"yes"| J4{"a 2+ letter word of the name<br/>appears in the quote?"}
+  J4 -->|"no"| R
+  J4 -->|"yes"| J5{"beats the confidence<br/>the speaker already holds?"}
+  J5 -->|"no"| R
+  J5 -->|"yes"| A["accepted: speakers.name, role,<br/>confidence, quote, call id<br/>SSE: speaker (every line and claim of<br/>that speaker shows the name)"]
+```
+
+### Input
+
+| Part | Duration / size | Content |
+| --- | --- | --- |
+| System prompt | fixed | `backend/src/agents/prompts/name/v1.md` + JSON schema. Lists what counts as evidence (self-introduction, introduction then answer, addressed then answers, thank-you naming the one just speaking) and what does not (a name only mentioned, a guess, world knowledge). |
+| `## speakers` | everyone who speaks in the window | `S2: Henrietta Trace, guest (confidence 0.92)` or `S3: (unnamed)` |
+| `## transcript` | last 180 s (`name_window_s`) | rendered lines with ids only, no names |
+
+### Output (model)
+
+```json
+{ "proposals": [ { "speaker_id": "S4", "name": "Cathie Wood", "role": "guest, CEO of Ark Invest",
+                   "confidence": 0.93, "quote": "joining us now is Cathie Wood of Ark Invest" } ] }
+```
+
+### Output (after the judge, stored)
+
+Every proposal goes to `name_proposals` with `status` and `reason`, accepted or not. An accepted one also writes the
+speaker row. On a merge, the survivor keeps whichever name is more confident.
+
+Notes:
+
+- The quote may sit on **anyone's** line (a host introduces a guest), so nothing ties the quote's line to the named
+  speaker beyond the model's reading and "the speaker speaks somewhere in the window".
+- No final run on stop.
+- Measured live: 11 calls per 11 min, mean 7.5 s, 0.26 USD. A speaker who is never introduced costs one call a minute
+  while they keep talking.
+
+## 7. What is stored, and where to audit each output
+
+```mermaid
+erDiagram
+  sessions ||--o{ events : "raw feed, every event"
+  sessions ||--o{ segments : "words with speaker_id"
+  sessions ||--o{ diar_windows : "window, matches (score matrix)"
+  diar_windows ||--o{ turns : "turns of the window"
+  sessions ||--o{ speakers : "id, talk time, merged_into, name"
+  sessions ||--o{ llm_calls : "input, output, parsed, tokens, cost, latency, error"
+  llm_calls ||--o{ claims : "claim, quote, verified, status, speaker, t0, t1"
+  llm_calls ||--o{ name_proposals : "proposal, verdict, reason"
+  speakers }o--o| llm_calls : "name_call_id"
+```
+
+| You see | To know why, open | It shows |
+| --- | --- | --- |
+| A transcript word | the speaker drawer | the windows and cosine scores that put that id there |
+| A speaker id | the speaker drawer | first/last seen, merges, scores against every other speaker |
+| A name | the speaker drawer, then the call | the quote, confidence, the full naming call, rejected proposals |
+| A claim | the claim drawer | the window with the quote highlighted, prompt version, raw answer, prior claims given as context |
+| A gap | `events`, `health` | whether speech sent nothing (silence, outage) or a loop failed |
+
+Replay (`POST /sessions/:id/replay`) runs a stored `audio.raw` again with changed settings, and the compare page lines up
+two sessions by `t`. The models are not deterministic, so two runs with the same settings also differ.
+
+## 8. Quality: what is checked, what is not
+
+```mermaid
+flowchart LR
+  subgraph CHECKED["Checked by code on every output"]
+    C1["claim quote is in the transcript<br/>and its speaker comes from that line"]
+    C2["name quote is in the transcript,<br/>contains the name, confidence >= 0.7"]
+    C3["every call, proposal and score stored"]
+  end
+  subgraph UNCHECKED["Not measured anywhere"]
+    U1["ASR word accuracy"]
+    U2["diarization accuracy:<br/>is S3 really one person, all of them?"]
+    U3["is the claim true, well chosen,<br/>complete?"]
+    U4["is the name the right person?"]
+  end
+```
+
+The exact-quote check proves a claim was **said in the transcript by the speaker id on that line**. It inherits every
+upstream error: a misheard word changes the claim, and a wrong diarization label gives the claim, and the name, to the
+wrong person. Diarization is the least measured layer and the one both LLM outputs depend on for "who".
+
+Evidence so far is spot checks from walks (`docs/phases/`): 26/26 and 38/38 claims verified; names right where checked,
+with two weak ones ("Ben" 0.75, "Emery" 0.80) accepted on being addressed mid-answer. There is no labelled data, so
+there is no accuracy number for any stage.
+
+## 9. Speaker names from the video (phase 6)
+
+Built 2026-12-07; the design is `docs/superpowers/specs/2026-12-07-caption-names-design.md` and the notes from the box
+are `docs/phases/phase-06-captions.md`. A caption name outranks a transcript name.
+
+```mermaid
+flowchart TB
+  V["second yt-dlp read, video only, from the stream's start<br/>(same clock as the audio)"] -->|"1 frame a second"| CROP["crop 0.55 to 0.875 of the height<br/>(above the ticker)"]
+  CROP --> OCR["local OCR (RapidOCR, GPU 0.13 s / CPU 0.7 s)"]
+  OCR --> CHG{"words changed since the last sent crop?<br/>(Jaccard < 0.5)"}
+  CHG -->|"no"| DROP1["not sent"]
+  CHG -->|"yes"| EV["caption.frame { t, ocr_text, jpeg }"]
+  EV --> VIS["vision model, caption/v1 on sonnet:<br/>person / headline / promo / other / none"]
+  VIS --> SPAN["caption span: same person name, first to next change"]
+  SPAN --> SET{"a diarization window starts<br/>after the span ends?"}
+  SET -->|"not yet"| WAIT["wait"]
+  SET -->|"yes"| DOM{"one speaker id >= 70% of<br/>>= 3 s of labelled speech?"}
+  DOM -->|"no"| REJ["rejected span, reason stored<br/>(e.g. host asking under the guest's caption)"]
+  DOM -->|"yes"| PREC{"precedence: caption beats transcript;<br/>higher share beats a weaker caption"}
+  PREC --> NAME["speakers.name, name_source = caption<br/>SSE: speaker; drawer shows the crop"]
+```
+
+| | |
+| --- | --- |
+| Input | The video beside the audio; per sent crop one vision call (about 6 s). |
+| Output | `caption_frames` (crop + OCR text), `caption_readings` (what the model read), `caption_spans` (every judged span, accepted or with a reason), and the speaker's caption name. |
+| Cost | A crop is sent only when its words change: about 3 a minute on talk, more on promo reels. |
+| Known limits | One crop layout for every channel. Anchors are rarely captioned and still rely on transcript naming. A caption name on two unmerged speakers (a split voice) is kept as is. Diarization accuracy is still unmeasured. |

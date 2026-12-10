@@ -1,0 +1,82 @@
+# The fiber-stream stack on the Monash box. auto-deploy.sh copies this file to
+# ~/fiber-stream/compose.yaml, next to .env, and runs it from there.
+#
+# It lives beside the yt-stack until the cutover, so every name, volume and port differs from
+# that stack's: project fiber-stream, database fiber_stream, api on 8095, speech on 8101.
+#
+# Postgres and the worker are containers on a private network; nothing but the worker's
+# loopback port is published, and ngrok publishes that outward. The speech service
+# is not a container: it needs the GPU and the diarize conda env, so it runs on the
+# host (run-speech.sh) bound to the docker bridge address, which is what
+# host.docker.internal resolves to inside the worker container. The llm-proxy is a third
+# container on the same private network. There is no web frontend.
+name: fiber-stream
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${PG_PASSWORD:?set PG_PASSWORD in .env}
+      POSTGRES_DB: fiber_stream
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # The llm-proxy, built from the clone. No published port: only the worker calls it. The
+  # login is CLAUDE_CODE_OAUTH_TOKEN in ~/fiber-stream/.env; without it the stack still
+  # comes up and every naming call is stored as a failed call.
+  llm-proxy:
+    build: ../projects/fiber/stream/proxy
+    image: fiber-stream-llm-proxy:local
+    restart: unless-stopped
+    environment:
+      CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
+
+  worker:
+    build: ../projects/fiber/stream/worker
+    image: fiber-stream-worker:local
+    restart: unless-stopped
+    ports:
+      # 8092-8094 and 4042-4044 are held by yt-stream and other services on the box: do not move these back.
+      - "127.0.0.1:8095:8095"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      PORT: "8095"
+      PG_HOST: postgres
+      PG_PORT: "5432"
+      PG_DATABASE: fiber_stream
+      PG_USER: postgres
+      PG_PASSWORD: ${PG_PASSWORD:?set PG_PASSWORD in .env}
+      SPEECH_URL: ws://host.docker.internal:8101/sessions
+      LLM_PROXY_URL: http://llm-proxy:4000
+      API_SHARED_SECRET: ${API_SHARED_SECRET:?set API_SHARED_SECRET in .env}
+      # Both empty: the worker runs unattached (hand-started sessions only, nothing pushed).
+      FIBER_URL: ${FIBER_URL:-}
+      BOX_INGEST_TOKEN: ${BOX_INGEST_TOKEN:-}
+      BOX_ID: ${BOX_ID:-monash}
+      MAX_SLOTS: ${MAX_SLOTS:-3}
+      # The commit this stack was built from. auto-deploy.sh exports it; a manual start sets it (README.md).
+      GIT_SHA: ${GIT_SHA:-dev}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      llm-proxy:
+        condition: service_started
+    healthcheck:
+      # /health is 200 when Postgres answers and 503 when it does not. start_period
+      # covers the migrations, which run before the process listens.
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8095/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 45s
+
+volumes:
+  pgdata:
