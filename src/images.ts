@@ -30,30 +30,50 @@ export function ogImage(html: string, pageUrl: string): string | null {
 const MIN_PARAGRAPH = 60;
 
 /**
- * The story's paragraphs, in order: the <p> text inside <article> when the page marks one up, else every <p>.
- * Scripts, styles and markup are stripped; short fragments (menus, captions, bylines) are dropped.
+ * The story's paragraphs, in order: the <p> text inside <article> when the page marks one up, else every <p>, else
+ * every innermost <div> (inline XBRL SEC filings have no <p>). Scripts, styles and markup are stripped; short fragments
+ * (menus, captions, bylines) are dropped.
  */
 export function articleParagraphs(html: string): string[] {
   const body = html.replace(/<(script|style|noscript|svg|nav|header|footer|aside|form)\b[\s\S]*?<\/\1>/gi, ' ');
   const scope = body.match(/<article\b[\s\S]*<\/article>/i)?.[0] ?? body;
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const m of scope.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)) {
-    const text = cleanText(m[1]);
-    if (text.length < MIN_PARAGRAPH || seen.has(text)) continue;
-    seen.add(text);
-    out.push(text);
-  }
-  return out;
+  const blocks = (re: RegExp) => {
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const m of scope.matchAll(re)) {
+      const text = cleanText(m[1]);
+      if (text.length < MIN_PARAGRAPH || seen.has(text)) continue;
+      seen.add(text);
+      out.push(text);
+    }
+    return out;
+  };
+  const paragraphs = blocks(/<p\b[^>]*>([\s\S]*?)<\/p>/gi);
+  return paragraphs.length ? paragraphs : blocks(/<div\b[^>]*>((?:(?!<\/?div\b)[\s\S])*)<\/div>/gi);
 }
 
 type Outcome = 'found' | 'none' | 'retry';
 
 export type Page = { outcome: Outcome; image: string | null; text: string | null };
 
+const SEC_INDEX = /^https:\/\/www\.sec\.gov\/Archives\/.*-index\.html?$/;
+
+/** The primary document of an EDGAR filing index (its Seq 1 row), or null. The inline XBRL viewer wrapper is dropped. */
+export function filingDocUrl(html: string, indexUrl: string): string | null {
+  const href = html.match(/<td[^>]*>\s*1\s*<\/td>[\s\S]*?href="(?:\/ix\?doc=)?([^"]+)"/i)?.[1];
+  return href ? new URL(href, indexUrl).toString() : null;
+}
+
 async function lookUp(url: string): Promise<Page> {
   try {
-    const res = await fetch(url, { headers: { 'user-agent': USER_AGENT }, signal: AbortSignal.timeout(10_000), redirect: 'follow' });
+    const get = (u: string) => fetch(u, { headers: { 'user-agent': USER_AGENT }, signal: AbortSignal.timeout(10_000), redirect: 'follow' });
+    let res = await get(url);
+    // An 8-K feed links the filing index, whose text is a table of file names; the filing itself is its primary document.
+    if (res.ok && SEC_INDEX.test(url)) {
+      const doc = filingDocUrl(await res.text(), url);
+      if (!doc) return { outcome: 'none', image: null, text: null };
+      res = await get(doc);
+    }
     // Rate limits and outages are temporary; paywalls and missing pages are not.
     if (res.status === 429 || res.status >= 500) return { outcome: 'retry', image: null, text: null };
     if (!res.ok) return { outcome: 'none', image: null, text: null };
@@ -73,11 +93,19 @@ async function runLookUps(
   fetchPage: (url: string) => Promise<Page>,
 ): Promise<{ checked: number; found: number; none: number; retry: number }> {
   const tally: Record<Outcome, number> = { found: 0, none: 0, retry: 0 };
+  // A host that rate-limits or fails is not asked again this pass: hammering it gets the whole host (feed included) blocked.
+  const resting = new Set<string>();
   let next = 0;
   async function worker() {
     while (next < rows.length) {
       const item = rows[next++];
+      const host = new URL(item.url).host;
+      if (resting.has(host)) {
+        tally.retry++;
+        continue;
+      }
       const r = await fetchPage(item.url);
+      if (r.outcome === 'retry') resting.add(host);
       tally[r.outcome]++;
       if (r.outcome !== 'retry') {
         await db.query(`update items set image_url = $2, article_text = $3, image_checked_at = now() where id = $1`, [item.id, r.image, r.text]);

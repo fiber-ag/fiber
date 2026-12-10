@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { articleParagraphs, fetchArticleText, ogImage, type Page } from '../src/images.ts';
+import { articleParagraphs, fetchArticleText, filingDocUrl, ogImage, type Page } from '../src/images.ts';
 import { withSchema } from './schema.ts';
 
 const page = 'https://news.example.com/2026/12/story';
@@ -34,6 +34,13 @@ test('article paragraphs come from <article> when present, without scripts, shor
 test('without an <article>, every long <p> on the page counts', () => {
   const p = 'A paragraph long enough to read as part of the story rather than a caption or a byline.';
   assert.deepEqual(articleParagraphs(`<div><p>${p}</p><p>tiny</p></div>`), [p]);
+});
+
+test('a page with no long <p> reads its innermost <div> blocks, as inline XBRL filings are laid out', () => {
+  const p = 'The Notes will mature on January 15, 2035. Interest on the Notes will be paid semi-annually in arrears.';
+  const html = `<div><div style="x"><span>${p}</span></div><div>&#160;</div><div>Item 8.01 Other Events and a second long enough line.</div></div>`;
+  assert.deepEqual(articleParagraphs(html), [p]);
+  assert.deepEqual(articleParagraphs(`<div><p>${p}</p><div>${p} Again, from a div that must not count.</div></div>`), [p]);
 });
 
 test('fetchArticleText fills article_text for short triaged-in items', () => withSchema('images_article_text', async (db) => {
@@ -89,4 +96,37 @@ test('fetchArticleText respects maxAgeDays and leaves retry outcomes unchecked',
   assert.deepEqual(seen, ['https://example.com/fresh']);
   const { rows } = await db.query(`select id, image_checked_at is not null as checked from items order by id`);
   assert.deepEqual(rows, [{ id: 'fresh', checked: false }, { id: 'stale', checked: false }]);
+}));
+
+test('an EDGAR filing index points to its primary document, unwrapping the inline XBRL viewer', () => {
+  const index = 'https://www.sec.gov/Archives/edgar/data/40533/000119312526488476/0001193125-26-488476-index.htm';
+  const html = `<table class="tableFile">
+    <tr><th>Seq</th><th>Description</th><th>Document</th><th>Type</th></tr>
+    <tr><td scope="row">1</td><td scope="row">8-K/A</td><td scope="row"><a href="/ix?doc=/Archives/edgar/data/40533/000119312526488476/d167878d8ka.htm">d167878d8ka.htm</a></td><td scope="row">8-K/A</td></tr>
+    <tr><td scope="row">2</td><td scope="row">EX-99.1</td><td scope="row"><a href="/Archives/edgar/data/40533/000119312526488476/ex99.htm">ex99.htm</a></td><td scope="row">EX-99.1</td></tr>
+  </table>`;
+  assert.equal(filingDocUrl(html, index), 'https://www.sec.gov/Archives/edgar/data/40533/000119312526488476/d167878d8ka.htm');
+  assert.equal(filingDocUrl('<p>no table</p>', index), null);
+});
+
+test('fetchArticleText asks a host that answered retry nothing more in the same pass', () => withSchema('images_host_retry', async (db) => {
+  await db.query(`insert into sources (id, kind, url, tier) values ('s-rss', 'rss', 'https://example.com/feed', 1)`);
+  await db.query(`
+    insert into items (id, source_id, url, title, body, triage, ingested_at) values
+      ('a1', 's-rss', 'https://blocked.example/1', 'A1', $1, 'in', now()),
+      ('a2', 's-rss', 'https://blocked.example/2', 'A2', $1, 'in', now() - interval '1 minute'),
+      ('b1', 's-rss', 'https://open.example/1', 'B1', $1, 'in', now() - interval '2 minutes')`,
+    ['h'.repeat(120)]);
+  const seen: string[] = [];
+  const r = await fetchArticleText(db, {
+    concurrency: 1,
+    lookUp: async (url) => {
+      seen.push(url);
+      return url.includes('blocked') ? { outcome: 'retry', image: null, text: null } : { outcome: 'none', image: null, text: 'x'.repeat(400) };
+    },
+  });
+  assert.deepEqual(seen, ['https://blocked.example/1', 'https://open.example/1']);
+  assert.deepEqual(r, { checked: 3, found: 0, none: 1, retry: 2 });
+  const { rows } = await db.query(`select id, image_checked_at is not null as checked from items order by id`);
+  assert.deepEqual(rows, [{ id: 'a1', checked: false }, { id: 'a2', checked: false }, { id: 'b1', checked: true }]);
 }));
