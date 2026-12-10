@@ -92,22 +92,17 @@ export type SpeechHealth =
   | { ok: true; host: string; profile: string; device: string; asr: string; activeSessions: number; capacity: number | null }
   | { ok: false; host: string; error: string };
 
-/** GET {SPEECH_URL}/health, which needs no token; only the host is shown. */
+/** The GPU box pushes to `fiber speech serve` every few seconds; each sync rewrites the one speech_host row. */
 export async function speechHealth(): Promise<SpeechHealth> {
-  const base = process.env.SPEECH_URL ?? "http://127.0.0.1:8100";
-  let host = base;
-  try {
-    host = new URL(base).host;
-  } catch {}
-  try {
-    const res = await fetch(new URL("/health", base), { signal: AbortSignal.timeout(2000), cache: "no-store" });
-    if (!res.ok) return { ok: false, host, error: `HTTP ${res.status}` };
-    const h: { profile: string; device: string; models: { asr: string }; active_sessions: number; capacity: number | null } = await res.json();
-    return { ok: true, host, profile: h.profile, device: h.device, asr: h.models?.asr, activeSessions: h.active_sessions, capacity: h.capacity };
-  } catch (err) {
-    const e = err as Error & { cause?: Error };
-    return { ok: false, host, error: e.name === "TimeoutError" ? "no answer within 2 s" : (e.cause?.message ?? e.message) };
-  }
+  const host = "the GPU box";
+  const { rows } = await pool.query<{ health: { profile: string; device: string; asr: string; active_sessions: number; capacity: number | null }; age: number }>(
+    "select health, extract(epoch from now() - seen_at)::int as age from speech_host where id = 1",
+  );
+  const r = rows[0];
+  if (!r) return { ok: false, host, error: "never heard from it" };
+  if (r.age > 30) return { ok: false, host, error: `last heard ${r.age} s ago` };
+  const h = r.health;
+  return { ok: true, host, profile: h.profile, device: h.device, asr: h.asr, activeSessions: h.active_sessions, capacity: h.capacity };
 }
 
 export type CostRow = { step: string; model: string; calls: number; errors: number; cost: number; fresh: number; cacheWrite: number; cacheRead: number; output: number };
