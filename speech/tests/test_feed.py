@@ -105,3 +105,19 @@ def test_a_finished_broadcast_ends_the_feed_after_its_last_audio():
     sleeps: list[float] = []
     got = [(c.t0, c.seconds) for c in Feed(connect, chunk_s=1, now=lambda: 0.0, sleep=sleeps.append)]
     assert (got, len(calls), sleeps) == ([(0.0, 1.0), (1.0, 1.0)], 2, [1])
+
+
+def test_an_upload_is_cut_on_its_audio_clock_from_the_resume_point_and_ends_with_its_file():
+    from fiber_speech.feed import upload_time, vod_chunks
+
+    pieces = [b"\x01\x00" * (BYTES_PER_S // 4)] * 9  # 4.5 s in half-second pieces, as fast as it is read
+    chunks = list(vod_chunks(iter(pieces), chunk_s=2.0, t=100.0))
+    assert [(c.t0, c.seconds) for c in chunks] == [(100.0, 2.0), (102.0, 2.0)]
+    chunks = list(vod_chunks(iter(pieces + [b"\x01\x00" * (BYTES_PER_S // 2)]), chunk_s=2.0))
+    assert [(c.t0, c.seconds) for c in chunks] == [(0.0, 2.0), (2.0, 2.0), (4.0, 1.5)]
+    stop = threading.Event()
+    stop.set()
+    assert list(vod_chunks(iter(pieces), chunk_s=2.0, stop=stop)) == []
+    assert upload_time({"timestamp": 1_765_000_000}) == 1_765_000_000.0
+    assert upload_time({"upload_date": "20261101"}) == 1_793_491_200.0
+    assert upload_time({}) is None

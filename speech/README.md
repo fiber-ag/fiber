@@ -1,6 +1,6 @@
 # fiber-speech
 
-fiber-speech turns YouTube live streams into transcript segments with speaker labels and pushes them to fiber over HTTPS. The GPU host sits behind campus NAT, so fiber cannot reach it: every few seconds the host dials out to `$FIBER_URL/speech/sync`, sends what fiber has not acked yet, and gets back which stream sources to transcribe and which sessions to stop.
+fiber-speech turns YouTube live streams, and the uploads of YouTube channels switched on in fiber, into transcript segments with speaker labels and pushes them to fiber over HTTPS. The GPU host sits behind campus NAT, so fiber cannot reach it: every few seconds the host dials out to `$FIBER_URL/speech/sync`, sends what fiber has not acked yet, and gets back which stream sources and uploads to transcribe and which sessions to stop.
 
 ```
 GPU host:  yt-dlp -> ffmpeg 16 kHz mono -> faster-whisper large-v3 (word timestamps)
@@ -122,6 +122,7 @@ A flag given with `--profile` overrides that one setting. For example, `--profil
 | `--chunk-s` | `30` | audio per ASR call |
 | `--db` | `$SPEECH_DB` or `speech.sqlite` | sessions and segments; keep it on the Linux filesystem, SQLite WAL fails on `/mnt/` drives |
 | `--sync-s` | `5` | seconds between pushes to fiber |
+| `--max-videos` | `1` | uploads transcribed at once |
 
 The service refuses to start without `FIBER_URL` and `SPEECH_TOKEN`. It listens on no port.
 
@@ -181,6 +182,8 @@ All sessions share one GPU. Each chunk logs `RTF`: the GPU seconds the chunk too
 
 A new session is admitted only while the running sessions plus the new one, times `rtf`, stay at or under 0.8. Otherwise the source is refused as `full`, and lower tiers are not tried that round. Until a chunk has been measured, only one session runs. `pnpm fiber stream status` prints these numbers. If `lag` in the log keeps growing with one session, the profile is too heavy for the GPU. Move one step down the profile table.
 
+Live streams come first. Uploads take what the streams leave: at most `--max-videos` at once, and none while a wanted stream's last try was refused `full`. An upload is read with yt-dlp and ffmpeg as fast as the GPU transcribes it, so it counts toward `rtf` like a stream. A running upload is not stopped when a stream later needs the GPU: the stream waits for the upload to end.
+
 ## Push protocol
 
 `POST $FIBER_URL/speech/sync` with `Authorization: Bearer $SPEECH_TOKEN`. The types are in `src/speech.ts` (`SyncRequest`, `SyncResponse`).
@@ -189,6 +192,7 @@ A new session is admitted only while the running sessions plus the new one, time
 - The response acks the highest seq stored per session, lists the stream sources in tier order, and names the sessions an operator stopped with `pnpm fiber stream stop`.
 - A session reports `stopped` or `error` only in the request that carries its last segment; until then it reports `live`.
 - A source without a running session is probed with yt-dlp at most once a minute.
+- The response also lists up to 5 uploads to transcribe, newest first (`videos`: `video_id`, `source_id`, `url`, `published_at`): uploads from 2026 on of the YouTube channels switched on with `pnpm fiber speech on SOURCE` or the `/status` page. Each session in the request says its `kind`: `live` or `video`. A video session's `started_at` is the upload time yt-dlp reports (fiber's `published_at` when it has none), so its segments are timed like the upload's captions; it is sent once the session is `live`. The end of the file stops it. A box restart resumes it at its last segment's end with ffmpeg `-ss`. An operator stop before the end reports it as `error`, and fiber offers the upload again, up to 3 failures.
 
 ## Test
 

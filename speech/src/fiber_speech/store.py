@@ -20,7 +20,8 @@ create table if not exists sessions (
   created_at  real not null,
   source_id   text,
   acked_seq   integer not null default 0,
-  delivered   integer not null default 0
+  delivered   integer not null default 0,
+  kind        text not null default 'live'
 );
 create table if not exists segments (
   session_id text not null references sessions,
@@ -64,6 +65,7 @@ class Session:
     acked_seq: int
     last_seq: int
     last_t1: float
+    kind: str
 
 
 class Store:
@@ -83,14 +85,17 @@ class Store:
             self.db.execute("alter table sessions add column acked_seq integer not null default 0")
         if "delivered" not in cols:
             self.db.execute("alter table sessions add column delivered integer not null default 0")
+        if "kind" not in cols:
+            self.db.execute("alter table sessions add column kind text not null default 'live'")
 
-    def create(self, url: str, video_id: str, model: str, diarization: bool, source_id: str | None = None) -> str:
+    def create(self, url: str, video_id: str, model: str, diarization: bool, source_id: str | None = None,
+               kind: str = "live", started_at: float | None = None) -> str:
         sid = str(uuid.uuid4())
         with self.lock:
             self.db.execute(
-                """insert into sessions (id, url, video_id, status, model, diarization, created_at, source_id)
-                   values (?, ?, ?, 'starting', ?, ?, ?, ?)""",
-                (sid, url, video_id, model, int(diarization), time.time(), source_id),
+                """insert into sessions (id, url, video_id, status, model, diarization, created_at, source_id, kind, started_at)
+                   values (?, ?, ?, 'starting', ?, ?, ?, ?, ?, ?)""",
+                (sid, url, video_id, model, int(diarization), time.time(), source_id, kind, started_at),
             )
         return sid
 
@@ -98,7 +103,7 @@ class Store:
         with self.lock:
             row = self.db.execute(
                 """select s.id, s.url, s.video_id, s.status, s.error, s.started_at, s.model, s.diarization,
-                          s.source_id, s.acked_seq, coalesce(max(g.seq), 0), coalesce(max(g.t1), 0)
+                          s.source_id, s.acked_seq, coalesce(max(g.seq), 0), coalesce(max(g.t1), 0), s.kind
                    from sessions s left join segments g on g.session_id = s.id
                    where s.id = ? group by s.id""",
                 (sid,),
@@ -115,8 +120,21 @@ class Store:
 
     def active_sources(self) -> set[str]:
         with self.lock:
-            rows = self.db.execute("select source_id from sessions where status in (?, ?) and source_id is not null", ACTIVE).fetchall()
+            rows = self.db.execute(
+                "select source_id from sessions where status in (?, ?) and source_id is not null and kind = 'live'", ACTIVE).fetchall()
         return {r[0] for r in rows}
+
+    def active_videos(self) -> int:
+        with self.lock:
+            return self.db.execute("select count(*) from sessions where status in (?, ?) and kind = 'video'", ACTIVE).fetchone()[0]
+
+    def has_video(self, video_id: str) -> bool:
+        """An upload already transcribed, running, or not yet reported: Fiber keeps offering it until its final status lands.
+        Only a failure Fiber has acked frees it for another attempt."""
+        with self.lock:
+            return self.db.execute(
+                "select 1 from sessions where video_id = ? and kind = 'video' and (status <> 'error' or not delivered)",
+                (video_id,)).fetchone() is not None
 
     def undelivered(self) -> list[str]:
         """Sessions Fiber has not yet stored in full: still running, or a final status or segments not acked."""

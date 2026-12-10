@@ -85,14 +85,14 @@ const host = { profile: 'balanced', device: 'cuda', asr: 'faster-whisper large-v
   diarization: 'pyannote/speaker-diarization-3.1', active_sessions: 1, capacity: 2, rtf: 0.31 };
 const lines = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) =>
   ({ seq: from + i, t0: (from + i) * 10, t1: (from + i) * 10 + 5, text: `line ${from + i}`, speaker: 'S1' }));
-const remote = (over: Partial<SyncSession> = {}): SyncSession => ({ id: 'r1', source_id: 'bloomberg-live', video_id: 'vid',
+const remote = (over: Partial<SyncSession> = {}): SyncSession => ({ id: 'r1', source_id: 'bloomberg-live', video_id: 'vid', kind: 'live',
   status: 'live', error: null, started_at: '2026-12-04T14:00:00+00:00', model: 'm', diarization: true, segments: [], voices: [], ...over });
 const sync = (sessions: SyncSession[], refused: SyncRequest['refused'] = []): SyncRequest => ({ host, sessions, refused });
-const SOURCES = `insert into sources values
-  ('quiet', 'stream', 'https://www.youtube.com/@quiet/live', 2),
-  ('bloomberg-live', 'stream', 'https://www.youtube.com/@markets/live', 2),
-  ('yahoo-finance', 'stream', 'https://www.youtube.com/@YahooFinance/live', 1),
-  ('feed', 'rss', 'https://example.com/feed', 1)`;
+const SOURCES = `insert into sources (id, kind, url, tier, speech) values
+  ('quiet', 'stream', 'https://www.youtube.com/@quiet/live', 2, true),
+  ('bloomberg-live', 'stream', 'https://www.youtube.com/@markets/live', 2, true),
+  ('yahoo-finance', 'stream', 'https://www.youtube.com/@YahooFinance/live', 1, true),
+  ('feed', 'rss', 'https://example.com/feed', 1, false)`;
 
 test('a sync records a new session for its source, stores its segments and voices, and acks the highest seq', async () => {
   await withSchema('sync_new', async (db) => {
@@ -105,6 +105,7 @@ test('a sync records a new session for its source, stores its segments and voice
         { source_id: 'bloomberg-live', url: 'https://www.youtube.com/@markets/live' },
         { source_id: 'quiet', url: 'https://www.youtube.com/@quiet/live' },
       ],
+      videos: [],
       stop: [],
     });
     assert.deepEqual((await db.query('select source_id, video_id, status, started_at, asr_model, remote_id, last_seq::int from stream_sessions')).rows,
@@ -193,6 +194,7 @@ test('stream status shows how long ago the GPU box synced, what it refused, and 
     assert.deepEqual(logs, [
       'speech: last heard 42 s ago; profile balanced, faster-whisper large-v3-turbo int8_float16 on cuda, diarization on; 1 live of 2 it can carry (rtf 0.31)',
       '  yahoo-finance: full: 1 sessions use the GPU; measured capacity is 1',
+      'speech on: bloomberg-live, quiet, yahoo-finance (`fiber speech list`)',
       `${id} bloomberg-live vid live     started 2026-12-04 14:00  seq 2  2 segments (2 pending)  m`,
     ]);
   });

@@ -271,3 +271,120 @@ def test_a_profile_sets_every_model_flag_and_a_flag_overrides_its_one_setting():
     assert (a.asr_model, a.compute_type, a.diarize, a.diarize_window_s) == ("medium", "int8_float16", False, 30.0)
     a = parse_args(["--no-diarize"])
     assert (a.profile, a.asr_model, a.compute_type, a.diarize) == ("max", "large-v3", "float16", False)
+
+
+VIDEO_S = 0.5
+
+
+def short_vod(offsets: list[float] | None = None, uploaded: float | None = 1_793_491_200.0):
+    """A finished upload of VIDEO_S seconds, read without pacing; records each offset it is asked to start at."""
+
+    def vod(url: str, offset: float):
+        if offsets is not None:
+            offsets.append(offset)
+        left = max(0.0, VIDEO_S - offset)
+        return uploaded, iter([bytes(round(BYTES_PER_S * left / 10) // 2 * 2)] * 10)
+
+    return vod
+
+
+def video_manager(tmp_path, vod=None, **kw) -> Manager:
+    return Manager(Store(str(tmp_path / "s.sqlite")), FakeEngine(**kw), endless_audio, lambda url: "live", chunk_s=0.1, vod=vod or short_vod())
+
+
+def upload(i: str, published_at=None) -> dict:
+    return {"video_id": i, "source_id": "chan", "url": f"https://www.youtube.com/watch?v={i}", "published_at": published_at}
+
+
+def test_an_upload_is_transcribed_to_its_end_and_stops_with_its_last_segment_on_the_upload_clock(tmp_path, monkeypatch):
+    monkeypatch.setattr("fiber_speech.push.BATCH", 2)
+    m = video_manager(tmp_path)
+    fiber = Fiber()
+    fiber.videos = [upload("up1")]
+    pusher = Pusher(m, lambda body: {**fiber(body), "videos": fiber.videos}, "light")
+    pusher.tick()
+    sid = m.store.active()[0]
+    wait_for(lambda: m.store.get(sid).status == "stopped")
+    fiber.videos = []
+    while m.store.undelivered():
+        pusher.tick()
+    first = next(r["sessions"][0] for r in fiber.requests if r["sessions"])
+    assert (first["kind"], first["source_id"], first["video_id"], first["started_at"]) == ("video", "chan", "up1", "2026-11-01T00:00:00+00:00")
+    statuses = [s["status"] for r in fiber.requests for s in r["sessions"]]
+    assert statuses[-1] == "stopped" and set(statuses[:-1]) <= {"starting", "live"}
+    assert fiber.requests[-1]["sessions"][0]["segments"][-1]["seq"] == 5
+    assert [(round(g["t0"], 3), round(g["t1"], 3)) for g in fiber.stored[sid].values()] == [(0.0, 0.1), (0.1, 0.2), (0.2, 0.3), (0.3, 0.4), (0.4, 0.5)]
+
+
+def test_the_upload_time_beats_fibers_listing_guess_which_is_the_fallback(tmp_path):
+    m = video_manager(tmp_path)
+    sid = m.start("https://www.youtube.com/watch?v=up1", "chan", video_id="up1", started_at=1_765_000_000.0)
+    wait_for(lambda: m.store.get(sid).status == "stopped")
+    assert (m.store.get(sid).kind, m.store.get(sid).started_at) == ("video", 1_793_491_200.0)
+    (tmp_path / "b").mkdir()
+    m = video_manager(tmp_path / "b", vod=short_vod(uploaded=None))
+    sid = m.start("https://www.youtube.com/watch?v=up1", "chan", video_id="up1", started_at=1_765_000_000.0)
+    wait_for(lambda: m.store.get(sid).status == "stopped")
+    assert m.store.get(sid).started_at == 1_765_000_000.0
+
+
+def test_one_upload_runs_at_a_time_after_the_live_streams_and_none_while_a_stream_waits_for_room(tmp_path):
+    m = video_manager(tmp_path)
+    started = []
+
+    def start(url, source_id, video_id=None, started_at=None):
+        if video_id is None:
+            raise Full("1 sessions use the GPU; measured capacity is 1")
+        started.append((video_id, started_at))
+        return m.store.create(url, video_id, "fake", False, source_id, "video", started_at)
+
+    m.start = start
+    live = [{"source_id": "fed", "url": "https://www.youtube.com/@fed/live"}]
+    pusher = Pusher(m, Fiber(), "light", clock=lambda: 0.0)
+    pusher.reconcile(live, [upload("a"), upload("b")])
+    assert started == []
+    pusher.reconcile([], [upload("a", "2026-11-01T00:00:00+00:00"), upload("b")])
+    pusher.reconcile([], [upload("a"), upload("b")])
+    assert started == [("a", 1_793_491_200.0)]
+    pusher.max_videos = 2
+    pusher.reconcile([], [upload("a"), upload("b")])
+    assert started == [("a", 1_793_491_200.0), ("b", None)]
+
+
+def test_an_upload_already_run_is_not_started_again_until_fiber_acks_its_failure(tmp_path):
+    m = video_manager(tmp_path)
+    pusher = Pusher(m, Fiber(), "light")
+    done = m.store.create("u", "done", "fake", False, "chan", "video")
+    m.store.update(done, status="stopped", delivered=1)
+    failed = m.store.create("u", "failed", "fake", False, "chan", "video")
+    m.store.update(failed, status="error")
+    pusher.max_videos = 5
+    pusher.reconcile([], [upload("done"), upload("failed")])
+    assert m.store.active_videos() == 0
+    m.store.update(failed, delivered=1)
+    pusher.reconcile([], [upload("done"), upload("failed")])
+    wait_for(lambda: [s for s in m.store.active() + m.store.undelivered() if m.store.get(s).video_id == "failed" and s != failed])
+    m.shutdown()
+
+
+def test_a_restarted_box_resumes_an_upload_at_its_last_segment_and_a_user_stop_fails_it(tmp_path):
+    offsets = []
+    m = video_manager(tmp_path, vod=short_vod(offsets))
+    sid = m.store.create("https://www.youtube.com/watch?v=up1", "up1", "fake", False, "chan", "video")
+    m.store.append(sid, [Segment(0.0, 0.2, "before the restart")])
+    m.store.update(sid, status="live", started_at=1.0)
+    m.resume()
+    wait_for(lambda: m.store.get(sid).status == "stopped")
+    s = m.store.get(sid)
+    assert (offsets, s.started_at, round(s.last_t1, 3)) == ([0.2], 1.0, 0.5)
+    assert [round(g["t0"], 3) for g in m.store.segments(sid, 0, 500)] == [0.0, 0.2, 0.3, 0.4]
+
+    def endless_vod(url, offset):
+        return None, endless_audio(url)
+
+    m = video_manager(tmp_path, vod=endless_vod)
+    sid = m.start("https://www.youtube.com/watch?v=up2", "chan", video_id="up2")
+    wait_for(lambda: m.store.get(sid).last_seq >= 2)
+    m.stop(sid)
+    wait_for(lambda: m.store.get(sid).status == "error")
+    assert m.store.get(sid).error == "stopped before the end of up2"

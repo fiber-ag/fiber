@@ -35,8 +35,8 @@ class Pusher:
     segment, because Fiber flushes a session's last window as soon as it reads it stopped.
     """
 
-    def __init__(self, manager: Manager, post: Post, profile: str, clock: Callable[[], float] = time.monotonic):
-        self.manager, self.post, self.profile, self.clock = manager, post, profile, clock
+    def __init__(self, manager: Manager, post: Post, profile: str, clock: Callable[[], float] = time.monotonic, max_videos: int = 1):
+        self.manager, self.post, self.profile, self.clock, self.max_videos = manager, post, profile, clock, max_videos
         self.probed: dict[str, float] = {}
         self.refused: dict[str, dict] = {}
 
@@ -48,12 +48,13 @@ class Pusher:
 
     def session(self, sid: str) -> dict:
         store = self.manager.store
+        # A starting video session's started_at is Fiber's guess until the upload is opened, so it is sent once live.
         s = store.get(sid)  # read before the segments: a session reads final only once its last segment is written
         segments = store.segments(sid, s.acked_seq, BATCH)
         last = segments[-1]["seq"] if segments else s.acked_seq
-        return {"id": s.id, "source_id": s.source_id, "video_id": s.video_id,
+        return {"id": s.id, "source_id": s.source_id, "video_id": s.video_id, "kind": s.kind,
                 "status": s.status if s.status not in FINAL or last == s.last_seq else "live",
-                "error": s.error, "started_at": s.started_at and datetime.fromtimestamp(s.started_at, UTC).isoformat(),
+                "error": s.error, "started_at": datetime.fromtimestamp(s.started_at, UTC).isoformat() if s.started_at and s.status != "starting" else None,
                 "model": s.model, "diarization": s.diarization, "segments": segments, "voices": store.voices(sid)}
 
     def request(self) -> dict:
@@ -75,10 +76,11 @@ class Pusher:
         for sid in res["stop"]:
             if store.get(sid):
                 self.manager.stop(sid)
-        self.reconcile(res["streams"])
+        self.reconcile(res["streams"], res.get("videos", []))
 
-    def reconcile(self, streams: list[dict]) -> None:
-        """Starts a session for each wanted source that is live, in Fiber's tier order, so higher tiers hold the GPU first."""
+    def reconcile(self, streams: list[dict], videos: list[dict] = ()) -> None:
+        """Starts a session for each wanted source that is live, in Fiber's tier order, so higher tiers hold the GPU first,
+        then uploads in Fiber's order with what is left."""
         wanted = {s["source_id"] for s in streams}
         self.refused = {k: v for k, v in self.refused.items() if k in wanted}
         active = self.manager.store.active_sources()
@@ -103,6 +105,28 @@ class Pusher:
                 break
             except Exception as err:
                 self.refused[src] = {"source_id": src, "reason": "error", "message": repr(err)}
+        self.start_videos(videos)
+
+    def start_videos(self, videos: list[dict]) -> None:
+        # Live streams come first: no upload starts while a wanted stream's last try found the GPU full.
+        # ponytail: a running video is not preempted when a live stream later needs the GPU; the stream waits for it to
+        # end. Stop the video and resume it at its last t1 once the stream ends if that wait bites.
+        if any(r["reason"] == "full" for r in self.refused.values()):
+            return
+        store, running = self.manager.store, self.manager.store.active_videos()
+        for v in videos:
+            if running >= self.max_videos:
+                return
+            if store.has_video(v["video_id"]):
+                continue
+            at = v.get("published_at")
+            try:
+                sid = self.manager.start(v["url"], v["source_id"], video_id=v["video_id"],
+                                         started_at=at and datetime.fromisoformat(at).timestamp())
+            except Full:
+                return
+            running += 1
+            print(f"{v['source_id']}: started {sid[:8]} for video {v['video_id']}", flush=True)
 
     def run(self, every_s: float, stop: threading.Event) -> None:
         while not stop.is_set():
