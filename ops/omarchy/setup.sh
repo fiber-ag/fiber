@@ -26,6 +26,16 @@ fi
 sudo systemctl enable --now postgresql
 sudo -u postgres psql -tAc "select 1 from pg_roles where rolname='$USER'" | grep -q 1 || sudo -u postgres createuser --superuser "$USER"
 psql -lqt | cut -d'|' -f1 | grep -qw fiber || createdb fiber
+# JIT compiles each big-estimate query on every run, and on Fiber's small tables that costs far more than it saves
+# (the stories pending-claims query took 2.6 s with JIT, 0.27 s without).
+psql -d postgres -qc "alter system set jit = off" -c "alter system set pg_stat_statements.track = 'all'" -c "select pg_reload_conf()" >/dev/null
+# pg_stat_statements loads only at server start, so the restart runs once, on the first setup.
+if [ "$(psql -d postgres -tAc 'show shared_preload_libraries')" != pg_stat_statements ]; then
+  psql -d postgres -qc "alter system set shared_preload_libraries = 'pg_stat_statements'"
+  sudo systemctl restart postgresql
+  until pg_isready -q; do sleep 0.2; done
+fi
+psql -qc "create extension if not exists pg_stat_statements" fiber
 
 echo "== app"
 pnpm install --frozen-lockfile
