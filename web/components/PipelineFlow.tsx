@@ -35,14 +35,15 @@ const A = 0, B = 280, C = 560, S = 860;
 const R = (step: number) => step * 160;
 const SECTIONS: [string, string, number][] = [
   ["1 · Sources", "What comes in", 0],
-  ["2 · Noise removal", "Streams only: drop promos and replays", 1],
+  ["2 · Screening", "Streams drop promos and replays; articles pass the gate", 1],
   ["3 · Speakers", "Who is talking", 2],
   ["4 · Clean transcript", "Episodes cut into spans", 3],
   ["5 · Extraction", "Entities and arguments", 4],
   ["6 · Checks", "Quote must be in the source", 5],
   ["7 · Resolution", "Same claim across sources", 6],
   ["8 · Claims graph", "Published, reviewed, cleaned", 7],
-  ["9 · Outcomes", "Price move after the claim", 8],
+  ["9 · Outcomes & stories", "Price moves, verdicts, claims filed into stories", 8],
+  ["10 · Story moves", "Market move after each story", 9],
 ];
 const n = (x: number) => x.toLocaleString("en-US");
 
@@ -63,6 +64,9 @@ const ICON = {
   book: "M5 4h10a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h10",
   shield: "M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z",
   brush: "M14 4l6 6-8 8H6v-6zM4 20h6",
+  play: "M3 5h18v14H3zM10 9l5 3-5 3z",
+  gavel: "M14 4l6 6M11 7l6 6M8 10l6-6M15 13l-6 6M3 21h8",
+  news: "M4 5h13v14H6a2 2 0 0 1-2-2zM17 9h3v8a2 2 0 0 1-2 2M8 9h5M8 13h5",
 };
 
 const DOT: Record<Tone, string> = { live: "var(--bull)", warn: "var(--warn)", planned: "var(--line)" };
@@ -182,6 +186,16 @@ function graph(t: Record<string, number | null>, failedCalls: number) {
       tone: "live", status: v("live_sessions") ? `${n(v("live_sessions"))} live now` : "live", detail: `${n(v("sessions"))} sessions · ${n(v("segments"))} segments`, lastAt: t.last_segment_at,
     },
     { id: "articles", x: C, y: R(0), title: "Articles & RSS", icon: ICON.rss, job: "Articles triaged in, not repeat stories", tone: "live", status: "live", detail: `${n(v("items"))} triaged in`, lastAt: t.last_item_at },
+    {
+      id: "videos", x: B, y: R(0), title: "YouTube videos", icon: ICON.play, job: "New uploads listed hourly; captions become a transcript on the stream path",
+      tone: v("videos_failed") ? "warn" : "live", status: v("videos_failed") ? `${n(v("videos_failed"))} blocked or failed` : "live",
+      detail: `${n(v("videos_fetched"))} of ${n(v("videos"))} fetched · ${n(v("videos_pending"))} pending`, lastAt: t.last_video_at,
+    },
+    {
+      id: "gate", x: C, y: R(1), title: "Gate & full text", icon: ICON.filter, job: "A cheap model admits market-relevant items the registry misses; short items get their full text",
+      tone: v("gate_errors_day") ? "warn" : "live", status: v("gate_errors_day") ? `${n(v("gate_errors_day"))} failed calls today` : "live",
+      detail: `${n(v("gate_yes"))} of ${n(v("gated"))} admitted · ${n(v("full_texts"))} full texts`, lastAt: t.last_gate_at,
+    },
     { id: "x", x: S, y: R(0), title: "X via Grok", icon: ICON.x, job: "Posts from X", ...planned("later") },
     {
       id: "noise", x: A, y: R(1), title: "Noise removal", icon: ICON.filter, job: "Drop promos, prompting and replays; only conversation goes on",
@@ -214,6 +228,20 @@ function graph(t: Record<string, number | null>, failedCalls: number) {
     },
     { id: "outcomes", x: B, y: R(8), title: "Outcomes", icon: ICON.trend, job: "Price move after each claim, vs a benchmark", tone: "live", status: "live", detail: `${n(v("moved"))} claims moved`, lastAt: null },
     {
+      id: "verdicts", x: C, y: R(6), title: "Verdicts", icon: ICON.gavel, job: "Video claims checked true or false against prices or cited evidence",
+      tone: v("verdict_errors_day") ? "warn" : "live", status: v("verdict_errors_day") ? `${n(v("verdict_errors_day"))} failed calls today` : "live",
+      detail: `${n(v("verdicts_true"))} true · ${n(v("verdicts_false"))} false · ${n(v("verdicts"))} checked`, lastAt: t.last_verdict_at,
+    },
+    {
+      id: "stories", x: C, y: R(8), title: "Story desk", icon: ICON.news, job: "Files claims into stories, merges duplicates, retires stale ones and writes cited briefs",
+      tone: v("story_errors_day") ? "warn" : "live", status: v("story_errors_day") ? `${n(v("story_errors_day"))} failed calls today` : `${n(v("stories_open"))} open`,
+      detail: `${n(v("briefs"))} briefs · ${n(v("stories_merged"))} merged · ${n(v("stories_closed"))} retired`, lastAt: t.last_story_at,
+    },
+    {
+      id: "storymoves", x: C, y: R(9), title: "Story moves", icon: ICON.trend, job: "Price move of each story's tokens since it opened, vs a benchmark",
+      tone: "live", status: "live", detail: `${n(v("story_moves"))} moves · ${n(v("stories_moved"))} stories`, lastAt: t.last_story_move_at,
+    },
+    {
       id: "identity", x: B, y: R(2), title: "Identity memory", icon: ICON.id, job: "Voiceprints and aliases across streams",
       tone: "live", status: v("identity_edits") ? `${n(v("identity_edits"))} edits` : "live",
       detail: `${n(v("voiceprints"))} voiceprints · ${n(v("aliases"))} aliases`, lastAt: t.last_identity_at,
@@ -241,7 +269,9 @@ function graph(t: Record<string, number | null>, failedCalls: number) {
     live("noise", "speaker", "b", "t", `${n(v("conversation"))} conversation`),
     live("identity", "speaker", "l", "r", `${n(v("aliases"))} aliases`),
     live("speaker", "episodes", "b", "l", `${n(v("attributed"))} attributed`),
-    live("articles", "episodes", "b", "r", `${n(v("items"))} articles`),
+    live("videos", "noise", "b", "r", `${n(v("video_segments"))} segments`),
+    live("articles", "gate", "b", "t", `${n(v("gated"))} screened`),
+    live("gate", "episodes", "b", "r", `${n(v("items"))} articles`),
     plan("x", "episodes", "b", "r", "later"),
     live("episodes", "entities", "b", "t", `${n(v("spans"))} spans`),
     live("episodes", "arguments", "b", "t", `${n(v("episodes"))} episodes`),
@@ -252,13 +282,16 @@ function graph(t: Record<string, number | null>, failedCalls: number) {
     live("resolve", "publish", "b", "t", `${n(v("merged"))} merged · ${n(v("re_reports"))} re-reports`),
     live("publish", "outcomes", "b", "t", `${n(v("moves"))} moves`),
     live("publish", "review", "r", "l", `${n(v("reviewed"))} reviewed`),
+    live("publish", "verdicts", "r", "b", `${n(v("verdicts"))} checked`),
+    live("publish", "stories", "r", "l",`${n(v("in_story"))} filed`),
+    live("stories", "storymoves", "b", "t", `${n(v("stories_moved"))} stories`),
     live("review", "clean", "b", "t", `${n(v("clean_applied"))} edits`),
     live("clean", "arguments", "r", "r", `${n(v("reextracted"))} re-extracted`),
   ];
   return { specs, links };
 }
 
-const HINT: Record<string, string> = { review: "pnpm fiber review > logs/review.log", clean: "pnpm fiber clean > logs/clean.log", lessons: "pnpm fiber review > logs/review.log" };
+const HINT: Record<string, string> = { videos: "pnpm fiber videos sync --limit 10 > logs/videos.log", verdicts: "pnpm fiber videos sync --limit 10 > logs/videos.log", review: "pnpm fiber review > logs/review.log", clean: "pnpm fiber clean > logs/clean.log", lessons: "pnpm fiber review > logs/review.log" };
 
 type LogRow = { at: Date | null; tag: string | null; text: string; badge: string | null; tone: "bad" | "good" | "muted" | "head" | null };
 const BAD = /fail|error|unreachable|timeout/i;
@@ -275,7 +308,7 @@ function parseLog(raw: string): LogRow {
   if ((x = t.match(/^(\S+): fetched (\d+), new (\d+) \((\d+) in, (\d+) out\)$/)))
     return { at, tag: x[1], text: `fetched ${x[2]}${x[3] !== "0" ? ` · ${x[4]} in, ${x[5]} out` : ""}`, badge: x[3] === "0" ? "nothing new" : `${x[3]} new`, tone: x[3] === "0" ? "muted" : "good" };
   if ((x = t.match(/^poll (\S+Z)$/))) return { at, tag: null, text: "poll cycle", badge: null, tone: "head" };
-  if ((x = t.match(/^(pipeline|resolve|moves|classify|review|clean): (.*)$/))) return { at, tag: x[1], text: x[2], badge: null, tone: BAD.test(x[2]) ? "bad" : "head" };
+  if ((x = t.match(/^(pipeline|resolve|moves|story moves|classify|review|clean|videos|verdicts|stories|story-merge|briefs): (.*)$/))) return { at, tag: x[1], text: x[2], badge: null, tone: BAD.test(x[2]) ? "bad" : "head" };
   if ((x = t.match(/^([\w.-]+): (.*)$/))) return { at, tag: x[1], text: x[2], badge: BAD.test(x[2]) ? "failed" : null, tone: BAD.test(x[2]) ? "bad" : null };
   return { at, tag: null, text: t, badge: null, tone: BAD.test(t) ? "bad" : null };
 }
@@ -441,7 +474,7 @@ export function PipelineFlow({ totals, failedCalls, now }: { totals: Record<stri
   });
 
   return (
-    <div ref={map} className="relative h-[1180px] overflow-hidden rounded-xl border border-line bg-bg" data-pipeline-map>
+    <div ref={map} className="relative h-[1320px] overflow-hidden rounded-xl border border-line bg-bg" data-pipeline-map>
       {focus && focusAt && map.current && (
         <LogPanel
           key={focus}

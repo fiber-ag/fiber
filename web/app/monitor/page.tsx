@@ -105,7 +105,7 @@ export default async function MonitorPage({ searchParams }: { searchParams: Prom
       {tab === "overview" && (
         <section className="space-y-2">
           <p className="text-[13px] text-ink-faint">Hover a stage for its live log; click to pin it. A moving dot means the stage wrote something in the last 2 minutes; dashed lines are planned.</p>
-          <PipelineFlow totals={totals} failedCalls={agents.filter((a) => a.step !== "review").reduce((x, r) => x + r.errors, 0)} now={now} />
+          <PipelineFlow totals={totals} failedCalls={agents.filter((a) => a.step === "arguments").reduce((x, r) => x + r.errors, 0)} now={now} />
         </section>
       )}
 

@@ -78,6 +78,9 @@ const FRESH = `coalesce(e.published_at, e.created_at) > now() - interval '${MAX_
 const UNARGUED = `e.kind = 'article' and not exists (select 1 from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text and c.error is null)`;
 const ATTEMPTS = `(select count(*) from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text)`;
 
+// A stream session a YouTube upload filled in is a video, not a live stream.
+const LIVE = `not exists (select 1 from videos v where v.session_id = s.id)`;
+
 const rate = (c: string) => `round(avg((v->>'${c}')::bool::int), 3)::float8 as ${c}`;
 
 // ponytail: one round trip of scalar subqueries; fine at hackathon volume, move to rollup tables when it is slow.
@@ -131,11 +134,38 @@ select
   (select count(*) from edges where rel = 'refers_to' and retracted_at is null)::int as refers,
   (select count(*) from events)::int as events,
   (select extract(epoch from max(created_at)) * 1000 from llm_calls where step in ('resolve', 'events'))::float8 as last_resolve_at,
-  (select count(*) from stream_sessions)::int as sessions,
-  (select count(*) from stream_sessions s where s.status in ('starting', 'live')
+  (select count(*) from stream_sessions s where ${LIVE})::int as sessions,
+  (select count(*) from stream_sessions s where ${LIVE} and s.status in ('starting', 'live')
      and exists (select 1 from stream_segments g where g.session_id = s.id and g.created_at > now() - interval '10 minutes'))::int as live_sessions,
-  (select count(*) from stream_segments)::int as segments,
-  (select extract(epoch from max(created_at)) * 1000 from stream_segments)::float8 as last_segment_at,
+  (select count(*) from stream_segments g join stream_sessions s on s.id = g.session_id where ${LIVE})::int as segments,
+  (select extract(epoch from max(g.created_at)) * 1000 from stream_segments g join stream_sessions s on s.id = g.session_id where ${LIVE})::float8 as last_segment_at,
+  (select count(*) from videos)::int as videos,
+  (select count(*) from videos where status = 'fetched')::int as videos_fetched,
+  (select count(*) from videos where status = 'pending')::int as videos_pending,
+  (select count(*) from videos where status in ('blocked', 'error'))::int as videos_failed,
+  (select count(*) from stream_segments g join stream_sessions s on s.id = g.session_id where not ${LIVE})::int as video_segments,
+  (select extract(epoch from greatest((select max(listed_at) from videos),
+     (select max(g.created_at) from stream_segments g join stream_sessions s on s.id = g.session_id where not ${LIVE}))) * 1000)::float8 as last_video_at,
+  (select count(*) from claim_verdicts)::int as verdicts,
+  (select count(*) from claim_verdicts where verdict = 'true')::int as verdicts_true,
+  (select count(*) from claim_verdicts where verdict = 'false')::int as verdicts_false,
+  (select count(*) from llm_calls, d where step = 'verdict' and error is not null and created_at > since)::int as verdict_errors_day,
+  (select extract(epoch from max(checked_at)) * 1000 from claim_verdicts)::float8 as last_verdict_at,
+  (select count(*) from llm_calls where step = 'gate' and error is null)::int as gated,
+  (select count(*) from llm_calls where step = 'gate' and error is null and output->>'extract' = 'true')::int as gate_yes,
+  (select count(*) from llm_calls, d where step = 'gate' and error is not null and created_at > since)::int as gate_errors_day,
+  (select count(*) from items where article_text is not null)::int as full_texts,
+  (select extract(epoch from max(created_at)) * 1000 from llm_calls where step = 'gate')::float8 as last_gate_at,
+  (select count(*) from stories where status = 'open')::int as stories_open,
+  (select count(*) from stories where status = 'merged')::int as stories_merged,
+  (select count(*) from stories where status = 'closed')::int as stories_closed,
+  (select count(*) from edges where rel = 'in_story' and retracted_at is null)::int as in_story,
+  (select count(*) from story_briefs)::int as briefs,
+  (select count(*) from llm_calls, d where step in ('story', 'story-merge', 'story-brief') and error is not null and created_at > since)::int as story_errors_day,
+  (select extract(epoch from max(created_at)) * 1000 from llm_calls where step in ('story', 'story-merge', 'story-brief'))::float8 as last_story_at,
+  (select count(*) from story_moves)::int as story_moves,
+  (select count(distinct story_id) from story_moves)::int as stories_moved,
+  (select extract(epoch from max(computed_at)) * 1000 from story_moves)::float8 as last_story_move_at,
   (select count(*) from spans s join episodes e on e.id = s.episode_id where e.kind = 'stream')::int as stream_spans,
   (select count(*) from spans s join episodes e on e.id = s.episode_id where e.kind = 'stream' and s.noise is not null)::int as noise_labelled,
   (select count(*) from spans s join episodes e on e.id = s.episode_id where e.kind = 'stream' and s.noise is null

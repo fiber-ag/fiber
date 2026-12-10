@@ -48,6 +48,6 @@ export async function pipelineNow(): Promise<PipelineNow> {
   const last = lines.at(-1)?.match(/^(\S+Z) (.*)$/);
   if (!last) return { state: "stopped" };
   // The pass summary is printed last; the loop then sleeps 30 s before the next pass.
-  if (/^(pipeline|resolve): /.test(last[2])) return { state: "waiting", at: last[1] };
+  if (/^(pipeline|resolve|stories|story-merge|briefs): /.test(last[2])) return { state: "waiting", at: last[1] };
   return { state: "step", step: last[2].split(" ")[0], line: last[2], at: last[1] };
 }
