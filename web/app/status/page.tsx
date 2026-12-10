@@ -64,38 +64,52 @@ const th = "px-3 py-2 text-left text-[12px] font-semibold whitespace-nowrap text
 const td = "px-3 py-2 whitespace-nowrap";
 const num = `${td} text-right tabular-nums`;
 
-function SessionTable({ sessions }: { sessions: SessionRow[] }) {
+function SessionTable({ sessions, uploads }: { sessions: SessionRow[]; uploads?: boolean }) {
   return (
     <table className="w-full text-[14px]">
       <thead className="border-b border-line">
         <tr>
-          <th className={th}>Source</th>
+          <th className={th}>{uploads ? "Video" : "Source"}</th>
           <th className={th}>State</th>
-          <th className={th}>Started</th>
+          <th className={th}>{uploads ? "Published" : "Started"}</th>
           <th className={th}>Last segment</th>
-          <th className={th}>Video</th>
+          {!uploads && <th className={th}>Video</th>}
         </tr>
       </thead>
       <tbody className="divide-y divide-line">
-        {sessions.map((s) => (
-          <tr key={s.id}>
-            <td className={`${td} font-medium`}>{s.source}</td>
-            <td className={td}>
-              <StatusBadge session={s} />
-            </td>
-            <td className={td}>
-              <Ago iso={s.startedAt} />
-            </td>
-            <td className={td}>
-              <Ago iso={s.lastSegmentAt} />
-            </td>
-            <td className={td}>
-              <a href={`https://www.youtube.com/watch?v=${s.videoId}`} target="_blank" rel="noreferrer" className="text-accent hover:underline">
-                {s.videoId}
-              </a>
-            </td>
-          </tr>
-        ))}
+        {sessions.map((s) => {
+          const href = `https://www.youtube.com/watch?v=${s.videoId}`;
+          return (
+            <tr key={s.id}>
+              {uploads ? (
+                <td className="max-w-0 px-3 py-2 sm:w-1/2">
+                  <a href={href} target="_blank" rel="noreferrer" title={s.title ?? s.videoId} className="block truncate font-medium text-ink hover:text-accent hover:underline">
+                    {s.title ?? s.videoId}
+                  </a>
+                  <div className="truncate text-[12px] text-ink-faint">{s.source}</div>
+                </td>
+              ) : (
+                <td className={`${td} font-medium`}>{s.source}</td>
+              )}
+              <td className={td}>
+                <StatusBadge session={s} />
+              </td>
+              <td className={td}>
+                <Ago iso={s.startedAt} />
+              </td>
+              <td className={td}>
+                <Ago iso={s.lastSegmentAt} />
+              </td>
+              {!uploads && (
+                <td className={td}>
+                  <a href={href} target="_blank" rel="noreferrer" className="text-accent hover:underline">
+                    {s.title ?? s.videoId}
+                  </a>
+                </td>
+              )}
+            </tr>
+          );
+        })}
       </tbody>
     </table>
   );
@@ -249,7 +263,7 @@ export default async function StatusPage({ searchParams }: { searchParams: Promi
             {live.length === 0 ? <p className="p-4 text-[14px] text-ink-soft">No live sessions in the last 24 h.</p> : <SessionTable sessions={live} />}
           </Section>
           <Section title="Uploads" aside={uploads.length > UPLOADS_SHOWN ? `latest ${UPLOADS_SHOWN} of ${n(uploads.length)}` : undefined}>
-            {uploads.length === 0 ? <p className="p-4 text-[14px] text-ink-soft">No uploads transcribed in the last 24 h.</p> : <SessionTable sessions={uploads.slice(0, UPLOADS_SHOWN)} />}
+            {uploads.length === 0 ? <p className="p-4 text-[14px] text-ink-soft">No uploads transcribed in the last 24 h.</p> : <SessionTable sessions={uploads.slice(0, UPLOADS_SHOWN)} uploads />}
           </Section>
         </>
       )}

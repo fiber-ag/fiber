@@ -65,12 +65,12 @@ export async function sourceStatus(): Promise<SourceStatus[]> {
   }));
 }
 
-export type SessionRow = { id: string; kind: "live" | "video"; source: string; videoId: string; status: SessionStatus; state: LiveState; startedAt: string | null; lastSegmentAt: string | null };
+export type SessionRow = { id: string; kind: "live" | "video"; source: string; videoId: string; title: string | null; status: SessionStatus; state: LiveState; startedAt: string | null; lastSegmentAt: string | null };
 
 /** Sessions on air or starting, and any that ran in the last day. */
 export async function streamSessions(): Promise<SessionRow[]> {
-  const { rows } = await pool.query<{ id: string; kind: "live" | "video"; source_id: string; video_id: string; status: SessionStatus; started_at: Date | null; last_segment_at: Date | null }>(
-    `select s.id, s.kind, s.source_id, s.video_id, s.status, s.started_at,
+  const { rows } = await pool.query<{ id: string; kind: "live" | "video"; source_id: string; video_id: string; title: string | null; status: SessionStatus; started_at: Date | null; last_segment_at: Date | null }>(
+    `select s.id, s.kind, s.source_id, s.video_id, (select v.title from videos v where v.video_id = s.video_id) as title, s.status, s.started_at,
        (select max(g.created_at) from stream_segments g where g.session_id = s.id) as last_segment_at
      from stream_sessions s
      where s.status in ('live', 'starting') or s.created_at > now() - interval '24 hours'
@@ -85,6 +85,7 @@ export async function streamSessions(): Promise<SessionRow[]> {
       kind: r.kind,
       source: sourceName(r.source_id),
       videoId: r.video_id,
+      title: r.title,
       status: r.status,
       state: liveState(r.status, lastSegmentAt, now),
       startedAt: r.started_at?.toISOString() ?? null,
