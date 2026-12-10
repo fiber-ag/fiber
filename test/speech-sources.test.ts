@@ -101,32 +101,44 @@ test('a failed video session counts one attempt, and the upload is offered again
   });
 });
 
-test('a sync records when the GPU box last checked each stream it refused, and the error it reported', async () => {
+test('a refusal records its error but never advances polled_at, even replayed, and a not_live one keeps the last error', async () => {
   await withSchema('sp_polled', async (db) => {
     await db.query(SOURCES);
-    await db.query(`insert into sources (id, kind, url, tier, speech) values ('live-bad', 'stream', 'https://www.youtube.com/@bad/live', 2, true)`);
-    await applySync(db, { host, sessions: [], refused: [
+    await db.query(`insert into sources (id, kind, url, tier, speech, poll_error) values
+      ('live-bad', 'stream', 'https://www.youtube.com/@bad/live', 2, true, null),
+      ('live-quiet', 'stream', 'https://www.youtube.com/@quiet/live', 2, true, 'old error')`);
+    const refused: SyncRequest['refused'] = [
       { source_id: 'live-on', reason: 'not_live', message: 'not live right now' },
-      { source_id: 'live-bad', reason: 'error', message: 'is blocked in this region' }] });
+      { source_id: 'live-quiet', reason: 'not_live', message: 'not live right now' },
+      { source_id: 'live-bad', reason: 'error', message: 'is blocked in this region' }];
+    await applySync(db, { host, sessions: [], refused });
+    await applySync(db, { host, sessions: [], refused });
     const { rows } = await db.query(`select id, polled_at is not null as polled, poll_error from sources where kind = 'stream' order by id`);
     assert.deepEqual(rows, [
-      { id: 'live-bad', polled: true, poll_error: 'is blocked in this region' },
+      { id: 'live-bad', polled: false, poll_error: 'is blocked in this region' },
       { id: 'live-off', polled: false, poll_error: null },
-      { id: 'live-on', polled: true, poll_error: null },
+      { id: 'live-on', polled: false, poll_error: null },
+      { id: 'live-quiet', polled: false, poll_error: 'old error' },
     ]);
   });
 });
 
-test('a sync stamps only the streams it reports on: a live session or a refusal, not every stream switched on', async () => {
+test('a sync stamps polled_at only for a live session in a non-error status; an error session records its error', async () => {
   await withSchema('sp_polled_scope', async (db) => {
     await db.query(SOURCES);
     await db.query(`insert into sources (id, kind, url, tier, speech, poll_error) values
-      ('live-seen', 'stream', 'https://www.youtube.com/@seen/live', 2, true, null),
+      ('live-seen', 'stream', 'https://www.youtube.com/@seen/live', 2, true, 'old error'),
+      ('live-err', 'stream', 'https://www.youtube.com/@err/live', 2, true, null),
+      ('live-err-old', 'stream', 'https://www.youtube.com/@errold/live', 2, true, 'old error'),
       ('live-unseen', 'stream', 'https://www.youtube.com/@unseen/live', 2, true, 'old error')`);
-    await applySync(db, { host, refused: [], sessions: [{ id: 'l1', source_id: 'live-seen', video_id: 'x1', kind: 'live', status: 'live',
-      error: null, started_at: '2026-12-10T11:00:00+00:00', model: 'm', diarization: false, segments: [], voices: [] }] });
+    const live = (id: string, source_id: string, status: SyncSession['status'], error: string | null): SyncSession => ({ id, source_id,
+      video_id: `v-${id}`, kind: 'live', status, error, started_at: '2026-12-10T11:00:00+00:00', model: 'm', diarization: false, segments: [], voices: [] });
+    await applySync(db, { host, refused: [], sessions: [
+      live('l1', 'live-seen', 'live', null), live('l2', 'live-err', 'error', 'stream ended unexpectedly'), live('l3', 'live-err-old', 'error', null)] });
     const { rows } = await db.query(`select id, polled_at is not null as polled, poll_error from sources where kind = 'stream' order by id`);
     assert.deepEqual(rows, [
+      { id: 'live-err', polled: false, poll_error: 'stream ended unexpectedly' },
+      { id: 'live-err-old', polled: false, poll_error: 'old error' },
       { id: 'live-off', polled: false, poll_error: null },
       { id: 'live-on', polled: false, poll_error: null },
       { id: 'live-seen', polled: true, poll_error: null },
