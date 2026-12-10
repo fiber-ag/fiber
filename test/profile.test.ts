@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import { undoRevision } from '../src/edits.ts';
 import { enrich } from '../src/enrich.ts';
@@ -23,13 +22,13 @@ test('a pinned profile stores the photo, survives enrichment, and undoes to what
     const dir = await mkdtemp(join(tmpdir(), 'fiber-profile-'));
     const photo = join(dir, 'in.png');
     await writeFile(photo, PNG);
-    const out = pathToFileURL(join(dir, 'out') + '/');
     await db.query(`insert into entities (id, type, name) values ('p:matt', 'person', 'Matt')`);
     await db.query(`insert into entity_profiles (entity_id, source, headline, roles) values ('p:matt', 'stream', 'Bloomberg Intelligence', '[{"title":"Analyst","org":null}]')`);
 
-    const r = await setProfile(db, 'p:matt', { image: photo, headline: 'Research Lead, Bloomberg Intelligence' }, human, out);
-    assert.match(r.profile.image_url!, /^\/profiles\/p-matt-[0-9a-f]{8}\.png$/);
-    assert.deepEqual(await readdir(out), [r.profile.image_url!.slice('/profiles/'.length)]);
+    const r = await setProfile(db, 'p:matt', { image: photo, headline: 'Research Lead, Bloomberg Intelligence' }, human);
+    assert.match(r.profile.image_url!, /^\/api\/profile-images\/p-matt-[0-9a-f]{8}\.png$/);
+    const stored = (await db.query('select bytes from photos where name = $1', [r.profile.image_url!.slice('/api/profile-images/'.length)])).rows[0];
+    assert.equal(Buffer.compare(stored.bytes, PNG), 0);
     const row = (await db.query(`select source, headline, roles from entity_profiles where entity_id = 'p:matt'`)).rows[0];
     assert.deepEqual(row, { source: 'manual', headline: 'Research Lead, Bloomberg Intelligence', roles: [] }, 'a typed headline clears model roles');
 
@@ -39,7 +38,7 @@ test('a pinned profile stores the photo, survives enrichment, and undoes to what
     await undoRevision(db, r.revisionId, human);
     const back = (await db.query(`select source, headline from entity_profiles where entity_id = 'p:matt'`)).rows[0];
     assert.deepEqual(back, { source: 'stream', headline: 'Bloomberg Intelligence' });
-    await assert.rejects(setProfile(db, 'p:nobody', { headline: 'x' }, human, out), /no entity/);
+    await assert.rejects(setProfile(db, 'p:nobody', { headline: 'x' }, human), /no entity/);
   }));
 
 import { imageInfo, isPrivateIp, fetchImage, fetchPage, savePhoto } from '../src/profile.ts';
@@ -83,11 +82,15 @@ test('image fetch checks every redirect, DNS answer, byte cap, and raster header
   const result = await fetchImage('https://example.com/a', { fetch: fake });
   assert.equal(result.ok, true);
   if (!result.ok) throw new Error(result.error);
-  const dir = pathToFileURL((await mkdtemp(join(tmpdir(), 'photo-'))) + '/');
-  const url = await savePhoto('Person:TEST', result.image, dir, '/api/profile-images');
-  assert.match(url, /^\/api\/profile-images\/person-test-[a-f0-9]{8}\.png$/);
-  assert.equal(await savePhoto('Person:TEST', result.image, dir, '/api/profile-images'), url);
-  assert.equal((await readdir(dir)).length, 1);
   assert.equal((await fetchPage('https://example.com', { fetch: fake })).ok, false);
   assert.deepEqual(await fetchPage('https://example.com', { fetch: async () => new Response('hello', { headers: { 'content-type': 'text/html' } }) }), { ok: true, finalUrl: 'https://example.com/', html: 'hello' });
 });
+
+test('savePhoto stores the bytes once in photos and returns its route URL', () => withSchema('photo', async (db) => {
+  const result = await fetchImage('https://example.com/a', { fetch: async () => new Response(raster()) });
+  if (!result.ok) throw new Error(result.error);
+  const url = await savePhoto(db, 'Person:TEST', result.image);
+  assert.match(url, /^\/api\/profile-images\/person-test-[a-f0-9]{8}\.png$/);
+  assert.equal(await savePhoto(db, 'Person:TEST', result.image), url);
+  assert.deepEqual((await db.query('select count(*)::int as n, min(mime) as mime from photos')).rows[0], { n: 1, mime: 'image/png' });
+}));

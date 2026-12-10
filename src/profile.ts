@@ -2,12 +2,11 @@ import { lookup as dnsLookup } from 'node:dns/promises';
 import { request as httpsRequest } from 'node:https';
 import { isIP } from 'node:net';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
+import type pg from 'pg';
 import { transaction, type Db } from './db/pool.ts';
 import { revise, type Actor } from './identity.ts';
 
-/** Where pinned photos live: served by the web app at /profiles/<file>, and committed so a deploy carries them. */
-export const PHOTO_DIR = new URL('../web/public/profiles/', import.meta.url);
 const MAX_BYTES = 5 * 1024 * 1024;
 const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' };
 const MAGIC: [ImageMime, number[]][] = [['image/jpeg', [0xff, 0xd8, 0xff]], ['image/png', [0x89, 0x50, 0x4e, 0x47]], ['image/gif', [0x47, 0x49, 0x46]]];
@@ -37,23 +36,24 @@ async function loadPhoto(src: string): Promise<Uint8Array> {
 export type ProfilePin = { image?: string; headline?: string; url?: string; summary?: string };
 
 /**
- * Pins a person's or organisation's profile by hand: the photo is downloaded once and stored with the app, and the
+ * Pins a person's or organisation's profile by hand: the photo is downloaded once and stored in the database, and the
  * profile is marked 'manual' so enrichment never overwrites it. Fields left out keep their current values. The edit is
  * a 'set_profile' revision that `fiber undo` reverses.
  */
-export async function setProfile(db: Db, entityId: string, pin: ProfilePin, a: Actor, dir: URL = PHOTO_DIR) {
+export async function setProfile(db: Db, entityId: string, pin: ProfilePin, a: Actor) {
   if (!Object.values(pin).some(Boolean)) throw new Error('profile set: give at least one of --image, --headline, --url, --summary');
   const entity = (await db.query('select id from entities where id = $1', [entityId])).rows[0];
   if (!entity) throw new Error(`profile set: no entity ${entityId}`);
-  let image_url: string | undefined;
+  let photo: ImageBytes | undefined;
   if (pin.image) {
     const bytes = await loadPhoto(pin.image);
     const type = sniffImage(bytes);
     if (!type) throw new Error('photo: not a JPEG, PNG, WebP or GIF (a login page or an expired link?)');
-    image_url = await savePhoto(entityId, { bytes, mime: type, ...(imageInfo(bytes, type) ?? { width: 0, height: 0 }), sha256: createHash('sha256').update(bytes).digest('hex'), origin: pin.image }, dir);
+    photo = { bytes, mime: type, ...(imageInfo(bytes, type) ?? { width: 0, height: 0 }), sha256: createHash('sha256').update(bytes).digest('hex'), origin: pin.image };
   }
   return transaction(db, async (tx) => {
     await tx.query('select id from entities where id = $1 for update', [entityId]);
+    const image_url = photo && await savePhoto(tx, entityId, photo);
     const before = (await tx.query('select * from entity_profiles where entity_id = $1 for update', [entityId])).rows[0] ?? null;
     const after = {
       source: 'manual',
@@ -240,10 +240,9 @@ export async function fetchPage(url: string, opts: FetchOptions = {}): Promise<{
   } catch (err) { return { ok: false, error: err instanceof Error ? err.message : String(err) }; }
 }
 
-export async function savePhoto(entityId: string, image: ImageBytes, dir: URL = PHOTO_DIR, urlPrefix: '/profiles' | '/api/profile-images' = '/profiles'): Promise<string> {
-  const file = photoName(entityId, image.bytes, image.mime);
-  await mkdir(dir, { recursive: true });
-  try { await writeFile(new URL(file, dir), image.bytes, { flag: 'wx' }); }
-  catch (err) { if (!(err instanceof Error && 'code' in err && err.code === 'EEXIST')) throw err; }
-  return `${urlPrefix}/${file}`;
+/** Stores a photo's bytes under its content-addressed name and returns the URL the web app serves it at. */
+export async function savePhoto(db: Pick<pg.ClientBase, 'query'>, entityId: string, image: ImageBytes): Promise<string> {
+  const name = photoName(entityId, image.bytes, image.mime);
+  await db.query('insert into photos (name, mime, bytes) values ($1, $2, $3) on conflict (name) do nothing', [name, image.mime, image.bytes]);
+  return `/api/profile-images/${name}`;
 }

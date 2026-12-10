@@ -18,7 +18,7 @@ type Dossier = {
   seeds: { url: string; provenance: Provenance }[];
 };
 type Verified = { image: ImageBytes; provenance: Provenance };
-export type AvatarDeps = { run?: RunClaude; fetch?: typeof fetch; photoDir?: URL; model?: Model; budget?: Budget };
+export type AvatarDeps = { run?: RunClaude; fetch?: typeof fetch; model?: Model; budget?: Budget };
 export type AvatarOptions = { ids?: string[]; limit?: number; concurrency?: number; force?: boolean; dryRun?: boolean };
 export type AvatarSession = {
   dossier: Dossier; surfaced: Map<string, Provenance>; surfacedPages: Map<string, Provenance>; qids: Set<string>;
@@ -291,7 +291,7 @@ export const AVATAR_FINALS: readonly Final<AvatarSession, Done>[] = [
       if (!v.provenance.grounded || (siteIcon && s.dossier.type === 'person')) return { rejected: 'image lacks authoritative identity grounding' };
       if (!(await lockEntity(tx, s.dossier.id))) return { rejected: 'profile is manually pinned' };
       if (s.dryRun) return { done: { kind: 'found', ref: args.ref, imageUrl: null, reason: args.reason } };
-      const imageUrl = await savePhoto(s.dossier.id, v.image, s.deps.photoDir, '/api/profile-images');
+      const imageUrl = await savePhoto(tx, s.dossier.id, v.image);
       await tx.query(
         `insert into entity_avatars (entity_id, status, image_url, origin_url, provenance, sha256, mime, width, height, reason, call_id)
          values ($1, 'found', $2, $3, $4, $5, $6, $7, $8, $9, $10)

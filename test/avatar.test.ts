@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtemp, readdir, writeFile } from 'node:fs/promises';
+import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { acceptImage, AVATAR_TOOLS, findAvatar, pendingAvatars, type AvatarSession } from '../src/avatar.ts';
 import { fetchImage, setProfile } from '../src/profile.ts';
 import { enrich } from '../src/enrich.ts';
@@ -28,13 +27,12 @@ function scripted(actions: ReturnType<typeof step>[], check?: (user: string, n: 
 const choose = step('choose', { ref: 'img1', reason: 'Known profile image matches the dossier' });
 
 test('seed images are cached in one turn, manual pins and enrichment preserve precedence', () => withSchema('avatar_seed', async (db) => {
-  const dir = pathToFileURL((await mkdtemp(join(tmpdir(), 'avatar-'))) + '/');
   await db.query(`insert into entities (id, type, name, meta) values ('p:test', 'person', 'Test Person', '{"image":"https://images.example/portrait.png"}')`);
-  const r = await findAvatar(db, 'p:test', { photoDir: dir, fetch: async () => new Response(png()), run: scripted([choose], (user) => assert.match(user, /ref img1/)) });
+  const r = await findAvatar(db, 'p:test', { fetch: async () => new Response(png()), run: scripted([choose], (user) => assert.match(user, /ref img1/)) });
   assert.equal(r.kind, 'done');
   const row = (await db.query(`select * from entity_avatars where entity_id = 'p:test'`)).rows[0];
   assert.equal(row.status, 'found'); assert.equal(row.attempts, 1); assert.match(row.image_url, /^\/api\/profile-images\/p-test-[a-f0-9]{8}\.png$/);
-  assert.equal((await readdir(dir)).length, 1);
+  assert.equal((await db.query('select count(*)::int as n from photos')).rows[0].n, 1);
   assert.deepEqual((await db.query(`select image_url, image_source from entity_images where entity_id = 'p:test'`)).rows[0], { image_url: row.image_url, image_source: 'agent' });
   const calls = (await db.query('select subject_kind, context from llm_calls')).rows;
   assert.equal(calls.length, 1); assert.equal(calls[0].subject_kind, 'entity'); assert.equal(calls[0].context.turn, 1); assert.ok(calls[0].context.attempt);
@@ -45,8 +43,8 @@ test('seed images are cached in one turn, manual pins and enrichment preserve pr
     assert.deepEqual(enriched.failed, []);
   } finally { globalThis.fetch = originalFetch; }
   assert.equal((await db.query(`select image_url from entity_images where entity_id = 'p:test'`)).rows[0].image_url, row.image_url);
-  const pin = join(dir.pathname, 'pin.png'); await writeFile(pin, png(256, 256));
-  const pinned = await setProfile(db, 'p:test', { image: pin }, { actor: 'human:test', reason: 'pin' }, dir);
+  const pin = join(await mkdtemp(join(tmpdir(), 'avatar-pin-')), 'pin.png'); await writeFile(pin, png(256, 256));
+  const pinned = await setProfile(db, 'p:test', { image: pin }, { actor: 'human:test', reason: 'pin' });
   assert.deepEqual((await db.query(`select image_url, image_source from entity_images where entity_id = 'p:test'`)).rows[0], { image_url: pinned.profile.image_url, image_source: 'manual' });
   assert.equal((await findAvatar(db, 'p:test', { run: async () => { throw new Error('manual must skip'); } }, { force: true })).kind, 'skipped');
   await db.query(`update entity_profiles set image_url = null where entity_id = 'p:test'`);
@@ -65,8 +63,7 @@ test('Wikidata and site tools surface URLs, reject unsurfaced images and unknown
     assert.equal(url.href, 'https://official.example/logo.png'); imageFetches++; return new Response(png());
   };
   const actions = [step('inspect_image', { url: 'https://evil.example/guess.png' }), step('search_wikidata', { query: 'Test Org' }), step('wikidata_entity', { qid: 'Q123' }), step('site_images', { url: 'https://official.example/' }), step('inspect_image', { url: 'https://official.example/logo.png' }), step('choose', { ref: 'img999', reason: 'test invalid ref' }), choose];
-  const dir = pathToFileURL((await mkdtemp(join(tmpdir(), 'avatar-tools-'))) + '/');
-  const r = await findAvatar(db, 'o:test', { photoDir: dir, fetch: fake, run: scripted(actions, (user, n) => {
+  const r = await findAvatar(db, 'o:test', { fetch: fake, run: scripted(actions, (user, n) => {
     if (n === 1) assert.match(user, /refused: URL was not surfaced/);
     if (n === 3) assert.match(user, /https:\/\/www.google.com\/s2\/favicons\?domain=official.example&sz=256/);
     if (n === 6) assert.match(user, /rejected: unknown image ref/);
@@ -77,7 +74,6 @@ test('Wikidata and site tools surface URLs, reject unsurfaced images and unknown
 }));
 
 test('give up retry policy, dry run, image acceptance and manual race guard', () => withSchema('avatar_none', async (db) => {
-  const dir = pathToFileURL((await mkdtemp(join(tmpdir(), 'avatar-none-'))) + '/');
   await db.query(`insert into entities (id, type, name, meta) values ('p:none', 'person', 'None', '{}'), ('p:dry', 'person', 'Dry', '{"image":"https://example.com/a.png"}'), ('p:race', 'person', 'Race', '{"image":"https://example.com/a.png"}')`);
   const giveUp = step('give_up', { reason: 'Identity cannot be established' });
   await findAvatar(db, 'p:none', { run: scripted([giveUp]) });
@@ -87,11 +83,11 @@ test('give up retry policy, dry run, image acceptance and manual race guard', ()
   assert.deepEqual(await pendingAvatars(db, { ids: ['p:none'], force: true }), ['p:none']);
   await db.query(`update entity_avatars set updated_at = now() - interval '31 days' where entity_id = 'p:none'`);
   assert.deepEqual(await pendingAvatars(db, { ids: ['p:none'] }), ['p:none']);
-  await findAvatar(db, 'p:dry', { photoDir: dir, fetch: async () => new Response(png()), run: scripted([choose]) }, { dryRun: true });
-  assert.deepEqual(await readdir(dir), []); assert.equal((await db.query(`select * from entity_avatars where entity_id = 'p:dry'`)).rowCount, 0);
+  await findAvatar(db, 'p:dry', { fetch: async () => new Response(png()), run: scripted([choose]) }, { dryRun: true });
+  assert.equal((await db.query('select count(*)::int as n from photos')).rows[0].n, 0); assert.equal((await db.query(`select * from entity_avatars where entity_id = 'p:dry'`)).rowCount, 0);
   let n = 0;
-  const race = await findAvatar(db, 'p:race', { photoDir: dir, fetch: async () => new Response(png()), run: async () => {
-    if (!n++) { await setProfile(db, 'p:race', { headline: 'Manual' }, { actor: 'human:test', reason: 'pin' }, dir); return { output: choose, meta: meta(0.001) }; }
+  const race = await findAvatar(db, 'p:race', { fetch: async () => new Response(png()), run: async () => {
+    if (!n++) { await setProfile(db, 'p:race', { headline: 'Manual' }, { actor: 'human:test', reason: 'pin' }); return { output: choose, meta: meta(0.001) }; }
     return { output: giveUp, meta: meta(0.001) };
   } });
   assert.equal(race.kind, 'done'); assert.equal((await db.query(`select * from entity_avatars where entity_id = 'p:race'`)).rowCount, 0);
@@ -136,8 +132,7 @@ test('company lookup surfaces official pages and domain icons, then chooses a ve
     assert.equal(url.href, iconUrl);
     return new Response(png(256, 256));
   };
-  const dir = pathToFileURL((await mkdtemp(join(tmpdir(), 'avatar-company-'))) + '/');
-  const result = await findAvatar(db, 'o:web', { photoDir: dir, fetch: fake, run: scripted([
+  const result = await findAvatar(db, 'o:web', { fetch: fake, run: scripted([
     step('lookup_company', { query: 'Web Org official' }), step('site_images', { url: 'https://official.example/' }),
     step('inspect_image', { url: iconUrl }), choose,
   ], (user, n) => {
@@ -174,8 +169,7 @@ test('Wikidata pageimages and Commons search supply verified fallback images', (
     assert.ok(['https://upload.wikimedia.org/thumb.jpg', 'https://upload.wikimedia.org/original.jpg', commonsUrl].includes(url.href));
     return new Response(png());
   };
-  const dir = pathToFileURL((await mkdtemp(join(tmpdir(), 'avatar-wiki-'))) + '/');
-  const result = await findAvatar(db, 'p:wiki', { photoDir: dir, fetch: fake, run: scripted([
+  const result = await findAvatar(db, 'p:wiki', { fetch: fake, run: scripted([
     step('wikidata_entity', { qid: 'Q123' }), step('inspect_image', { url: 'https://upload.wikimedia.org/thumb.jpg' }),
     step('inspect_image', { url: 'https://upload.wikimedia.org/original.jpg' }), step('search_commons', { query: 'Wiki Person portrait' }),
     step('inspect_image', { url: commonsUrl }), step('choose', { ref: 'img3', reason: 'Official portrait matches Wiki Person' }),
@@ -202,11 +196,10 @@ for (const scenario of [
 ]) test(`${scenario.type} ${scenario.size}px ${scenario.rel} choice is ${scenario.accepted ? 'accepted' : 'rejected'}`, () => withSchema('avatar_icon_sizes', async (db) => {
   await db.query(`insert into entities (id, type, name) values ('e:icon', $1, 'Icon Entity')`, [scenario.type]);
   await db.query(`insert into entity_profiles (entity_id, source, website) values ('e:icon', 'wikipedia', 'https://official.example/')`);
-  const dir = pathToFileURL((await mkdtemp(join(tmpdir(), 'avatar-icon-size-'))) + '/');
   const actions = [step('site_images', { url: 'https://official.example/' }), step('inspect_image', { url: 'https://official.example/icon.png' }), choose];
   if (scenario.size < 64) actions.pop();
   if (!scenario.accepted) actions.push(step('give_up', { reason: 'No acceptable portrait or logo' }));
-  const result = await findAvatar(db, 'e:icon', { photoDir: dir,
+  const result = await findAvatar(db, 'e:icon', {
     fetch: async (url) => String(url).endsWith('icon.png') ? new Response(png(scenario.size, scenario.size)) : new Response(`<link rel="${scenario.rel}" href="/icon.png">`, { headers: { 'content-type': 'text/html' } }),
     run: scripted(actions, (user, n) => {
       if (n === 1) assert.match(user, scenario.rel.startsWith('apple') ? /site-touch-icon/ : /site-icon/);
