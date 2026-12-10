@@ -4,6 +4,7 @@ import type { Db } from './db/pool.ts';
 import { fetchSolanaAssets } from './solana-registry.ts';
 import { cgHeaders, cgUrl } from './coingecko-api.ts';
 import type { EntityType } from './claim.ts';
+import { entityId } from './pipeline/new-entities.ts';
 
 export type Mode = 'word_ci' | 'exact_cs';
 export type AliasRow = { entity_id: string; alias: string; mode: Mode };
@@ -43,8 +44,8 @@ const AMBIGUOUS: Record<string, Mode | 'skip'> = {
   cards: 'skip', cap: 'skip', cash: 'skip', auto: 'skip', met: 'skip', fluid: 'skip',
   useless: 'skip', virtual: 'skip', vision: 'skip', coco: 'skip', lium: 'skip', mon: 'skip',
   derive: 'skip', lit: 'skip',
-  // tokenized-stock names would claim every mention of the real company
-  nvidia: 'skip', spacex: 'skip', 'circle internet group': 'skip', 'semicon bull 3x etf': 'skip',
+  // a wrapper name that would become a duplicate org (Circle is o:circle) or is no company at all
+  'circle internet group': 'skip', 'semicon bull 3x etf': 'skip',
   // project names that are also ordinary words
   sky: 'exact_cs', aster: 'exact_cs', midnight: 'exact_cs', gate: 'exact_cs', render: 'exact_cs',
   flare: 'exact_cs', ritual: 'exact_cs', aero: 'exact_cs', kite: 'exact_cs', grass: 'exact_cs',
@@ -92,21 +93,37 @@ export function assetEntity(coin: Coin): Entity {
 
 const XSTOCK_ID = /-xstocks?$/;
 const underlying = (e: Entity) => e.name.replace(/\s*xStock$/, '').toLowerCase();
+// Wrappers CoinGecko names after the bare company ("Anthropic", "OpenAI"): Ondo and bStocks tokenized stocks, pre-IPO and Backpack tokens.
+const COMPANY_WRAPPER_ID = /-(ondo-tokenized-stock|bstocks?|bstocks-tokenized-stock|pre-ipo|backpack-securities)$/;
 
 /**
- * CoinGecko names Ondo and bStocks wrappers after the bare company ("Anthropic"), xStocks as "Anthropic xStock", so the
- * company's name would link claims to the lower-volume wrapper. Where a company has an xStock, its bare-name alias moves
- * from the other wrappers to the xStock: xStocks are minted on Solana and trade several times the volume.
+ * A company mention means the company, not a token wrapping its shares: each wrapper's bare-name alias moves to an org
+ * for that company, which prices through the company's Solana xStock when it has one. A name another entity already holds
+ * (`held`, lowercase) is dropped instead. Wrappers keep their tickers, so text that names the instrument still finds it.
  */
-export function preferXStocks(assets: Entity[]): Entity[] {
-  const xstock = new Map(assets.filter((e) => XSTOCK_ID.test(String(e.meta.coingecko_id))).map((e) => [underlying(e), e]));
+export function companiesOfWrappers(assets: Entity[], held: Set<string>): Entity[] {
+  const xstock = new Map(assets.filter((e) => XSTOCK_ID.test(String(e.meta.coingecko_id)) && (e.meta.platforms as { solana?: string } | undefined)?.solana)
+    .map((e) => [underlying(e), e]));
+  const orgs = new Map<string, Entity>();
   for (const e of assets) {
-    const id = String(e.meta.coingecko_id);
-    const target = TOKENIZED_STOCK_ID.test(id) && !XSTOCK_ID.test(id) ? xstock.get(underlying(e)) : undefined;
-    if (!target) continue;
-    const moved = e.aliases.filter((a) => a.alias.toLowerCase() === underlying(e));
-    e.aliases = e.aliases.filter((a) => !moved.includes(a));
-    for (const a of moved) if (!target.aliases.some((t) => t.alias === a.alias)) target.aliases.push(a);
+    if (!COMPANY_WRAPPER_ID.test(String(e.meta.coingecko_id))) continue;
+    const key = e.name.toLowerCase();
+    const bare = e.aliases.filter((a) => a.alias.toLowerCase() === key);
+    e.aliases = e.aliases.filter((a) => !bare.includes(a));
+    if (!bare.length || held.has(key) || orgs.has(key)) continue;
+    const stock = xstock.get(key);
+    orgs.set(key, { id: entityId('org', e.name), type: 'org', name: e.name, meta: stock ? { coingecko_stock_id: stock.meta.coingecko_id } : {}, aliases: bare });
+  }
+  return [...orgs.values()];
+}
+
+/** An alias two assets share stays only on the better-ranked one: a bridged TRX or HYPE never takes the native coin's ticker. */
+export function dedupeAssetAliases(assets: Entity[]): Entity[] {
+  const rank = (e: Entity) => (e.meta.market_cap_rank as number | null) ?? Infinity;
+  const taken = new Set<string>();
+  for (const e of [...assets].sort((a, b) => rank(a) - rank(b))) {
+    e.aliases = e.aliases.filter((a) => !taken.has(a.alias.toLowerCase()));
+    for (const a of e.aliases) taken.add(a.alias.toLowerCase());
   }
   return assets;
 }
@@ -202,7 +219,9 @@ export async function seed(db: Db): Promise<{ entities: number; aliases: number 
     if (pool) entity.meta.solana_pool = pool;
     assets.set(coin.id, entity);
   }
-  const entities = [...preferXStocks([...assets.values()]), ...holders, ...hand];
+  const held = new Set([...holders, ...hand].flatMap((e) => e.aliases.map((a) => a.alias.toLowerCase())));
+  const orgs = companiesOfWrappers([...assets.values()], held);
+  const entities = [...dedupeAssetAliases([...assets.values()]), ...orgs, ...holders, ...hand];
   const sources = await readJson<{ id: string; kind: string; url: string; tier: number; about?: string; extract?: 'gate' | 'always'; speech?: boolean }[]>('sources.json');
   const client = await db.connect();
   try {

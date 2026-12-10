@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { assetEntity, canonical, holderEntity, isTradable, loadAliases, loadHandWritten, preferXStocks } from '../src/registry.ts';
+import { assetEntity, canonical, companiesOfWrappers, dedupeAssetAliases, holderEntity, isTradable, loadAliases, loadHandWritten } from '../src/registry.ts';
 import { buildMatcher } from '../src/triage.ts';
 import { withSchema } from './schema.ts';
 import { MACRO_MARKETS } from '../src/classify.ts';
@@ -74,15 +74,37 @@ test('aliases follow alias_of to the canonical entity, and a retracted alias is 
   assert.equal(await canonical(db, 'p:x'), 'p:x');
 }));
 
-test('preferXStocks gives a company name to its xStock, not the Ondo wrapper', () => {
+test('a stock wrapper gives its bare company name to an org, so a company mention resolves to the company', () => {
   const coin = (id: string, name: string, symbol: string) => assetEntity({ id, name, symbol, market_cap_rank: null });
-  const [ondo, x, onlyOndo] = preferXStocks([
-    coin('anthropic-ondo-tokenized-stock', 'Anthropic (Ondo Tokenized Stock)', 'anton'),
-    coin('anthropic-xstock', 'Anthropic xStock', 'antx'),
-    coin('micron-technology-ondo-tokenized-stock', 'Micron Technology (Ondo Tokenized Stock)', 'muon'),
-  ]);
-  const names = (e: typeof x) => e.aliases.map((a) => a.alias).sort();
+  const ondo = coin('anthropic-ondo-tokenized-stock', 'Anthropic (Ondo Tokenized Stock)', 'anton');
+  const x = coin('anthropic-xstock', 'Anthropic xStock', 'antx');
+  x.meta.platforms = { solana: 'XsAnt' };
+  const preIpo = coin('openai-republic-pre-ipo', 'OpenAI', 'preopai');
+  const mstr = coin('microstrategy-ondo-tokenized-stock', 'MicroStrategy (Ondo Tokenized Stock)', 'mstron');
+  const bstock = coin('nvidia-bstocks', 'NVIDIA', 'nvdab');
+  const orgs = companiesOfWrappers([ondo, x, preIpo, mstr, bstock], new Set(['microstrategy']));
+  const names = (e: { aliases: { alias: string }[] }) => e.aliases.map((a) => a.alias).sort();
   assert.deepEqual(names(ondo), ['$ANTON', 'ANTON']);
-  assert.deepEqual(names(x), ['$ANTX', 'ANTX', 'Anthropic', 'Anthropic xStock']);
-  assert.deepEqual(names(onlyOndo), ['$MUON', 'MUON', 'Micron Technology'], 'with no xStock the Ondo wrapper keeps the name');
+  assert.deepEqual(names(x), ['$ANTX', 'ANTX', 'Anthropic xStock'], 'the xStock is named only as the instrument');
+  assert.deepEqual(names(preIpo), ['$PREOPAI', 'PREOPAI']);
+  assert.deepEqual(names(mstr), ['$MSTRON', 'MSTRON'], 'a name another entity holds is dropped, not duplicated');
+  assert.deepEqual(names(bstock), ['$NVDAB', 'NVDAB']);
+  assert.deepEqual(orgs, [
+    { id: 'o:anthropic', type: 'org', name: 'Anthropic', meta: { coingecko_stock_id: 'anthropic-xstock' }, aliases: [{ alias: 'Anthropic', mode: 'word_ci' }] },
+    { id: 'o:openai', type: 'org', name: 'OpenAI', meta: {}, aliases: [{ alias: 'OpenAI', mode: 'word_ci' }] },
+    { id: 'o:nvidia', type: 'org', name: 'NVIDIA', meta: {}, aliases: [{ alias: 'NVIDIA', mode: 'word_ci' }] },
+  ]);
+});
+
+test('an alias two assets share stays with the better-ranked one, so a bridged copy never takes the native ticker', () => {
+  const tron = assetEntity({ id: 'tron', name: 'TRON', symbol: 'trx', market_cap_rank: 10 });
+  const bridged = assetEntity({ id: 'solana-bridged-trx-solana', name: 'Solana Bridged TRX', symbol: 'trx', market_cap_rank: null });
+  const hype = assetEntity({ id: 'hyperliquid', name: 'Hyperliquid', symbol: 'hype', market_cap_rank: 12 });
+  const wormhole = assetEntity({ id: 'wormhole-bridged-hype', name: 'Wormhole Bridged HYPE', symbol: 'hype', market_cap_rank: 900 });
+  dedupeAssetAliases([bridged, tron, wormhole, hype]);
+  const names = (e: typeof tron) => e.aliases.map((a) => a.alias).sort();
+  assert.deepEqual(names(tron), ['$TRX', 'TRON', 'TRX']);
+  assert.deepEqual(names(bridged), ['Solana Bridged TRX']);
+  assert.deepEqual(names(hype), ['$HYPE', 'HYPE', 'Hyperliquid']);
+  assert.deepEqual(names(wormhole), ['Wormhole Bridged HYPE']);
 });
