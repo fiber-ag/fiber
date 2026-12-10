@@ -96,12 +96,17 @@ const underlying = (e: Entity) => e.name.replace(/\s*xStock$/, '').toLowerCase()
 // Wrappers CoinGecko names after the bare company ("Anthropic", "OpenAI"): Ondo and bStocks tokenized stocks, pre-IPO and Backpack tokens.
 const COMPANY_WRAPPER_ID = /-(ondo-tokenized-stock|bstocks?|bstocks-tokenized-stock|pre-ipo|backpack-securities)$/;
 
+/** Entities that already own a name (keyed by lowercase alias) or an id, which companiesOfWrappers must not create again. */
+export function heldEntities(entities: Entity[]): Map<string, Entity> {
+  return new Map(entities.flatMap((e) => [[e.id, e] as const, ...e.aliases.map((a) => [a.alias.toLowerCase(), e] as const)]));
+}
+
 /**
  * A company mention means the company, not a token wrapping its shares: each wrapper's bare-name alias moves to an org
  * for that company, which prices through the company's Solana xStock when it has one. A company with only an xStock gets
  * that org too, named by the bare company name. A name another entity already holds (`held`, keyed by lowercase alias)
- * makes no new org: that entity, when an org, takes the xStock instead. Wrappers keep their tickers, so text that names
- * the instrument still finds it.
+ * makes no new org, and neither does an org id another entity already has (`held` is keyed by id too): that entity, when
+ * an org, takes the xStock instead. Wrappers keep their tickers, so text that names the instrument still finds it.
  */
 export function companiesOfWrappers(assets: Entity[], held: Map<string, Entity>): Entity[] {
   const xstock = new Map(assets.filter((e) => XSTOCK_ID.test(String(e.meta.coingecko_id)) && (e.meta.platforms as { solana?: string } | undefined)?.solana)
@@ -110,7 +115,7 @@ export function companiesOfWrappers(assets: Entity[], held: Map<string, Entity>)
   const company = (name: string, aliases: Entity['aliases']) => {
     const key = name.toLowerCase();
     const stock = xstock.get(key)?.meta.coingecko_id;
-    const holder = held.get(key);
+    const holder = held.get(key) ?? held.get(entityId('org', name));
     if (holder) {
       if (stock && holder.type === 'org') holder.meta.coingecko_stock_id ??= stock;
       return;
@@ -238,8 +243,7 @@ export async function seed(db: Db): Promise<{ entities: number; aliases: number 
     if (pool) entity.meta.solana_pool = pool;
     assets.set(coin.id, entity);
   }
-  const held = new Map([...holders, ...hand].flatMap((e) => e.aliases.map((a) => [a.alias.toLowerCase(), e] as const)));
-  const orgs = companiesOfWrappers([...assets.values()], held);
+  const orgs = companiesOfWrappers([...assets.values()], heldEntities([...holders, ...hand]));
   const entities = [...dedupeAssetAliases([...assets.values()]), ...orgs, ...holders, ...hand];
   const sources = await readJson<{ id: string; kind: string; url: string; tier: number; about?: string; extract?: 'gate' | 'always'; speech?: boolean }[]>('sources.json');
   const client = await db.connect();

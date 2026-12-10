@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { assetEntity, canonical, companiesOfWrappers, dedupeAssetAliases, holderEntity, isTradable, loadAliases, loadHandWritten } from '../src/registry.ts';
+import { assetEntity, canonical, companiesOfWrappers, dedupeAssetAliases, heldEntities, holderEntity, isTradable, loadAliases, loadHandWritten } from '../src/registry.ts';
 import { buildMatcher } from '../src/triage.ts';
 import { withSchema } from './schema.ts';
 import { MACRO_MARKETS } from '../src/classify.ts';
@@ -112,6 +112,16 @@ test('an xStock prices the company another entity already holds, and an xStock-o
   assert.deepEqual(orgs, [
     { id: 'o:apple', type: 'org', name: 'Apple', meta: { coingecko_stock_id: 'apple-xstock' }, aliases: [{ alias: 'Apple', mode: 'word_ci' }] },
   ]);
+});
+
+test('an xStock for a treasury company whose org id is taken merges into that org instead of writing it twice', () => {
+  const block = holderEntity({ id: 'block', symbol: 'XYZ.US', name: 'Block, Inc.', country: 'US' });
+  const x = assetEntity({ id: 'block-xstock', name: 'Block xStock', symbol: 'xyzx', market_cap_rank: null });
+  x.meta.platforms = { solana: 'XsBlock' };
+  const orgs = companiesOfWrappers([x], heldEntities([block]));
+  const rows = [...orgs, block].filter((e) => e.id === 'o:block');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].meta.coingecko_stock_id, 'block-xstock');
 });
 
 test('a shared ticker stays with the native coin whatever the ranks say', () => {
