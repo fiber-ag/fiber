@@ -15,6 +15,7 @@ on:
     paths-ignore:
       - "docs/**"
       - "**/*.md"
+      - "stream/**"
   workflow_dispatch:
 
 # One deploy at a time; never cancel one mid-migration or mid-build, queue the next instead.
