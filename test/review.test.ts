@@ -195,37 +195,3 @@ test('review v4 grounds an article speaker named only in the title, as the speak
   assert.ok(grounded.includes('In an article, the speaker\'s identity may come from the title (span 0) when it names them as saying, announcing or planning it'));
   assert.ok(body.includes('In an article, a speaker the title (span 0) or the cited span names as saying, announcing or planning it is supported'));
 });
-
-test('reviewOnce shows the judge the verified voice a named speaker was filed under', () => withSchema('review_linked_speaker', async (db) => {
-  const VIDEO = '00000000-0000-0000-0000-0000000000c1';
-  await db.query(`
-    insert into sources (id, kind, url, tier) values ('bb', 'stream', 'u', 1);
-    insert into entities (id, type, name) values ('cg:solana', 'asset', 'Solana'), ('p:kyle-samani', 'person', 'Kyle Samani'), ('p:guy', 'person', 'Guy Young');
-    insert into entity_aliases (entity_id, alias, mode) values ('cg:solana', 'SOL', 'word_ci'), ('p:kyle-samani', 'Kyle Samani', 'word_ci');
-    insert into stream_sessions (id, source_id, video_id, started_at, status, asr_model) values ('${VIDEO}', 'bb', 'yt1', '2024-09-01T10:00:00Z', 'stopped', 'youtube-captions:en');
-    insert into videos (video_id, source_id, title, status, session_id) values ('yt1', 'bb', 'Talk', 'fetched', '${VIDEO}');
-    insert into stream_segments (session_id, seq, t0, t1, text, speaker) values
-      ('${VIDEO}', 1, 0, 5, 'Thanks Kyle Samani for coming on.', 'A'),
-      ('${VIDEO}', 2, 5, 10, 'SOL goes to 500 this cycle.', 'B');`);
-  const argue: RunClaude = async (req) => {
-    const props = (req.schema as any).properties;
-    if (props.labels) return { output: { labels: [...req.user.matchAll(/^\[(\d+)\]/gm)].map((m) => ({ ord: Number(m[1]), noise: 'conversation' })) }, meta: meta() };
-    if (props.speakers) return { output: { speakers: [] }, meta: meta() };
-    return { output: { claims: [{ ...draftClaim('c1', 'cg:solana', 1, 'SOL goes to 500 this cycle', null), kind: 'opinion',
-      evidence: [{ span: 1, quote: 'SOL goes to 500 this cycle', attribution: 'primary', speaker: { entity_id: null, name: 'Kyle Samani', role: 'guest' } }] }], links: [] }, meta: meta() };
-  };
-  await pipelineOnce(db, { run: argue, streams: 'only' });
-  // The turn's voice is verified as Guy Young after the draft was stored.
-  await db.query(`update spans set voice_label = 'S1', person_id = 'p:guy' where ord = 1;
-    insert into stream_speakers (session_id, label, name, entity_id, evidence) values ('${VIDEO}', 'S1', 'Guy Young', 'p:guy', 'voiceprint')`);
-  const messages: string[] = [];
-  const run: RunClaude = async (req) => {
-    messages.push(req.user);
-    const keys: string[] = (req.schema as any).properties.reviews.items.properties.key.enum;
-    return { output: { reviews: keys.map((k) => ({ ...verdict(k), prediction: true, speaker: true, kind: true })) }, meta: meta(0.02) };
-  };
-  const r = await reviewOnce(db, { run, subjects: 'window' });
-  assert.deepEqual([r.reviewed, r.calls, r.errors], [1, 1, 0]);
-  assert.ok(messages[0].includes('[1] "SOL goes to 500 this cycle" — Guy Young, primary'), messages[0]);
-  assert.ok(!messages[0].includes('— Kyle Samani'));
-}));

@@ -1,5 +1,4 @@
 import { loadPrompt, runAgent, type Agent, type Prompt } from '../agent.ts';
-import type pg from 'pg';
 import type { Db } from '../db/pool.ts';
 import { gateUntriaged } from '../gate.ts';
 import { addEdge } from '../graph.ts';
@@ -12,7 +11,7 @@ import { ARGUMENTS_PROMPT, STREAM_PROMPT, VIDEO_PROMPT, argumentsMessage, argume
 import { SHORT_EPISODE_SQL, buildArticleEpisodes } from './episodes.ts';
 import { insertClaim, mergeArguments } from './merge.ts';
 import { MEMORY_CONTEXT, assembleContext, contextTrace, lessonAgent } from './memory.ts';
-import { createAgentEntities, linkNamedSpeakers, rewriteNew } from './new-entities.ts';
+import { createAgentEntities, rewriteNew } from './new-entities.ts';
 import { noiseOnce, type NoiseSummary } from './noise.ts';
 import { assignSpeakers, nameStreamSpeakers, type SpeakerSummary } from './speaker.ts';
 import { matchVoices, storeVoiceprints } from './voiceprints.ts';
@@ -43,9 +42,13 @@ export async function argumentsAgent(
       const referenced = new Set(draft.claims.flatMap((c) => [...c.about, c.stance?.entity_id, ...c.evidence.map((e) => e.speaker.entity_id)]));
       const made = await createAgentEntities(tx, (draft.new_entities ?? []).filter((n) => referenced.has(`new:${n.key}`)), callId);
       if (made.size) draft = rewriteNew(draft, made);
-      const linked = await linkSpeakers(tx, input, draft, made.values());
-      draft = linked.draft;
-      let candidates = linked.input.candidates;
+      let candidates = input.candidates;
+      const have = new Set(candidates.map((c) => c.id));
+      const added = [...new Set(made.values())].filter((id) => !have.has(id));
+      if (added.length) {
+        candidates = [...candidates, ...(await tx.query(
+          `select e.id, e.name, e.type, ${TRADABLE_SQL} as tradable from entities e where e.id = any($1) order by e.id`, [added])).rows];
+      }
       const unverified = new Map(candidates.filter((c) => c.type === 'org' && !c.tradable).map((c) => [c.id, c.name]));
       const named = new Set(draft.claims.map((c) => c.stance?.entity_id).filter((id): id is EntityId => id !== undefined && unverified.has(id)));
       if (verify && named.size) {
@@ -76,17 +79,6 @@ export async function argumentsAgent(
       return { filed: claims.length, links: links.length, dropped };
     },
   };
-}
-
-// The draft as it is filed: named speakers linked against the episode's title and turns, and the entities that linking
-// (or `made`) brought in added to the candidates. Review re-merges a stored draft through this too, so it judges the filed speakers.
-export async function linkSpeakers(tx: pg.PoolClient, input: EpisodeInput, draft: ArgumentsDraft, made: Iterable<EntityId> = []): Promise<{ draft: ArgumentsDraft; input: EpisodeInput }> {
-  const speakers = await linkNamedSpeakers(tx, draft, [input.episode.title, ...input.spans.map((s) => s.text)].join('\n'), input.spans);
-  const have = new Set(input.candidates.map((c) => c.id));
-  const added = [...new Set([...made, ...speakers.ids])].filter((id) => !have.has(id));
-  if (!added.length) return { draft: speakers.draft, input };
-  const extra = (await tx.query(`select e.id, e.name, e.type, ${TRADABLE_SQL} as tradable from entities e where e.id = any($1) order by e.id`, [added])).rows;
-  return { draft: speakers.draft, input: { ...input, candidates: [...input.candidates, ...extra] } };
 }
 
 export const MAX_ATTEMPTS = 3;

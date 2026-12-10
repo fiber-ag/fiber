@@ -1,10 +1,10 @@
 import { loadPrompt, runAgent, type Agent, type Prompt, type Subject } from '../agent.ts';
-import { transaction, type Db } from '../db/pool.ts';
+import type { Db } from '../db/pool.ts';
 import type { RunClaude } from '../llm.ts';
 import { parseArguments, type ArgumentsDraft, type EpisodeInput } from './arguments.ts';
 import { mergeArguments, type ReadyClaim } from './merge.ts';
 import { mineLessons } from './memory.ts';
-import { linkSpeakers, loadEpisodeInput, loadWindowInput, MAX_ATTEMPTS } from './run.ts';
+import { loadEpisodeInput, loadWindowInput, MAX_ATTEMPTS } from './run.ts';
 
 export const REVIEW_PROMPT = 'v4';
 
@@ -170,9 +170,7 @@ export async function reviewOnce(db: Db, { limit = 10, dir, subjects = 'episode'
     let r: Reviewed;
     try {
       input = video ? await loadWindowInput(db, ep, Number(bucket)) : await loadEpisodeInput(db, call.subject_id);
-      // Speakers are linked as when the claims were filed, so the judge sees the speaker each claim was filed under.
-      const linked = await transaction(db, (tx) => linkSpeakers(tx, input, parseArguments(call.output)));
-      r = await reviewClaims(db, { kind: 'call', id: call.id }, linked.input, linked.draft, opts);
+      r = await reviewClaims(db, { kind: 'call', id: call.id }, input, parseArguments(call.output), opts);
     } catch (err) {
       // One subject that cannot be read does not stop the others. The failure is recorded as a failed review attempt,
       // so it counts toward MAX_ATTEMPTS and a run does not pick it again forever.
