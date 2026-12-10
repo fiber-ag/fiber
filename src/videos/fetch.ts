@@ -137,7 +137,7 @@ export async function fetchVideos(db: Db, opts: {
     let dir: string | null = null;
     try {
       const r = await ytdlp([
-        '--skip-download', '--write-info-json', '--write-subs', '--write-auto-subs', '--sub-langs', 'en,en-orig,en-US',
+        '--skip-download', '--ignore-no-formats-error', '--write-info-json', '--write-subs', '--write-auto-subs', '--sub-langs', 'en,en-orig,en-US',
         '--sub-format', 'json3', '-o', '%(id)s', `https://www.youtube.com/watch?v=${v.video_id}`]);
       dir = r.dir;
       const blocked = BLOCKED.exec(r.stderr);
