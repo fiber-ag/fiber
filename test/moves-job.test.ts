@@ -166,9 +166,11 @@ test('a move insert racing a committed retraction leaves no move', () => withSch
       const insert = db.query(sql, params);
       const deadline = Date.now() + 5_000;
       for (;;) {
+        // Inside a transaction Postgres caches the pg_stat_activity snapshot, so clear it before every poll.
+        await retractor.query('select pg_stat_clear_snapshot()');
         const { rows } = await retractor.query(`select 1 from pg_stat_activity
           where pid <> pg_backend_pid() and datname = current_database() and wait_event_type = 'Lock'
-            and query like '%insert into claim_moves%'`);
+            and query like '%insert into claim_moves%' and pg_backend_pid() = any(pg_blocking_pids(pid))`);
         if (rows.length) break;
         if (Date.now() > deadline) {
           await retractor.query('rollback');
