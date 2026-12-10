@@ -77,6 +77,10 @@ export async function benchmarkMove(
   return onchain ?? await observed(`coin:${benchmarkId}`, () => coinMove(db, benchmarkId, start, end, now));
 }
 
+// The coin an `about` entity `e` prices through: an asset on Solana, or a company org's Solana xStock.
+const COIN_SQL = `(case when e.type = 'asset' and ${ON_SOLANA_SQL} then e.meta->>'coingecko_id'
+                        when e.type = 'org' then nullif(e.meta->>'coingecko_stock_id', '') end)`;
+
 type Origin = { linked: boolean; tags: string[]; macro: string[] };
 
 /** Each move target and what put it there: a linked asset, a direct tag, or macro tags it proxies for. */
@@ -99,10 +103,10 @@ async function loadClaims(db: Db, now: number, backfill: boolean) {
   const { rows } = await db.query<Omit<Claim, 'start'> & { first_said_at: Date; timed: boolean }>(
     `select c.id::text, c.first_said_at, first.kind, first.published_at is not null as timed,
             array(
-              select 'coin:' || (e.meta->>'coingecko_id')
+              select 'coin:' || ${COIN_SQL}
               from edges a join entities e on e.id = a.dst_id
               where a.src_kind = 'claim' and a.src_id = c.id::text and a.rel = 'about' and a.dst_kind = 'entity'
-                and a.retracted_at is null and e.type = 'asset' and e.meta->>'coingecko_id' is not null and ${ON_SOLANA_SQL}
+                and a.retracted_at is null and ${COIN_SQL} is not null
             ) as linked,
             array(
               select e.meta->>'market'
@@ -168,7 +172,7 @@ export async function computeMoves(db: Db, now = Date.now(), backfill = false) {
              select 1 from edges a join entities e on e.id = a.dst_id
              where a.src_kind = 'claim' and a.src_id = $1::bigint::text and a.rel = 'about' and a.dst_kind = 'entity'
                and a.retracted_at is null and (
-                 (e.type = 'asset' and 'coin:' || (e.meta->>'coingecko_id') = $2)
+                 'coin:' || ${COIN_SQL} = $2
                  or (e.type = 'topic' and e.meta->>'market' = any($11::text[]))))
            on conflict (claim_id, target, "window") do nothing`,
           [claim.id, target, name, move.startPrice, move.endPrice, move.pct, benchmarkId, benchmark.pct,

@@ -189,3 +189,34 @@ test('a move insert racing a committed retraction leaves no move', () => withSch
   const { rows } = await db.query(`select count(*)::int as n from claim_moves where claim_id = 1`);
   assert.equal(rows[0].n, 0);
 }));
+
+test('a claim about a company org gets the move of its xStock, as a claim about the xStock does', () => withSchema('moves_org', async (db) => {
+  await db.query(`
+    insert into sources (id, kind, url, tier) values ('moves-test', 'rss', 'https://example.com/feed', 1);
+    insert into entities (id, type, name, meta) values
+      ('cg:nvidia-xstock', 'asset', 'NVIDIA xStock', '{"coingecko_id":"nvidia-xstock","symbol":"NVDAX","platforms":{"solana":"Xsc9"}}'),
+      ('o:nvidia', 'org', 'NVIDIA', '{"coingecko_stock_id":"nvidia-xstock"}');
+    insert into episodes (id, source_id, kind, url, title, published_at) values (1, 'moves-test', 'article', 'https://example.com/a', 'A', '2025-01-02T10:00:00Z');
+    insert into spans (id, episode_id, ord, text, char_start, char_end, said_at) values (1, 1, 0, 'x', 0, 1, '2025-01-02T10:00:00Z');
+    insert into claims (id, statement, certainty, first_said_at) values
+      (1, 'asset', 'likely', '2025-01-02T10:00:00Z'), (2, 'org', 'likely', '2025-01-02T10:00:00Z');
+    insert into edges (src_kind, src_id, rel, dst_kind, dst_id) values
+      ('claim', '1', 'about', 'entity', 'cg:nvidia-xstock'), ('claim', '2', 'about', 'entity', 'o:nvidia'),
+      ('claim', '1', 'evidenced_by', 'span', '1'), ('claim', '2', 'evidenced_by', 'span', '1');
+  `);
+  const start = Date.parse('2025-01-02T10:00:00Z');
+  const end = Date.parse('2025-01-02T11:00:00Z');
+  const now = Date.parse('2025-01-02T11:15:00Z');
+  const recentFrom = now / 1000 - 86_400 + 600;
+  for (const [coin, price] of [['bitcoin', 100], ['nvidia-xstock', 50]] as const) {
+    await db.query('insert into coingecko_cache (cache_key, payload, fetched_at) values ($1, $2, now())',
+      [`/coins/${coin}/market_chart/range?vs_currency=usd&from=${recentFrom}&to=${now / 1000}`, JSON.stringify({ prices: [[start, price], [end, 110]] })]);
+  }
+  assert.deepEqual(await computeMoves(db, now), { claims: 2, saved: 2 });
+  const moves = (await db.query(`select c.statement, m.target, m."window", m.pct_move, m.benchmark, m.benchmark_pct, m.via
+    from claim_moves m join claims c on c.id = m.claim_id order by 1`)).rows;
+  assert.deepEqual(moves, [
+    { statement: 'asset', target: 'coin:nvidia-xstock', window: '1h', pct_move: 120, benchmark: 'bitcoin', benchmark_pct: 10, via: null },
+    { statement: 'org', target: 'coin:nvidia-xstock', window: '1h', pct_move: 120, benchmark: 'bitcoin', benchmark_pct: 10, via: null },
+  ]);
+}));
