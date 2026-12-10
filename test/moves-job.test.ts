@@ -82,6 +82,13 @@ test('moves save linked assets and classifier proxies with benchmarks, once per 
     } } as unknown as typeof db;
     assert.equal((await computeMoves(racing, now)).saved, 0, 'edge retracted while prices loaded');
     assert.equal((await db.query(`select 1 from claim_moves where claim_id = 1`)).rowCount, 0);
+
+    await db.query(`update edges set retracted_at = null where src_id = '1' and rel = 'about'`);
+    const retracting = { query: async (sql: string, params?: unknown[]) => {
+      if (sql.includes('insert into claim_moves')) await db.query(`update claims set status = 'retracted' where id = 1`);
+      return db.query(sql, params);
+    } } as unknown as typeof db;
+    assert.equal((await computeMoves(retracting, now)).saved, 0, 'claim retracted while prices loaded');
   } finally {
     await db.end();
     try {
