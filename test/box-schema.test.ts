@@ -25,7 +25,7 @@ test('stream sources default to enabled with priority from tier', async () => {
     await db.query(`insert into sources (id, kind, url, tier) values ('a', 'stream', 'u', 1)`);
     const { rows } = await db.query(`select stream_enabled, stream_priority from sources where id = 'a'`);
     assert.deepEqual(rows, [{ stream_enabled: true, stream_priority: null }]);
-    assert.equal((await db.query(`select slots from box_settings where box_id = 'monash'`)).rows[0].slots, 2);
+    assert.equal((await db.query(`select slots from box_settings where box_id = 'monash'`)).rows[0].slots, 5);
   });
 });
 

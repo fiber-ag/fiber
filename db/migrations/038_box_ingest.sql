@@ -27,4 +27,5 @@ create table box_settings (
   box_id text primary key,
   slots  int not null default 2 check (slots >= 0)
 );
-insert into box_settings (box_id, slots) values ('monash', 2);
+-- Five live streams at once ran on the Monash box within real time (measured 2026-12-10; six left no headroom).
+insert into box_settings (box_id, slots) values ('monash', 5);
