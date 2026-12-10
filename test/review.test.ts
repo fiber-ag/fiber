@@ -188,3 +188,10 @@ test('reviewOnce skips a window that cannot be loaded and reviews the next one',
   const last = await reviewOnce(db, { run, subjects: 'window', limit: 1 });
   assert.deepEqual([last.errors, last.calls, last.reviewed], [0, 1, 1], 'after MAX_ATTEMPTS the broken window stops crowding the limit');
 }));
+
+test('review v4 grounds an article speaker named only in the title, as the speaker rule allows', async () => {
+  const body = (await reviewAgent('v4')).prompt.body;
+  const grounded = body.split('\n').find((l) => l.startsWith('- grounded:'))!;
+  assert.ok(grounded.includes('In an article, the speaker\'s identity may come from the title (span 0) when it names them as saying, announcing or planning it'));
+  assert.ok(body.includes('In an article, a speaker the title (span 0) or the cited span names as saying, announcing or planning it is supported'));
+});
