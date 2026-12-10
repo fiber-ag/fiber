@@ -80,8 +80,21 @@ export function parseFeed(xml: string): FeedItem[] {
   return items.flatMap((it) => feedItem(it.link, it.title, it.description, it.pubDate ?? it['dc:date']));
 }
 
+/** A non-2xx answer; `retryAfter` is the raw Retry-After header, which poll's backoff reads. */
+export class HttpError extends Error {
+  readonly status: number;
+  readonly retryAfter: string | null;
+  constructor(status: number, retryAfter: string | null) {
+    super(`HTTP ${status}`);
+    this.status = status;
+    this.retryAfter = retryAfter;
+  }
+}
+
+export const httpError = (res: Response) => new HttpError(res.status, res.headers.get('retry-after'));
+
 export async function fetchFeed(url: string): Promise<FeedItem[]> {
   const res = await fetch(url, { headers: { 'user-agent': USER_AGENT }, signal: AbortSignal.timeout(20_000) });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) throw httpError(res);
   return parseFeed(await res.text());
 }

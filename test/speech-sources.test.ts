@@ -101,6 +101,22 @@ test('a failed video session counts one attempt, and the upload is offered again
   });
 });
 
+test('a sync records when the GPU box last checked each stream switched on, and the error it reported', async () => {
+  await withSchema('sp_polled', async (db) => {
+    await db.query(SOURCES);
+    await db.query(`insert into sources (id, kind, url, tier, speech) values ('live-bad', 'stream', 'https://www.youtube.com/@bad/live', 2, true)`);
+    await applySync(db, { host, sessions: [], refused: [
+      { source_id: 'live-on', reason: 'not_live', message: 'not live right now' },
+      { source_id: 'live-bad', reason: 'error', message: 'is blocked in this region' }] });
+    const { rows } = await db.query(`select id, polled_at is not null as polled, poll_error from sources where kind = 'stream' order by id`);
+    assert.deepEqual(rows, [
+      { id: 'live-bad', polled: true, poll_error: 'is blocked in this region' },
+      { id: 'live-off', polled: false, poll_error: null },
+      { id: 'live-on', polled: true, poll_error: null },
+    ]);
+  });
+});
+
 test('a session that does not match its source is skipped', async () => {
   await withSchema('sp_skip', async (db) => {
     await db.query(SOURCES);

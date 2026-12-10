@@ -2,7 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { makePool } from '../src/db/pool.ts';
 import { migrate } from '../src/db/migrate.ts';
-import { ingest } from '../src/poll.ts';
+import { createServer } from 'node:http';
+import { backoffUntil, ingest, pollOnce } from '../src/poll.ts';
+import { withSchema } from './schema.ts';
 import { buildMatcher } from '../src/triage.ts';
 import type { FeedItem } from '../src/rss.ts';
 
@@ -31,3 +33,29 @@ test('ingesting the same items twice leaves the same rows', async () => {
     await db.end();
   }
 });
+
+test('backoff waits what Retry-After asks, else doubles from a minute up to an hour', () => {
+  const now = Date.parse('2026-12-10T11:00:00Z');
+  assert.equal(backoffUntil(now, 1, '120'), now + 120_000);
+  assert.equal(backoffUntil(now, 1, 'Thu, 10 Dec 2026 11:30:00 GMT'), Date.parse('2026-12-10T11:30:00Z'));
+  assert.equal(backoffUntil(now, 1, null), now + 60_000);
+  assert.equal(backoffUntil(now, 3, null), now + 240_000);
+  assert.equal(backoffUntil(now, 10, 'soon'), now + 3_600_000);
+});
+
+test('a feed answering 429 is not polled again until its backoff ends', () => withSchema('poll_backoff', async (db) => {
+  let hits = 0;
+  const server = createServer((_req, res) => { hits++; res.writeHead(429, { 'retry-after': '600' }).end('slow down'); });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/rss`;
+    await db.query(`insert into sources (id, kind, url, tier) values ('limited', 'rss', $1, 1)`, [url]);
+    await pollOnce(db);
+    await pollOnce(db);
+    assert.equal(hits, 1);
+    const { rows } = await db.query(`select poll_error, polled_at is not null as polled from sources where id = 'limited'`);
+    assert.deepEqual(rows, [{ poll_error: 'HTTP 429', polled: true }]);
+  } finally {
+    server.close();
+  }
+}));

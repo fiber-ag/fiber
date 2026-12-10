@@ -4,7 +4,7 @@ import { transaction, type Db } from './db/pool.ts';
 import { fetchNews, ingestTreasury } from './coingecko.ts';
 import { loadAliases } from './registry.ts';
 import { fetchImages } from './images.ts';
-import { fetchFeed, itemId, type FeedItem } from './rss.ts';
+import { fetchFeed, HttpError, itemId, type FeedItem } from './rss.ts';
 import { fetchChannel } from './telegram.ts';
 import { buildMatcher, withPublisher, type Matcher } from './triage.ts';
 
@@ -134,6 +134,19 @@ async function markPolled(db: Db, sourceId: string, error: string | null) {
     .catch((err) => console.log(`${sourceId}: could not record the poll: ${(err as Error).message}`));
 }
 
+const MAX_BACKOFF_MS = 3_600_000;
+
+/** When a source answering 429 may be asked again: what Retry-After says (seconds or a date), else 1, 2, 4... minutes, at most an hour. */
+export function backoffUntil(now: number, fails: number, retryAfter: string | null): number {
+  const secs = Number(retryAfter);
+  const at = retryAfter && Number.isFinite(secs) ? now + secs * 1000 : Date.parse(retryAfter ?? '');
+  const wait = Number.isFinite(at) ? at - now : 60_000 * 2 ** (fails - 1);
+  return now + Math.min(Math.max(wait, 0), MAX_BACKOFF_MS);
+}
+
+// Per process: a restart polls every source once, which costs one more 429 at most.
+const backoff = new Map<string, { until: number; fails: number }>();
+
 const TREASURY_EVERY_MS = 3_600_000;
 let treasuryAt = 0;
 
@@ -162,12 +175,22 @@ export async function pollOnce(db: Db) {
   if (sources.length === 0) console.log('no sources: run `fiber seed` first');
   await Promise.all(
     sources.map(async (s) => {
+      const b = backoff.get(s.id);
+      if (b && Date.now() < b.until) return;
       try {
         const r = await ingest(db, s.id, await FETCHERS[s.kind](s.url), s.about ? withPublisher(match, s.about, s.id) : match);
         console.log(`${s.id}: fetched ${r.fetched}, new ${r.inserted} (${r.triagedIn} in, ${r.inserted - r.triagedIn} out)`);
+        backoff.delete(s.id);
         await markPolled(db, s.id, null);
       } catch (err) {
-        console.log(`${s.id}: failed: ${(err as Error).message}`);
+        let wait = '';
+        if (err instanceof HttpError && err.status === 429) {
+          const fails = (b?.fails ?? 0) + 1;
+          const until = backoffUntil(Date.now(), fails, err.retryAfter);
+          backoff.set(s.id, { until, fails });
+          wait = `; next try ${new Date(until).toISOString()}`;
+        }
+        console.log(`${s.id}: failed: ${(err as Error).message}${wait}`);
         await markPolled(db, s.id, (err as Error).message);
       }
     }),

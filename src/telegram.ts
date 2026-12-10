@@ -1,5 +1,5 @@
 // Public Telegram channels, read from their web preview (t.me/s/<channel>): no account, no bot token.
-import { cleanText, type FeedItem } from './rss.ts';
+import { cleanText, httpError, type FeedItem } from './rss.ts';
 
 /** Posts on a t.me/s/<channel> page. A post's text is its first paragraph; the rest is the channel's footer and source link. */
 export function parseChannel(html: string): FeedItem[] {
@@ -24,6 +24,6 @@ export function parseChannel(html: string): FeedItem[] {
 
 export async function fetchChannel(url: string): Promise<FeedItem[]> {
   const res = await fetch(url, { headers: { 'user-agent': 'Mozilla/5.0 (fiber news reader)' }, signal: AbortSignal.timeout(20_000) });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) throw httpError(res);
   return parseChannel(await res.text());
 }
