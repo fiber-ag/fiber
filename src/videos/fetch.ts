@@ -38,13 +38,14 @@ export const defaultYtDlp: YtDlp = async (args) => {
 const BLOCKED = /HTTP Error 429|Sign in to confirm/;
 const MAX_ATTEMPTS = 3;
 
-export async function listVideos(db: Db, sourceId: string, channelUrl: string, ytdlp: YtDlp = defaultYtDlp): Promise<{ listed: number; added: number }> {
+// newest: list only each tab's N newest uploads, so the catalog holds what a --latest window can still reach.
+export async function listVideos(db: Db, sourceId: string, channelUrl: string, ytdlp: YtDlp = defaultYtDlp, newest?: number): Promise<{ listed: number; added: number }> {
   let listed = 0;
   let added = 0;
   for (const tab of ['videos', 'streams']) {
     // approximate_date turns the tab's "3 weeks ago" into a timestamp, so fetch can skip by year before downloading;
     // fetch overwrites it with the exact one.
-    const r = await ytdlp(['--flat-playlist', '--extractor-args', 'youtubetab:approximate_date',
+    const r = await ytdlp(['--flat-playlist', '--extractor-args', 'youtubetab:approximate_date', ...(newest ? ['--playlist-end', String(newest)] : []),
       '--print', '%(id)s|%(duration)s|%(timestamp)s|%(title)s', `${channelUrl.replace(/\/$/, '')}/${tab}`]);
     await rm(r.dir, { recursive: true, force: true });
     if (r.code !== 0) throw new Error(`yt-dlp list ${tab} failed: ${r.stderr.trim().split('\n').pop()}`);
@@ -148,7 +149,7 @@ export async function linkTitleSpeaker(db: Db, videoId: string, title: string, s
 export async function fetchVideos(db: Db, opts: {
   limit: number; match?: RegExp; ids?: string[]; withSpeaker?: boolean; since?: Date; latest?: number;
   ytdlp?: YtDlp; sleep?: (ms: number) => Promise<void>; random?: () => number;
-}): Promise<{ fetched: number; noCaptions: number; tooOld: number; errors: number; blocked: string | null }> {
+}): Promise<{ fetched: number; noCaptions: number; tooOld: number; errors: number; pruned: number; blocked: string | null }> {
   const ytdlp = opts.ytdlp ?? defaultYtDlp;
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   const random = opts.random ?? Math.random;
@@ -168,7 +169,14 @@ export async function fetchVideos(db: Db, opts: {
   // Not sliced to the limit: a video dropped as older than --since does not use up one of the pass's slots.
   const todo = inWindow.filter((v) => v.todo);
 
-  const out = { fetched: 0, noCaptions: 0, tooOld: 0, errors: 0, blocked: null as string | null };
+  const out = { fetched: 0, noCaptions: 0, tooOld: 0, errors: 0, pruned: 0, blocked: null as string | null };
+  // With a window over the whole catalog (no --ids or --match narrowing it), an unfetched upload outside it never will
+  // be fetched: drop its row. Fetched ones keep theirs, with their claims.
+  if (opts.latest && !opts.ids && !opts.match) {
+    out.pruned = (await db.query(
+      `delete from videos v where session_id is null and not (video_id = any($1))
+         and not exists (select 1 from sources s where s.id = v.source_id and s.speech)`, [inWindow.map((v) => v.video_id)])).rowCount ?? 0;
+  }
   for (const [i, v] of todo.entries()) {
     if (out.fetched + out.noCaptions + out.errors >= opts.limit) break;
     if (i > 0) await sleep(10000 + random() * 10000);

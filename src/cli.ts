@@ -710,7 +710,8 @@ try {
             for (const c of await listedChannels(db)) {
               // One channel failing to list must not keep the others, or the captions below, from their pass.
               try {
-                const l = await listVideos(db, c.id, c.url);
+                // ponytail: newest 300 per tab; @solana's 20th speaker-titled talk sat at 214 (2026-12). Raise it if a window comes up short.
+                const l = await listVideos(db, c.id, c.url, undefined, 300);
                 console.log(`videos: ${c.id}: ${l.listed} listed, ${l.added} new`);
               } catch (err) {
                 console.error(`videos: ${c.id}: ${(err as Error).message}`);
@@ -723,7 +724,7 @@ try {
             withSpeaker: args.includes('--with-speaker'), since: flag(args, '--since') ? new Date(`${flag(args, '--since')}T00:00:00Z`) : undefined,
             latest: flag(args, '--latest') ? Number(flag(args, '--latest')) : undefined,
           });
-          console.log(`videos: ${r.fetched} fetched, ${r.noCaptions} without captions, ${r.tooOld} older than --since, ${r.errors} errors`);
+          console.log(`videos: ${r.fetched} fetched, ${r.noCaptions} without captions, ${r.tooOld} older than --since, ${r.errors} errors, ${r.pruned} unfetched outside --latest dropped`);
           if (r.blocked) {
             console.log(`${C.red}blocked by YouTube: ${r.blocked}${C.reset}\nrefresh the cookies file at FIBER_YT_COOKIES and run again`);
             if (sub === 'fetch') process.exitCode = 2;

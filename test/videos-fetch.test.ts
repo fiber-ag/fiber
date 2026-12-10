@@ -31,7 +31,7 @@ test('fetchVideos stores one session per video and is idempotent', async () => {
   await withSchema('vf_one', async (db) => {
     await db.query(seed(['abc']));
     const r = await fetchVideos(db, { limit: 5, ytdlp: stubFetch(), sleep: noSleep });
-    assert.deepEqual(r, { fetched: 1, noCaptions: 0, tooOld: 0, errors: 0, blocked: null });
+    assert.deepEqual(r, { fetched: 1, noCaptions: 0, tooOld: 0, errors: 0, pruned: 0, blocked: null });
     const s = (await db.query('select id, started_at, asr_model, status, video_id from stream_sessions')).rows;
     assert.equal(s.length, 1);
     assert.equal(s[0].started_at.toISOString(), '2023-11-14T22:13:20.000Z');
@@ -69,7 +69,7 @@ test('fetchVideos --since drops a video whose approximate date passed but whose 
     // Listed as about a month into 2024; the stub's exact upload is 2023-11-14.
     await db.query(`update videos set published_at = '2024-01-10T00:00:00Z'`);
     const r = await fetchVideos(db, { limit: 5, since: new Date('2024-01-01T00:00:00Z'), ytdlp: stubFetch(), sleep: noSleep });
-    assert.deepEqual(r, { fetched: 0, noCaptions: 0, tooOld: 1, errors: 0, blocked: null });
+    assert.deepEqual(r, { fetched: 0, noCaptions: 0, tooOld: 1, errors: 0, pruned: 0, blocked: null });
     const v = (await db.query('select status, session_id, published_at from videos')).rows[0];
     assert.deepEqual([v.status, v.session_id, v.published_at.toISOString()], ['pending', null, '2023-11-14T22:13:20.000Z']);
     assert.equal((await db.query('select count(*)::int n from stream_sessions')).rows[0].n, 0);
@@ -87,13 +87,13 @@ test('fetchVideos does not count videos dropped by --since against the limit', a
       return stubFetch({ info: { id, timestamp: id.startsWith('a') ? 1600000000 : 1700000000 } })(args);
     };
     const r = await fetchVideos(db, { limit: 1, since: new Date('2023-01-01T00:00:00Z'), ytdlp, sleep: noSleep });
-    assert.deepEqual(r, { fetched: 1, noCaptions: 0, tooOld: 2, errors: 0, blocked: null });
+    assert.deepEqual(r, { fetched: 1, noCaptions: 0, tooOld: 2, errors: 0, pruned: 0, blocked: null });
     const st = (await db.query(`select video_id, status from videos order by 1`)).rows.map((x) => `${x.video_id}:${x.status}`);
     assert.deepEqual(st, ['a1:pending', 'a2:pending', 'b1:fetched']);
   });
 });
 
-test('fetchVideos --latest fetches only the newest uploads per channel and skips older ones', async () => {
+test('fetchVideos --latest fetches only the newest uploads per channel and drops the unfetched older rows', async () => {
   await withSchema('vf_latest', async (db) => {
     await db.query(seed(['newest', 'second', 'third', 'oldest']));
     await db.query(`update videos set published_at = case video_id when 'newest' then '2026-12-01T00:00:00Z'::timestamptz
@@ -102,7 +102,8 @@ test('fetchVideos --latest fetches only the newest uploads per channel and skips
     const r = await fetchVideos(db, { limit: 10, latest: 3, ytdlp: stubFetch(), sleep: noSleep });
     assert.equal(r.fetched, 2);
     const st = (await db.query(`select video_id, status from videos order by video_id`)).rows.map((x) => `${x.video_id}:${x.status}`);
-    assert.deepEqual(st, ['newest:fetched', 'oldest:pending', 'second:fetched', 'third:fetched']);
+    assert.deepEqual(st, ['newest:fetched', 'second:fetched', 'third:fetched']);
+    assert.equal(r.pruned, 1);
   });
 });
 
@@ -213,9 +214,11 @@ test('listVideos upserts both tabs', async () => {
   await withSchema('vf_list', async (db) => {
     await db.query(`insert into sources (id, kind, url, tier) values ('yt', 'rss', 'https://example.com/yt', 2)`);
     const urls: string[] = [];
+    const seenArgs: string[][] = [];
     const ytdlp: YtDlp = async (args) => {
       const url = args[args.length - 1];
       urls.push(url);
+      seenArgs.push(args);
       const tab = url.endsWith('/streams') ? 's' : 'v';
       return { code: 0, stdout: `${tab}1|120|1767225600|First | pipe title\n${tab}2|NA|NA|Second\n`, stderr: '', dir: mkdtempSync(join(tmpdir(), 'ytstub-')) };
     };
@@ -225,6 +228,8 @@ test('listVideos upserts both tabs', async () => {
     const rows = (await db.query('select video_id, title, duration_s, live_replay from videos order by video_id')).rows;
     assert.deepEqual(rows.map((r) => [r.video_id, r.live_replay, r.duration_s]), [['s1', true, 120], ['s2', true, null], ['v1', false, 120], ['v2', false, null]]);
     assert.equal(rows[0].title, 'First | pipe title');
+    await listVideos(db, 'yt', 'https://www.youtube.com/@solana', ytdlp, 300);
+    assert.equal(seenArgs.at(-1)?.includes('--playlist-end') && seenArgs.at(-1)?.[seenArgs.at(-1)!.indexOf('--playlist-end') + 1], '300');
     const dated = (await db.query(`select video_id from videos where published_at = '2026-01-01T00:00:00Z' order by 1`)).rows.map((r) => r.video_id);
     assert.deepEqual(dated, ['s1', 'v1']);
   });
@@ -359,7 +364,7 @@ test('sync lists the Solana channel and every YouTube channel with speech on, an
     ]);
     await db.query(seed(['capt']));
     await db.query(`insert into videos (video_id, source_id, title) values ('gpu', 'jupiter-yt', 'Talk - Greg Osuri (Akash)')`);
-    assert.deepEqual(await fetchVideos(db, { limit: 5, ytdlp: stubFetch(), sleep: noSleep }), { fetched: 1, noCaptions: 0, tooOld: 0, errors: 0, blocked: null });
+    assert.deepEqual(await fetchVideos(db, { limit: 5, ytdlp: stubFetch(), sleep: noSleep }), { fetched: 1, noCaptions: 0, tooOld: 0, errors: 0, pruned: 0, blocked: null });
     assert.deepEqual((await db.query('select video_id, status from videos order by video_id')).rows,
       [{ video_id: 'capt', status: 'fetched' }, { video_id: 'gpu', status: 'pending' }]);
     assert.deepEqual((await db.query('select kind from stream_sessions')).rows, [{ kind: 'video' }]);
