@@ -6,7 +6,16 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
 const icon = (d: string) => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" className="size-[15px] shrink-0" aria-hidden>
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={1.6}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className="size-[15px] shrink-0"
+    aria-hidden
+  >
     <path d={d} />
   </svg>
 );
@@ -20,12 +29,16 @@ const I = {
   claims: "M4 6h16M4 12h16M4 18h10",
   voices: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-7 9a7 7 0 0 1 14 0",
   explore: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm9 16-4-4",
-  memory: "M6 6a2 2 0 1 0 0 .01M18 6a2 2 0 1 0 0 .01M12 18a2 2 0 1 0 0 .01M7.5 7.5l3.5 9M16.5 7.5l-3.5 9M8 6h8",
+  memory:
+    "M6 6a2 2 0 1 0 0 .01M18 6a2 2 0 1 0 0 .01M12 18a2 2 0 1 0 0 .01M7.5 7.5l3.5 9M16.5 7.5l-3.5 9M8 6h8",
   monitor: "M4 5h16v11H4zM8 20h8M12 16v4",
   status: "M3 12h4l3-8 4 16 3-8h4",
-  profiles: "M4 5h16v14H4zM9 10a2 2 0 1 0 0 .01M7 16c.5-2 3.5-2 4 0M14 10h4M14 14h3",
-  database: "M4 6c0-2 16-2 16 0v12c0 2-16 2-16 0zM4 6c0 2 16 2 16 0M4 12c0 2 16 2 16 0",
-  agents: "M12 3v3M8 9h8a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2zM10 13h.01M14 13h.01M3 13v2M21 13v2",
+  profiles:
+    "M4 5h16v14H4zM9 10a2 2 0 1 0 0 .01M7 16c.5-2 3.5-2 4 0M14 10h4M14 14h3",
+  database:
+    "M4 6c0-2 16-2 16 0v12c0 2-16 2-16 0zM4 6c0 2 16 2 16 0M4 12c0 2 16 2 16 0",
+  agents:
+    "M12 3v3M8 9h8a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2zM10 13h.01M14 13h.01M3 13v2M21 13v2",
 };
 
 type Item = { href: string; label: string; icon: string };
@@ -55,72 +68,185 @@ function useActive() {
   };
 }
 
-function Row({ item, active }: { item: Item; active: boolean }) {
+const fade = (hidden: boolean) =>
+  `whitespace-nowrap transition-opacity duration-200 motion-reduce:transition-none ${hidden ? "pointer-events-none opacity-0" : "opacity-100"}`;
+
+// Icons sit at the same x in both states (12px body + 12px row padding), so collapsing only clips and fades the labels.
+function Row({
+  item,
+  active,
+  mini,
+}: {
+  item: Item;
+  active: boolean;
+  mini: boolean;
+}) {
   return (
     <Link
       href={item.href}
       aria-current={active ? "page" : undefined}
-      className={`flex items-center gap-2 rounded-md px-2 py-[5px] text-[14.5px] transition-colors ${
-        active ? "bg-sunk text-ink" : "text-ink-soft hover:bg-sunk/60 hover:text-ink"
+      title={mini ? item.label : undefined}
+      className={`flex items-center gap-2.5 overflow-hidden rounded-md px-3 py-[6px] text-[14.5px] transition-colors ${
+        active
+          ? "bg-bg text-ink"
+          : "text-ink-soft hover:bg-bg/60 hover:text-ink"
       }`}
     >
       {icon(item.icon)}
-      {item.label}
+      <span className={fade(mini)}>{item.label}</span>
     </Link>
   );
 }
 
-/** The left column: the brand, then the site as a tree of sections, each group folding like a folder. */
+/** The left column: the brand, the main sections, then developer tools folded away at the foot. */
 export function Sidebar() {
   const active = useActive();
   const path = usePathname();
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [path]);
+  const [mini, setMini] = useState(false);
+  // No width animation until the saved state is applied, so a collapsed sidebar does not slide shut on every load.
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    try {
+      setMini(localStorage.getItem("sidebar:mini") === "1");
+    } catch {}
+    requestAnimationFrame(() => setReady(true));
+  }, []);
+  const toggle = () =>
+    setMini((m) => {
+      try {
+        localStorage.setItem("sidebar:mini", m ? "0" : "1");
+      } catch {}
+      return !m;
+    });
+  const [devOpen, setDevOpen] = useState(() => DEV.some((i) => active(i.href)));
 
-  const body = (
-    <div className="flex h-full flex-col gap-6 px-5 py-6">
-      <div>
-        <Link href="/" className="flex items-center gap-3">
-          <Image src="/fiber-logo.png" alt="" width={44} height={44} priority className="grayscale" />
-          <span className="text-[34px] leading-none font-light tracking-tight text-ink">Fiber</span>
-        </Link>
-      </div>
+  const body = (m: boolean) => (
+    <div className="flex h-full flex-col gap-6 px-3 py-6">
+      <Link
+        href="/"
+        className="flex items-center gap-3"
+        aria-label="Fiber home"
+      >
+        <Image
+          src="/fiber-logo.png"
+          alt=""
+          width={40}
+          height={40}
+          priority
+          className="shrink-0"
+        />
+        <span
+          className={`text-[32px] leading-none font-light tracking-tight text-ink ${fade(m)}`}
+        >
+          Fiber
+        </span>
+      </Link>
 
       <nav className="space-y-0.5" aria-label="Sections">
         {MAIN.map((item) => (
-          <Row key={item.href} item={item} active={active(item.href)} />
+          <Row
+            key={item.href}
+            item={item}
+            active={active(item.href)}
+            mini={m}
+          />
         ))}
       </nav>
 
-      <details open={DEV.some((i) => active(i.href))} className="group mt-auto border-t border-line pt-4">
-        <summary className="flex cursor-pointer list-none items-center justify-between rounded-md px-2 py-[5px] text-[12px] font-medium tracking-wide text-ink-faint uppercase select-none hover:text-ink [&::-webkit-details-marker]:hidden">
+      <div className="mt-auto border-t border-line pt-4">
+        <button
+          type="button"
+          onClick={() => setDevOpen((o) => !o)}
+          aria-expanded={m || devOpen}
+          disabled={m}
+          className={`flex w-full items-center justify-between rounded-md px-3 py-[5px] text-[12px] font-medium tracking-wide text-ink-faint uppercase hover:text-ink ${fade(m)}`}
+        >
           Developer
-          <svg viewBox="0 0 16 16" className="size-[12px] shrink-0 transition-transform group-open:rotate-180" fill="none" stroke="currentColor" strokeWidth={1.4} aria-hidden>
+          <svg
+            viewBox="0 0 16 16"
+            className={`size-[12px] shrink-0 transition-transform ${devOpen ? "rotate-180" : ""}`}
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.4}
+            aria-hidden
+          >
             <path d="M4 6l4 4 4-4" />
           </svg>
-        </summary>
-        <nav className="mt-1 space-y-0.5" aria-label="Developer tools">
-          {DEV.map((item) => (
-            <Row key={item.href} item={item} active={active(item.href)} />
-          ))}
-        </nav>
-      </details>
+        </button>
+        <div
+          className={`grid transition-[grid-template-rows] duration-300 ease-out motion-reduce:transition-none ${m || devOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}
+        >
+          <nav
+            className="space-y-0.5 overflow-hidden"
+            inert={!(m || devOpen)}
+            aria-label="Developer tools"
+          >
+            {DEV.map((item) => (
+              <Row
+                key={item.href}
+                item={item}
+                active={active(item.href)}
+                mini={m}
+              />
+            ))}
+          </nav>
+        </div>
+        <button
+          type="button"
+          onClick={toggle}
+          aria-label={m ? "Expand sidebar" : "Collapse sidebar"}
+          title={m ? "Expand sidebar" : undefined}
+          className="mt-3 hidden w-full items-center gap-2.5 rounded-md px-3 py-[6px] text-[14.5px] text-ink-faint hover:bg-bg/60 hover:text-ink lg:flex"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.6}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className={`size-[15px] shrink-0 transition-transform duration-300 ${m ? "rotate-180" : ""}`}
+            aria-hidden
+          >
+            <path d="M4 4h16v16H4zM9 4v16M16 10l-2 2 2 2" />
+          </svg>
+          <span className={fade(m)}>Collapse</span>
+        </button>
+      </div>
     </div>
   );
 
   return (
     <>
       <div className="sticky top-0 z-40 flex h-12 items-center justify-between border-b border-line bg-bg/95 px-4 backdrop-blur lg:hidden">
-        <Link href="/" className="flex items-center gap-2 text-[15px] font-medium">
-          <Image src="/fiber-logo.png" alt="" width={20} height={20} className="grayscale" />
+        <Link
+          href="/"
+          className="flex items-center gap-2 text-[15px] font-medium"
+        >
+          <Image src="/fiber-logo.png" alt="" width={20} height={20} />
           Fiber
         </Link>
-        <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className="rounded-md border border-line px-2.5 py-1 text-[13px] text-ink-soft">
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          aria-expanded={open}
+          className="rounded-md border border-line px-2.5 py-1 text-[13px] text-ink-soft"
+        >
           {open ? "Close" : "Menu"}
         </button>
       </div>
-      {open && <div className="fixed inset-x-0 top-12 bottom-0 z-40 overflow-y-auto bg-bg lg:hidden">{body}</div>}
-      <aside className="sticky top-0 hidden h-dvh w-[260px] shrink-0 overflow-y-auto border-r border-line lg:block">{body}</aside>
+      {open && (
+        <div className="fixed inset-x-0 top-12 bottom-0 z-40 overflow-y-auto bg-bg lg:hidden">
+          {body(false)}
+        </div>
+      )}
+      <aside
+        className={`sticky top-0 hidden h-dvh shrink-0 overflow-x-hidden overflow-y-auto border-r border-line lg:block ${ready ? "transition-[width] duration-300 ease-out motion-reduce:transition-none" : ""} ${mini ? "w-[64px]" : "w-[260px]"}`}
+      >
+        {body(mini)}
+      </aside>
     </>
   );
 }
