@@ -125,7 +125,7 @@ Ops task. Needs the user's go-ahead to push to `main`, which deploys.
   git commit -m "chore(photos): drop web/public/profiles now that photos live in Postgres"
   ```
 - [ ] **Step 4:** Push; after it deploys, on prod `rm -rf ~/fiber/web/public/profiles` and confirm `git status --short` is clean.
-- [ ] **Step 5:** Confirm the uncapped pass ran: after the next hourly avatar run, `select count(*) from entities e left join entity_avatars a on a.entity_id = e.id where e.type in ('person','org') and a.entity_id is null` → `0`.
+- [ ] **Step 5:** Confirm the uncapped pass ran: after the next hourly avatar run, `select count(*) from entities e left join entity_avatars a on a.entity_id = e.id left join entity_profiles p on p.entity_id = e.id where e.type in ('person','org') and (p.source is null or p.source <> 'manual') and a.entity_id is null` → `0` (pinned entities never get a row).
 
 ## Out of scope, found while planning
 

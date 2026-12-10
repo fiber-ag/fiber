@@ -113,3 +113,12 @@ test('importPhotos moves files into photos and repoints /profiles URLs', () => w
   assert.equal((await db.query(`select meta->>'image' as image from entities where id = 'o:b'`)).rows[0].image, '/api/profile-images/o-b-89abcdef.gif');
   assert.deepEqual(await importPhotos(db, pathToFileURL(join(dir, 'missing') + '/')), { imported: 0, rewritten: 0 });
 }));
+
+test('undoing a pin recorded before photos moved to Postgres restores the served URL', () => withSchema('profile_undo_legacy', async (db) => {
+  await db.query(`insert into entities (id, type, name) values ('p:old', 'person', 'Old')`);
+  await db.query(`insert into entity_profiles (entity_id, source, image_url) values ('p:old', 'manual', '/api/profile-images/p-old-0123abcd.png')`);
+  const r = await setProfile(db, 'p:old', { headline: 'New' }, human);
+  await db.query(`update revisions set before = jsonb_set(before, '{image_url}', '"/profiles/p-old-0123abcd.png"') where id = $1`, [r.revisionId]);
+  await undoRevision(db, r.revisionId, human);
+  assert.equal((await db.query(`select image_url from entity_profiles where entity_id = 'p:old'`)).rows[0].image_url, '/api/profile-images/p-old-0123abcd.png');
+}));

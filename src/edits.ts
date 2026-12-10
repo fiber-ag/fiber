@@ -216,7 +216,8 @@ export async function undoRevision(db: Db, id: string, a: Actor): Promise<Done> 
           await tx.query(
             `update entity_profiles set source = $2, headline = $3, summary = $4, image_url = $5, url = $6, website = $7, roles = $8, fetched_at = now()
              where entity_id = $1`,
-            [rev.target_id, before.source, before.headline, before.summary, before.image_url, before.url, before.website, JSON.stringify(before.roles ?? [])]);
+            // Pins recorded before photos moved into Postgres name '/profiles/<file>'; the same bytes now serve from the route.
+            [rev.target_id, before.source, before.headline, before.summary, before.image_url?.replace(/^\/profiles\//, '/api/profile-images/') ?? null, before.url, before.website, JSON.stringify(before.roles ?? [])]);
         }
         break;
       default:
