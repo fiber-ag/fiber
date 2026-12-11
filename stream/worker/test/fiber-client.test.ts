@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 
 import { fiberClient, type IngestBatch } from "../src/push/fiber-client";
 
-const batch: IngestBatch = { box_id: "b", sessions: [], speakers: [], turns: [] };
+const batch: IngestBatch = { box_id: "b", sessions: [], speakers: [], voices: [], captions: [], turns: [] };
 const reply = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
 
 test("ingest posts JSON with the bearer token and returns the turn count", async () => {

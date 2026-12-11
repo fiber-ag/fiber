@@ -105,7 +105,7 @@ gantt
 | ASR | chunker cut | 5 to 15 s of audio | one chunk, decoded alone | words with `t0, t1, p` | `segments` |
 | Health | each ASR chunk | 5 to 15 s | timers | `lag_s`, `gpu_ms_asr`, `gpu_ms_diar`, `buffer_s` | SSE only |
 | Diarization | stream time | 10 s (`diar_step_s`) | last 60 s (`diar_window_s`) | turns with global ids, score matrix | `diar_windows`, `turns` |
-| Registry merge | stream time | 120 s (`merge_every_s`) | all speaker centroids | `speaker.merged` | `speakers.merged_into` |
+| Registry merge | stream time | 120 s (`merge_every_s`) | all speaker centroids | `speaker.merged`, `speaker.voices` | `speakers.merged_into`, `speakers.voice` |
 | Word assignment | each segment, each diar window | on event | words + current turns | `speaker_id` per word | `segments.words` |
 | Extraction (LLM) | segment passing a 30 s boundary | 30 s (`extract_interval_s`) | new lines since last success (max 120 s) + 60 s context + 20 prior claims | claims | `llm_calls`, `claims` |
 | Naming (LLM) | segment passing a 60 s boundary | 60 s (`name_interval_s`) | last 180 s of lines + roster | name proposals | `llm_calls`, `name_proposals`, `speakers` |
@@ -183,6 +183,7 @@ flowchart TB
 | `diar.turns` | every 10 s | `window, turns[], matches[], gpu_ms` |
 | `speaker.new` | registry creates an id | `speaker_id, first_seen_t` |
 | `speaker.merged` | merge pass folds one | `speaker_id, into, score` |
+| `speaker.voices` | after each merge pass | `voices: [{ speaker_id, n, embedding }]`: every current speaker's voiceprint |
 | `session.ended` | last | `reason: stopped / source_ended / error, message` |
 
 ## 4. Backend: from events to lines
@@ -440,3 +441,16 @@ flowchart TB
 | Output | `caption_frames` (crop + OCR text), `caption_readings` (what the model read), `caption_spans` (every judged span, accepted or with a reason), and the speaker's caption name. |
 | Cost | A crop is sent only when its words change: about 3 a minute on talk, more on promo reels. |
 | Known limits | One crop layout for every channel. Anchors are rarely captioned and still rely on transcript naming. A caption name on two unmerged speakers (a split voice) is kept as is. Diarization accuracy is still unmeasured. |
+
+## 10. Voiceprints: a voice known from an earlier session
+
+The box decides what a voice is called; Fiber decides which person that is and remembers the person's voice.
+
+| | |
+| --- | --- |
+| Box, speech | After each merge pass (every 120 s, and at the end of the source) the registry sends `speaker.voices`: each current speaker's centroid and `n`, the number of windows it averages. |
+| Box, worker | Stores the voiceprint on the speaker (`speakers.voice`, `voice_n`); the event log keeps only `speaker_id` and `n`. The pusher adds a voiceprint to a batch when its `n` has changed since Fiber last took it. |
+| Fiber | `session_voices` holds one voiceprint per label. `matchVoices` names a voice the box left unnamed when it clearly matches a person's voiceprint from another session, with the role that person last held. `storeVoiceprints` keeps a voiceprint for each person the box named from the transcript or a caption. |
+| Role | A caption's title line (role and organisation, such as "Asset Manager, JP Morgan") is stored as the speaker's `role` and pushed with the name. A later caption that shows the title completes a name first seen without one. |
+| Caption crop | For a speaker named from a caption the pusher also sends the crop the name was read from (`captions[]`, base64 JPEG), once per speaker and frame. Fiber keeps one per speaker in `speaker_captions` and the streams page shows it as the proof of the name. |
+| Known limits | The box does not yet receive known voiceprints, so a returning voice is named by Fiber's next pipeline pass, not in the first diarization window. The match thresholds (0.75, margin 0.05) are not yet measured on real sessions. |

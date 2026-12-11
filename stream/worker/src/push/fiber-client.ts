@@ -11,6 +11,10 @@ export type IngestBatch = {
     session_id: string; speaker_id: string; merged_into: string | null; name: string | null; role: string | null;
     name_source: "transcript" | "caption" | null; confidence: number | null; evidence: string | null;
   }[];
+  // A speaker's voiceprint, sent when it changed; n is how many diarization windows it averages.
+  voices: { session_id: string; speaker_id: string; n: number; embedding: number[] }[];
+  // The caption crop that named a speaker, as base64 JPEG, sent once per speaker and caption frame.
+  captions: { session_id: string; speaker_id: string; frame_id: number; jpeg_b64: string }[];
   turns: { session_id: string; seq: number; t0: number; t1: number; speaker_id: string | null; text: string }[];
 };
 

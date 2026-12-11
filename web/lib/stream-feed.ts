@@ -12,9 +12,84 @@ export type FeedSpeaker = {
   mergedInto: string | null;
   entityId: string | null;
   image: string | null;
+  /** How the name was given, how sure that method is of it, and the words or caption text it rests on. */
+  method: NameMethod | null;
+  confidence: number | null;
+  evidence: string | null;
+  /** The URL of the caption crop that named the speaker, when the box sent one. */
+  caption: string | null;
 };
 
-export type ShownSpeaker = { name: string; avatar: string; image: string | null; entityId: string | null; role: string | null };
+export type NameMethod = "transcript" | "caption" | "voiceprint" | "agent+voiceprint" | "human";
+
+export type ShownSpeaker = {
+  name: string; avatar: string; image: string | null; entityId: string | null; role: string | null;
+  /** The speaker row the name comes from, after merges; null for an unnamed or unknown voice. */
+  proof: FeedSpeaker | null;
+};
+
+/** What makes a name worth a second look, most telling first; empty for a full name with a role, linked to a person. */
+export function nameFlags(s: Pick<FeedSpeaker, "name" | "role" | "entityId">): string[] {
+  if (!s.name) return [];
+  return [
+    ...(s.name.trim().includes(" ") ? [] : ["First name only"]),
+    ...(s.role ? [] : ["No role or company"]),
+    ...(s.entityId ? [] : ["Not linked to a person"]),
+  ];
+}
+
+const pct = (x: number) => `${Math.round(x * 100)}%`;
+
+/** One sentence on where a name came from, with the number that method gives. */
+export function proofLine(s: Pick<FeedSpeaker, "method" | "confidence">): string {
+  const c = s.confidence;
+  switch (s.method) {
+    case "caption": return c === null ? "Named from an on-screen caption." : `Named from an on-screen caption; this voice spoke ${pct(c)} of the time it was up.`;
+    case "transcript": return c === null ? "Named from what was said." : `Named from what was said, ${pct(c)} confident.`;
+    case "voiceprint":
+    case "agent+voiceprint": return c === null ? "Recognised by voice from an earlier broadcast." : `Recognised by voice from an earlier broadcast, ${pct(c)} similar.`;
+    case "human": return "Set by a person.";
+    default: return "No record of how this name was given.";
+  }
+}
+
+export const METHOD_LABEL: Record<NameMethod, string> = {
+  caption: "Caption", transcript: "Transcript", voiceprint: "Voice match", "agent+voiceprint": "Voice match", human: "Set by hand",
+};
+
+/** How well one session's voices are named: shares are of its turns, counts are of its voices still standing. */
+export type SessionQuality = {
+  sessionId: string; sourceId: string; live: boolean;
+  turns: number; named: number; linked: number;
+  caption: number; transcript: number; voice: number; human: number; unnamed: number; review: number;
+};
+
+export function sessionQuality(
+  session: { sessionId: string; sourceId: string; live: boolean },
+  counts: { label: string | null; turns: number }[],
+  speakers: Map<string, FeedSpeaker>,
+): SessionQuality {
+  const q: SessionQuality = { ...session, turns: 0, named: 0, linked: 0, caption: 0, transcript: 0, voice: 0, human: 0, unnamed: 0, review: 0 };
+  const voices = new Map<string, FeedSpeaker | null>();
+  for (const c of counts) {
+    const who = resolveSpeaker(session.sessionId, c.label, speakers);
+    q.turns += c.turns;
+    if (who.proof) q.named += c.turns;
+    if (who.entityId) q.linked += c.turns;
+    if (c.label !== null) voices.set(who.proof?.label ?? who.name, who.proof);
+  }
+  for (const s of voices.values()) {
+    if (!s) q.unnamed++;
+    else {
+      if (s.method === "caption") q.caption++;
+      else if (s.method === "human") q.human++;
+      else if (s.method === "transcript" || s.method === null) q.transcript++;
+      else q.voice++;
+      if (nameFlags(s).length) q.review++;
+    }
+  }
+  return q;
+}
 
 /** Heartbeats come every 15 s; three missed in a row reads as offline (the stream-box design's threshold). */
 export const BOX_OFFLINE_MS = 90_000;
@@ -23,7 +98,7 @@ export const speakerKey = (sessionId: string, label: string) => `${sessionId}/${
 
 /** Who a turn's label stands for now: merges are followed to the surviving speaker, an unnamed one reads "Speaker N". */
 export function resolveSpeaker(sessionId: string, label: string | null, speakers: Map<string, FeedSpeaker>): ShownSpeaker {
-  if (label === null) return { name: "Unknown speaker", avatar: "?", image: null, entityId: null, role: null };
+  if (label === null) return { name: "Unknown speaker", avatar: "?", image: null, entityId: null, role: null, proof: null };
   let cur = label;
   const seen = new Set<string>();
   for (;;) {
@@ -33,9 +108,9 @@ export function resolveSpeaker(sessionId: string, label: string | null, speakers
     cur = next;
   }
   const s = speakers.get(speakerKey(sessionId, cur));
-  if (s?.name) return { name: s.name, avatar: initials(s.name), image: s.image, entityId: s.entityId, role: s.role };
+  if (s?.name) return { name: s.name, avatar: initials(s.name), image: s.image, entityId: s.entityId, role: s.role, proof: s };
   const n = /^S(\d+)$/.exec(cur)?.[1];
-  return { name: n ? `Speaker ${n}` : cur, avatar: cur.slice(0, 3), image: null, entityId: null, role: null };
+  return { name: n ? `Speaker ${n}` : cur, avatar: cur.slice(0, 3), image: null, entityId: null, role: null, proof: null };
 }
 
 /** When a turn was said: the session's start plus the turn's offset, or when it arrived if the start is unknown. */

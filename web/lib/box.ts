@@ -20,6 +20,10 @@ export type IngestBatch = {
     session_id: string; speaker_id: string; merged_into: string | null; name: string | null; role: string | null;
     name_source: "transcript" | "caption" | null; confidence: number | null; evidence: string | null;
   }[];
+  // A speaker's voiceprint, sent when it changed; n is how many diarization windows it averages.
+  voices: { session_id: string; speaker_id: string; n: number; embedding: number[] }[];
+  // The caption crop that named a speaker, as base64 JPEG, sent once per speaker and caption frame.
+  captions: { session_id: string; speaker_id: string; frame_id: number; jpeg_b64: string }[];
   turns: { session_id: string; seq: number; t0: number; t1: number; speaker_id: string | null; text: string }[];
 };
 
@@ -46,6 +50,9 @@ export async function boxHealth(db: Db): Promise<BoxHealth> {
 }
 
 export const MAX_TURNS = 500;
+const MAX_EMBEDDING = 1024;
+// A crop is a strip of a 720p frame, about 30 kB; this is far above any real one.
+const MAX_CAPTION_B64 = 700_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STATUSES = ["starting", "live", "stopped", "error"];
 
@@ -136,6 +143,28 @@ function parse(json: unknown): IngestBatch {
     };
   });
 
+  const voices = list("voices").map((v, i) => {
+    const r = row("voices", i, v);
+    uuid("voices", i, "session_id", r.session_id);
+    if (!isStr(r.speaker_id) || r.speaker_id === "") bad(`voices[${i}].speaker_id must be a non-empty string`);
+    if (!Number.isInteger(r.n) || (r.n as number) < 1) bad(`voices[${i}].n must be an integer >= 1`);
+    const e = r.embedding;
+    if (!Array.isArray(e) || e.length < 1 || e.length > MAX_EMBEDDING || !e.every((x) => typeof x === "number" && Number.isFinite(x))) {
+      bad(`voices[${i}].embedding must be 1 to ${MAX_EMBEDDING} finite numbers`);
+    }
+    return { session_id: r.session_id as string, speaker_id: r.speaker_id as string, n: r.n as number, embedding: e as number[] };
+  });
+
+  const captions = list("captions").map((v, i) => {
+    const r = row("captions", i, v);
+    uuid("captions", i, "session_id", r.session_id);
+    if (!isStr(r.speaker_id) || r.speaker_id === "") bad(`captions[${i}].speaker_id must be a non-empty string`);
+    if (!Number.isInteger(r.frame_id) || (r.frame_id as number) < 1) bad(`captions[${i}].frame_id must be an integer >= 1`);
+    // "/9j/" is base64 for the JPEG magic bytes ff d8 ff.
+    if (!isStr(r.jpeg_b64) || r.jpeg_b64.length > MAX_CAPTION_B64 || !/^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(r.jpeg_b64)) bad(`captions[${i}].jpeg_b64 must be a base64 JPEG`);
+    return { session_id: r.session_id as string, speaker_id: r.speaker_id as string, frame_id: r.frame_id as number, jpeg_b64: r.jpeg_b64 as string };
+  });
+
   const turns = rawTurns.map((v, i) => {
     const r = row("turns", i, v);
     uuid("turns", i, "session_id", r.session_id);
@@ -149,7 +178,7 @@ function parse(json: unknown): IngestBatch {
     };
   });
 
-  return { box_id: j.box_id as string, heartbeat, sessions, speakers, turns };
+  return { box_id: j.box_id as string, heartbeat, sessions, speakers, voices, captions, turns };
 }
 
 /** The batch is well-formed but names something Fiber does not have; the route answers 400. */
@@ -189,7 +218,7 @@ export async function applyBatch(pool: Pool, batch: IngestBatch): Promise<{ turn
     }
 
     const known = new Set<string>(
-      (await c.query(`select id from stream_sessions where id = any($1::uuid[])`, [[...new Set([...batch.speakers.map((s) => s.session_id), ...batch.turns.map((t) => t.session_id)])]])).rows.map((r: { id: string }) => r.id),
+      (await c.query(`select id from stream_sessions where id = any($1::uuid[])`, [[...new Set([...batch.speakers, ...batch.voices, ...batch.captions, ...batch.turns].map((x) => x.session_id))]])).rows.map((r: { id: string }) => r.id),
     );
 
     for (const sp of batch.speakers) {
@@ -202,6 +231,7 @@ export async function applyBatch(pool: Pool, batch: IngestBatch): Promise<{ turn
          values ($1, $2, $3, $4, $5, $6, $7, $8)
          on conflict (session_id, label) do update set
            entity_id = case when stream_speakers.name is distinct from coalesce(excluded.name, stream_speakers.name) then null else stream_speakers.entity_id end,
+           link_confidence = case when stream_speakers.name is distinct from coalesce(excluded.name, stream_speakers.name) then null else stream_speakers.link_confidence end,
            name = coalesce(excluded.name, stream_speakers.name),
            role = case when excluded.name is null and stream_speakers.name is not null then stream_speakers.role else excluded.role end,
            evidence = case when excluded.name is null and stream_speakers.name is not null then stream_speakers.evidence else excluded.evidence end,
@@ -211,6 +241,31 @@ export async function applyBatch(pool: Pool, batch: IngestBatch): Promise<{ turn
          where stream_speakers.method is distinct from 'human' and stream_speakers.retracted_at is null`,
         [sp.session_id, sp.speaker_id, sp.name, sp.role, sp.evidence, sp.confidence, sp.merged_into, sp.name_source],
       );
+    }
+
+    // What matchVoices compares with the people Fiber knows. A merged speaker's voice is folded into its survivor's.
+    for (const v of batch.voices) {
+      if (!known.has(v.session_id)) throw new BatchRejected(`voice ${v.session_id}/${v.speaker_id}: unknown session`);
+      await c.query(
+        `insert into session_voices (session_id, label, embedding, n) values ($1, $2, $3, $4)
+         on conflict (session_id, label) do update set embedding = excluded.embedding, n = excluded.n, updated_at = now()
+           where session_voices.n is distinct from excluded.n or session_voices.embedding is distinct from excluded.embedding`,
+        [v.session_id, v.speaker_id, v.embedding, v.n],
+      );
+    }
+    for (const cap of batch.captions) {
+      if (!known.has(cap.session_id)) throw new BatchRejected(`caption ${cap.session_id}/${cap.speaker_id}: unknown session`);
+      await c.query(
+        `insert into speaker_captions (session_id, label, frame_id, image) values ($1, $2, $3, $4)
+         on conflict (session_id, label) do update set frame_id = excluded.frame_id, image = excluded.image, created_at = now()
+           where speaker_captions.frame_id is distinct from excluded.frame_id`,
+        [cap.session_id, cap.speaker_id, cap.frame_id, Buffer.from(cap.jpeg_b64, "base64")],
+      );
+    }
+    for (const sp of batch.speakers) {
+      if (sp.merged_into === null) continue;
+      await c.query(`delete from session_voices where session_id = $1 and label = $2`, [sp.session_id, sp.speaker_id]);
+      await c.query(`delete from speaker_captions where session_id = $1 and label = $2`, [sp.session_id, sp.speaker_id]);
     }
 
     let turns = 0;

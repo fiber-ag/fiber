@@ -179,13 +179,16 @@ test('a stream item is extracted with named turns and its signal takes the label
       [session],
     );
     await db.query(`insert into item_mentions values ('s', 'cg:bitcoin', 'bitcoin')`);
+    // The box named the voice and Fiber linked it to the person before the item is extracted.
+    await db.query(
+      `insert into stream_speakers (session_id, label, name, role, entity_id, evidence, method) values
+       ($1, 'S2', 'Michael Saylor', 'Strategy chairman', 'p:michael-saylor', 'Michael Saylor joins us.', 'transcript')`,
+      [session],
+    );
     const meta = { model: 'fake', duration_ms: 100, usage: null, cost_usd: null, error: null };
     const requests: ClaudeRequest[] = [];
     const run = async (req: ClaudeRequest): Promise<ClaudeResult> => {
       requests.push(req);
-      if ('speakers' in (req.schema as any).properties) {
-        return { output: { speakers: [{ label: 'S2', name: 'Michael Saylor', role: 'Strategy chairman', evidence: 'Michael Saylor joins us.' }] }, meta };
-      }
       return { output: { signals: [{
         quote: 'We bought more bitcoin this week.', statement: 'Michael Saylor says Strategy bought more bitcoin this week.',
         entities: [{ id: 'cg:bitcoin', role: 'subject' }], speaker: null, kind: 'fact', polarity: 'neutral',
@@ -194,9 +197,9 @@ test('a stream item is extracted with named turns and its signal takes the label
     };
 
     await extractOnce(db, { run, version: 'v1' });
-    assert.equal(requests.length, 2);
-    assert.match(requests[1].user, /Body: \[00:00 S1\] Michael Saylor joins us\.\n\[00:04 S2 = Michael Saylor, Strategy chairman\] We bought more bitcoin this week\./);
-    assert.deepEqual((requests[1].schema as any).properties.signals.items.properties.speaker.anyOf[0].enum, ['cg:bitcoin', 'p:michael-saylor']);
+    assert.equal(requests.length, 1);
+    assert.match(requests[0].user, /Body: \[00:00 S1\] Michael Saylor joins us\.\n\[00:04 S2 = Michael Saylor, Strategy chairman\] We bought more bitcoin this week\./);
+    assert.deepEqual((requests[0].schema as any).properties.signals.items.properties.speaker.anyOf[0].enum, ['cg:bitcoin', 'p:michael-saylor']);
     assert.deepEqual(
       (await db.query('select status, speaker_label, speaker_entity_id from signals')).rows,
       [{ status: 'ok', speaker_label: 'S2', speaker_entity_id: 'p:michael-saylor' }],

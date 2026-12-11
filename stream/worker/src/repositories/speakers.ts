@@ -1,4 +1,4 @@
-import { Speaker } from "../contracts";
+import { Speaker, type Voice } from "../contracts";
 import type { Queryable } from "../db";
 
 interface Row {
@@ -84,17 +84,27 @@ export interface NewCaptionName {
 
 /**
  * Writes a caption name onto the speaker; name_confidence holds the span's share. A caption name always replaces a
- * transcript name; between two caption names the higher share wins and equal keeps the current one. Refuses a label
- * merged away. Null when nothing was written.
+ * transcript name; between two caption names the higher share wins and equal keeps the current one. A caption with no
+ * title line keeps the role already held for the same name. Refuses a label merged away. Null when nothing was written.
  */
 export async function setCaptionName(db: Queryable, sessionId: string, speakerId: string, input: NewCaptionName): Promise<Speaker | null> {
   const { rows } = await db.query<Row>(
-    `update speakers set name = $3, role = $4, name_confidence = $5, name_quote = $6, name_call_id = null,
-       name_source = 'caption', name_frame_id = $7
+    `update speakers set name = $3, role = coalesce($4, case when lower(name) = lower($3) then role end),
+       name_confidence = $5, name_quote = $6, name_call_id = null, name_source = 'caption', name_frame_id = $7
      where session_id = $1 and speaker_id = $2 and merged_into is null
        and (name_source is distinct from 'caption' or name_confidence < $5)
      returning ${COLUMNS}`,
     [sessionId, speakerId, input.name, input.role, input.share, input.text, input.frameId],
+  );
+  return rows[0] ? toSpeaker(rows[0]) : null;
+}
+
+/** The role and organisation a later caption shows for a caption name that came without them. Null when nothing was written. */
+export async function fillRole(db: Queryable, sessionId: string, speakerId: string, role: string): Promise<Speaker | null> {
+  const { rows } = await db.query<Row>(
+    `update speakers set role = $3 where session_id = $1 and speaker_id = $2 and merged_into is null and name_source = 'caption' and role is null
+     returning ${COLUMNS}`,
+    [sessionId, speakerId, role],
   );
   return rows[0] ? toSpeaker(rows[0]) : null;
 }
@@ -117,6 +127,22 @@ export async function inheritName(db: Queryable, sessionId: string, from: string
     [sessionId, from, into],
   );
   return rows[0] ? toSpeaker(rows[0]) : null;
+}
+
+export async function setVoices(db: Queryable, sessionId: string, voices: Voice[]): Promise<void> {
+  for (const v of voices) {
+    await db.query(`update speakers set voice = $3, voice_n = $4 where session_id = $1 and speaker_id = $2`, [sessionId, v.speaker_id, v.embedding, v.n]);
+  }
+}
+
+/** The voiceprints of the speakers still standing; a merged one's voice is already folded into its survivor's. */
+export async function voices(db: Queryable, sessionId: string): Promise<Voice[]> {
+  const { rows } = await db.query<Voice>(
+    `select speaker_id, voice_n as n, voice as embedding from speakers
+     where session_id = $1 and voice is not null and merged_into is null order by first_seen_t asc, speaker_id asc`,
+    [sessionId],
+  );
+  return rows;
 }
 
 export async function list(db: Queryable, sessionId: string): Promise<Speaker[]> {

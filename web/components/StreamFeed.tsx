@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Avatar } from "./Avatar";
 import { entityHref, formatAgo, idType } from "@/lib/format";
-import { resolveSpeaker, speakerKey, type FeedSpeaker, type FeedTurn } from "@/lib/stream-feed";
+import { METHOD_LABEL, nameFlags, proofLine, resolveSpeaker, speakerKey, type FeedSpeaker, type FeedTurn, type SessionQuality } from "@/lib/stream-feed";
 
 type Box = { online: boolean; seenAt: string | null };
 type Props = {
@@ -16,6 +16,8 @@ type Props = {
   since: string;
   box: Box;
   pageSize: number;
+  /** Naming quality of each source's newest session, as of when the page was read. */
+  quality: SessionQuality[];
 };
 
 const withSpeakers = (cur: Map<string, FeedSpeaker>, xs: FeedSpeaker[]) => {
@@ -26,7 +28,7 @@ const withSpeakers = (cur: Map<string, FeedSpeaker>, xs: FeedSpeaker[]) => {
 };
 
 /** Every transcript turn the stream box pushes, as a card, newest on top; new ones slide in as they land. */
-export function StreamFeed({ initialTurns, initialSpeakers, sources, source, since, box: initialBox, pageSize }: Props) {
+export function StreamFeed({ initialTurns, initialSpeakers, sources, source, since, box: initialBox, pageSize, quality }: Props) {
   const [turns, setTurns] = useState(initialTurns);
   const [speakers, setSpeakers] = useState(() => withSpeakers(new Map(), initialSpeakers));
   const [fresh, setFresh] = useState<Set<number>>(new Set());
@@ -110,6 +112,14 @@ export function StreamFeed({ initialTurns, initialSpeakers, sources, source, sin
         </nav>
       )}
 
+      {quality.length > 0 && (
+        <section className="mt-4 divide-y divide-line rounded-2xl border border-line bg-bg" aria-label="Naming quality">
+          {quality.map((q) => (
+            <QualityRow key={q.sessionId} q={q} source={names.get(q.sourceId) ?? q.sourceId} />
+          ))}
+        </section>
+      )}
+
       {turns.length === 0 ? (
         <p className="py-16 text-center text-[15px] text-ink-soft">Nothing from the box in the last 24 hours.</p>
       ) : (
@@ -126,31 +136,95 @@ export function StreamFeed({ initialTurns, initialSpeakers, sources, source, sin
   );
 }
 
+const pct = (part: number, whole: number) => (whole ? `${Math.round((part / whole) * 100)}%` : "–");
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** One session's naming at a glance: how much of what was said has a name, a person, and how many names need a look. */
+function QualityRow({ q, source }: { q: SessionQuality; source: string }) {
+  const how = [
+    q.caption && `${q.caption} from captions`,
+    q.transcript && `${q.transcript} from the transcript`,
+    q.voice && `${q.voice} by voice`,
+    q.human && `${q.human} set by hand`,
+    q.unnamed && plural(q.unnamed, "voice unnamed", "voices unnamed"),
+  ].filter(Boolean);
+  return (
+    <div className="p-4">
+      <p className="flex items-baseline justify-between gap-3 text-[13px]">
+        <span className="truncate font-semibold text-ink">{source}</span>
+        <span className="shrink-0 text-ink-faint">{q.live ? "Current session" : "Last session"} · {plural(q.turns, "turn", "turns")}</span>
+      </p>
+      <dl className="mt-3 grid grid-cols-3 gap-4">
+        <Stat value={pct(q.named, q.turns)} label="of turns have a named speaker" />
+        <Stat value={pct(q.linked, q.turns)} label="are linked to a person" />
+        <Stat value={String(q.review)} label={q.review === 1 ? "name to review" : "names to review"} warn={q.review > 0} />
+      </dl>
+      {how.length > 0 && <p className="mt-3 text-[12px] leading-5 text-ink-faint">{how.join(" · ")}</p>}
+    </div>
+  );
+}
+
+function Stat({ value, label, warn = false }: { value: string; label: string; warn?: boolean }) {
+  return (
+    <div>
+      <dd className={`text-[20px] font-semibold leading-6 tabular-nums ${warn ? "text-warn" : "text-ink"}`}>{value}</dd>
+      <dt className="mt-0.5 text-[12px] leading-4 text-ink-faint">{label}</dt>
+    </div>
+  );
+}
+
 function TurnCard({ turn: t, speakers, source, now, fresh }: { turn: FeedTurn; speakers: Map<string, FeedSpeaker>; source: string; now: number; fresh: boolean }) {
+  const [open, setOpen] = useState(false);
   const who = resolveSpeaker(t.sessionId, t.label, speakers);
   const href = who.entityId ? entityHref({ id: who.entityId, type: idType(who.entityId) }) : null;
+  const proof = who.proof;
+  const flags = proof ? nameFlags(proof) : [];
   return (
     <article className={`rounded-2xl border border-line bg-bg p-4 ${fresh ? "feed-in" : ""}`} data-turn={t.id}>
       <header className="flex items-center gap-3">
         <Avatar name={who.name} image={who.image} fallback={who.avatar} className="size-9 text-[12px]" />
-        <p className="flex min-w-0 items-baseline gap-1.5 text-[14px] leading-5">
-          {href ? (
-            <Link href={href} className="truncate font-semibold text-ink hover:underline" title={who.role ?? undefined}>
-              {who.name}
-            </Link>
-          ) : (
-            <span className="truncate font-semibold text-ink" title={who.role ?? undefined}>
-              {who.name}
-            </span>
-          )}
-          <span className="shrink-0 text-ink-faint">·</span>
-          <span className="truncate text-ink-faint">{source}</span>
-          <span className="shrink-0 text-ink-faint">·</span>
-          <time dateTime={t.at} title={new Date(t.at).toLocaleString()} className="shrink-0 text-ink-faint" suppressHydrationWarning>
-            {formatAgo(t.at, now)}
-          </time>
-        </p>
+        <div className="min-w-0 flex-1 text-[14px] leading-5">
+          <p className="flex min-w-0 items-baseline gap-1.5">
+            {href ? (
+              <Link href={href} className="truncate font-semibold text-ink hover:underline">
+                {who.name}
+              </Link>
+            ) : (
+              <span className="truncate font-semibold text-ink">{who.name}</span>
+            )}
+            <span className="shrink-0 text-ink-faint">·</span>
+            <span className="truncate text-ink-faint">{source}</span>
+            <span className="shrink-0 text-ink-faint">·</span>
+            <time dateTime={t.at} title={new Date(t.at).toLocaleString()} className="shrink-0 text-ink-faint" suppressHydrationWarning>
+              {formatAgo(t.at, now)}
+            </time>
+          </p>
+          {/* Who they are, or the first reason the name needs a look. */}
+          {who.role ? <p className="truncate text-[13px] text-ink-soft">{who.role}</p> : flags[0] && <p className="truncate text-[13px] text-warn">{flags[0]}</p>}
+        </div>
+        {proof && (
+          <button
+            type="button"
+            onClick={() => setOpen((v) => !v)}
+            aria-expanded={open}
+            className="shrink-0 rounded-full border border-line px-2.5 py-1 text-[12px] font-medium text-ink-soft transition-colors hover:text-ink"
+          >
+            {proof.method ? METHOD_LABEL[proof.method] : "Name"}
+          </button>
+        )}
       </header>
+      {proof && open && (
+        <div className="mt-3 space-y-2 rounded-xl bg-sunk p-3 text-[13px] leading-5">
+          <p className="text-ink-soft">{proofLine(proof)}</p>
+          {proof.caption && (
+            // eslint-disable-next-line @next/next/no-img-element -- a small crop served from our own route; no resizing wanted
+            <img src={proof.caption} alt={`On-screen caption naming ${who.name}`} className="w-full rounded-lg border border-line" />
+          )}
+          {/* The crop already shows a caption's words. */}
+          {proof.evidence && !proof.caption && <blockquote className="border-l-2 border-line pl-2.5 text-ink">{proof.evidence}</blockquote>}
+          {flags.length > 0 && <p className="text-warn">{flags.join(" · ")}</p>}
+        </div>
+      )}
       <p className="mt-2.5 text-[15px] leading-[1.55] text-ink">{t.text}</p>
     </article>
   );

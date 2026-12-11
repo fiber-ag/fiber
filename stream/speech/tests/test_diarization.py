@@ -96,8 +96,10 @@ def test_merge_runs_on_its_own_schedule():
     b = LocalSpeaker("SPEAKER_01", emb(1, 0.3), [(5.0, 9.0)])  # 0.958: a new speaker at 0.99, merged at 0.9
     fake = FakeDiarizer([[a, b], []])
     events = feed(Diarization(config, fake), 20.0)
-    assert [type(e).__name__ for e in events] == ["SpeakerNew", "SpeakerNew", "DiarTurns", "DiarTurns", "SpeakerMerged"]
-    assert events[-1] == SpeakerMerged(speaker_id="S2", into="S1", score=0.958)
+    assert [type(e).__name__ for e in events] == ["SpeakerNew", "SpeakerNew", "DiarTurns", "DiarTurns", "SpeakerMerged", "SpeakerVoices"]
+    assert events[-2] == SpeakerMerged(speaker_id="S2", into="S1", score=0.958)
+    # The merge pass ends with the voiceprint of every speaker left: here the one survivor, averaged over both windows.
+    assert [(v.speaker_id, v.n, len(v.embedding)) for v in events[-1].voices] == [("S1", 2, 2)]
 
 
 def test_finish_runs_a_last_window_over_the_tail_then_merges():
@@ -109,9 +111,9 @@ def test_finish_runs_a_last_window_over_the_tail_then_merges():
     feed(d, 13.0)
     events = d.finish(13.0)
     assert fake.calls == [10.0, 13.0]
-    assert [type(e).__name__ for e in events] == ["SpeakerNew", "SpeakerNew", "DiarTurns", "SpeakerMerged"]
+    assert [type(e).__name__ for e in events] == ["SpeakerNew", "SpeakerNew", "DiarTurns", "SpeakerMerged", "SpeakerVoices"]
     assert (events[2].window.t0, events[2].window.t1) == (0.0, 13.0)
-    assert events[-1] == SpeakerMerged(speaker_id="S2", into="S1", score=0.958)
+    assert events[-2] == SpeakerMerged(speaker_id="S2", into="S1", score=0.958)
 
 
 def test_finish_on_a_window_boundary_only_merges():

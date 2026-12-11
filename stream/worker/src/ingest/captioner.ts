@@ -101,7 +101,10 @@ export function createCaptioner(deps: CaptionerDeps): Captioner {
     // The same caption name seen again at no higher share changes nothing, and is still an accepted span.
     const same = named === null && current?.name_source === "caption" && current.name !== null && nameKey(current.name) === nameKey(span.name);
     await captions.insertSpan(db, sessionId, { ...base, status: named || same ? "accepted" : "rejected", reason: named || same ? null : LOST_RACE });
-    if (named) hub.publish(sessionId, { type: "speaker", data: named });
+    // The first caption may have shown the name alone; a later one with the title line completes it.
+    const titled = same && span.title ? await speakers.fillRole(db, sessionId, verdict.speakerId, span.title) : null;
+    const changed = named ?? titled;
+    if (changed) hub.publish(sessionId, { type: "speaker", data: changed });
   }
 
   async function judgeSettled(all = false): Promise<void> {

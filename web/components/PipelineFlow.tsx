@@ -204,8 +204,8 @@ function graph(t: Record<string, number | null>, failedCalls: number) {
     },
     { id: "episodes", x: B, y: R(3), title: "Episodes & spans", icon: ICON.layers, job: "Each source becomes an episode cut into spans", tone: "live", status: "live", detail: `${n(v("episodes"))} episodes · ${n(v("spans"))} spans`, lastAt: t.last_episode_at },
     {
-      id: "speaker", x: A, y: R(2), title: "Speaker detection", icon: ICON.mic, job: "Named voices in the transcript to a person, with confidence and evidence",
-      tone: v("speaker_errors_day") ? "warn" : "live", status: v("speaker_errors_day") ? `${n(v("speaker_errors_day"))} failed calls today` : "live",
+      id: "speaker", x: A, y: R(2), title: "Speaker linking", icon: ICON.mic, job: "Links each voice the box named to a person, with its role and evidence",
+      tone: "live", status: "live",
       detail: `${n(v("attributed"))} of ${n(v("voiced"))} turns attributed`, lastAt: t.last_speaker_at,
     },
     { id: "entities", x: A, y: R(4), title: "Entity recognition", icon: ICON.tag, job: "Registry aliases matched in each span", tone: "live", status: "live", detail: `${n(v("mentions"))} mentions`, lastAt: t.last_episode_at },

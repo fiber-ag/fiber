@@ -97,7 +97,7 @@ Entry point: `pnpm fiber <cmd>` runs `node --env-file=.env src/cli.ts` (`package
 | `eval` | `<variant> [--n N] [--append] [--t T]` | Hands off to `evalCommand`. Variants in code: `set`, `dedup`, `v2`, `v2-nothink`, `v2-cli`, `v4-cli`, `v5-cli`, `v6-cli`, `gate`, `gate-unreferenced`, `batch`, `stream90`, `stream180`, `report` (`src/eval.ts:693-716`, `203`). The usage string lists only `set | v2 | report`. | `cli.ts:354-356` |
 | `stats` | none | Items per source with in/out counts and % in, then the top 15 entities in the last 24 h by `item_mentions`. | `cli.ts:116-138`, `357-359` |
 | `cost` | `--hours N` (default 24) | LLM cost by step and model from `llm_calls.usage` (fresh / cache write / cache read / output tokens), plus funnel counts: triaged-in items, repeat stories, gate yes/no, ok and major signals, $ per ok signal. | `cli.ts:261-294`, `360-362` |
-| `speakers` | `[SESSION] [--name]` / `backfill` | `backfill` runs `backfillSpeakerLabels`. Otherwise it picks the given or latest session, optionally runs the `nameSpeakers` LLM, and lists labels with their names. | `cli.ts:225-251`, `363-365` |
+| `speakers` | `[SESSION]` / `backfill` | `backfill` runs `backfillSpeakerLabels`. Otherwise it picks the given or latest session and lists its labels with the names the stream box gave them. | `cli.ts` |
 | `treasury backfill` | `[TREASURY_ID...]` | `backfillTreasury(db, ids or DEMO_ISSUERS)`. Any other subcommand throws a usage error. | `cli.ts:366-374` |
 | `speech` | `serve`, `on SOURCE`, `off SOURCE`, `list` | `serve` receives the GPU host's pushes on `127.0.0.1:3200` (`serveSpeech`). `on`/`off` flip `sources.speech` for a stream or YouTube channel source and throw for any other source (`setSpeech`). `list` prints every eligible source with its switch and its live session or pending uploads (`speechList`). | `cli.ts`, `src/speech.ts` |
 | `stream` | `stop <session-id>`, `status` | `stop` asks the GPU host to stop a session on its next sync. `status` shows the host's last sync and every session (`src/speech.ts:179-210`). | `cli.ts:681-687` |
@@ -202,7 +202,6 @@ No pair depends on its partner, so either order works on a fresh database. Howev
 **`stream_sessions`** (003, extended by 004, 005_stream_speakers)
 - `id uuid pk default gen_random_uuid()`, `source_id references sources`, `video_id`, `started_at` (nullable), `status check in ('starting','live','stopped','error')`, `error`, `asr_model`, `created_at`
 - `remote_id text unique`, `last_seq bigint not null default 0` (004)
-- `named_seq bigint not null default 0` (005_stream_speakers)
 
 **`stream_segments`** (003, extended by 004)
 - `id bigserial pk`, `session_id uuid references stream_sessions`, `t0`, `t1` (double precision, seconds), `text`, `windowed bool default false`, `created_at`
@@ -817,7 +816,7 @@ The status page reads the same `speech_host` row (Part 5, section 6).
 
 | Table | Columns | Migration |
 |---|---|---|
-| `stream_sessions` | `id uuid pk`, `source_id → sources`, `video_id`, `started_at`, `status` (`starting/live/stopped/error`), `error`, `asr_model`, `created_at`; `remote_id text unique`, `last_seq bigint default 0`; `named_seq bigint default 0`; `stop_requested boolean default false` | `003_stream.sql:4-13`, `004_stream_remote.sql:1-2`, `005_stream_speakers.sql:13`, `035_speech_push.sql:1` |
+| `stream_sessions` | `id uuid pk`, `source_id → sources`, `video_id`, `started_at`, `status` (`starting/live/stopped/error`), `error`, `asr_model`, `created_at`; `remote_id text unique`, `last_seq bigint default 0`;; `stop_requested boolean default false` | `003_stream.sql:4-13`, `004_stream_remote.sql:1-2`, `005_stream_speakers.sql:13`, `035_speech_push.sql:1` |
 | `speech_host` | one row, `id int pk check (id = 1)`, `health jsonb` (the last sync's `host` plus `refused`), `seen_at timestamptz` | `035_speech_push.sql:3-8` |
 | `stream_segments` | `id bigserial pk`, `session_id → stream_sessions`, `t0`, `t1`, `text`, `windowed bool default false`, `created_at`; `speaker text`, `seq bigint`, `unique (session_id, seq)` | `003_stream.sql:15-23`, `004_stream_remote.sql:4-6` |
 | `stream_speakers` | `(session_id, label) pk`, `name`, `role`, `entity_id → entities`, `evidence`, `call_id → llm_calls`, `updated_at` | `005_stream_speakers.sql:1-11` |
@@ -853,20 +852,18 @@ Each window is written in one transaction: `insertItem(..., sessionId)` (triage 
 
 **The collision fix.** The window id was `sha256("<video_id>:<floor(t0)>")` until commit `d60c545` ("fix(stream): key window items by session, not video", 2026-12-04) changed it to the session uuid (verified with `git show d60c545`). Stream time restarts at 0 for each session, so a second session on the same 24/7 video produced the same ids as the first; `insertItem` uses `on conflict (id) do nothing`, and the transaction still marked the segments windowed, so those windows were silently lost. The second-brain note records the live run losing the windows at 0, 90 and 180 s and says repairing existing data and checking stream completeness after the fix were not verified (`second-brain/Fiber/2026_12_04-fiber-stream-window-id-collision.md`). The current code still marks segments windowed whether or not the item row was inserted (`src/poll.ts:117-118`); the fix removes this collision but does not change that behaviour. The test fixture adds a second session of the same video to cover it (`test/stream.test.ts:54-57`, `:71-75`).
 
-#### 3.6 Naming speakers (`src/speakers.ts`, `prompts/speakers/v1.md`)
+#### 3.6 Speakers: the box names a voice, Fiber links the name to a person
 
-Naming happens in `fiber extract`, not in `fiber poll`. Stream items are not batched; before extracting each stream item, `streamSpeakers` (`src/extract.ts:192-210`, called at `:303`) runs `nameSpeakers` for the item's session, logs the decision, loads the session's `stream_speakers`, and adds their linked registry people to the item's entity candidates so the extractor may attribute claims to them. `fiber speakers [SESSION] [--name]` runs the same step by hand and lists labels with their names and evidence (`src/cli.ts:225-251`).
+Fiber makes no naming call. The stream box (`stream/`) has the audio and the video, so it decides what each voice label is called, from the transcript and from on-screen name captions, and pushes the result to `/api/box/ingest` (`web/lib/box.ts`): one `stream_speakers` row per label with `name`, `role` (the role and organisation a caption or an introduction gave, such as "Asset Manager, JP Morgan"), `method` (`transcript` or `caption`), `confidence` and `evidence`, plus one `session_voices` row per label with that voice's voiceprint.
 
-**`nameSpeakers`** (`src/speakers.ts:144-231`):
-1. Skips unless the session has segments with `seq > named_seq` (`:146-152`). At most one model call per new batch of stored segments.
-2. Loads the last `RECENT_S = 600` s of segments by `t1` (`:12`, `:154-160`) and collects their speaker labels. No labels (no diarization): advance `named_seq`, return `skip (no voices)` (`:161-166`).
-3. **Pre-filter without the LLM** (`:168-180`): concatenates only the new text (`named_seq < seq <= last_seq`) and extracts person names with `personNames` (`:120-130`): compromise's `people()`, plus runs of two or more proper nouns that it does not tag as places or organisations, plus registry person aliases matched in the text, with titles (`Mr`, `Senator`, `Governor`, …) removed and contained names deduplicated. `namerDecision` (`:135-139`) calls the model only if some name is not already covered by a known speaker name (word subset match); otherwise it advances `named_seq` and logs `skip (no names)` or `skip (known: …)` (tests `test/speakers.test.ts:44-57`).
-4. **Model call** (`:182-193`): the transcript is `turnLines({t0: 0, …})` over the 10-minute slice, so line times are absolute session `mm:ss`. The user message is `Names already given:` (each `- Sn = Name, role` or `- none`) plus the transcript (`userMessage`, `:101-109`). The system prompt is `prompts/speakers/v1.md`; the JSON schema restricts `label` to the labels present (`buildSchema`, `:17-39`). The call is recorded in `llm_calls` with `step='speakers'`, `prompt_version='speakers-v1'`, `item_id=null`.
-5. **Prompt rules** (`prompts/speakers/v1.md:7-22`): name a label only from a self-introduction, an introduction immediately before that voice speaks, being addressed and answering next, being named by the reply after its turn, or a sign-off; never from topic, voice, programme or general knowledge; leave out a label that introduces several different people as itself (merged voices); return `label`, `name` (no title or role), `role` (exactly as stated, or null) and `evidence` (verbatim words from one line containing the name). "An empty list is a good answer; a wrong name is a bad one."
-6. **Validation in code** (`:196-201`): a proposal is dropped if its label is not in the slice, its label was already named in this response, or `isEvidenced` fails. `isEvidenced` (`:46-51`) requires the normalised evidence to appear in the normalised transcript and to contain the full name or its last word as a whole word. A surviving name is linked to a registry person with `linkEntity` only when the alias matcher finds exactly one person entity (`:53-56`).
-7. **Write** (`:203-229`), in one transaction: upsert `stream_speakers` on `(session_id, label)`; back-fill `signals.speaker_entity_id` for this session's signals whose `speaker_label` now has a linked entity and no speaker yet; set `named_seq = last_seq`.
+Checking a name. Each `stream_speakers` row keeps what the box sent with the name: `method`, `confidence` (how sure the box is of the name) and `evidence` (the words or caption text). The link to a person has its own `link_confidence`, set by `assignSpeakers`. For a caption name the box also sends the crop it read, kept one per speaker in `speaker_captions` (`040_speaker_proof.sql`) and served by `GET /api/streams/caption/<session>/<label>`. The `/streams` page shows all of this per turn (role under the name, a button that opens the proof), marks a name that is a first name only, has no role, or has no person, and heads the feed with each source's newest session: the share of turns with a named speaker, the share linked to a person, how the voices were named, and how many names need a look (`web/lib/stream-feed.ts`, `feedQuality` in `web/lib/streams.ts`).
 
-A label the model leaves out keeps its existing name, and a rename whose evidence fails is dropped, so the old name stays (test `test/speakers.test.ts:105-153`).
+Fiber has the people, so three code-only steps of `pipelineOnce` (`src/pipeline/run.ts`) turn names into identities:
+1. **`matchVoices`** (`src/pipeline/voiceprints.ts`): a voice the box has not named, heard in at least `MIN_N = 3` windows, is compared by cosine similarity with the voiceprints of people from other sessions. A best match of `MATCH = 0.75` or more that leads the next person by `MARGIN = 0.05` names the voice as that person (`method = 'voiceprint'`) and gives it the role that person last held. Anything less leaves it unnamed.
+2. **`assignSpeakers`** (`src/pipeline/speaker.ts`): each named, unlinked row is linked to a person with `speakerEntity` (the registry person with that full name, else the person entity made for that name before, else a new one; a first name alone links nobody), and each conversation span by a linked voice gets that person. `method` stays as the box sent it.
+3. **`storeVoiceprints`**: each person the box named from the transcript or a caption, or a human set, gets one voiceprint per session. A voiceprint match never creates a voiceprint, so a wrong match cannot reinforce itself.
+
+In the v1 path, `streamSpeakers` (`src/extract.ts`) loads the session's named speakers before each stream item and adds their linked people to the item's entity candidates. `fiber speakers [SESSION]` lists a session's labels and names; `fiber identity` runs the three steps above on their own.
 
 **Using the names in extraction** (`src/extract.ts:75-90`, `:115-130`): the item body is rewritten by `relabel` so named turns read `[01:02 S2 = Guy Johnson, Bloomberg anchor]` (`src/speakers.ts:62-70`). For each extracted stream signal, `speaker_label` is the label of the first body line containing the quote, or containing its first eight words when the quote straddles lines (`speakerFromQuote`, `src/speakers.ts:76-91`); `speaker_entity_id` is that label's linked entity from `stream_speakers`, never the model's own speaker guess (`src/extract.ts:75-76`, `:122-123`). `fiber speakers backfill` fills `speaker_label` for older stream signals the same way (`src/speakers.ts:234-253`). `speakerFromQuote` has a copy in `web/lib/format.ts:131`; both test files run the same cases so they cannot drift (`test/speakers.test.ts:73-88`, `web/lib/format.test.ts:73-88`).
 
@@ -902,10 +899,8 @@ This stream is not specific to broadcasts: it pushes every new visible signal th
 1. **GPU path unproven.** The service README says the GPU path, Docker image, systemd unit and WSL setup have not run on a GPU host (`speech/README.md:17`).
 2. **Speaker ids only grow.** Centroids are never pruned or merged, and each is a running mean that never forgets (`speakers.py:74-81`). Labels like `S11` appear in the test fixtures (`test/speakers.test.ts:9-13`).
 3. **Each window is diarized repeatedly.** The whole rolling buffer (60 s) is re-diarized for every 30 s chunk (`engine.py:45`), and every run updates the registry, which roughly doubles diarization cost and the number of centroid updates.
-4. **Evidence is not tied to the label.** `isEvidenced` checks only that the evidence is verbatim in the transcript and contains the name (`src/speakers.ts:46-51`). It does not check that the evidence line belongs to, or is adjacent to, the named label's turn. The test names `S2` "Michael Saylor" from a line spoken by `S1` (`test/speakers.test.ts:110-125`); that is correct for an introduction, but a wrong label with real evidence also passes.
-5. **Namer errors retry with no cap.** On an LLM error, `nameSpeakers` returns without advancing `named_seq` (`src/speakers.ts:194`), so the next stream item for that session calls the model again, once per item, until a call succeeds. The extractor's 3-try cap (`src/extract.ts:180-181`) applies only to `step='extract'`.
-6. **Lost windows can still happen silently.** `windowStreams` marks segments windowed even when `insertItem` hit `on conflict (id) do nothing` (`src/poll.ts:117-118`). The session-keyed id (`src/poll.ts:82`) removes the known collision, but any other id clash would drop transcript text without a log line. The note says repairing pre-fix data was not verified.
-7. **`&t=` is session time, not video time.** The window URL is `watch?v=<id>&t=<floor(t0)>` (`src/poll.ts:84`), where `t0` counts from the session's first decoded sample. For a 24/7 stream the session may start hours into the video, so the link does not point at the quoted moment.
+4. **Lost windows can still happen silently.** `windowStreams` marks segments windowed even when `insertItem` hit `on conflict (id) do nothing` (`src/poll.ts:117-118`). The session-keyed id (`src/poll.ts:82`) removes the known collision, but any other id clash would drop transcript text without a log line. The note says repairing pre-fix data was not verified.
+5. **`&t=` is session time, not video time.** The window URL is `watch?v=<id>&t=<floor(t0)>` (`src/poll.ts:84`), where `t0` counts from the session's first decoded sample. For a 24/7 stream the session may start hours into the video, so the link does not point at the quoted moment.
 8. **Windows do not overlap.** Despite "window" suggesting a sliding view, windows tile on pending segment starts (`src/poll.ts:47-59`); a claim that straddles two windows is split. Window `t1` can exceed `t0 + 90`.
 9. **`mm:ss` overflows past an hour.** `mmss` has no hour field (`src/poll.ts:64`), so the namer's 10-minute transcript, which uses absolute session time (`src/speakers.ts:182`), shows offsets like `75:10`. The `TURN` and `LINE` regexes accept an optional hour field that nothing produces (`src/speakers.ts:62`, `:74`).
 10. **"Live" means "Fiber stored a segment recently".** `last_segment_at` is Postgres `created_at` (`web/lib/queries.ts:265`). If `fiber speech serve` stops or the push link fails, every stream shows Reconnecting after 3 minutes even if the GPU host is fine; if the service dies but `stream_sessions.status` still says `live`, the hero keeps showing it as Reconnecting indefinitely.
@@ -977,7 +972,6 @@ Table (`db/migrations/002_signals.sql:1-13`): `id, item_id (nullable), step, pro
 | `gate` | `gate-v1` | `gateItem` `src/gate.ts:49-54` | item |
 | `extract` | `v2`…`v6`, `v3` (batch) | `store` `src/extract.ts:111-116` | item (one row per item, batch cost split by share, `usage.batch = n`) |
 | `classify` | `v1` | `classifySignal` `src/classify.ts:163-168` | the signal's item; `output.signal_id` identifies the signal |
-| `speakers` | `speakers-v1` | `nameSpeakers` `src/speakers.ts:188-193` | null |
 | `roles` / `activities` | `roles-v2` / `activities-v2` | `askLabels` `src/enrich.ts:195-198` | null |
 
 ---
@@ -1088,7 +1082,7 @@ Stream items are produced upstream by `windowStreams` (`src/poll.ts:99-126`): pe
 
 1. `screen` → skip logged as `-> skip, <reason>`.
 2. If batching is on (`FIBER_BATCH`), the gate lever is on, the item's policy is `gate` and kind `rss`: queue it per `source_id`; flush at `BATCH_SIZE = 5` (`src/batch.ts:4`) and flush leftovers at the end of the pass (`src/extract.ts:294-307`).
-3. Stream item: `streamSpeakers` (`src/extract.ts:194-209`) runs `nameSpeakers` (§8), loads `stream_speakers` for the session and appends their linked registry persons to `item.candidates`.
+3. Stream item: `streamSpeakers` (`src/extract.ts`) loads `stream_speakers` for the session and appends their linked registry persons to `item.candidates`.
 4. `extractItem` (`src/extract.ts:77-91`):
    - `known = knownSignals(db, version, candidateIds)` (`src/extract.ts:60-71`): `ok` signals from the last 7 days whose call's `prompt_version ∈ family(version)` and that share an entity with the candidates; returns `{statement, quote, entities[]}`.
    - Body relabelled with named voices: `[01:02 S2] …` → `[01:02 S2 = Guy Johnson, Bloomberg anchor] …` (`relabel`, `src/speakers.ts:65-70`).
@@ -1174,9 +1168,9 @@ In one transaction (`src/classify.ts:163-181`): an `llm_calls` row `step='classi
 
 ---
 
-### 8. Speakers: naming stream voices (`src/speakers.ts`, `prompts/speakers/v1.md`)
+### 8. Speakers: who names a voice, and who links it to a person
 
-Speaker naming runs inside `fiber extract`, right before each stream item. Part 2, section 3.6 describes it in full: the cheap name pre-check, the Sonnet call, the evidence rule, entity linking and the back-fill of `signals.speaker_entity_id`.
+The stream box owns "voice to name"; Fiber owns "name to person". Part 2, section 3.6 describes the split.
 
 ---
 
@@ -1274,7 +1268,7 @@ Reading: dedup is free on this set (no repeats among set items); gating only `ga
 - `test/cost.test.ts`: title tokens/Jaccard, `sameStory`, lever env parsing, gate stored and respected, batch filing/grounding per item, gate failure lets item through, window span config.
 - `test/classify.test.ts`: closed target enum, `validateMarkets` filtering, message content, loader, `classifyOnce` persistence/idempotence (including empty outputs), backfill and source filters.
 - `test/score.test.ts`: ratios and `-` for 0/0.
-- `test/speakers.test.ts`: `isEvidenced`, `linkEntity`, `namerDecision`, `relabel`, `speakerFromQuote` (parity with web), naming upsert + `named_seq` + evidence-free rename rejected.
+- `test/speakers.test.ts`: `relabel`, `speakerFromQuote` (parity with web), `stripTitles`.
 
 ---
 
@@ -1284,7 +1278,7 @@ Reading: dedup is free on this set (no repeats among set items); gating only `ga
 3. **`childEnv` scrubbing is effectively dead in production.** `runAny` only takes the CLI path when `ANTHROPIC_API_KEY` is unset (`src/llm.ts:140-143`), so removing it from the child env only matters for direct callers of the CLI path (none).
 4. **The two transports differ.** The CLI uses unpinned aliases `sonnet`/`haiku` and its own `total_cost_usd`; HTTP pins `claude-*-5-5` and prices locally. The CLI path keeps `minLength`/`maxLength` etc. that HTTP strips. The CLI `meta.model` heuristic (most output tokens) recorded one v6 eval call as `claude-haiku-5-5` (`eval/runs/v6-cli.json`), and it falls back to the alias `sonnet` when a call errors (5 rows in `batch-union-known.json`).
 5. **Retry is blind.** `runClaude` retries once on any error, including auth errors and HTTP 4xx, with no backoff; the eval relies on its own `AUTH_ERROR` regex to stop.
-6. **Case-sensitivity differs between grounding and speaker lookup.** `isGrounded` is case-sensitive; `speakerFromQuote` and `isEvidenced` lowercase. `speakerFromQuote` folds only `‘’“”`, not the full `normalize` set (HTML entities, NFKC, dashes).
+6. **Case-sensitivity differs between grounding and speaker lookup.** `isGrounded` is case-sensitive; `speakerFromQuote` lowercases. `speakerFromQuote` folds only `‘’“”`, not the full `normalize` set (HTML entities, NFKC, dashes).
 7. **The eval budget is already exceeded.** `spent()` sums all run files (including the orphan `batch-union-known.json`) to $11.58, above the default `FIBER_EVAL_BUDGET_USD=8` (stop at $7.75), so any new model-calling variant throws on its first job unless the env var is raised.
 8. **Stale eval constants.** `LIVE_MODEL = 'claude-sonnet-4-6'` (`src/eval.ts:627`) is used for the daily projection while live extraction now runs Sonnet 5.5 (per commit bacd803 and the `v*-cli` runs). `runStream` always uses prompt v2 with the per-item enum schema (`src/eval.ts:308-310`). `-cli` replays feed v4/v5/v6 the stored **v2-era** inputs (no named turns, v2 known lists).
 9. **Orphan run file.** `eval/runs/batch-union-known.json` is not produced by any current variant; its errors show the old 120 s timeout (now 240 s).

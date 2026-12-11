@@ -6,6 +6,7 @@ import type { Hub } from "../realtime/hub";
 import * as events from "../repositories/events";
 import * as segments from "../repositories/segments";
 import * as sessions from "../repositories/sessions";
+import * as speakers from "../repositories/speakers";
 import type { Captioner, CaptionerFactory } from "./captioner";
 import type { Loop, LoopFactory } from "./loop";
 import { createSpeakerTracker, type SpeakerTracker } from "./speaker-tracker";
@@ -100,8 +101,11 @@ export function createSessionRunner(deps: {
     armWatchdog(sessionId);
     const seq = (seqs.get(sessionId) ?? 0) + 1;
     seqs.set(sessionId, seq);
-    // A caption frame's bytes are stored once, in caption_frames; the event log keeps the rest.
-    const logged = event.type === "caption.frame" ? { type: event.type, t: event.t, ocr_text: event.ocr_text } : event;
+    // A caption frame's bytes are stored once, in caption_frames, and a voiceprint once, on its speaker; the event log keeps the rest.
+    const logged =
+      event.type === "caption.frame" ? { type: event.type, t: event.t, ocr_text: event.ocr_text }
+      : event.type === "speaker.voices" ? { type: event.type, voices: event.voices.map((v) => ({ speaker_id: v.speaker_id, n: v.n })) }
+      : event;
     await events.append(db, sessionId, seq, event.type, logged);
     switch (event.type) {
       case "session.started": {
@@ -132,6 +136,9 @@ export function createSessionRunner(deps: {
         return;
       case "speaker.merged":
         await trackers.get(sessionId)?.onMerged(event);
+        return;
+      case "speaker.voices":
+        await speakers.setVoices(db, sessionId, event.voices);
         return;
       case "session.ended": {
         release(sessionId);

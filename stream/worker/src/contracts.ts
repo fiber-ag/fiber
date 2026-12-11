@@ -39,6 +39,9 @@ export type Match = z.infer<typeof Match>;
 export const DiarWindow = z.object({ t0: z.number(), t1: z.number() });
 export type DiarWindow = z.infer<typeof DiarWindow>;
 
+export const Voice = z.object({ speaker_id: z.string(), n: z.number().int().positive(), embedding: z.array(z.number()).min(1) });
+export type Voice = z.infer<typeof Voice>;
+
 export const SpeechEvent = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("session.started"),
@@ -61,6 +64,8 @@ export const SpeechEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("diar.turns"), window: DiarWindow, turns: z.array(Turn), matches: z.array(Match), gpu_ms: z.number() }),
   z.object({ type: z.literal("speaker.new"), speaker_id: z.string(), first_seen_t: z.number() }),
   z.object({ type: z.literal("speaker.merged"), speaker_id: z.string(), into: z.string(), score: z.number() }),
+  // Every current speaker's voiceprint, after each merge pass; n is how many windows it averages.
+  z.object({ type: z.literal("speaker.voices"), voices: z.array(Voice) }),
   // A caption crop the speech service saw change; ocr_text is its local OCR, empty when the strip holds no text.
   z.object({ type: z.literal("caption.frame"), t: z.number(), ocr_text: z.string(), jpeg_b64: z.string() }),
   z.object({ type: z.literal("session.ended"), reason: z.enum(["stopped", "source_ended", "error"]), message: z.string().default("") }),

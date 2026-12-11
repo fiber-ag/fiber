@@ -125,11 +125,12 @@ export const STREAM: Pipeline = {
           fields: [
             { name: "speaker_id", type: "text", key: "pk", note: "S1, S2…" },
             { name: "name", type: "text", note: "null until named" },
-            { name: "role", type: "text", note: "Anchor, Fed Chair…" },
+            { name: "role", type: "text", note: "role and organisation: Asset Manager, JP Morgan" },
             { name: "name_confidence", type: "float · 0–1" },
             { name: "name_quote", type: "text", note: "the proof" },
             { name: "name_source", type: "transcript | caption" },
             { name: "merged_into", type: "text", key: "fk", ref: "speaker" },
+            { name: "voice", type: "real[]", note: "voiceprint of this voice in this session" },
           ],
         },
       ],
@@ -160,7 +161,7 @@ export const STREAM: Pipeline = {
       role: "step",
       title: "Push to Fiber",
       runs: "worker → POST /api/box/ingest, every 15 s",
-      does: "Sends unsent turns in order, with every session and speaker that changed. Retries from the same point until Fiber accepts.",
+      does: "Sends unsent turns in order, with every session and speaker, and each voiceprint that changed. Retries from the same point until Fiber accepts.",
       produces: [
         {
           name: "ingest batch",
@@ -169,6 +170,8 @@ export const STREAM: Pipeline = {
             { name: "box_id", type: "text", note: "monash" },
             { name: "sessions[]", type: "{ id, source_id, video_id, status, started_at }" },
             { name: "speakers[]", type: "{ session_id, speaker_id, name, role, merged_into }" },
+            { name: "voices[]", type: "{ session_id, speaker_id, n, embedding }", note: "voiceprints, sent when changed" },
+            { name: "captions[]", type: "{ session_id, speaker_id, frame_id, jpeg_b64 }", note: "the caption crop that named a speaker, sent once" },
             { name: "turns[]", type: "{ session_id, seq, t0, t1, speaker_id, text }", note: "at most 500" },
             { name: "heartbeat", type: "{ slots_used, outbox_depth, running[] }" },
           ],
@@ -180,7 +183,7 @@ export const STREAM: Pipeline = {
       role: "step",
       title: "Store",
       runs: "web · ingest route, one transaction",
-      does: "Upserts sessions and speakers and inserts each turn once, so a batch sent twice changes nothing.",
+      does: "Upserts sessions, speakers and voiceprints and inserts each turn once, so a batch sent twice changes nothing.",
       produces: [
         {
           name: "stream_session",
@@ -205,7 +208,7 @@ export const STREAM: Pipeline = {
             { name: "name", type: "text" },
             { name: "role", type: "text" },
             { name: "confidence", type: "float · 0–1" },
-            { name: "method", type: "transcript | caption | human" },
+            { name: "method", type: "transcript | caption | voiceprint | human" },
             { name: "merged_into", type: "text", key: "fk", ref: "stream_speaker" },
           ],
         },
@@ -291,8 +294,8 @@ export const STREAM: Pipeline = {
       band: "fiber",
       role: "step",
       title: "Link speakers to people",
-      runs: "pipeline · speakerEntity, assignSpeakers",
-      does: "Finds or creates the person each named speaker is, then credits that person on the speaker's spans.",
+      runs: "pipeline · matchVoices, assignSpeakers, storeVoiceprints (code, no LLM)",
+      does: "Names a voice the box left unnamed when it matches a known person's voiceprint, finds or creates the person each named speaker is, credits that person on the speaker's spans, and keeps the voiceprint of each person the box named.",
       produces: [
         {
           name: "entity",
@@ -310,6 +313,16 @@ export const STREAM: Pipeline = {
           table: "stream_speakers",
           updates: true,
           fields: [{ name: "entity_id", type: "text", key: "fk", ref: "entity" }],
+        },
+        {
+          name: "voiceprint",
+          where: "Fiber · voiceprints",
+          table: "voiceprints",
+          fields: [
+            { name: "person_id", type: "text", key: "fk", ref: "entity" },
+            { name: "session", type: "uuid", note: "one voiceprint per person and session" },
+            { name: "embedding", type: "real[]" },
+          ],
         },
         {
           name: "span",
