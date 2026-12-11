@@ -7,7 +7,9 @@ import subprocess
 import tempfile
 import threading
 import time
+import urllib.request
 from dataclasses import dataclass
+from datetime import datetime
 from typing import BinaryIO, Callable, Iterator, Protocol
 
 import numpy as np
@@ -52,7 +54,8 @@ def read_frames(stream: BinaryIO) -> Iterator[bytes]:
 YTDLP = ["yt-dlp", "--no-playlist", "--no-warnings", "--remote-components", "ejs:github", "-f", "bestaudio/best"]
 # Video for captions: a second read of the same URL, video only, up to 720p. yt-dlp cannot mux a live-from-start read
 # to stdout, so audio and video are read apart; both start at the stream's first second, so frame n * every_s and the
-# audio's sample count are on the same clock.
+# audio's sample count are on the same clock. At the live edge the two reads start wherever the stream has got to, and
+# the manifests' own clocks say how far apart that is (edge_start).
 VIDEO_FORMAT = "bv*[height<=720]/bv*"
 # A recording's video read that hands on no picture for this long after its audio ended is given up.
 VIDEO_STALL_S = 60.0
@@ -227,6 +230,57 @@ def read_pictures(stream: BinaryIO, spec: VideoSpec, emit: Callable[[float, np.n
         n += 1
 
 
+# ffmpeg begins a live HLS read this many segments before the manifest's end (its live_start_index default of -3).
+HLS_LIVE_START = 3
+
+
+def edge_start_of(manifest: str) -> float | None:
+    """
+    The broadcast time, in unix seconds, at which ffmpeg starts reading this live HLS manifest; None when the manifest
+    does not date its segments. The manifest dates its first segment and gives each one's length.
+    """
+    dated: float | None = None
+    lengths: list[float] = []
+    for line in manifest.splitlines():
+        if line.startswith("#EXT-X-PROGRAM-DATE-TIME:") and dated is None and not lengths:
+            try:
+                dated = datetime.fromisoformat(line.split(":", 1)[1].strip().replace("Z", "+00:00")).timestamp()
+            except ValueError:
+                return None
+        elif line.startswith("#EXTINF:"):
+            try:
+                lengths.append(float(line.split(":", 1)[1].split(",")[0]))
+            except ValueError:
+                return None
+    if dated is None or not lengths:
+        return None
+    return dated + sum(lengths[: max(0, len(lengths) - HLS_LIVE_START)])
+
+
+def edge_start(manifest_url: str) -> float | None:
+    """edge_start_of the manifest at this URL, read now; None when it cannot be read."""
+    try:
+        with urllib.request.urlopen(manifest_url, timeout=10) as response:
+            return edge_start_of(response.read().decode("utf-8", "replace"))
+    except Exception as error:  # captions are a bonus; the audio read goes on without them
+        log.warning("live manifest not read: %s", error)
+        return None
+
+
+def edge_pictures(url: str, spec: VideoSpec) -> tuple[float | None, subprocess.Popen]:
+    """The caption frames of a live stream from its edge on, as rgb24 on stdout, and the broadcast time of the first."""
+    try:
+        result = subprocess.run([*YTDLP, "-f", VIDEO_FORMAT, "--print", "%(url)s", url], capture_output=True, text=True, timeout=90)
+    except subprocess.TimeoutExpired as exc:
+        raise SourceError("yt-dlp timed out resolving the video") from exc
+    media_url = result.stdout.strip().splitlines()[-1] if result.returncode == 0 and result.stdout.strip() else ""
+    if not media_url.startswith("http"):
+        raise SourceError(f"yt-dlp resolved no video URL: {result.stderr.strip()[-300:]}")
+    start = edge_start(media_url)
+    args = [*FFMPEG, "-i", media_url, "-an", "-vf", spec.filter(), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
+    return start, subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+
+
 def ffmpeg_raw_pcm_args(path: str, start_s: float = 0.0) -> list[str]:
     return [
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
@@ -285,6 +339,8 @@ class YoutubeSource:
         probe: Callable[[str], Probe] = probe_youtube,
         spawn: Callable[[str, bool, VideoSpec | None], Pipeline] = ytdlp_pipe,
         spawn_edge: Callable[[str], subprocess.Popen] = ffmpeg_pcm,
+        spawn_edge_video: Callable[[str, VideoSpec], tuple[float | None, subprocess.Popen]] = edge_pictures,
+        edge_start: Callable[[str], float | None] = edge_start,
         sleep: Callable[[float], None] = time.sleep,
         now: Callable[[], float] = time.time,
         max_failures: int = 5,
@@ -299,6 +355,8 @@ class YoutubeSource:
         self._probe = probe
         self._spawn = spawn
         self._spawn_edge = spawn_edge
+        self._spawn_edge_video = spawn_edge_video
+        self._edge_start = edge_start
         self._sleep = sleep
         self._max_failures = max_failures
         self._stopped = False
@@ -313,6 +371,11 @@ class YoutubeSource:
         self._last_picture_t = -1.0
         # When the last picture came, by the wall clock: a recording's video read that stops making progress is ended.
         self._last_picture_at = 0.0
+        # An edge read's place on two clocks: the broadcast time its audio starts at, and the stream time that is.
+        self._edge_origin: tuple[float | None, float] | None = None
+        self._edge_thread: threading.Thread | None = None
+        self._edge_proc: subprocess.Popen | None = None
+        self._edge_over = threading.Event()
 
     def describe(self) -> dict[str, str]:
         return {"url": self.url}
@@ -359,7 +422,62 @@ class YoutubeSource:
         proc.end_video()
         watcher.join(timeout=10)
 
+    def _edge_video(self, spec: VideoSpec) -> None:
+        """
+        Caption frames beside an edge read, on a thread, for as long as the audio is read. The video is its own read of
+        the stream, begun later than the audio's, so each picture's stream time is the audio's at the same broadcast time.
+        """
+        failures = 0
+        while not self._edge_over.is_set() and failures < self._max_failures:
+            pictures = 0
+            try:
+                origin = self._edge_origin
+                start, proc = self._spawn_edge_video(self.url, spec)
+                self._edge_proc = proc
+                if self._edge_over.is_set():
+                    return
+                if start is None or origin is None or origin[0] is None:
+                    log.warning("the live manifest gives no times; no captions for this read")
+                    return
+                base = origin[1] + (start - origin[0])
+
+                def emit(t: float, rgb: np.ndarray) -> None:
+                    nonlocal pictures
+                    pictures += 1
+                    self._picture(round(base + t, 3), rgb)
+
+                read_pictures(proc.stdout, spec, emit)
+            except Exception as error:  # pictures are a bonus; the audio read goes on without them
+                log.warning("caption frames stopped: %s", error)
+            finally:
+                if self._edge_proc is not None:
+                    _end(self._edge_proc)
+                    self._edge_proc = None
+            # A read that gave pictures and then ended (its manifest expires after some hours) is simply read again.
+            failures = 0 if pictures else failures + 1
+            if not self._edge_over.is_set():
+                self._sleep(2.0)
+        if failures >= self._max_failures:
+            log.warning("no caption frames after %d attempts; captions off for this session", failures)
+
+    def _end_edge_video(self) -> None:
+        self._edge_over.set()
+        proc, thread = self._edge_proc, self._edge_thread
+        if proc is not None:
+            try:
+                proc.kill()
+            except Exception as error:
+                log.warning("video read did not end cleanly: %s", error)
+        if thread is not None:
+            thread.join(timeout=10)
+
     def frames(self) -> Iterator[bytes]:
+        try:
+            yield from self._frames()
+        finally:
+            self._end_edge_video()
+
+    def _frames(self) -> Iterator[bytes]:
         # Frames of the stream already passed: the start offset counts, so a reconnect skips to the same place.
         delivered = round(self._start_s / FRAME_S)
         # Frames this source has yielded (not skipped), and when the first went out, for pacing.
@@ -397,6 +515,13 @@ class YoutubeSource:
             at_edge = info.live and not from_start
             skip = 0 if at_edge else delivered
             with_video = self._video if not at_edge else None
+            if at_edge and self._video is not None:
+                # A live-edge session fills every reconnect gap, so its first read's place holds for all of them.
+                if self._edge_origin is None or not self._live_edge:
+                    self._edge_origin = (self._edge_start(info.media_url), delivered * FRAME_S)
+                if self._edge_thread is None:
+                    self._edge_thread = threading.Thread(target=self._edge_video, args=(self._video,), daemon=True, name="caption-frames")
+                    self._edge_thread.start()
             proc = self._spawn_edge(info.media_url) if at_edge else self._spawn(self.url, info.live, with_video)
             watcher = self._watch(proc) if with_video is not None else None
             got = 0

@@ -440,6 +440,7 @@ flowchart TB
 | Input | The video beside the audio; per sent crop one vision call (about 6 s). |
 | Output | `caption_frames` (crop + OCR text), `caption_readings` (what the model read), `caption_spans` (every judged span, accepted or with a reason), and the speaker's caption name. |
 | Cost | A crop is sent only when its words change: about 3 a minute on talk, more on promo reels. |
+| Video at the live edge | A live-edge session reads its video as a second read of the stream, begun a little after the audio's. Both manifests date their segments, so each picture's stream time is the audio's at the same broadcast time (`edge_start`, `_edge_video` in `speech/source.py`). A video read that ends is read again; a manifest without dates gives no captions, and the log says so. |
 | Known limits | One crop layout for every channel. Anchors are rarely captioned and still rely on transcript naming. A caption name on two unmerged speakers (a split voice) is kept as is. Diarization accuracy is still unmeasured. |
 
 ## 10. Voiceprints: a voice known from an earlier session

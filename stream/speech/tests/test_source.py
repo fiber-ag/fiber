@@ -5,7 +5,7 @@ import pytest
 
 from speech.clock import FRAME_SAMPLES
 from speech.events import Region
-from speech.source import FRAME_BYTES, FRAME_S, FileSource, Probe, SourceError, VideoSpec, YoutubeSource, read_frames
+from speech.source import FRAME_BYTES, FRAME_S, FileSource, Probe, SourceError, VideoSpec, YoutubeSource, edge_start_of, read_frames
 
 
 class FakeProc:
@@ -548,3 +548,84 @@ def test_probe_reads_the_video_id_and_title(monkeypatch):
     )
     info = probe_youtube("u")
     assert (info.video_id, info.title) == ("abc123", "A\ttitle")
+
+MANIFEST = """#EXTM3U
+#EXT-X-TARGETDURATION:5
+#EXT-X-MEDIA-SEQUENCE:100
+#EXT-X-PROGRAM-DATE-TIME:2026-12-11T05:00:00.000+00:00
+#EXTINF:5.0,
+a.ts
+#EXTINF:5.0,
+b.ts
+#EXTINF:4.0,
+c.ts
+#EXTINF:5.0,
+d.ts
+#EXTINF:5.0,
+e.ts
+"""
+
+
+def test_a_live_manifest_says_when_ffmpeg_starts_reading_it():
+    first = 1796965200.0  # 2026-12-11T05:00:00Z
+    # Three segments before the end: after a.ts and b.ts.
+    assert edge_start_of(MANIFEST) == first + 10.0
+    assert edge_start_of("#EXTM3U\n#EXT-X-PROGRAM-DATE-TIME:2026-12-11T05:00:00Z\n#EXTINF:5.0,\na.ts\n") == first
+    assert edge_start_of("#EXTM3U\n#EXTINF:5.0,\na.ts\n") is None
+
+
+def edge_source(seen, video_reads, audio_start=1000.0, **kwargs):
+    """A live-edge source with captions on whose video reads come from a list; when the list is empty the read fails."""
+
+    def spawn_edge_video(url, spec):
+        return video_reads.pop(0)
+
+    return timed_source(
+        0.0, LIVE, spawn_edge=numbered(3), live_edge=True, video=SPEC, on_picture=lambda t, rgb: seen.append(t),
+        spawn_edge_video=spawn_edge_video, edge_start=lambda url: audio_start, max_failures=2, **kwargs,
+    )
+
+
+def pictures(n):
+    return FakeProc(bytes(SPEC.width * SPEC.height * 3 * n))
+
+
+def test_a_live_edge_read_has_pictures_timed_against_its_audio():
+    seen: list[float] = []
+    # The video read starts 3 s of broadcast after the audio's, so its first picture is at stream time 3.
+    source = edge_source(seen, [(1003.0, pictures(3))])
+    frames = source.frames()
+    next(frames)
+    source._edge_thread.join(timeout=5)
+    frames.close()
+    assert seen == [3.0, 4.0, 5.0]
+
+
+def test_a_live_edge_video_read_that_ends_is_read_again_and_repeats_no_picture():
+    seen: list[float] = []
+    source = edge_source(seen, [(1000.0, pictures(2)), (1001.0, pictures(3))])
+    frames = source.frames()
+    next(frames)
+    source._edge_thread.join(timeout=5)
+    frames.close()
+    # The second read overlaps the first by one picture (stream time 1), which is not handed on twice.
+    assert seen == [0.0, 1.0, 2.0, 3.0]
+
+
+def test_a_live_edge_read_whose_manifest_gives_no_times_has_no_pictures_and_keeps_its_audio():
+    seen: list[float] = []
+    video = pictures(3)
+    source = edge_source(seen, [(None, video)])
+    taken = list(itertools.islice(source.frames(), 3))
+    source._edge_thread.join(timeout=5)
+    assert len(taken) == 3 and seen == [] and video.killed
+
+
+def test_the_live_edge_video_read_ends_with_the_audio():
+    seen: list[float] = []
+    video = pictures(1)
+    source = edge_source(seen, [(1000.0, video)])
+    frames = source.frames()
+    next(frames)
+    frames.close()
+    assert not source._edge_thread.is_alive() and video.killed
