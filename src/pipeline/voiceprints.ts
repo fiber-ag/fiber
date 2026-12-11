@@ -33,7 +33,7 @@ export async function matchVoices(db: Db): Promise<{ matched: number }> {
   const voices = (await db.query(
     `select v.session_id, v.label, v.embedding, v.n from session_voices v
      where v.n >= $1 and not exists (select 1 from stream_speakers ss where ss.session_id = v.session_id and ss.label = v.label
-       and (ss.entity_id is not null or ss.retracted_at is not null or ss.method in ('human', 'transcript', 'caption')))`, [MIN_N])).rows;
+       and (ss.entity_id is not null or ss.retracted_at is not null or ss.promo or ss.method in ('human', 'transcript', 'caption')))`, [MIN_N])).rows;
   if (voices.length === 0) return { matched: 0 };
   const prints = (await db.query(
     `select vp.session, coalesce(c.canonical, vp.person_id) as person_id, e.name, vp.embedding
@@ -58,16 +58,24 @@ export async function matchVoices(db: Db): Promise<{ matched: number }> {
   return { matched };
 }
 
-// A voiceprint comes only from a name the box read (in the transcript or on a caption) or a person set, so a wrong
-// voiceprint match never reinforces itself. One print per person and session, refreshed as the session's centroid grows.
+// A voiceprint comes only from a name the box read on a caption or a person set: a transcript name can sit on the
+// wrong voice, and a voiceprint match must never reinforce itself. One print per person and session, refreshed as the
+// session's centroid grows, and gone once its voice is no longer that person's: the box names returning voices by
+// these, so a print left behind by a name since corrected would keep naming the wrong voice.
 export async function storeVoiceprints(db: Db): Promise<{ stored: number }> {
+  await db.query(
+    `delete from voiceprints vp where not exists (
+       select 1 from stream_speakers ss
+       left join entity_canonical c on c.id = ss.entity_id left join entity_canonical pc on pc.id = vp.person_id
+       where ss.session_id = vp.session and ss.label = vp.label and ss.merged_into is null and ss.retracted_at is null and not ss.promo
+         and ss.method in ('caption', 'human') and coalesce(c.canonical, ss.entity_id) = coalesce(pc.canonical, vp.person_id))`);
   const r = await db.query(
     `insert into voiceprints (person_id, embedding, session, label, n)
      -- Two labels of one session can be one person (a diarizer split); the longer-heard voice is the print.
      select distinct on (coalesce(c.canonical, ss.entity_id), v.session_id) coalesce(c.canonical, ss.entity_id), v.embedding, v.session_id, v.label, v.n
      from stream_speakers ss join session_voices v on v.session_id = ss.session_id and v.label = ss.label
      left join entity_canonical c on c.id = ss.entity_id
-     where ss.entity_id is not null and ss.method in ('transcript', 'caption', 'human') and ss.retracted_at is null and v.n >= $1
+     where ss.entity_id is not null and ss.method in ('caption', 'human') and ss.retracted_at is null and not ss.promo and v.n >= $1
      order by coalesce(c.canonical, ss.entity_id), v.session_id, v.n desc, v.label
      on conflict (person_id, session) do update set embedding = excluded.embedding, label = excluded.label, n = excluded.n
        where voiceprints.n is distinct from excluded.n or voiceprints.embedding is distinct from excluded.embedding`, [MIN_N]);

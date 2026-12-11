@@ -81,6 +81,8 @@ export function judgeSpan(seconds: Record<string, number>, cfg: SpanConfig): { s
  * land, or is the name already held (the span then counts as accepted).
  */
 export function captionVerdict(current: Speaker | undefined, share: number, name: string): string | null {
+  // A caption shown over a promo names whoever the promo is about, not the voice reading it.
+  if (current?.promo) return "a promo voice is not named";
   if (current?.name_source !== "caption" || current.name === null) return null;
   if (nameKey(current.name) === nameKey(name)) return null;
   const held = current.name_confidence ?? 0;

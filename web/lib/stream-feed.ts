@@ -10,6 +10,8 @@ export type FeedSpeaker = {
   name: string | null;
   role: string | null;
   mergedInto: string | null;
+  /** A voice the box finds to be reading promos or idents: shown as a promo, whatever name it holds. */
+  promo: boolean;
   entityId: string | null;
   image: string | null;
   /** How the name was given, how sure that method is of it, and the words or caption text it rests on. */
@@ -26,6 +28,7 @@ export type ShownSpeaker = {
   name: string; avatar: string; image: string | null; entityId: string | null; role: string | null;
   /** The speaker row the name comes from, after merges; null for an unnamed or unknown voice. */
   proof: FeedSpeaker | null;
+  promo: boolean;
 };
 
 /** What makes a name worth a second look, most telling first; empty for a full name with a role, linked to a person. */
@@ -57,10 +60,13 @@ export const METHOD_LABEL: Record<NameMethod, string> = {
   caption: "Caption", transcript: "Transcript", voiceprint: "Voice match", "agent+voiceprint": "Voice match", human: "Set by hand",
 };
 
-/** How well one session's voices are named: shares are of its turns, counts are of its voices still standing. */
+/**
+ * How well one session's voices are named: shares are of its turns, counts are of its voices still standing. Turns by
+ * a promo voice are counted apart, in `promo`: nobody speaks them, so they are not part of what should have a name.
+ */
 export type SessionQuality = {
   sessionId: string; sourceId: string; live: boolean;
-  turns: number; named: number; linked: number;
+  turns: number; promo: number; named: number; linked: number;
   caption: number; transcript: number; voice: number; human: number; unnamed: number; review: number;
 };
 
@@ -69,10 +75,14 @@ export function sessionQuality(
   counts: { label: string | null; turns: number }[],
   speakers: Map<string, FeedSpeaker>,
 ): SessionQuality {
-  const q: SessionQuality = { ...session, turns: 0, named: 0, linked: 0, caption: 0, transcript: 0, voice: 0, human: 0, unnamed: 0, review: 0 };
+  const q: SessionQuality = { ...session, turns: 0, promo: 0, named: 0, linked: 0, caption: 0, transcript: 0, voice: 0, human: 0, unnamed: 0, review: 0 };
   const voices = new Map<string, FeedSpeaker | null>();
   for (const c of counts) {
     const who = resolveSpeaker(session.sessionId, c.label, speakers);
+    if (who.promo) {
+      q.promo += c.turns;
+      continue;
+    }
     q.turns += c.turns;
     if (who.proof) q.named += c.turns;
     if (who.entityId) q.linked += c.turns;
@@ -110,7 +120,8 @@ export const speakerKey = (sessionId: string, label: string) => `${sessionId}/${
 
 /** Who a turn's label stands for now: merges are followed to the surviving speaker, an unnamed one reads "Speaker N". */
 export function resolveSpeaker(sessionId: string, label: string | null, speakers: Map<string, FeedSpeaker>): ShownSpeaker {
-  if (label === null) return { name: "Unknown speaker", avatar: "?", image: null, entityId: null, role: null, proof: null };
+  const nobody = { image: null, entityId: null, role: null, proof: null, promo: false };
+  if (label === null) return { ...nobody, name: "Unknown speaker", avatar: "?" };
   let cur = label;
   const seen = new Set<string>();
   for (;;) {
@@ -120,9 +131,10 @@ export function resolveSpeaker(sessionId: string, label: string | null, speakers
     cur = next;
   }
   const s = speakers.get(speakerKey(sessionId, cur));
-  if (s?.name) return { name: s.name, avatar: initials(s.name), image: s.image, entityId: s.entityId, role: s.role, proof: s };
+  if (s?.promo) return { ...nobody, name: "Promo", avatar: "AD", promo: true };
+  if (s?.name) return { name: s.name, avatar: initials(s.name), image: s.image, entityId: s.entityId, role: s.role, proof: s, promo: false };
   const n = /^S(\d+)$/.exec(cur)?.[1];
-  return { name: n ? `Speaker ${n}` : cur, avatar: cur.slice(0, 3), image: null, entityId: null, role: null, proof: null };
+  return { ...nobody, name: n ? `Speaker ${n}` : cur, avatar: cur.slice(0, 3) };
 }
 
 /** When a turn was said: the session's start plus the turn's offset, or when it arrived if the start is unknown. */

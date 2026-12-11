@@ -40,4 +40,6 @@ test('stripTitles drops leading titles but never the last word', () => {
   assert.equal(stripTitles('  Mr  Wong '), 'Wong');
   assert.equal(stripTitles('Prime'), 'Prime');
   assert.equal(stripTitles('Lisa Cook'), 'Lisa Cook');
+  assert.equal(stripTitles('Rep. Jason Crow (D)'), 'Jason Crow');
+  assert.equal(stripTitles('Sen. Ted Cruz (R-TX)'), 'Ted Cruz');
 });

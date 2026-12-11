@@ -38,10 +38,10 @@ export async function feedAfter(source: string | null, after: number): Promise<F
 
 type SpeakerRow = {
   session_id: string; label: string; name: string | null; role: string | null; merged_into: string | null; entity_id: string | null; image_url: string | null;
-  method: NameMethod | null; confidence: number | null; evidence: string | null; caption_frame: string | null;
+  method: NameMethod | null; confidence: number | null; evidence: string | null; caption_frame: string | null; promo: boolean;
 };
 // A retracted name is shown as no name, so nothing that came with it is read either.
-const SPEAKER_SELECT = `select sp.session_id, sp.label, sp.merged_into, ei.image_url, cap.frame_id as caption_frame,
+const SPEAKER_SELECT = `select sp.session_id, sp.label, sp.merged_into, sp.promo, ei.image_url, cap.frame_id as caption_frame,
     ${["name", "role", "entity_id", "method", "confidence", "evidence"].map((c) => `case when sp.retracted_at is null then sp.${c} end as ${c}`).join(", ")}
   from stream_speakers sp
   left join entity_images ei on ei.entity_id = sp.entity_id and sp.retracted_at is null
@@ -56,6 +56,7 @@ const toSpeaker = (r: SpeakerRow): FeedSpeaker => ({
   name: r.name,
   role: r.role,
   mergedInto: r.merged_into,
+  promo: r.promo,
   entityId: r.entity_id,
   image: r.image_url,
   method: r.method,

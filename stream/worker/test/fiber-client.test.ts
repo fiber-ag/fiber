@@ -51,3 +51,13 @@ test("plan parses the body and throws on a non-2xx", async () => {
   const bad = fiberClient({ url: "https://f.test", token: "t", fetch: (async () => reply(401, { error: "unauthorized" })) as unknown as typeof fetch });
   await expect(bad.plan()).rejects.toThrow(/401.*unauthorized/);
 });
+
+test("voices parses the known voices and throws on a non-2xx", async () => {
+  const voices = [{ name: "Lisa Abramowicz", role: null, embedding: [1, 0], n: 9 }];
+  const seen: string[] = [];
+  const ok = fiberClient({ url: "https://f.test/", token: "tok", fetch: (async (u: string) => { seen.push(u); return reply(200, { voices }); }) as unknown as typeof fetch });
+  expect(await ok.voices()).toEqual(voices);
+  expect(seen).toEqual(["https://f.test/api/box/voices"]);
+  const bad = fiberClient({ url: "https://f.test", token: "t", fetch: (async () => reply(503, { error: "down" })) as unknown as typeof fetch });
+  await expect(bad.voices()).rejects.toThrow(/503.*down/);
+});

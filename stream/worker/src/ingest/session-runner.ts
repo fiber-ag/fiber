@@ -8,6 +8,7 @@ import * as segments from "../repositories/segments";
 import * as sessions from "../repositories/sessions";
 import * as speakers from "../repositories/speakers";
 import type { Captioner, CaptionerFactory } from "./captioner";
+import type { VoiceMatcher, VoiceMatcherFactory } from "./voice-matcher";
 import type { Loop, LoopFactory } from "./loop";
 import { createSpeakerTracker, type SpeakerTracker } from "./speaker-tracker";
 import type { SpeechConnector, SpeechLink } from "./speech-client";
@@ -29,6 +30,7 @@ export function createSessionRunner(deps: {
   connect: SpeechConnector;
   loops?: LoopFactory[];
   captioners?: CaptionerFactory;
+  matchers?: VoiceMatcherFactory;
   /** A link that opened but sent no event at all within this long is closed and the session degraded. */
   firstEventTimeoutMs?: number;
   /** After that, no event of any kind for this long does the same. Speech sends a health event after every chunk it transcribes. */
@@ -37,6 +39,7 @@ export function createSessionRunner(deps: {
   const { db, hub, connect } = deps;
   const factories = deps.loops ?? [];
   const captioners = new Map<string, Captioner>();
+  const matchers = new Map<string, VoiceMatcher>();
   const links = new Map<string, SpeechLink>();
   const seqs = new Map<string, number>();
   const pending = new Map<string, Promise<Session>>();
@@ -60,6 +63,7 @@ export function createSessionRunner(deps: {
     heard.delete(sessionId);
     const captioner = captioners.get(sessionId);
     captioners.delete(sessionId);
+    matchers.delete(sessionId);
     const flushes: Promise<void>[] = [];
     // Detached like the loops: the spans still open are judged with the labels in force now. It can still name a
     // speaker, so the session is finishing until it is done.
@@ -139,6 +143,7 @@ export function createSessionRunner(deps: {
         return;
       case "speaker.voices":
         await speakers.setVoices(db, sessionId, event.voices);
+        await matchers.get(sessionId)?.onVoices(event.voices);
         return;
       case "session.ended": {
         release(sessionId);
@@ -217,6 +222,8 @@ export function createSessionRunner(deps: {
       armWatchdog(sessionId);
       if (own.length > 0) loops.set(sessionId, own);
       if (captioner) captioners.set(sessionId, captioner);
+      const matcher = deps.matchers?.({ db, hub, sessionId }) ?? null;
+      if (matcher) matchers.set(sessionId, matcher);
     } catch (error) {
       seqs.delete(sessionId);
       trackers.delete(sessionId);

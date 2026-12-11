@@ -55,6 +55,9 @@ export async function create(db: Queryable, input: NewSession): Promise<Session>
   return toSession(rows[0]!);
 }
 
+/** What a session's promos are remembered under: its source, so every session of one channel shares them. */
+export const sourceKey = (s: Pick<Session, "source_id" | "source_url" | "source_file">): string => s.source_id ?? s.source_url ?? s.source_file ?? "unknown";
+
 export async function get(db: Queryable, id: string): Promise<Session | null> {
   // Postgres raises on a malformed uuid literal; a bad id is a 404, not a 500.
   if (!z.uuid().safeParse(id).success) return null;

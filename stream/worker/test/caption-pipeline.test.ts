@@ -45,7 +45,7 @@ test("a span with no labelled speech is rejected, even when no minimum is set", 
 test("captionVerdict keeps a caption name held at an equal or higher share", () => {
   const base: Speaker = {
     speaker_id: "S4", first_seen_t: 0, last_seen_t: 0, talk_s: 0, merged_into: null,
-    name: "Arif Husain", role: null, name_confidence: 0.9, name_quote: null, name_call_id: null, name_source: "caption", name_frame_id: 7,
+    name: "Arif Husain", role: null, name_confidence: 0.9, name_quote: null, name_call_id: null, name_source: "caption", name_frame_id: 7, promo: false,
   };
   expect(captionVerdict(base, 0.8, "Jane Doe")).toBe("keeps caption name Arif Husain at 0.90");
   expect(captionVerdict(base, 0.95, "Jane Doe")).toBeNull();

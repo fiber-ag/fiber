@@ -139,8 +139,9 @@ export const Speaker = z.object({
   name_confidence: z.number().nullable(),
   name_quote: z.string().nullable(),
   name_call_id: z.number().nullable(),
-  name_source: z.enum(["transcript", "caption"]).nullable(),
+  name_source: z.enum(["transcript", "caption", "voiceprint"]).nullable(),
   name_frame_id: z.number().nullable(),
+  promo: z.boolean(),
 });
 export type Speaker = z.infer<typeof Speaker>;
 
