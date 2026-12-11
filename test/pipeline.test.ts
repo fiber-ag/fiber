@@ -94,7 +94,7 @@ test('a stream session reaches claims: spans, noise, speakers, windows, and is i
       ('${SESSION}', 3, 10, 14, 'Bitcoin will hit a new high this month.', 'S1'),
       ('${PLAIN}', 1, 0, 3, 'Bitcoin is falling today.', null);
     insert into stream_speakers (session_id, label, name, evidence, confidence, method) values
-      ('${SESSION}', 'S1', 'Guy Johnson', 'I''m Guy Johnson.', 0.9, 'transcript');
+      ('${SESSION}', 'S1', 'Guy Johnson', 'GUY JOHNSON', 0.9, 'caption');
   `);
   const calls: ClaudeRequest[] = [];
   const meta = { model: 'test', duration_ms: 1, usage: null, cost_usd: 0.01, error: null };

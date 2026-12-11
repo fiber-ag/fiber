@@ -9,6 +9,7 @@ export type Db = {
   connect?: () => Promise<any>;
 };
 export type Plan = { slots: number; sources: { id: string; url: string; priority: number; enabled: boolean }[] };
+type NameSource = "transcript" | "caption" | "voiceprint";
 export type IngestBatch = {
   box_id: string;
   heartbeat?: { at: string; [k: string]: unknown };
@@ -18,7 +19,9 @@ export type IngestBatch = {
   }[];
   speakers: {
     session_id: string; speaker_id: string; merged_into: string | null; name: string | null; role: string | null;
-    name_source: "transcript" | "caption" | null; confidence: number | null; evidence: string | null;
+    name_source: NameSource | null; confidence: number | null; evidence: string | null;
+    /** A voice that is reading promos or idents, for as long as that is most of what it says. Absent from a box older than this field. */
+    promo?: boolean;
   }[];
   // A speaker's voiceprint, sent when it changed; n is how many diarization windows it averages.
   voices: { session_id: string; speaker_id: string; n: number; embedding: number[] }[];
@@ -49,12 +52,36 @@ export async function boxHealth(db: Db): Promise<BoxHealth> {
   };
 }
 
+/** A person named before, with the voiceprint of the session that heard them longest. */
+export type KnownVoice = { name: string; role: string | null; embedding: number[]; n: number };
+
+// A voiceprint of fewer windows than this is too thin to recognise anyone by.
+const KNOWN_MIN_N = 5;
+const KNOWN_MAX = 1000;
+
+/** The voices the box may name a speaker by: one per person, the most recently heard first. */
+export async function knownVoices(db: Db): Promise<KnownVoice[]> {
+  const { rows } = await db.query(
+    `select name, role, embedding, n from (
+       select distinct on (pid) pid, e.name, vp.embedding, vp.n, vp.created_at,
+         (select role from stream_speakers where entity_id = pid and role is not null and retracted_at is null order by updated_at desc limit 1) as role
+       from (select coalesce(c.canonical, v.person_id) as pid, v.embedding, v.n, v.created_at
+             from voiceprints v left join entity_canonical c on c.id = v.person_id where v.n >= $1) vp
+       join entities e on e.id = vp.pid
+       order by pid, vp.n desc) known
+     order by created_at desc limit $2`,
+    [KNOWN_MIN_N, KNOWN_MAX],
+  );
+  return rows.map((r: { name: string; role: string | null; embedding: number[]; n: number }) => ({ name: r.name, role: r.role, embedding: r.embedding.map(Number), n: r.n }));
+}
+
 export const MAX_TURNS = 500;
 const MAX_EMBEDDING = 1024;
 // A crop is a strip of a 720p frame, about 30 kB; this is far above any real one.
 const MAX_CAPTION_B64 = 700_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STATUSES = ["starting", "live", "stopped", "error"];
+const NAME_SOURCES = ["transcript", "caption", "voiceprint"];
 
 const digest = (s: string) => createHash("sha256").update(s).digest();
 
@@ -133,13 +160,14 @@ function parse(json: unknown): IngestBatch {
     const r = row("speakers", i, v);
     uuid("speakers", i, "session_id", r.session_id);
     if (!isStr(r.speaker_id) || r.speaker_id === "") bad(`speakers[${i}].speaker_id must be a non-empty string`);
-    if (r.name_source != null && r.name_source !== "transcript" && r.name_source !== "caption") bad(`speakers[${i}].name_source must be transcript, caption or null`);
+    if (r.name_source != null && !NAME_SOURCES.includes(r.name_source as string)) bad(`speakers[${i}].name_source must be transcript, caption, voiceprint or null`);
     if (r.confidence != null && !(typeof r.confidence === "number" && r.confidence >= 0 && r.confidence <= 1)) bad(`speakers[${i}].confidence must be a number between 0 and 1 or null`);
     return {
       session_id: r.session_id as string, speaker_id: r.speaker_id as string,
       merged_into: optStr("speakers", i, r, "merged_into"), name: optStr("speakers", i, r, "name"), role: optStr("speakers", i, r, "role"),
-      name_source: (r.name_source ?? null) as "transcript" | "caption" | null,
+      name_source: (r.name_source ?? null) as NameSource | null,
       confidence: (r.confidence ?? null) as number | null, evidence: optStr("speakers", i, r, "evidence"),
+      promo: r.promo === true,
     };
   });
 
@@ -225,13 +253,15 @@ export async function applyBatch(pool: Pool, batch: IngestBatch): Promise<{ turn
       if (!known.has(sp.session_id)) throw new BatchRejected(`speaker ${sp.session_id}/${sp.speaker_id}: unknown session`);
       // A human edit or a retraction outranks the box; a changed name drops the entity link for Plan 2 to redo.
       // A batch that arrives late never undoes a merge, and never replaces a name (and its role, evidence, confidence
-      // and method) with none.
+      // and method) with none. A voice that is reading promos keeps its name but not its person: it is hidden until it
+      // speaks live.
       await c.query(
-        `insert into stream_speakers (session_id, label, name, role, evidence, confidence, merged_into, method)
-         values ($1, $2, $3, $4, $5, $6, $7, $8)
+        `insert into stream_speakers (session_id, label, name, role, evidence, confidence, merged_into, method, promo)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
          on conflict (session_id, label) do update set
-           entity_id = case when stream_speakers.name is distinct from coalesce(excluded.name, stream_speakers.name) then null else stream_speakers.entity_id end,
-           link_confidence = case when stream_speakers.name is distinct from coalesce(excluded.name, stream_speakers.name) then null else stream_speakers.link_confidence end,
+           entity_id = case when excluded.promo or stream_speakers.name is distinct from coalesce(excluded.name, stream_speakers.name) then null else stream_speakers.entity_id end,
+           link_confidence = case when excluded.promo or stream_speakers.name is distinct from coalesce(excluded.name, stream_speakers.name) then null else stream_speakers.link_confidence end,
+           promo = excluded.promo,
            name = coalesce(excluded.name, stream_speakers.name),
            role = case when excluded.name is null and stream_speakers.name is not null then stream_speakers.role else excluded.role end,
            evidence = case when excluded.name is null and stream_speakers.name is not null then stream_speakers.evidence else excluded.evidence end,
@@ -239,7 +269,7 @@ export async function applyBatch(pool: Pool, batch: IngestBatch): Promise<{ turn
            method = case when excluded.name is null and stream_speakers.name is not null then stream_speakers.method else excluded.method end,
            merged_into = coalesce(excluded.merged_into, stream_speakers.merged_into), updated_at = now()
          where stream_speakers.method is distinct from 'human' and stream_speakers.retracted_at is null`,
-        [sp.session_id, sp.speaker_id, sp.name, sp.role, sp.evidence, sp.confidence, sp.merged_into, sp.name_source],
+        [sp.session_id, sp.speaker_id, sp.name, sp.role, sp.evidence, sp.confidence, sp.merged_into, sp.name_source, sp.promo ?? false],
       );
     }
 

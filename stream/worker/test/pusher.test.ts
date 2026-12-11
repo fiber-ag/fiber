@@ -30,6 +30,7 @@ function fake(answers: (IngestResult | ((b: IngestBatch) => IngestResult))[] = [
   const delivered: IngestBatch[] = [];
   const fiber: FiberClient = {
     plan: async () => ({ slots: 2, sources: [] }),
+    voices: async () => [],
     async ingest(batch) {
       batches.push(batch);
       const next = answers.shift();
@@ -271,6 +272,7 @@ test("a second start after stop does not create a second chain of passes", async
   let calls = 0;
   const fiber: FiberClient = {
     plan: async () => ({ slots: 1, sources: [] }),
+    voices: async () => [],
     async ingest() {
       calls++;
       await new Promise((r) => setTimeout(r, 500));
@@ -388,6 +390,7 @@ test("passes never overlap", async () => {
   let calls = 0;
   const fiber: FiberClient = {
     plan: async () => ({ slots: 1, sources: [] }),
+    voices: async () => [],
     async ingest() {
       calls++;
       inflight++;
@@ -591,6 +594,7 @@ test("stop resolves once the pass in flight has finished", async () => {
   const gate = new Promise<void>((r) => (release = r));
   const fiber: FiberClient = {
     plan: async () => ({ slots: 1, sources: [] }),
+    voices: async () => [],
     ingest: async () => {
       await gate;
       return { ok: true, turns: 0 };

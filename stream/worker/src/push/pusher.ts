@@ -174,7 +174,7 @@ export function createPusher(deps: {
           }],
           speakers: rows.map((s) => ({
             session_id: sessionId, speaker_id: s.speaker_id, merged_into: s.merged_into, name: s.name, role: s.role,
-            name_source: s.name_source, confidence: s.name_confidence, evidence: s.name_quote,
+            name_source: s.name_source, confidence: s.name_confidence, evidence: s.name_quote, promo: s.promo,
           })),
           voices: voices.map((v) => ({ session_id: sessionId, ...v })),
           captions: crops,

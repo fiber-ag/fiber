@@ -48,12 +48,13 @@ export async function sessionSpeakers(db: Db, sessionId: string): Promise<Speake
   )).rows;
 }
 
-const TITLES = new Set(['mr', 'mrs', 'ms', 'dr', 'sir', 'madam', 'president', 'vice', 'senator', 'minister', 'premier', 'chairman',
+const TITLES = new Set(['mr', 'mrs', 'ms', 'dr', 'prof', 'sir', 'dame', 'lord', 'madam', 'rep', 'sen', 'gov', 'representative', 'president', 'vice', 'senator', 'minister', 'premier', 'chairman',
   'secretary', 'governor', 'chancellor', 'prime', 'defence', 'defense', 'finance', 'foreign', 'congressman', 'congresswoman']);
 
-// "Dr. Lisa Cook" is Lisa Cook. Only leading titles go, and never the last word.
+// "Dr. Lisa Cook" is Lisa Cook, and "Rep. Jason Crow (D)" is Jason Crow. Leading titles go, never the last word, and
+// so does a bracketed tag at the end, which a caption uses for a party or a state.
 export function stripTitles(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
+  const parts = name.replace(/\s*\([^)]*\)\s*$/, '').trim().split(/\s+/).filter(Boolean);
   while (parts.length > 1 && TITLES.has(parts[0].replace(/\.$/, '').toLowerCase())) parts.shift();
   return parts.join(' ');
 }

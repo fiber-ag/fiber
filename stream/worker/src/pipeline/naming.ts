@@ -46,6 +46,9 @@ export interface NameWindowConfig {
 
 const byId = (a: string, b: string): number => a.localeCompare(b, "en", { numeric: true });
 
+/** A voice that is reading promos, or a name from a caption or a known voice: the transcript does not name or rename it. */
+const fixed = (s: Speaker): boolean => s.promo || (s.name !== null && (s.name_source === "caption" || s.name_source === "voiceprint"));
+
 /** The last name_window_s of lines with labels resolved to survivors. Null when there are no lines or nobody in them needs a name. */
 export function selectNameWindow(lines: Line[], speakers: Speaker[], cfg: NameWindowConfig): NameWindow | null {
   const last = lines.at(-1);
@@ -57,8 +60,9 @@ export function selectNameWindow(lines: Line[], speakers: Speaker[], cfg: NameWi
   const rows = new Map(speakers.map((s) => [s.speaker_id, s]));
   const candidates = present.filter((id) => {
     const row = rows.get(id);
-    // A caption name's confidence is a speech share, not a transcript confidence: never weighed against the floor.
-    if (row?.name && row.name_source === "caption") return false;
+    // A caption or voice name outranks the transcript, and its confidence is a speech share or a similarity, not a
+    // transcript confidence: never weighed against the floor.
+    if (row && fixed(row)) return false;
     return !row?.name || (row.name_confidence ?? 0) < cfg.name_floor;
   });
   if (candidates.length === 0) return null;
@@ -70,9 +74,11 @@ export function renderNameWindow(window: NameWindow, speakers: Speaker[]): strin
   const rows = new Map(speakers.map((s) => [s.speaker_id, s]));
   const roster = window.present.map((id) => {
     const row = rows.get(id);
+    if (row?.promo) return `${id}: (promo voice-over, not a person)`;
     if (!row?.name) return `${id}: (unnamed)`;
     const role = row.role ? `, ${row.role}` : "";
     if (row.name_source === "caption") return `${id}: ${row.name}${role} (from caption)`;
+    if (row.name_source === "voiceprint") return `${id}: ${row.name}${role} (known voice)`;
     return `${id}: ${row.name}${role} (confidence ${(row.name_confidence ?? 0).toFixed(2)})`;
   });
   return `## speakers\n${roster.join("\n")}\n\n## transcript\n${window.lines.map((l) => renderLine(l)).join("\n")}`;
@@ -111,14 +117,14 @@ function mentionsName(quote: string, name: string): boolean {
  */
 export function judgeProposals(proposals: Proposal[], window: NameWindow, speakers: Speaker[], floor: number): Judged[] {
   const held = new Map(speakers.map((s) => [s.speaker_id, s.name === null ? null : (s.name_confidence ?? 0)]));
-  const captioned = new Set(speakers.filter((s) => s.name !== null && s.name_source === "caption").map((s) => s.speaker_id));
+  const kept = new Map(speakers.filter(fixed).map((s) => [s.speaker_id, s.promo ? "is a promo voice" : s.name_source === "caption" ? "has a caption name" : "has a known voice"]));
   return proposals.map((p) => {
     const quoteVerified = locateQuote(window.lines, p.quote) !== null;
     const base = { speakerId: p.speaker_id, name: p.name, role: p.role, confidence: p.confidence, quote: p.quote, quoteVerified };
     const reject = (reason: string): Judged => ({ ...base, status: "rejected", reason });
     if (!window.present.includes(p.speaker_id)) return reject(`${p.speaker_id} does not speak in the window`);
     // A transcript name never replaces a caption name.
-    if (captioned.has(p.speaker_id)) return reject(`${p.speaker_id} has a caption name`);
+    if (kept.has(p.speaker_id)) return reject(`${p.speaker_id} ${kept.get(p.speaker_id)}`);
     if (!quoteVerified) return reject("quote not in the window");
     if (p.confidence < floor) return reject(`confidence ${p.confidence.toFixed(2)} is below the floor ${floor.toFixed(2)}`);
     if (!mentionsName(p.quote, p.name)) return reject("quote does not contain the name");

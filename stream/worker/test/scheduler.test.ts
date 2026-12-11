@@ -46,6 +46,7 @@ function rig(tx: Tx, opts: { plans?: (Plan | Error)[]; maxSlots?: number; live?:
       if (last instanceof Error) throw last;
       return last;
     },
+    voices: async () => [],
     ingest: async () => ({ ok: true, turns: 0 }),
   };
   const probed: string[] = [];
@@ -197,7 +198,7 @@ test("a source reported live without a video id is not started", async () => {
     const r = rig(tx, { plans: [{ slots: 1, sources: [src("a", 1)] }] });
     const noId = createScheduler({
       db: tx, runner: r.runner, maxSlots: 3,
-      fiber: { plan: async () => ({ slots: 1, sources: [src("a", 1)] }), ingest: async () => ({ ok: true, turns: 0 }) },
+      fiber: { plan: async () => ({ slots: 1, sources: [src("a", 1)] }), voices: async () => [], ingest: async () => ({ ok: true, turns: 0 }) },
       probe: async () => ({ live: true, video_id: null }),
     });
     await noId.tick();

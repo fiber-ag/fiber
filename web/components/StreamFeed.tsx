@@ -153,6 +153,7 @@ function QualityRow({ q, source }: { q: SessionQuality; source: string }) {
     q.voice && `${q.voice} by voice`,
     q.human && `${q.human} set by hand`,
     q.unnamed && plural(q.unnamed, "voice unnamed", "voices unnamed"),
+    q.promo && `${plural(q.promo, "promo turn", "promo turns")} left out`,
   ].filter(Boolean);
   return (
     <div className="p-4">
@@ -186,7 +187,7 @@ function TurnCard({ turn: t, speakers, source, now, fresh }: { turn: FeedTurn; s
   const proof = who.proof;
   const flags = proof ? nameFlags(proof) : [];
   return (
-    <article className={`rounded-2xl border border-line bg-bg p-4 ${fresh ? "feed-in" : ""}`} data-turn={t.id}>
+    <article className={`rounded-2xl border border-line bg-bg p-4 ${fresh ? "feed-in" : ""} ${who.promo ? "opacity-60" : ""}`} data-turn={t.id}>
       <header className="flex items-center gap-3">
         <Avatar name={who.name} image={who.image} fallback={who.avatar} className="size-9 text-[12px]" />
         <div className="min-w-0 flex-1 text-[14px] leading-5">
@@ -206,7 +207,13 @@ function TurnCard({ turn: t, speakers, source, now, fresh }: { turn: FeedTurn; s
             </time>
           </p>
           {/* Who they are, or the first reason the name needs a look. */}
-          {who.role ? <p className="truncate text-[13px] text-ink-soft">{who.role}</p> : flags[0] && <p className="truncate text-[13px] text-warn">{flags[0]}</p>}
+          {who.promo ? (
+            <p className="truncate text-[13px] text-ink-faint">Promo or channel ident, not a speaker</p>
+          ) : who.role ? (
+            <p className="truncate text-[13px] text-ink-soft">{who.role}</p>
+          ) : (
+            flags[0] && <p className="truncate text-[13px] text-warn">{flags[0]}</p>
+          )}
         </div>
         {proof && (
           <button
@@ -231,7 +238,7 @@ function TurnCard({ turn: t, speakers, source, now, fresh }: { turn: FeedTurn; s
           {flags.length > 0 && <p className="text-warn">{flags.join(" · ")}</p>}
         </div>
       )}
-      <p className="mt-2.5 text-[15px] leading-[1.55] text-ink">{t.text}</p>
+      <p className={`mt-2.5 text-[15px] leading-[1.55] text-ink ${who.promo ? "line-clamp-1" : ""}`}>{t.text}</p>
     </article>
   );
 }

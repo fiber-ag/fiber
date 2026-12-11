@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Pool } from 'pg';
-import { applyBatch, BatchRejected, boxAuth, boxHealth, loadPlan, parseBatch, type IngestBatch } from '../web/lib/box.ts';
+import { applyBatch, BatchRejected, boxAuth, boxHealth, knownVoices, loadPlan, parseBatch, type IngestBatch } from '../web/lib/box.ts';
+import { assignSpeakers } from '../src/pipeline/speaker.ts';
+import { matchVoices, storeVoiceprints } from '../src/pipeline/voiceprints.ts';
 import { withSchema } from './schema.ts';
 
 const SID = '11111111-1111-4111-8111-111111111111';
@@ -275,5 +277,43 @@ test('the caption crop that named a speaker is stored once per speaker, replaced
     assert.deepEqual((await db.query(`select label, frame_id::int, encode(image, 'base64') as b64 from speaker_captions`)).rows, [{ label: 'S1', frame_id: 9, b64: jpeg(3, 4) }]);
     await applyBatch(db as unknown as Pool, batch({ speakers: [speaker({ merged_into: 'S2' })] }));
     assert.equal(await count(db, 'speaker_captions'), 0);
+  });
+});
+
+test('knownVoices gives one voiceprint per person, the longest heard, under the canonical name and with their latest role', async () => {
+  await withSchema('box_known', async (db) => {
+    await seed(db);
+    const OTHER = '22222222-2222-4222-8222-222222222222';
+    await db.query(`
+      insert into stream_sessions (id, source_id, video_id, status) values ('${SID}', 'yt', 'v', 'stopped'), ('${OTHER}', 'yt', 'v', 'stopped');
+      insert into entities (id, type, name) values ('p:lisa', 'person', 'Lisa Abramowicz'), ('p:liza', 'person', 'Liza Abramowitz'), ('p:tom', 'person', 'Tom Keene');
+      insert into edges (src_kind, src_id, rel, dst_kind, dst_id) values ('entity', 'p:liza', 'alias_of', 'entity', 'p:lisa');
+      insert into voiceprints (person_id, embedding, session, label, n) values
+        ('p:lisa', '{1,0}', '${SID}', 'S1', 9), ('p:liza', '{0.5,0.5}', '${OTHER}', 'S1', 40), ('p:tom', '{0,1}', '${SID}', 'S2', 4);
+      insert into stream_speakers (session_id, label, name, entity_id, role, method) values ('${SID}', 'S1', 'Lisa Abramowicz', 'p:lisa', 'Co-host, Bloomberg Surveillance', 'caption');
+    `);
+    assert.deepEqual(await knownVoices(db as unknown as Pool), [{ name: 'Lisa Abramowicz', role: 'Co-host, Bloomberg Surveillance', embedding: [0.5, 0.5], n: 40 }]);
+  });
+});
+
+test('a voice the box marks as a promo voice keeps its name but not its person or its voiceprint, until the box lifts the mark', async () => {
+  await withSchema('box_promo', async (db) => {
+    await seed(db);
+    const named = speaker({ name: 'Jeny Yeung', name_source: 'caption', confidence: 0.8, evidence: 'JENY YEUNG' });
+    await applyBatch(db as unknown as Pool, batch({ speakers: [named], voices: [{ session_id: SID, speaker_id: 'S1', n: 9, embedding: [1, 0] }] }));
+    assert.deepEqual(await assignSpeakers(db), { linked: 1, assigned: 0 });
+    assert.deepEqual(await storeVoiceprints(db), { stored: 1 });
+
+    await applyBatch(db as unknown as Pool, batch({ speakers: [{ ...named, promo: true }] }));
+    assert.deepEqual((await db.query(`select promo, name, method, entity_id, link_confidence from stream_speakers`)).rows,
+      [{ promo: true, name: 'Jeny Yeung', method: 'caption', entity_id: null, link_confidence: null }]);
+    assert.deepEqual(await assignSpeakers(db), { linked: 0, assigned: 0 });
+    assert.deepEqual(await matchVoices(db), { matched: 0 });
+    await storeVoiceprints(db);
+    assert.deepEqual(await knownVoices(db as unknown as Pool), []);
+
+    await applyBatch(db as unknown as Pool, batch({ speakers: [named] }));
+    assert.deepEqual(await assignSpeakers(db), { linked: 1, assigned: 0 });
+    assert.deepEqual(await storeVoiceprints(db), { stored: 1 });
   });
 });

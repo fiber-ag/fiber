@@ -46,15 +46,20 @@ test('assignSpeakers links the names the box gave to people and sets person_id o
       ('${session}', 'S1', 'Guy Johnson', null, 'I''m Guy Johnson.', 0.92, 'transcript'),
       ('${session}', 'S2', 'Dana Reyes', 'Asset Manager, JP Morgan', 'DANA REYES ASSET MANAGER, JP MORGAN', 0.85, 'caption'),
       ('${session}', 'S3', 'Ben', null, 'Thanks, Ben.', 0.75, 'transcript'),
-      ('${session}', 'S4', null, null, null, null, null);
+      ('${session}', 'S4', null, null, null, null, null),
+      ('${session}', 'S5', 'Anwidi Bahugana', null, 'joined by Anwidi Bahugana', 0.9, 'transcript');
+    insert into entities (id, type, name, meta) values ('p:guy-johnson', 'person', 'Guy Johnson', '{"origin":"speaker"}');
   `);
+  // A transcript name links to a person already known and never makes one: S5 stays unlinked.
   assert.deepEqual(await assignSpeakers(db), { linked: 2, assigned: 2 });
+  assert.deepEqual((await db.query(`select id from entities where id like 'p:anwidi%'`)).rows, []);
   // The box's own confidence in the name stays; the link to a person has a confidence of its own.
   assert.deepEqual((await db.query(`select label, entity_id, role, method, confidence, link_confidence from stream_speakers order by label`)).rows, [
     { label: 'S1', entity_id: 'p:guy-johnson', role: null, method: 'transcript', confidence: 0.92, link_confidence: 0.7 },
     { label: 'S2', entity_id: 'p:dana-reyes', role: 'Asset Manager, JP Morgan', method: 'caption', confidence: 0.85, link_confidence: 0.7 },
     { label: 'S3', entity_id: null, role: null, method: 'transcript', confidence: 0.75, link_confidence: null },
     { label: 'S4', entity_id: null, role: null, method: null, confidence: null, link_confidence: null },
+    { label: 'S5', entity_id: null, role: null, method: 'transcript', confidence: 0.9, link_confidence: null },
   ]);
   assert.deepEqual((await db.query(`select voice_label, person_id, person_confidence, person_evidence from spans where person_id is not null order by ord`)).rows, [
     { voice_label: 'S1', person_id: 'p:guy-johnson', person_confidence: 0.7, person_evidence: "I'm Guy Johnson." },
@@ -62,7 +67,7 @@ test('assignSpeakers links the names the box gave to people and sets person_id o
   ]);
   assert.deepEqual(await assignSpeakers(db), { linked: 0, assigned: 0 });
 
-  await db.query(`update stream_speakers set name = 'Tom Mackenzie', entity_id = null where label = 'S1'`);
+  await db.query(`update stream_speakers set name = 'Tom Mackenzie', entity_id = null, method = 'caption' where label = 'S1'`);
   assert.deepEqual(await assignSpeakers(db), { linked: 1, assigned: 1 }, 'a renamed voice moves its turns to the new person');
   assert.deepEqual((await db.query(`select person_id from spans where voice_label = 'S1' and noise = 'conversation'`)).rows, [{ person_id: 'p:tom-mackenzie' }]);
 }));
