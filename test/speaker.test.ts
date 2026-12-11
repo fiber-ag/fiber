@@ -144,3 +144,26 @@ test('voiceprint candidates need real evidence, and a linked voice gets none', (
   assert.doesNotMatch(requests[0].user, /- S1: Guy Johnson/, 'a linked voice is not offered candidates');
   assert.deepEqual((await db.query(`select dropped from llm_calls`)).rows, [{ dropped: ['label S3: evidence is not three words of one transcript line'] }]);
 }));
+
+test('an unnamed speaker the box pushed does not stop naming, and is not listed as a name already given', () => withSchema('speaker_unnamed_test', async (db) => {
+  const session = '00000000-0000-0000-0000-00000000000b';
+  await db.query(`
+    insert into sources (id, kind, url, tier) values ('bb', 'stream', 'u', 1);
+    insert into stream_sessions (id, source_id, video_id, started_at, status) values ('${session}', 'bb', 'v', '2026-12-01T10:00:00Z', 'live');
+    insert into stream_segments (session_id, seq, t0, t1, text, speaker) values
+      ('${session}', 1, 0, 2, 'I''m Guy Johnson.', 'S1'),
+      ('${session}', 2, 3, 6, 'Thanks, Guy. Rates will fall.', 'S2');
+    insert into episodes (id, source_id, kind, url, title, stream_session_id) values (1, 'bb', 'stream', 'u', 't', '${session}');
+    -- The box hears a voice before it names it, so it pushes the row with no name (web/lib/box.ts).
+    insert into stream_speakers (session_id, label, name, role, evidence, method) values ('${session}', 'S2', null, null, null, null);
+  `);
+  const requests: ClaudeRequest[] = [];
+  const run: RunClaude = async (req) => {
+    requests.push(req);
+    return { output: { speakers: [{ label: 'S1', name: 'Guy Johnson', role: null, evidence: "I'm Guy Johnson." }] }, meta: meta() };
+  };
+  const r = await nameStreamSpeakers(db, { run });
+  assert.deepEqual([r.calls, r.named, r.errors], [1, 1, 0]);
+  assert.ok(!JSON.stringify(requests[0]).includes('S2 = null'), 'an unnamed voice is not a name already given');
+  assert.deepEqual((await db.query(`select label, name from stream_speakers order by label`)).rows, [{ label: 'S1', name: 'Guy Johnson' }, { label: 'S2', name: null }]);
+}));

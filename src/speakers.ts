@@ -90,9 +90,11 @@ export function speakerFromQuote(body: string, quote: string): { speaker: string
   return null;
 }
 
+// The names a session has given its voices. The box pushes a voice before it names it, so a row may have no name yet:
+// that voice is not a name already given.
 export async function sessionSpeakers(db: Db, sessionId: string): Promise<Speaker[]> {
   return (await db.query(
-    `select label, name, role, evidence, entity_id from stream_speakers where session_id = $1 and retracted_at is null
+    `select label, name, role, evidence, entity_id from stream_speakers where session_id = $1 and retracted_at is null and name is not null
      order by length(label), label`,
     [sessionId],
   )).rows;
