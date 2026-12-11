@@ -24,7 +24,7 @@ const make = async (tx: Tx, sourceId: string | null) => {
 const build = (tx: Tx, ids: string[], opts: { now?: number; gpu?: { used_mb: number; total_mb: number } | null | "down" } = {}) =>
   buildHeartbeat({
     db: tx, runner: runnerOf(ids), maxSlots: 3, version: "abc123", now: () => opts.now ?? NOW,
-    scheduler: { state: () => ({ slots: 2, waiting: ["w1"], planAt: null, backoff: [] }) },
+    scheduler: { state: () => ({ slots: 2, waiting: ["w1"], planAt: null, backoff: [], refused: [{ sourceId: "bb", since: new Date(NOW - 60_000), nextAttemptAt: new Date(NOW + 240_000) }] }) },
     speechHealth: async () => (opts.gpu === "down" ? null : { gpu: opts.gpu === undefined ? { used_mb: 100, total_mb: 400 } : opts.gpu }),
   })();
 
@@ -60,6 +60,7 @@ test("the heartbeat carries slots, waiting, gpu, version, outbox depth and unmer
     const hb = await build(tx, [s.id, hand.id]);
     expect(hb).toMatchObject({
       slots_used: 1, max_slots: 3, gpu_mem_used_mb: 100, gpu_mem_total_mb: 400, version: "abc123", waiting: ["w1"],
+      blocked: [{ source_id: "bb", since: new Date(NOW - 60_000).toISOString(), next_attempt_at: new Date(NOW + 240_000).toISOString() }],
       at: new Date(NOW).toISOString(),
     });
     expect(hb.outbox_depth).toBeGreaterThanOrEqual(2);

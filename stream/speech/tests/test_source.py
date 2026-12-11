@@ -5,7 +5,7 @@ import pytest
 
 from speech.clock import FRAME_SAMPLES
 from speech.events import Region
-from speech.source import FRAME_BYTES, FRAME_S, FileSource, Probe, SourceError, VideoSpec, YoutubeSource, edge_start_of, read_frames
+from speech.source import BlockedError, FRAME_BYTES, FRAME_S, FileSource, Probe, SourceError, VideoSpec, YoutubeSource, edge_start_of, lookup_error, read_frames
 
 
 class FakeProc:
@@ -629,3 +629,22 @@ def test_the_live_edge_video_read_ends_with_the_audio():
     next(frames)
     frames.close()
     assert not source._edge_thread.is_alive() and video.killed
+
+def test_a_refusal_by_youtube_is_told_apart_from_any_other_failure():
+    refusal = "ERROR: [youtube] abc: Sign in to confirm you’re not a bot. Use --cookies-from-browser"
+    assert isinstance(lookup_error("yt-dlp failed", refusal), BlockedError)
+    assert isinstance(lookup_error("yt-dlp failed", "ERROR: HTTP Error 429: Too Many Requests"), BlockedError)
+    assert not isinstance(lookup_error("yt-dlp failed", "ERROR: Video unavailable"), BlockedError)
+
+
+def test_a_refused_lookup_ends_the_read_at_once_and_is_not_repeated():
+    asked: list[str] = []
+
+    def probe(url):
+        asked.append(url)
+        raise BlockedError("refused")
+
+    source = YoutubeSource("u", probe=probe, sleep=lambda s: None, live_edge=True)
+    with pytest.raises(BlockedError):
+        list(source.frames())
+    assert asked == ["u"]

@@ -1,5 +1,4 @@
-import { boxOnline } from "@/lib/stream-feed";
-import { boxSeen, dbNow, feedAfter, idParam, speakersChangedSince, speakersFor } from "@/lib/streams";
+import { boxState, dbNow, feedAfter, idParam, speakersChangedSince, speakersFor } from "@/lib/streams";
 
 export const dynamic = "force-dynamic";
 
@@ -7,7 +6,8 @@ const POLL_MS = 3000;
 
 /**
  * Server-Sent Events for the streams feed. Every 3 s: `turns` that arrived since the last one sent (with their speakers),
- * `speakers` the box named or merged since the last tick, and `box` with whether the stream box is reporting in.
+ * `speakers` the box named or merged since the last tick, and `box` with whether the stream box is reporting in and
+ * which sources YouTube is refusing it.
  */
 export async function GET(req: Request) {
   const p = new URL(req.url).searchParams;
@@ -31,10 +31,10 @@ export async function GET(req: Request) {
         if (busy || closed) return;
         busy = true;
         try {
-          const [turns, changed, seen] = await Promise.all([feedAfter(source, after), speakersChangedSince(since), boxSeen()]);
+          const [turns, changed, box] = await Promise.all([feedAfter(source, after), speakersChangedSince(since), boxState()]);
           if (closed) return;
           const speakers = [...changed.speakers, ...(await speakersFor(turns.map((t) => t.sessionId)))];
-          let chunk = `event: box\ndata: ${JSON.stringify({ online: boxOnline(seen, Date.now()), seenAt: seen })}\n\n`;
+          let chunk = `event: box\ndata: ${JSON.stringify(box)}\n\n`;
           if (speakers.length) chunk += `event: speakers\ndata: ${JSON.stringify(speakers)}\n\n`;
           if (turns.length) chunk += `event: turns\nid: ${turns.at(-1)!.id}\ndata: ${JSON.stringify(turns)}\n\n`;
           controller.enqueue(enc.encode(chunk));

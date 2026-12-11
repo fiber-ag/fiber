@@ -27,6 +27,19 @@ class SourceError(Exception):
     pass
 
 
+class BlockedError(SourceError):
+    """YouTube refused the lookup itself (a bot check or a rate limit). Asking again soon only makes that worse."""
+
+
+# What yt-dlp prints when YouTube refuses the address it is asked from.
+REFUSALS = ("Sign in to confirm", "not a bot", "HTTP Error 429", "Too Many Requests")
+
+
+def lookup_error(what: str, stderr: str) -> SourceError:
+    kind = BlockedError if any(sign in stderr for sign in REFUSALS) else SourceError
+    return kind(f"{what}: {stderr.strip()[-500:]}")
+
+
 class Source(Protocol):
     # Stream time of the first frame; set by the source before it yields that frame.
     first_t: float
@@ -94,7 +107,7 @@ def probe_youtube(url: str) -> Probe:
     except subprocess.TimeoutExpired as exc:
         raise SourceError("yt-dlp timed out resolving the stream") from exc
     if result.returncode != 0:
-        raise SourceError(f"yt-dlp failed: {result.stderr.strip()[-500:]}")
+        raise lookup_error("yt-dlp failed", result.stderr)
     lines = [line for line in result.stdout.splitlines() if line.strip()]
     # The title comes last and may hold a tab, so the line is cut into six at most.
     parts = lines[0].split("\t", 5) if lines else []
@@ -275,7 +288,7 @@ def edge_pictures(url: str, spec: VideoSpec) -> tuple[float | None, subprocess.P
         raise SourceError("yt-dlp timed out resolving the video") from exc
     media_url = result.stdout.strip().splitlines()[-1] if result.returncode == 0 and result.stdout.strip() else ""
     if not media_url.startswith("http"):
-        raise SourceError(f"yt-dlp resolved no video URL: {result.stderr.strip()[-300:]}")
+        raise lookup_error("yt-dlp resolved no video URL", result.stderr)
     start = edge_start(media_url)
     args = [*FFMPEG, "-i", media_url, "-an", "-vf", spec.filter(), "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
     return start, subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
@@ -311,6 +324,8 @@ def _exit_code(proc) -> int:
         return -1
 
 
+# After YouTube refuses a lookup, the caption video is not looked up again for this long.
+BLOCKED_WAIT_S = 30 * 60.0
 # A recording is over when it has delivered its length, give or take the container's rounding.
 END_SLACK_S = 5.0
 # Reads from the start that must come back empty in a row before a live stream counts as having no rewind: one empty
@@ -447,6 +462,10 @@ class YoutubeSource:
                     self._picture(round(base + t, 3), rgb)
 
                 read_pictures(proc.stdout, spec, emit)
+            except BlockedError as error:
+                log.warning("YouTube refused the caption video lookup; next try in %.0f min: %s", BLOCKED_WAIT_S / 60, error)
+                self._edge_over.wait(BLOCKED_WAIT_S)
+                continue
             except Exception as error:  # pictures are a bonus; the audio read goes on without them
                 log.warning("caption frames stopped: %s", error)
             finally:
@@ -491,6 +510,9 @@ class YoutubeSource:
         while not self._stopped:
             try:
                 info = self._probe(self.url)
+            except BlockedError:
+                # A refused lookup is never repeated here: whoever started the session decides when to ask again.
+                raise
             except SourceError:
                 # A transient yt-dlp failure must not end a live session; it counts like an empty connection.
                 failures += 1

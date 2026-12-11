@@ -14,7 +14,7 @@ afterAll(closePool);
 type Tx = Parameters<typeof sessions.create>[0];
 const src = (id: string, priority = 1, enabled = true) => ({ id, url: "https://yt/" + id, priority, enabled });
 
-function rig(tx: Tx, opts: { plans?: (Plan | Error)[]; maxSlots?: number; live?: Record<string, boolean>; failStart?: boolean; probeDelayMs?: number; planGate?: Promise<void>; video?: Record<string, string>; freshVideo?: boolean } = {}) {
+function rig(tx: Tx, opts: { plans?: (Plan | Error)[]; maxSlots?: number; live?: Record<string, boolean>; blocked?: Record<string, boolean>; failStart?: boolean; probeDelayMs?: number; planGate?: Promise<void>; video?: Record<string, string>; freshVideo?: boolean } = {}) {
   const plans = opts.plans ?? [];
   let last: Plan | Error = plans[0] ?? { slots: 2, sources: [] };
   let planCalls = 0;
@@ -58,6 +58,7 @@ function rig(tx: Tx, opts: { plans?: (Plan | Error)[]; maxSlots?: number; live?:
     const id = url.split("/").pop()!;
     // `video` names a source's current video; `freshVideo` gives every probe a new one.
     const videoId = opts.video?.[id] ?? (opts.freshVideo ? "vid" + id + probed.length : "vid" + id);
+    if (opts.blocked?.[id]) return { live: false, video_id: null, blocked: true };
     return opts.live?.[id] === false ? { live: false, video_id: null } : { live: true, video_id: videoId };
   };
   let clock = 1_000_000;
@@ -108,17 +109,59 @@ test("Fiber unreachable from the first tick: nothing starts", async () => {
   });
 });
 
-test("a source is probed once per 60 s", async () => {
+test("an idle source is probed once per 5 minutes", async () => {
   await inRollback(async (tx) => {
-    const r = rig(tx, { plans: [{ slots: 2, sources: [src("a", 1)] }] });
+    const live = { a: false };
+    const r = rig(tx, { live, plans: [{ slots: 2, sources: [src("a", 1)] }] });
     for (let i = 0; i < 4; i++) {
       await r.scheduler.tick();
-      r.advance(10_000);
+      r.advance(60_000);
     }
     expect(r.probed).toHaveLength(1);
-    r.advance(30_000);
+    r.advance(61_000);
     await r.scheduler.tick();
     expect(r.probed).toHaveLength(2);
+  });
+});
+
+test("a source with a running session is not probed", async () => {
+  await inRollback(async (tx) => {
+    const r = rig(tx, { plans: [{ slots: 2, sources: [src("a", 1)] }] });
+    await r.scheduler.tick();
+    expect(r.started).toHaveLength(1);
+    for (let i = 0; i < 5; i++) {
+      r.advance(10 * 60_000);
+      await r.scheduler.tick();
+    }
+    expect(r.probed).toHaveLength(1);
+    expect(r.started).toHaveLength(1);
+  });
+});
+
+test("a lookup YouTube refuses is asked again after 5 minutes, doubling to 2 hours, until it is answered", async () => {
+  await inRollback(async (tx) => {
+    const blocked = { a: true };
+    const r = rig(tx, { blocked, plans: [{ slots: 2, sources: [src("a", 1)] }] });
+    const since = new Date(r.now());
+    const waits: number[] = [];
+    for (let i = 0; i < 7; i++) {
+      await r.scheduler.tick();
+      const [state] = r.scheduler.state().refused;
+      expect(state).toMatchObject({ sourceId: "a", since });
+      const wait = state!.nextAttemptAt.getTime() - r.now();
+      waits.push(wait / 60_000);
+      // Ticks before the wait is over ask nothing.
+      r.advance(wait - 1000);
+      await r.scheduler.tick();
+      expect(r.probed).toHaveLength(i + 1);
+      r.advance(1000);
+    }
+    expect(waits).toEqual([5, 10, 20, 40, 80, 120, 120]);
+    expect(r.started).toEqual([]);
+    blocked.a = false;
+    await r.scheduler.tick();
+    expect(r.scheduler.state().refused).toEqual([]);
+    expect(r.started).toHaveLength(1);
   });
 });
 
@@ -204,12 +247,14 @@ test("speechProbe maps the socket url to /probe and treats failures as not live"
     urls.push(String(u));
     return new Response(JSON.stringify({ live: true, video_id: "abc", title: "t" }), { status: 200 });
   }) as unknown as typeof fetch);
-  expect(await ok("https://yt/x y")).toEqual({ live: true, video_id: "abc" });
+  expect(await ok("https://yt/x y")).toEqual({ live: true, video_id: "abc", blocked: false });
   expect(urls).toEqual(["http://speech:9000/probe?url=https%3A%2F%2Fyt%2Fx+y"]);
   const bad = speechProbe("ws://speech:9000/sessions", (async () => new Response("no", { status: 500 })) as unknown as typeof fetch);
   expect(await bad("u")).toEqual({ live: false, video_id: null });
   const boom = speechProbe("ws://speech:9000/sessions", (async () => { throw new Error("refused"); }) as unknown as typeof fetch);
   expect(await boom("u")).toEqual({ live: false, video_id: null });
+  const refused = speechProbe("ws://speech:9000/sessions", (async () => new Response(JSON.stringify({ live: false, video_id: null, blocked: true }), { status: 200 })) as unknown as typeof fetch);
+  expect(await refused("u")).toEqual({ live: false, video_id: null, blocked: true });
 });
 
 test("a higher-priority source going live stops the lowest and starts it, and the next tick changes nothing", async () => {
@@ -220,7 +265,7 @@ test("a higher-priority source going live stops the lowest and starts it, and th
     const sourceOf = async (id: string) => (await sessions.get(tx, id))!.source_id;
     expect(await Promise.all(r.started.map(sourceOf))).toEqual(["b", "c"]);
     live.a = true;
-    r.advance(61_000);
+    r.advance(301_000);
     const d = await r.scheduler.tick();
     expect(d?.stop).toHaveLength(1);
     expect(d?.start.map((x) => x.id)).toEqual(["a"]);
@@ -239,7 +284,7 @@ test("when a stop fails nothing is started in that pass", async () => {
     await r.scheduler.tick();
     expect(r.started).toHaveLength(1);
     live.a = true;
-    r.advance(61_000);
+    r.advance(301_000);
     r.flags.failStop = true;
     await r.scheduler.tick();
     expect(r.started).toHaveLength(1);
@@ -339,12 +384,12 @@ test("the same video is not restarted within 10 minutes, a new video on the same
     r.live.delete(sessionB);
     await r.scheduler.tick();
     expect(r.started).toHaveLength(2);
-    r.advance(8.5 * 60_000);
+    r.advance(4 * 60_000);
     await r.scheduler.tick();
     expect(r.started).toHaveLength(2);
-    // Source b goes live on a new video: it starts at once, a still waits.
+    // Source b goes live on a new video: it starts at its next probe, a still waits.
     video.b = "vid-bee-2";
-    r.advance(61_000); // 9.5 minutes after the end; past the probe window, so b is probed afresh
+    r.advance(5.5 * 60_000); // 9.5 minutes after the end; past the probe window, so b is probed afresh
     await r.scheduler.tick();
     expect(r.started).toHaveLength(3);
     expect((await sourceOfSession(tx, r.started[2]!)).source_url).toBe("https://www.youtube.com/watch?v=vid-bee-2");

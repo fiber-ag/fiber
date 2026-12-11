@@ -19,6 +19,8 @@ export type Heartbeat = {
   version: string;
   running: { session_id: string; source_id: string | null; lag_s: number | null; speakers: number }[];
   waiting: string[];
+  /** Sources whose lookup YouTube is refusing. */
+  blocked: { source_id: string; since: string; next_attempt_at: string }[];
 };
 
 export interface Pusher {

@@ -1,6 +1,5 @@
 import { StreamFeed } from "@/components/StreamFeed";
-import { boxOnline } from "@/lib/stream-feed";
-import { PAGE, boxSeen, dbNow, feedPage, feedQuality, feedSources, speakersFor } from "@/lib/streams";
+import { PAGE, boxState, dbNow, feedPage, feedQuality, feedSources, speakersFor } from "@/lib/streams";
 
 export const dynamic = "force-dynamic";
 
@@ -9,7 +8,7 @@ export default async function StreamsPage({ searchParams }: { searchParams: Prom
   const source = typeof raw === "string" && raw ? raw : null;
   // The clock is read first, so a speaker renamed while the rest loads is sent again by the live route, not missed.
   const since = await dbNow();
-  const [turns, sources, seen, quality] = await Promise.all([feedPage(source, null), feedSources(), boxSeen(), feedQuality(source)]);
+  const [turns, sources, box, quality] = await Promise.all([feedPage(source, null), feedSources(), boxState(), feedQuality(source)]);
   const speakers = await speakersFor(turns.map((t) => t.sessionId));
   return (
     <StreamFeed
@@ -19,7 +18,7 @@ export default async function StreamsPage({ searchParams }: { searchParams: Prom
       sources={sources}
       source={source}
       since={since}
-      box={{ online: boxOnline(seen, Date.now()), seenAt: seen }}
+      box={box}
       pageSize={PAGE}
       quality={quality}
     />

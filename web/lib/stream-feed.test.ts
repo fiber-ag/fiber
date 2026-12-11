@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { boxOnline, nameFlags, proofLine, resolveSpeaker, saidAt, sessionQuality, speakerKey, type FeedSpeaker } from "./stream-feed.ts";
+import { blockedSources, boxOnline, nameFlags, proofLine, resolveSpeaker, saidAt, sessionQuality, speakerKey, type FeedSpeaker } from "./stream-feed.ts";
 
 const sp = (label: string, o: Partial<FeedSpeaker> = {}): FeedSpeaker => ({ sessionId: "a", label, name: null, role: null, mergedInto: null, entityId: null, image: null, method: null, confidence: null, evidence: null, caption: null, ...o });
 const map = (...xs: FeedSpeaker[]) => new Map(xs.map((x) => [speakerKey(x.sessionId, x.label), x]));
@@ -78,4 +78,11 @@ test("session quality counts turns by named and linked speaker, and voices by ho
     sessionId: "a", sourceId: "bb", live: true, turns: 10, named: 8, linked: 6,
     caption: 1, transcript: 1, voice: 0, human: 0, unnamed: 1, review: 1,
   });
+});
+
+test("a heartbeat's blocked sources are read, and anything malformed is left out", () => {
+  const since = "2026-12-11T10:53:00.000Z";
+  assert.deepEqual(blockedSources({ blocked: [{ source_id: "bloomberg-live", since, next_attempt_at: since }, { source_id: 3, since }, { source_id: "x", since: "soon" }] }), [{ sourceId: "bloomberg-live", since }]);
+  assert.deepEqual(blockedSources({}), []);
+  assert.deepEqual(blockedSources(null), []);
 });

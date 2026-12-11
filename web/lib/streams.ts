@@ -1,7 +1,7 @@
 import "server-only";
 import { pool } from "./db.ts";
 import { sourceName } from "./format.ts";
-import { saidAt, sessionQuality, speakerKey, type FeedSpeaker, type FeedTurn, type NameMethod, type SessionQuality } from "./stream-feed.ts";
+import { blockedSources, boxOnline, saidAt, sessionQuality, speakerKey, type BoxState, type FeedSpeaker, type FeedTurn, type NameMethod, type SessionQuality } from "./stream-feed.ts";
 
 /** The stream box's transcript turns as a feed, newest first. Recorded videos share the tables and are left out. */
 
@@ -114,10 +114,13 @@ export async function feedSources(): Promise<{ id: string; name: string }[]> {
   return rows.map((r) => ({ id: r.source_id, name: sourceName(r.source_id) }));
 }
 
-/** When Fiber last heard from any box, or null if never. */
-export async function boxSeen(): Promise<string | null> {
-  const { rows } = await pool.query<{ received_at: Date }>(`select max(received_at) as received_at from box_status`);
-  return rows[0]?.received_at?.toISOString() ?? null;
+/** What the box said in its newest heartbeat; offline and unblocked if Fiber never heard from one. */
+export async function boxState(): Promise<BoxState> {
+  const { rows } = await pool.query<{ received_at: Date; payload: unknown }>(`select received_at, payload from box_status order by received_at desc limit 1`);
+  const seenAt = rows[0]?.received_at.toISOString() ?? null;
+  const online = boxOnline(seenAt, Date.now());
+  // A box that stopped reporting says nothing current about YouTube.
+  return { online, seenAt, blocked: online ? blockedSources(rows[0]?.payload) : [] };
 }
 
 /** Turn ids are positive bigints; anything else means "none". */

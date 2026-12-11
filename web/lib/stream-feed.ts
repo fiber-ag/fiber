@@ -94,6 +94,18 @@ export function sessionQuality(
 /** Heartbeats come every 15 s; three missed in a row reads as offline (the stream-box design's threshold). */
 export const BOX_OFFLINE_MS = 90_000;
 
+/** What the box last said of itself. blocked: sources whose lookup YouTube is refusing, and since when. */
+export type BoxState = { online: boolean; seenAt: string | null; blocked: { sourceId: string; since: string }[] };
+
+/** The sources a heartbeat lists as refused by YouTube; anything malformed is left out. */
+export function blockedSources(payload: unknown): BoxState["blocked"] {
+  const list = (payload as { blocked?: unknown } | null)?.blocked;
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((b) =>
+    b && typeof b.source_id === "string" && typeof b.since === "string" && !Number.isNaN(Date.parse(b.since)) ? [{ sourceId: b.source_id, since: b.since }] : [],
+  );
+}
+
 export const speakerKey = (sessionId: string, label: string) => `${sessionId}/${label}`;
 
 /** Who a turn's label stands for now: merges are followed to the surviving speaker, an unnamed one reads "Speaker N". */
