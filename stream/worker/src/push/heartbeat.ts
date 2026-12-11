@@ -59,6 +59,7 @@ export function buildHeartbeat(deps: HeartbeatDeps): () => Promise<Heartbeat> {
       running.push({ session_id: id, source_id: session.source_id, lag_s: lag, speakers: unmerged });
     }
     const [health, depths] = await Promise.all([deps.speechHealth().catch(() => null), outbox.depths(deps.db)]);
+    const state = deps.scheduler.state();
     return {
       at: new Date(at).toISOString(),
       // A hand-started session has no source and takes no slot.
@@ -69,7 +70,8 @@ export function buildHeartbeat(deps: HeartbeatDeps): () => Promise<Heartbeat> {
       gpu_mem_total_mb: health?.gpu?.total_mb ?? null,
       version: deps.version,
       running,
-      waiting: deps.scheduler.state().waiting,
+      waiting: state.waiting,
+      blocked: state.refused.map((r) => ({ source_id: r.sourceId, since: r.since.toISOString(), next_attempt_at: r.nextAttemptAt.toISOString() })),
     };
   };
 }

@@ -21,7 +21,7 @@ const make = (tx: Tx, sourceId: string | null = "src", url: string | null = "htt
   sessions.create(tx, { sourceUrl: url, sourceFile: url ? null : "x.wav", config: {}, sourceId });
 const beat = async (): Promise<Heartbeat> => ({
   at: new Date().toISOString(), slots_used: 0, max_slots: 3, outbox_depth: 0, gpu_mem_used_mb: null, gpu_mem_total_mb: null,
-  version: "test", running: [], waiting: [],
+  version: "test", running: [], waiting: [], blocked: [],
 });
 
 /** Records every batch; `answers` is consumed one per call, then everything succeeds. */

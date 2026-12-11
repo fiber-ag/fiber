@@ -12,15 +12,26 @@ export interface Scheduler {
   start(intervalMs?: number): void;
   /** Resolves once the pass in flight (if any) has finished. Safe to call twice. */
   stop(): Promise<void>;
-  /** backoff: sources whose sessions died young, with the earliest time the next start is tried. */
-  state(): { slots: number; waiting: string[]; planAt: Date | null; backoff: { sourceId: string; nextAttemptAt: Date }[] };
+  /**
+   * backoff: sources whose sessions died young, with the earliest time the next start is tried.
+   * refused: sources whose lookup YouTube is refusing, since when, and when it is next asked.
+   */
+  state(): {
+    slots: number; waiting: string[]; planAt: Date | null;
+    backoff: { sourceId: string; nextAttemptAt: Date }[];
+    refused: { sourceId: string; since: Date; nextAttemptAt: Date }[];
+  };
 }
 
 const log = childLogger({ module: "scheduler" });
 
 const INTERVAL_MS = 15_000;
-// One liveness probe per source per this window.
-const WINDOW_MS = 60_000;
+// One liveness probe per source per this window, and none at all while the source has a running session: every probe
+// is a lookup on YouTube, and a steady stream of them from one address gets that address refused.
+const WINDOW_MS = 5 * 60_000;
+// A lookup YouTube refused is not repeated for this long: 5 minutes, doubling to 2 hours, until one is answered.
+const REFUSED_MIN_MS = 5 * 60_000;
+const REFUSED_MAX_MS = 2 * 60 * 60_000;
 // A session that ends (or a start that throws) within this long of its start backs its source off: 60 s, doubling to
 // 30 minutes; a session seen running past it resets the back-off.
 const YOUNG_MS = 120_000;
@@ -48,6 +59,7 @@ export function createScheduler(deps: {
   const tracked = new Map<string, { sourceId: string; videoId: string | null; startedAt: number | null }>();
   const backoff = new Map<string, { until: number; delayMs: number }>();
   const lastEnded = new Map<string, { videoId: string | null; at: number }>();
+  const refused = new Map<string, { since: number; until: number; delayMs: number }>();
   let inflight: Promise<Decision | null> | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let generation = 0;
@@ -58,11 +70,21 @@ export function createScheduler(deps: {
   async function probeSource(id: string, url: string) {
     const cached = probes.get(id);
     if (cached && cached.url === url && now() - cached.at < WINDOW_MS) return cached;
-    let answer: { live: boolean; video_id: string | null };
+    const wait = refused.get(id);
+    if (wait && now() < wait.until) return { url, at: now(), live: false, videoId: null };
+    let answer: Awaited<ReturnType<Probe>>;
     try {
       answer = await probe(url);
     } catch {
       answer = { live: false, video_id: null };
+    }
+    if (answer.blocked) {
+      const delayMs = wait ? Math.min(REFUSED_MAX_MS, wait.delayMs * 2) : REFUSED_MIN_MS;
+      refused.set(id, { since: wait?.since ?? now(), until: now() + delayMs, delayMs });
+      log.warn({ sourceId: id, retryInMs: delayMs }, "YouTube refused the lookup; source not asked again until then");
+    } else if (wait) {
+      refused.delete(id);
+      log.info({ sourceId: id }, "YouTube answers the lookup again");
     }
     // Live without a video id cannot be started.
     const entry = { url, at: now(), live: answer.live && answer.video_id !== null, videoId: answer.video_id };
@@ -129,19 +151,6 @@ export function createScheduler(deps: {
     const present = new Set(current.sources.map((s) => s.id));
     for (const id of [...probes.keys()]) if (!present.has(id)) probes.delete(id);
 
-    let live = new Set<string>();
-    const videoIds = new Map<string, string>();
-    // One slow probe must not hold up the others; each already answers within its own timeout.
-    const enabled = current.sources.filter((s) => s.enabled);
-    const probed = await Promise.all(enabled.map((s) => probeSource(s.id, s.url)));
-    enabled.forEach((source, i) => {
-      const p = probed[i]!;
-      if (p.live && p.videoId) {
-        live.add(source.id);
-        videoIds.set(source.id, p.videoId);
-      }
-    });
-
     const runningNow: Running[] = [];
     for (const sessionId of runner.live()) {
       const s = await sessions.get(db, sessionId);
@@ -150,10 +159,24 @@ export function createScheduler(deps: {
       // One this scheduler did not start (a hand-started one on a source): its end is noted like any other.
       if (!tracked.has(sessionId)) tracked.set(sessionId, { sourceId: s.source_id, videoId: s.source_url ? videoIdFromUrl(s.source_url) : null, startedAt: null });
     }
+    const runningSources = new Set(runningNow.map((r) => r.sourceId));
+
+    let live = new Set<string>();
+    const videoIds = new Map<string, string>();
+    // A source with a running session is not probed: the session itself sees its broadcast end.
+    // One slow probe must not hold up the others; each already answers within its own timeout.
+    const idle = current.sources.filter((s) => s.enabled && !runningSources.has(s.id));
+    const probed = await Promise.all(idle.map((s) => probeSource(s.id, s.url)));
+    idle.forEach((source, i) => {
+      const p = probed[i]!;
+      if (p.live && p.videoId) {
+        live.add(source.id);
+        videoIds.set(source.id, p.videoId);
+      }
+    });
 
     // A source held on its ended video, or backing off, cannot start this tick: it is not offered to decide(), so its
-    // slot goes to a waiting source. One that is running keeps competing as before.
-    const runningSources = new Set(runningNow.map((r) => r.sourceId));
+    // slot goes to a waiting source. One that is running keeps its slot: decide() keeps every running source.
     live = new Set([...live].filter((id) => runningSources.has(id) || !blocked(id, videoIds.get(id) ?? null)));
     const decision = decide({ slots: slotsOf(), sources: current.sources, live, running: runningNow });
     waiting = decision.waiting;
@@ -245,6 +268,7 @@ export function createScheduler(deps: {
     state: () => ({
       slots: slotsOf(), waiting: [...waiting], planAt,
       backoff: [...backoff].filter(([, b]) => b.until > now()).map(([sourceId, b]) => ({ sourceId, nextAttemptAt: new Date(b.until) })),
+      refused: [...refused].map(([sourceId, r]) => ({ sourceId, since: new Date(r.since), nextAttemptAt: new Date(r.until) })),
     }),
   };
 }

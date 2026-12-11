@@ -18,7 +18,7 @@ from speech.recorder import Recorder
 from speech.registry import Registry
 from speech.registry_store import RegistryStore
 from speech.session import run_session
-from speech.source import FileSource, Probe, Source, SourceError, VideoSpec, YoutubeSource, ffmpeg_raw_pcm, probe_youtube
+from speech.source import BlockedError, FileSource, Probe, Source, SourceError, VideoSpec, YoutubeSource, ffmpeg_raw_pcm, probe_youtube
 
 log = logging.getLogger(__name__)
 
@@ -141,10 +141,16 @@ def create_app(
 
     @app.get("/probe")
     def probe_url(url: str) -> dict:
-        """Whether a URL is a live stream right now. Anything else, including a failure to find out, is not live."""
+        """
+        Whether a URL is a live stream right now. Anything else, including a failure to find out, is not live;
+        `blocked` says YouTube refused the question, so the caller asks less often.
+        """
         nothing = {"live": False, "video_id": None, "title": None}
         try:
             info = probe(url)
+        except BlockedError as error:
+            log.warning("probe of %s refused by YouTube: %s", url, error)
+            return {**nothing, "blocked": True}
         except Exception as error:
             log.info("probe of %s found nothing: %s", url, error)
             return nothing

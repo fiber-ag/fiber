@@ -3,10 +3,9 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Avatar } from "./Avatar";
-import { entityHref, formatAgo, idType } from "@/lib/format";
-import { METHOD_LABEL, nameFlags, proofLine, resolveSpeaker, speakerKey, type FeedSpeaker, type FeedTurn, type SessionQuality } from "@/lib/stream-feed";
+import { entityHref, formatAgo, idType, sourceName } from "@/lib/format";
+import { METHOD_LABEL, nameFlags, proofLine, resolveSpeaker, speakerKey, type FeedSpeaker, type FeedTurn, type BoxState, type SessionQuality } from "@/lib/stream-feed";
 
-type Box = { online: boolean; seenAt: string | null };
 type Props = {
   initialTurns: FeedTurn[];
   initialSpeakers: FeedSpeaker[];
@@ -14,7 +13,7 @@ type Props = {
   source: string | null;
   /** Database time the page was read at; speaker changes after it come through the live route. */
   since: string;
-  box: Box;
+  box: BoxState;
   pageSize: number;
   /** Naming quality of each source's newest session, as of when the page was read. */
   quality: SessionQuality[];
@@ -98,6 +97,13 @@ export function StreamFeed({ initialTurns, initialSpeakers, sources, source, sin
         <h1 className="text-[22px] font-semibold tracking-tight text-ink">Streams</h1>
         <BoxPill box={box} now={now} />
       </header>
+
+      {box.blocked.length > 0 && (
+        <p role="status" className="mt-4 rounded-2xl border border-line bg-bg p-4 text-[13px] leading-5 text-warn" suppressHydrationWarning>
+          {box.blocked.map((b) => `YouTube has refused the box's lookups of ${sourceName(b.sourceId)} since ${formatAgo(b.since, now)}.`).join(" ")}{" "}
+          <span className="text-ink-soft">Nothing new is transcribed from there until it answers again; the box asks less and less often, at most every 2 hours.</span>
+        </p>
+      )}
 
       {sources.length > 1 && (
         <nav className="mt-4 flex flex-wrap gap-2" aria-label="Filter by stream">
@@ -230,7 +236,7 @@ function TurnCard({ turn: t, speakers, source, now, fresh }: { turn: FeedTurn; s
   );
 }
 
-function BoxPill({ box, now }: { box: Box; now: number }) {
+function BoxPill({ box, now }: { box: BoxState; now: number }) {
   if (box.online) {
     return (
       <span className="inline-flex items-center gap-1.5 rounded-full border border-line px-2.5 py-1 text-[12px] font-medium text-ink-soft">

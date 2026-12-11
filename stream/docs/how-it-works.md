@@ -455,3 +455,14 @@ The box decides what a voice is called; Fiber decides which person that is and r
 | Role | A caption's title line (role and organisation, such as "Asset Manager, JP Morgan") is stored as the speaker's `role` and pushed with the name. A later caption that shows the title completes a name first seen without one. |
 | Caption crop | For a speaker named from a caption the pusher also sends the crop the name was read from (`captions[]`, base64 JPEG), once per speaker and frame. Fiber keeps one per speaker in `speaker_captions` and the streams page shows it as the proof of the name. |
 | Known limits | The box does not yet receive known voiceprints, so a returning voice is named by Fiber's next pipeline pass, not in the first diarization window. The match thresholds (0.75, margin 0.05) are not yet measured on real sessions. |
+
+## 11. Lookups on YouTube
+
+Every "is it live?" question is a yt-dlp lookup, and a steady run of them from one address gets that address refused.
+
+| | |
+| --- | --- |
+| Pacing | The scheduler probes an idle source at most once per 5 minutes, and a source with a running session not at all: the session sees its own broadcast end. |
+| A refusal | yt-dlp's "Sign in to confirm you're not a bot" (or a 429) is a `BlockedError`, not "not live". `/probe` answers `blocked: true`; the scheduler then leaves the source alone for 5 minutes, doubling to 2 hours, until a lookup is answered. |
+| In a session | A refused lookup ends the read at once (no retries); the caption video waits 30 minutes before it asks again. |
+| Seen from Fiber | The heartbeat lists the refused sources (`blocked`), and the streams page says so above the feed. |
