@@ -72,6 +72,8 @@ export function createCaptioner(deps: CaptionerDeps): Captioner {
     const frame = await captions.insertFrame(db, sessionId, { t: event.t, ocrText: event.ocr_text, image: Buffer.from(event.jpeg_b64, "base64") });
     const { call, reading: result } = await readCaption({ db, llm, sessionId, prompt }, { id: frame.id, t: frame.t, ocrText: event.ocr_text, jpegB64: event.jpeg_b64 });
     if (call) hub.publish(sessionId, { type: "call", data: call });
+    // Only a crop that shows a person's name can name a speaker, so only its whole picture is worth keeping.
+    if (event.frame_b64 && !call?.error && result.kind === "person") await captions.setWhole(db, frame.id, Buffer.from(event.frame_b64, "base64"));
     // A failed call read nothing: the crop is not used, so it cannot cut a span short.
     return call?.error ? null : result;
   }

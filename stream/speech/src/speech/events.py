@@ -183,12 +183,16 @@ class Health(BaseModel):
 
 
 class CaptionFrame(BaseModel):
-    """A crop of the caption region whose text changed; jpeg_b64 is the crop as base64 JPEG."""
+    """
+    A crop of the caption region whose text changed; jpeg_b64 is the crop as base64 JPEG, and frame_b64 the whole
+    picture it was cut from, when the read kept it (a live read does, a replay does not).
+    """
 
     type: Literal["caption.frame"] = "caption.frame"
     t: float
     ocr_text: str
     jpeg_b64: str
+    frame_b64: str | None = None
 
 
 class SessionEnded(BaseModel):
