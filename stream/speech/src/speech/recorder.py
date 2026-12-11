@@ -34,7 +34,7 @@ class Recorder:
 
     def write_event(self, event: Event) -> None:
         # A caption frame's bytes are kept as a file by write_crop, not inside the event log.
-        data = event.model_dump(exclude={"jpeg_b64"}) if isinstance(event, CaptionFrame) else event.model_dump()
+        data = event.model_dump(exclude={"jpeg_b64", "frame_b64"}) if isinstance(event, CaptionFrame) else event.model_dump()
         self._events.write(json.dumps(data) + "\n")
         self._events.flush()
 

@@ -31,6 +31,17 @@ export async function insertFrame(db: Queryable, sessionId: string, input: { t: 
   return { id: Number(rows[0]!.id), t: rows[0]!.t };
 }
 
+/** Keeps the whole picture a crop was cut from. */
+export async function setWhole(db: Queryable, frameId: number, frame: Buffer): Promise<void> {
+  await db.query(`update caption_frames set frame = $2 where id = $1`, [frameId, frame]);
+}
+
+/** The picture that proves a caption name: the whole frame when it was kept, else the crop; null when the frame is not this session's. */
+export async function proofImage(db: Queryable, sessionId: string, frameId: number): Promise<Buffer | null> {
+  const { rows } = await db.query<{ image: Buffer }>(`select coalesce(frame, image) as image from caption_frames where session_id = $1 and id = $2`, [sessionId, frameId]);
+  return rows[0]?.image ?? null;
+}
+
 /** The crop's bytes, or null when the frame is not this session's. */
 export async function frameImage(db: Queryable, sessionId: string, frameId: number): Promise<Buffer | null> {
   const { rows } = await db.query<{ image: Buffer }>(`select image from caption_frames where session_id = $1 and id = $2`, [sessionId, frameId]);

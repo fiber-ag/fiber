@@ -79,7 +79,7 @@ export function createPusher(deps: {
   // The n of each voiceprint Fiber has acknowledged, by "session/speaker": a voiceprint is sent again only once it has
   // grown. Lost on a restart, when each is sent once more; Fiber takes the same voiceprint twice without harm.
   const voicesSent = new Map<string, number>();
-  // The same for the caption crop that named a speaker: the frame id Fiber has for each "session/speaker".
+  // The same for the picture that named a speaker (the whole frame its caption was on, or the crop when that is all there is): the frame id Fiber has for each "session/speaker".
   const captionsSent = new Map<string, number>();
 
   /** One pass at a time: a call during a pass gets that pass's result. */
@@ -158,7 +158,7 @@ export function createPusher(deps: {
         for (const s of rows) {
           if (s.merged_into !== null || s.name_source !== "caption" || s.name_frame_id === null) continue;
           if (captionsSent.get(`${sessionId}/${s.speaker_id}`) === s.name_frame_id) continue;
-          const image = await captions.frameImage(db, sessionId, s.name_frame_id);
+          const image = await captions.proofImage(db, sessionId, s.name_frame_id);
           if (image) crops.push({ session_id: sessionId, speaker_id: s.speaker_id, frame_id: s.name_frame_id, jpeg_b64: image.toString("base64") });
         }
         const stage = stageOf(current);

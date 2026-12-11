@@ -67,7 +67,8 @@ export const SpeechEvent = z.discriminatedUnion("type", [
   // Every current speaker's voiceprint, after each merge pass; n is how many windows it averages.
   z.object({ type: z.literal("speaker.voices"), voices: z.array(Voice) }),
   // A caption crop the speech service saw change; ocr_text is its local OCR, empty when the strip holds no text.
-  z.object({ type: z.literal("caption.frame"), t: z.number(), ocr_text: z.string(), jpeg_b64: z.string() }),
+  // frame_b64 is the whole picture the crop was cut from, when the read kept it.
+  z.object({ type: z.literal("caption.frame"), t: z.number(), ocr_text: z.string(), jpeg_b64: z.string(), frame_b64: z.string().nullish() }),
   z.object({ type: z.literal("session.ended"), reason: z.enum(["stopped", "source_ended", "error"]), message: z.string().default("") }),
 ]);
 export type SpeechEvent = z.infer<typeof SpeechEvent>;

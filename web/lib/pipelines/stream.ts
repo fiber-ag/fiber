@@ -171,7 +171,7 @@ export const STREAM: Pipeline = {
             { name: "sessions[]", type: "{ id, source_id, video_id, status, started_at }" },
             { name: "speakers[]", type: "{ session_id, speaker_id, name, role, merged_into }" },
             { name: "voices[]", type: "{ session_id, speaker_id, n, embedding }", note: "voiceprints, sent when changed" },
-            { name: "captions[]", type: "{ session_id, speaker_id, frame_id, jpeg_b64 }", note: "the caption crop that named a speaker, sent once" },
+            { name: "captions[]", type: "{ session_id, speaker_id, frame_id, jpeg_b64 }", note: "the whole picture a speaker's caption name was on, sent once" },
             { name: "turns[]", type: "{ session_id, seq, t0, t1, speaker_id, text }", note: "at most 500" },
             { name: "heartbeat", type: "{ slots_used, outbox_depth, running[] }" },
           ],

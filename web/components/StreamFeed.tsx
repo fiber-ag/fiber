@@ -224,7 +224,7 @@ function TurnCard({ turn: t, speakers, source, now, fresh }: { turn: FeedTurn; s
           <p className="text-ink-soft">{proofLine(proof)}</p>
           {proof.caption && (
             // eslint-disable-next-line @next/next/no-img-element -- a small crop served from our own route; no resizing wanted
-            <img src={proof.caption} alt={`On-screen caption naming ${who.name}`} className="w-full rounded-lg border border-line" />
+            <img src={proof.caption} alt={`The broadcast picture whose caption names ${who.name}`} className="w-full rounded-lg border border-line" />
           )}
           {/* The crop already shows a caption's words. */}
           {proof.evidence && !proof.caption && <blockquote className="border-l-2 border-line pl-2.5 text-ink">{proof.evidence}</blockquote>}
