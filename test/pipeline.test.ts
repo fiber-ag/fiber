@@ -93,6 +93,8 @@ test('a stream session reaches claims: spans, noise, speakers, windows, and is i
       ('${SESSION}', 2, 4, 9, 'Subscribers can watch Bitcoin coverage on the hub.', 'S2'),
       ('${SESSION}', 3, 10, 14, 'Bitcoin will hit a new high this month.', 'S1'),
       ('${PLAIN}', 1, 0, 3, 'Bitcoin is falling today.', null);
+    insert into stream_speakers (session_id, label, name, evidence, confidence, method) values
+      ('${SESSION}', 'S1', 'Guy Johnson', 'I''m Guy Johnson.', 0.9, 'transcript');
   `);
   const calls: ClaudeRequest[] = [];
   const meta = { model: 'test', duration_ms: 1, usage: null, cost_usd: 0.01, error: null };
@@ -103,20 +105,19 @@ test('a stream session reaches claims: spans, noise, speakers, windows, and is i
       const ords = [...req.user.matchAll(/^\[(\d+)\]/gm)].map((m) => Number(m[1]));
       return { output: { labels: ords.map((ord) => ({ ord, noise: /Subscribers/.test(req.user.split('\n')[ord] ?? '') ? 'promo' : 'conversation' })) }, meta };
     }
-    if (props.speakers) return { output: { speakers: [{ label: 'S1', name: 'Guy Johnson', role: null, evidence: "I'm Guy Johnson." }] }, meta };
     if (/falling/.test(req.user)) return { output: { claims: [claim('c1', 'cg:bitcoin', 0, 'Bitcoin is falling today', null)], links: [] }, meta };
     return { output: { claims: [{ ...claim('c1', 'cg:bitcoin', 2, 'Bitcoin will hit a new high this month', 'p:guy-johnson'), evidence: [{ span: 2, quote: 'Bitcoin will hit a new high this month', attribution: 'primary', speaker: speaker('p:guy-johnson') }] }], links: [] }, meta };
   };
 
   const first = await pipelineOnce(db, { run, streams: 'only' });
   assert.deepEqual([first.calls, first.filed, first.errors], [2, 2, 0]);
-  assert.deepEqual([first.streams!.spans, first.streams!.noise.labelled, first.streams!.speaker.calls, first.streams!.assigned], [4, 4, 1, 2]);
-  assert.ok(Math.abs(first.cost_usd - 0.05) < 1e-9, 'cost counts every stage: 2 noise, 1 speaker, 2 arguments');
+  assert.deepEqual([first.streams!.spans, first.streams!.noise.labelled, first.streams!.assigned], [4, 4, 2]);
+  assert.ok(Math.abs(first.cost_usd - 0.04) < 1e-9, 'cost counts every stage: 2 noise, 2 arguments');
 
   const argCalls = calls.filter((c) => (c.schema as any).properties.claims);
   assert.ok(argCalls.every((c) => !/Subscribers/.test(c.user)), 'promo turns never reach arguments');
   assert.match(argCalls.find((c) => /new high/.test(c.user))!.user, /\[2\] \(S1 = Guy Johnson; p:guy-johnson\) Bitcoin will hit a new high this month/);
-  assert.ok(calls.every((c) => !((c.schema as any).properties.speakers && /falling/.test(c.user))), 'no speaker call for an undiarized session');
+  assert.ok(calls.every((c) => !(c.schema as any).properties.speakers), 'the box names the voices: Fiber makes no naming call');
 
   const voices = (await db.query(`select src_id from edges where rel = 'voices'`)).rows;
   assert.deepEqual(voices, [{ src_id: 'p:guy-johnson' }]);
@@ -126,7 +127,7 @@ test('a stream session reaches claims: spans, noise, speakers, windows, and is i
   assert.deepEqual((await db.query(`select distinct subject_kind, prompt_version from llm_calls where step = 'arguments'`)).rows, [{ subject_kind: 'window', prompt_version: 'stream-v4' }]);
 
   const again = await pipelineOnce(db, { run, streams: 'only' });
-  assert.deepEqual([again.calls, again.filed, again.streams!.spans, again.streams!.noise.calls, again.streams!.speaker.calls], [0, 0, 0, 0, 0]);
+  assert.deepEqual([again.calls, again.filed, again.streams!.spans, again.streams!.noise.calls], [0, 0, 0, 0]);
 
   // A speech backlog pulled late lands a new turn in a window already argued: the window is argued again and the
   // new call's claims replace the old ones.
@@ -315,7 +316,6 @@ test('video windows use video-v1 and live windows keep stream-v4', () => withSch
       const ords = [...req.user.matchAll(/^\[(\d+)\]/gm)].map((m) => Number(m[1]));
       return { output: { labels: ords.map((ord) => ({ ord, noise: 'conversation' })) }, meta };
     }
-    if (props.speakers) return { output: { speakers: [] }, meta };
     messages.push(req.user);
     return { output: { claims: [{ ...claim('c1', 'cg:bitcoin', 0, 'Bitcoin', null), kind: 'opinion' }], links: [] }, meta };
   };

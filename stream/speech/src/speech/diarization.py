@@ -8,7 +8,7 @@ import numpy as np
 
 from speech.clock import SAMPLE_RATE
 from speech.diarizer import Diarizer, LocalSpeaker
-from speech.events import DiarTurns, DiarWindow, Event, Match, SessionConfig, SpeakerMerged, SpeakerNew, Turn
+from speech.events import DiarTurns, DiarWindow, Event, Match, SessionConfig, SpeakerMerged, SpeakerNew, SpeakerVoices, Turn, Voice
 from speech.registry import Registry
 
 
@@ -67,7 +67,9 @@ class Diarization:
         merged = self.registry.merge()
         if merged:
             self._save()
-        return [SpeakerMerged(speaker_id=gone, into=kept, score=score) for gone, kept, score in merged]
+        events: list[Event] = [SpeakerMerged(speaker_id=gone, into=kept, score=score) for gone, kept, score in merged]
+        voices = [Voice(speaker_id=sid, n=n, embedding=emb) for sid, n, emb in self.registry.voices()]
+        return events + ([SpeakerVoices(voices=voices)] if voices else [])
 
     def _save(self) -> None:
         if self.persist is None:

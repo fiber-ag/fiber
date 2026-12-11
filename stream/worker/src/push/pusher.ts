@@ -2,6 +2,7 @@ import type { Queryable } from "../db";
 import type { Session } from "../contracts";
 import { settleFinal } from "../ingest/settler";
 import { childLogger } from "../lib/logger";
+import * as captions from "../repositories/captions";
 import * as outbox from "../repositories/outbox";
 import * as sessions from "../repositories/sessions";
 import * as speakers from "../repositories/speakers";
@@ -73,6 +74,11 @@ export function createPusher(deps: {
   let inflight: Promise<{ sent: number; failed: boolean }> | null = null;
   const now = deps.now ?? Date.now;
   const backoff = new Map<string, { until: number; delayMs: number }>();
+  // The n of each voiceprint Fiber has acknowledged, by "session/speaker": a voiceprint is sent again only once it has
+  // grown. Lost on a restart, when each is sent once more; Fiber takes the same voiceprint twice without harm.
+  const voicesSent = new Map<string, number>();
+  // The same for the caption crop that named a speaker: the frame id Fiber has for each "session/speaker".
+  const captionsSent = new Map<string, number>();
 
   /** One pass at a time: a call during a pass gets that pass's result. */
   function pushOnce(): Promise<{ sent: number; failed: boolean }> {
@@ -145,6 +151,14 @@ export function createPusher(deps: {
         const current = (await sessions.get(db, sessionId)) ?? session;
         const turns = await outbox.unsent(db, sessionId, batchSize);
         const rows = await speakers.list(db, sessionId);
+        const voices = (await speakers.voices(db, sessionId)).filter((v) => voicesSent.get(`${sessionId}/${v.speaker_id}`) !== v.n);
+        const crops: IngestBatch["captions"] = [];
+        for (const s of rows) {
+          if (s.merged_into !== null || s.name_source !== "caption" || s.name_frame_id === null) continue;
+          if (captionsSent.get(`${sessionId}/${s.speaker_id}`) === s.name_frame_id) continue;
+          const image = await captions.frameImage(db, sessionId, s.name_frame_id);
+          if (image) crops.push({ session_id: sessionId, speaker_id: s.speaker_id, frame_id: s.name_frame_id, jpeg_b64: image.toString("base64") });
+        }
         const stage = stageOf(current);
         const batch: IngestBatch = {
           box_id: boxId,
@@ -160,6 +174,8 @@ export function createPusher(deps: {
             session_id: sessionId, speaker_id: s.speaker_id, merged_into: s.merged_into, name: s.name, role: s.role,
             name_source: s.name_source, confidence: s.name_confidence, evidence: s.name_quote,
           })),
+          voices: voices.map((v) => ({ session_id: sessionId, ...v })),
+          captions: crops,
           turns: turns.map((t) => ({ session_id: sessionId, seq: t.seq, t0: t.t0, t1: t.t1, speaker_id: t.speaker_id, text: t.text })),
         };
         const res = await fiber.ingest(batch);
@@ -176,6 +192,8 @@ export function createPusher(deps: {
           break;
         }
         heartbeat = null;
+        for (const v of voices) voicesSent.set(`${sessionId}/${v.speaker_id}`, v.n);
+        for (const c of crops) captionsSent.set(`${sessionId}/${c.speaker_id}`, c.frame_id);
         if (aside) {
           await outbox.clearAside(db, sessionId);
           log.info({ sessionId }, "session no longer set aside");
@@ -193,6 +211,7 @@ export function createPusher(deps: {
             && (await outbox.unsent(db, sessionId, 1)).length === 0
           ) {
             await outbox.markFinal(db, sessionId);
+            for (const sent of [voicesSent, captionsSent]) for (const key of sent.keys()) if (key.startsWith(`${sessionId}/`)) sent.delete(key);
           }
           break;
         }
@@ -201,7 +220,7 @@ export function createPusher(deps: {
 
     // Nothing carried the heartbeat (no sessions to push, or all set aside or failed): send it alone.
     if (heartbeat) {
-      const res = await fiber.ingest({ box_id: boxId, heartbeat, sessions: [], speakers: [], turns: [] });
+      const res = await fiber.ingest({ box_id: boxId, heartbeat, sessions: [], speakers: [], voices: [], captions: [], turns: [] });
       if (!res.ok) return { sent, failed: true };
     }
     return { sent, failed };

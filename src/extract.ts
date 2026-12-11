@@ -7,7 +7,7 @@ import { runClaude, type ClaudeMeta, type RunClaude } from './llm.ts';
 import { BATCH_SIZE, BATCH_VERSION, batchMessage, buildBatchSchema, routeBatch } from './batch.ts';
 import { EXTRACT_VERSION, keepCandidates, loadPrompt, schemaFor, SUCCEEDS, userMessage, type ExtractInput, type Extracted } from './prompt.ts';
 import { decodeEntities } from './rss.ts';
-import { nameSpeakers, relabel, sessionSpeakers, speakerFromQuote, type Speaker } from './speakers.ts';
+import { relabel, sessionSpeakers, speakerFromQuote, type Speaker } from './speakers.ts';
 
 export type Status = 'ok' | 'unverified' | 'duplicate';
 type Item = ExtractInput & { id: string; stream_session_id: string | null; policy: 'gate' | 'always' };
@@ -189,15 +189,9 @@ async function pendingItems(db: Db, version: string, limit: number | null, sourc
   )).rows;
 }
 
-// Names the session's voices first (one call at most, only when new segments arrived), then adds the named
-// registry people to the item's candidates so the model may attribute to them.
-async function streamSpeakers(db: Db, item: Item, run: RunClaude): Promise<Speaker[]> {
-  const r = await nameSpeakers(db, item.stream_session_id!, run);
-  if (r.decision) {
-    const names = r.named.map((s) => `${s.label}=${s.name}`).join(' ') || 'none';
-    const outcome = !r.called ? '' : r.error ? ` -> ERROR ${r.error}` : ` -> named ${names}, dropped ${r.dropped.length}`;
-    console.log(`speakers: ${item.stream_session_id} ${r.decision}${outcome}`);
-  }
+// The session's named voices, with the people they are linked to added to the item's candidates so the model may
+// attribute to them.
+async function streamSpeakers(db: Db, item: Item): Promise<Speaker[]> {
   const speakers = await sessionSpeakers(db, item.stream_session_id!);
   const have = new Set(item.candidates.map((c) => c.id));
   const linked = speakers.map((s) => s.entity_id).filter((id): id is string => id !== null && !have.has(id));
@@ -300,7 +294,7 @@ export async function extractOnce(
       }
       continue;
     }
-    const speakers = item.stream_session_id ? await streamSpeakers(db, item, run) : [];
+    const speakers = item.stream_session_id ? await streamSpeakers(db, item) : [];
     const { statuses, meta } = await extractItem(db, item, prompt, run, speakers, levers.thinking);
     tally(head, statuses, meta);
   }

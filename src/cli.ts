@@ -13,7 +13,7 @@ import { evalCommand } from './eval.ts';
 import { findAvatars } from './avatar.ts';
 import { enrich } from './enrich.ts';
 import { backfillTreasury } from './treasury.ts';
-import { backfillSpeakerLabels, nameSpeakers, sessionSpeakers } from './speakers.ts';
+import { backfillSpeakerLabels, sessionSpeakers } from './speakers.ts';
 import { classifyOnce } from './classify.ts';
 import { fetchImages } from './images.ts';
 import { resolveOnce, undoMerge } from './pipeline/resolve.ts';
@@ -249,11 +249,6 @@ async function speakers(db: Db, args: string[]) {
   const id: string | undefined = args.find((a) => !a.startsWith('--'))
     ?? (await db.query('select id from stream_sessions order by created_at desc limit 1')).rows[0]?.id;
   if (!id) throw new Error('no stream sessions');
-  if (args.includes('--name')) {
-    const r = await nameSpeakers(db, id);
-    console.log(`namer: ${r.decision ?? 'nothing new since the last run'}${r.error ? ` -> ERROR ${r.error}` : ''}`);
-    for (const d of r.dropped) console.log(`${C.dim}dropped ${d.label} = ${d.name}: "${d.evidence}"${C.reset}`);
-  }
   const labels: string[] = (await db.query(
     `select speaker from stream_segments where session_id = $1 and speaker is not null
      group by speaker order by length(speaker), speaker`,
@@ -495,8 +490,8 @@ try {
           const st = s.streams;
           if (st) {
             console.log(`  streams: ${st.spans} spans, noise ${st.noise.labelled} labelled in ${st.noise.calls} calls (${st.noise.errors} errors, ${st.noise.dropped} dropped), `
-              + `voices ${st.voices.matched} matched by voiceprint, ${st.voices.weak} weak, ${st.voices.stored} voiceprints stored, `
-              + `speaker ${st.speaker.named} named in ${st.speaker.calls} calls (${st.speaker.errors} errors), ${st.assigned} turns attributed, ${st.windows} windows`);
+              + `voices ${st.voices.matched} matched by voiceprint, ${st.voices.stored} voiceprints stored, `
+              + `${st.assigned} turns attributed, ${st.windows} windows`);
           }
           if (s.reextract) console.log(`  ${reextractLine(s.reextract)}`);
           // A pass that used its whole limit left a backlog: start the next one without the pause.
@@ -672,7 +667,7 @@ try {
       const v = await matchVoices(db);
       const a = await assignSpeakers(db);
       const p = await storeVoiceprints(db);
-      console.log(`identity: ${v.matched} voices matched by voiceprint, ${v.weak} weak (left for the speaker agent), `
+      console.log(`identity: ${v.matched} voices matched by voiceprint, `
         + `${a.linked} names linked, ${a.assigned} turns attributed, ${p.stored} voiceprints stored`);
       break;
     }
@@ -803,7 +798,7 @@ try {
       break;
     }
     default:
-      console.log('usage: fiber <migrate | seed | avatars [ID...] [--limit N] [--concurrency N] [--force] [--dry-run] | images [--limit N] | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | stories [--since YYYY-MM-DD] [--limit N] [--once] | pipeline [--once] [--streams] [--limit N] [--max-age-days N] [--concurrency N] [--gate-concurrency N] [--prompt vN] [--context | --no-context] | unmerge CALL_ID | lessons <list [--agent A] [--status S] | add --agent A --scope SCOPE --body TEXT | retire ID --reason TEXT | promote ID --to TEXT | mine> | review [--windows] [--limit N] [--prompt vN] | review-set arguments [--n N] | review-eval <arguments | review> --prompt vN [--judge vN] [--context] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | alias <add FROM TO --reason TEXT [--name NAME] | retract FROM --reason TEXT | list> | speaker retract SESSION LABEL --reason TEXT [--to PERSON] | clean [--limit N] [--prompt vN] | clean pending | clean <approve | reject> ID --reason TEXT | edit <merge CLAIM CLAIM | retract-edge EDGE | rename ENTITY NAME | span-speaker SPAN PERSON|none | noise SPAN LABEL | reextract CLAIM> --reason TEXT | revisions [--limit N] [--actor A] | undo REVISION --reason TEXT | photos import [DIR] | profile set ENTITY [--image URL|PATH] [--headline TEXT] [--url URL] | identity | stream <stop ID | status> | speech <serve | on SOURCE | off SOURCE | list> | treasury backfill [ID...] | verdicts [--limit N] | mcp [all | coingecko | wiki | web] [--pro] | eval <set | v2 | report> [--n N]>');
+      console.log('usage: fiber <migrate | seed | avatars [ID...] [--limit N] [--concurrency N] [--force] [--dry-run] | images [--limit N] | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | stories [--since YYYY-MM-DD] [--limit N] [--once] | pipeline [--once] [--streams] [--limit N] [--max-age-days N] [--concurrency N] [--gate-concurrency N] [--prompt vN] [--context | --no-context] | unmerge CALL_ID | lessons <list [--agent A] [--status S] | add --agent A --scope SCOPE --body TEXT | retire ID --reason TEXT | promote ID --to TEXT | mine> | review [--windows] [--limit N] [--prompt vN] | review-set arguments [--n N] | review-eval <arguments | review> --prompt vN [--judge vN] [--context] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] | speakers backfill | alias <add FROM TO --reason TEXT [--name NAME] | retract FROM --reason TEXT | list> | speaker retract SESSION LABEL --reason TEXT [--to PERSON] | clean [--limit N] [--prompt vN] | clean pending | clean <approve | reject> ID --reason TEXT | edit <merge CLAIM CLAIM | retract-edge EDGE | rename ENTITY NAME | span-speaker SPAN PERSON|none | noise SPAN LABEL | reextract CLAIM> --reason TEXT | revisions [--limit N] [--actor A] | undo REVISION --reason TEXT | photos import [DIR] | profile set ENTITY [--image URL|PATH] [--headline TEXT] [--url URL] | identity | stream <stop ID | status> | speech <serve | on SOURCE | off SOURCE | list> | treasury backfill [ID...] | verdicts [--limit N] | mcp [all | coingecko | wiki | web] [--pro] | eval <set | v2 | report> [--n N]>');
       process.exitCode = cmd ? 1 : 0;
   }
 } finally {

@@ -13,7 +13,6 @@
     "ssh": "bash scripts/ssh.sh"
   },
   "dependencies": {
-    "compromise": "^14.21.0",
     "fast-xml-parser": "^5.12.1",
     "pg": "^8.23.1"
   },

@@ -6,20 +6,20 @@ import { pool } from "./db.ts";
 /** What each agent does, in pipeline order. Agents seen in llm_calls but missing here still list, under "Other". */
 export const AGENT_INFO: Record<string, { name: string; group: "Pipeline" | "Quality" | "Profiles" | "Legacy"; job: string }> = {
   noise: { name: "Noise removal", group: "Pipeline", job: "Labels each stream turn as conversation, promo, prompting or replay, so only conversation is argued." },
-  speaker: { name: "Speaker detection", group: "Pipeline", job: "Names the voices in a stream transcript as people, with confidence and evidence." },
   arguments: { name: "Arguments", group: "Pipeline", job: "Reads one article or stream window and files its claims, premises and support/attack links." },
   resolve: { name: "Resolution", group: "Pipeline", job: "Decides whether two similar claims are the same claim, a re-report, or different." },
   events: { name: "Events", group: "Pipeline", job: "Links each claim to the dated events it refers to, creating events it names for the first time." },
   review: { name: "Review", group: "Quality", job: "Scores filed claims on grounded, faithful, entities, target, outlet and prediction; failures become lessons." },
   clean: { name: "Cleaning", group: "Quality", job: "Proposes typed edits from review findings; every applied edit is a revision that can be undone." },
   classify: { name: "Classify", group: "Quality", job: "Tags claims with the markets and tokens they move." },
-  speakers: { name: "Speakers", group: "Profiles", job: "Names the speakers of a stream session from what they say about themselves." },
   roles: { name: "Roles", group: "Profiles", job: "Pulls a person's current titles and organisations for their profile." },
   activities: { name: "Activities", group: "Profiles", job: "Summarises what an entity has been doing from its recent claims." },
   "person-match": { name: "Person match", group: "Profiles", job: "Picks the Wikidata person, if any, that a speaker name refers to." },
   extract: { name: "Extract (v1 pipeline)", group: "Legacy", job: "The first pipeline: one call per article that filed signals. Replaced by Arguments." },
   gate: { name: "Gate (v1 pipeline)", group: "Legacy", job: "Decided whether an article was worth extracting. Replaced by triage and Arguments." },
   wallet: { name: "Wallet", group: "Legacy", job: "Labelled treasury wallets." },
+  speaker: { name: "Speaker detection", group: "Legacy", job: "Named the voices in a stream transcript. Replaced by the stream box, which names voices from captions and the transcript." },
+  speakers: { name: "Speakers (v1 pipeline)", group: "Legacy", job: "Named the speakers of a stream session. Replaced by the stream box." },
 };
 
 const PROMPTS = path.join(process.cwd(), "..", "prompts");

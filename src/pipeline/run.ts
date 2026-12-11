@@ -13,7 +13,7 @@ import { insertClaim, mergeArguments } from './merge.ts';
 import { MEMORY_CONTEXT, assembleContext, contextTrace, lessonAgent } from './memory.ts';
 import { createAgentEntities, rewriteNew } from './new-entities.ts';
 import { noiseOnce, type NoiseSummary } from './noise.ts';
-import { assignSpeakers, nameStreamSpeakers, type SpeakerSummary } from './speaker.ts';
+import { assignSpeakers } from './speaker.ts';
 import { matchVoices, storeVoiceprints } from './voiceprints.ts';
 import { FINAL_SQL, buildStreamEpisodes } from './streams.ts';
 
@@ -254,7 +254,7 @@ export async function reextractOnce(
 }
 
 export type StreamSummary = {
-  spans: number; noise: NoiseSummary; voices: { matched: number; weak: number; stored: number }; speaker: SpeakerSummary; assigned: number; windows: number;
+  spans: number; noise: NoiseSummary; voices: { matched: number; stored: number }; assigned: number; windows: number;
 };
 // calls, errors, filed and dropped count the arguments agent (articles and stream windows); cost_usd counts every stage.
 // reextract is set only when a subject was re-read.
@@ -297,10 +297,9 @@ export async function pipelineOnce(
     sum.episodes += built.episodes;
     const noise = await noiseOnce(db, { run, limit });
     const voices = await matchVoices(db);
-    const speaker = await nameStreamSpeakers(db, { run, limit });
     const { assigned } = await assignSpeakers(db);
     const { stored } = await storeVoiceprints(db);
-    sum.cost_usd += noise.cost_usd + speaker.cost_usd;
+    sum.cost_usd += noise.cost_usd;
     let windows = 0;
     for (const [scope, version] of [['live', STREAM_PROMPT], ['video', VIDEO_PROMPT]] as const) {
       const pending = await pendingWindows(db, limit, scope);
@@ -308,7 +307,7 @@ export async function pipelineOnce(
       for (const w of pending) await argueAndCount(agent, { kind: 'window', id: w.windowId }, w);
       windows += pending.length;
     }
-    sum.streams = { spans: built.spans, noise, voices: { ...voices, stored }, speaker, assigned, windows };
+    sum.streams = { spans: built.spans, noise, voices: { ...voices, stored }, assigned, windows };
   }
   const reextract = await reextractOnce(db, { limit, run, context });
   if (reextract.subjects) {

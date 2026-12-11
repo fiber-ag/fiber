@@ -159,6 +159,19 @@ class SpeakerMerged(BaseModel):
     score: float
 
 
+class Voice(BaseModel):
+    speaker_id: str
+    n: int
+    embedding: list[float]
+
+
+class SpeakerVoices(BaseModel):
+    """Every current speaker's voiceprint, after each merge pass: what lets Fiber know a voice in a later session."""
+
+    type: Literal["speaker.voices"] = "speaker.voices"
+    voices: list[Voice]
+
+
 class Health(BaseModel):
     type: Literal["health"] = "health"
     t: float
@@ -185,7 +198,7 @@ class SessionEnded(BaseModel):
 
 
 Event = Annotated[
-    Union[SessionStarted, AsrSegment, DiarTurns, SpeakerNew, SpeakerMerged, Health, CaptionFrame, SessionEnded],
+    Union[SessionStarted, AsrSegment, DiarTurns, SpeakerNew, SpeakerMerged, SpeakerVoices, Health, CaptionFrame, SessionEnded],
     Field(discriminator="type"),
 ]
 
