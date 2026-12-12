@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 
-/** The bar over every reader page: one search for people, topics and exact words (⌘K / Ctrl K), and topic tracking. */
+/** The bar over every reader page: one search for stories, people, topics and exact words (⌘K / Ctrl K), and the way to stories. */
 export function TopBar({ q }: { q?: string | null }) {
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -30,17 +30,17 @@ export function TopBar({ q }: { q?: string | null }) {
           type="search"
           name="q"
           defaultValue={q ?? ""}
-          placeholder="Search people, topics or quotes"
-          aria-label="Search people, topics or exact words"
+          placeholder="Search stories, people or quotes"
+          aria-label="Search stories, people, topics or exact words"
           className="h-9 w-full rounded-lg bg-surface pr-2 pl-9 text-[16px] text-ink sm:pr-12 sm:text-[14px] placeholder:text-ink-soft focus:bg-bg focus:ring-1 focus:ring-line focus:outline-none"
         />
         <kbd className="pointer-events-none absolute top-1/2 right-3 hidden -translate-y-1/2 font-sans text-[12px] text-ink-faint sm:block">⌘ K</kbd>
       </form>
-      <Link href="/topics" aria-label="Track a topic" className="ml-auto flex min-h-9 min-w-9 shrink-0 items-center justify-center gap-2 text-[14px] text-ink-soft hover:text-ink">
+      <Link href="/topics" aria-label="Browse stories" className="ml-auto flex min-h-9 min-w-9 shrink-0 items-center justify-center gap-2 text-[14px] text-ink-soft hover:text-ink">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" className="size-[18px] sm:size-[15px]" aria-hidden>
-          <path d="M10 3 6 21M18 3l-4 18M4 9h17M3 15h17" />
+          <path d="M4 6h16M4 12h16M4 18h10" />
         </svg>
-        <span className="hidden sm:inline">Track a topic</span>
+        <span className="hidden sm:inline">Browse stories</span>
       </Link>
     </div>
   );

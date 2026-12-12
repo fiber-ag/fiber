@@ -1,108 +1,89 @@
 import Link from "next/link";
-import { Avatar } from "@/components/Avatar";
-import { Box, Empty, Menu, Page, SubTitle, withParam } from "@/components/Page";
+import { redirect } from "next/navigation";
+import { Empty, Page } from "@/components/Page";
 import { TrackButton } from "@/components/Prefs";
+import { StoryRows } from "@/components/StoryRow";
 import { TopicsNav } from "@/components/TopicsNav";
-import { ENTITY_TYPE_LABEL } from "@/lib/format";
-import { listTopics, type Topic } from "@/lib/people";
-import { parseDays, WINDOWS } from "@/lib/posts";
+import { topicsByIds } from "@/lib/people";
 import { readPrefs } from "@/lib/prefs-server";
-import type { EntityType } from "@/lib/types";
+import { followedStories, listStories, parseStoryList, storyListHref, type StoryList, type StoryQuery } from "@/lib/stories";
 
 export const dynamic = "force-dynamic";
 
 type Params = Record<string, string | string[] | undefined>;
 const one = (sp: Params, k: string) => (Array.isArray(sp[k]) ? sp[k][0] : sp[k]) ?? null;
 
-function TopicCard({ t }: { t: Topic }) {
-  return (
-    <Box className="flex flex-col p-4">
-      <div className="flex items-start gap-3">
-        <Link href={`/topics/${encodeURIComponent(t.id)}`} className="group min-w-0 flex-1">
-          <p className="font-mono text-[11px] tracking-[0.06em] text-ink-soft uppercase">{ENTITY_TYPE_LABEL[t.type as EntityType] ?? t.type}</p>
-          <h3 className="mt-1 truncate text-[16px] font-semibold tracking-[-0.01em] text-ink group-hover:underline">{t.name}</h3>
-        </Link>
-        <TrackButton id={t.id} name={t.name} />
-      </div>
-      <div className="mt-auto flex items-center gap-2 pt-4">
-        <span className="flex">
-          {t.voices.map((v) => (
-            <Avatar key={v.id} name={v.name} image={v.image} className="-mr-2 size-6 border-2 border-bg text-[9px]" />
-          ))}
-        </span>
-        <p className="ml-2 min-w-0 truncate text-[13px] text-ink-soft">
-          {t.people} {t.people === 1 ? "person" : "people"} · {t.claims} claim{t.claims === 1 ? "" : "s"}
-        </p>
-      </div>
-    </Box>
-  );
-}
+const ABOUT: Record<StoryList, string> = {
+  trending: "Stories gaining attention, ranked by recent claims and sources.",
+  following: "Stories you follow, and every story about a topic you track, newest activity first.",
+  all: "Every story on record, newest activity first, quiet ones included.",
+};
 
-/** Topics, Discover: the ones this reader tracks, then what people are discussing, searchable by name. */
+const more = "font-medium text-accent hover:underline";
+
+/** Topics: the stories people are talking about, as Trending, the ones this reader follows, or all of them. */
 export default async function TopicsPage({ searchParams }: { searchParams: Promise<Params> }) {
   const sp = await searchParams;
-  const q = one(sp, "q")?.trim().slice(0, 100) || null;
-  const days = parseDays(one(sp, "days"));
+  // Topics was a topic finder; its old search links (/topics?q=) now go to the search that finds topics and stories.
+  const q = one(sp, "q")?.trim();
+  if (q) redirect(`/search?${new URLSearchParams({ q })}`);
+  const list = parseStoryList(one(sp, "list"));
+  const cursor = one(sp, "after");
   const prefs = await readPrefs();
-  const [tracked, discover] = await Promise.all([
-    prefs.topics.length ? listTopics({ ids: prefs.topics, limit: 50 }) : [],
-    listTopics({ q, days, limit: 30 }),
+  const query: StoryQuery =
+    list === "trending" ? { list } : list === "all" ? { list, cursor } : { list, stories: prefs.stories, topics: prefs.topics, cursor };
+  const [page, followed, tracked] = await Promise.all([
+    listStories(query),
+    followedStories(prefs.stories),
+    list === "following" ? topicsByIds(prefs.topics) : [],
   ]);
-  const here = { q, days: days === 30 ? null : String(days) };
-  const fresh = discover.filter((t) => !prefs.topics.includes(t.id));
+  const nothingFollowed = list === "following" && !followed.length && !tracked.length;
 
   return (
     <Page>
-      <TopicsNav on="discover" />
-      <p className="max-w-[640px] text-[15px] leading-relaxed text-ink-soft">
-        Track a coin, a company or a theme to see who is talking about it and how their views compare.
-      </p>
+      <TopicsNav on={list} />
+      <p className="max-w-[720px] text-[15px] leading-relaxed text-ink-soft">{ABOUT[list]}</p>
 
-      {tracked.length > 0 && !q && (
-        <section className="mt-6">
-          <SubTitle className="mb-3">Tracking</SubTitle>
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-            {tracked.map((t) => (
-              <TopicCard key={t.id} t={t} />
-            ))}
-          </div>
-        </section>
+      {tracked.length > 0 && (
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <span className="mr-1 text-[13px] text-ink-soft">Topics you track</span>
+          {tracked.map((t) => (
+            <span key={t.id} className="inline-flex items-center gap-1.5 rounded-full border border-line py-0.5 pr-0.5 pl-3 text-[13px]">
+              <Link href={`/topics/${encodeURIComponent(t.id)}`} className="text-ink hover:underline">
+                <span aria-hidden className="text-ink-faint">#</span>
+                {t.name}
+              </Link>
+              <TrackButton id={t.id} name={t.name} />
+            </span>
+          ))}
+        </div>
       )}
 
-      <section className="mt-8">
-        <div className="mb-3 flex flex-wrap items-center gap-3">
-          <SubTitle>{q ? `Topics matching “${q}”` : "Discover"}</SubTitle>
-          <form action="/topics" role="search" className="relative ml-auto w-full sm:w-[300px]">
-            {here.days && <input type="hidden" name="days" value={here.days} />}
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" className="pointer-events-none absolute top-1/2 left-3 size-[15px] -translate-y-1/2 text-ink-soft" aria-hidden>
-              <path d="M21 21l-5-5M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0" />
-            </svg>
-            <input
-              type="search"
-              name="q"
-              defaultValue={q ?? ""}
-              placeholder="Find a topic"
-              aria-label="Find a topic"
-              className="h-9 w-full rounded-lg border border-line bg-bg pr-3 pl-9 text-[16px] text-ink sm:text-[14px] placeholder:text-ink-soft focus:border-ink-faint focus:outline-none"
-            />
-          </form>
-          <Menu label="Window" items={WINDOWS.map((w) => ({ href: withParam("/topics", here, "days", w.days === 30 ? null : String(w.days)), label: w.label, on: w.days === days }))} />
-        </div>
-        {fresh.length ? (
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-            {fresh.map((t) => (
-              <TopicCard key={t.id} t={t} />
-            ))}
-          </div>
+      <div className="mt-5">
+        {page.stories.length ? (
+          <StoryRows stories={page.stories} followed={followed} why={list === "following"} />
+        ) : nothingFollowed ? (
+          <Empty>
+            Follow a story or track a tag to see new stories about it here.{" "}
+            <Link href={storyListHref("trending")} className={more}>See what is trending</Link>
+          </Empty>
+        ) : list === "trending" ? (
+          <Empty>
+            No story has enough sources to trend right now. <Link href={storyListHref("all")} className={more}>See all stories</Link>
+          </Empty>
         ) : (
           <Empty>
-            No topic {q ? `matches “${q}”` : "has people talking about it"} in this window.{" "}
-            {days !== 0 && (
-              <Link href={withParam("/topics", here, "days", "0")} className="font-medium text-accent hover:underline">Search all time</Link>
-            )}
+            {cursor ? "No more stories." : list === "following" ? "Nothing yet from what you follow." : "No stories yet."}
           </Empty>
         )}
-      </section>
+      </div>
+
+      {(cursor || page.next) && (
+        <nav aria-label="More stories" className="mt-4 flex items-center justify-between text-[14px]">
+          {cursor ? <Link href={storyListHref(list)} className={more}>Newest</Link> : <span />}
+          {page.next && <Link href={storyListHref(list, page.next)} className={more}>Older stories</Link>}
+        </nav>
+      )}
     </Page>
   );
 }

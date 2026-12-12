@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { entityHref } from "@/lib/format";
-import { activityOf, type Momentum, type StoryMove, type StoryRowView } from "@/lib/stories";
+import { activityOf, type EntityRef, type FollowedStory, type FollowReason, type Momentum, type StoryMove, type StoryRowView, type StoryVoice } from "@/lib/stories";
 import { Avatar } from "./Avatar";
 import { EntityChip } from "./EntityChip";
+import { Box, SubTitle } from "./Page";
+import { StoryFollowButton } from "./Prefs";
 
 const percent = new Intl.NumberFormat("en", { style: "percent", maximumFractionDigits: 2, signDisplay: "exceptZero" });
 export const formatMove = (value: number) => percent.format(value / 100);
@@ -138,18 +140,128 @@ export function StoryPulse({ story: s }: { story: Pick<StoryRowView, "heat" | "h
   );
 }
 
-/** One story in the ranked list: title, how busy it is, the brief's headline and its top market moves. */
-export function StoryRow({ story: s }: { story: StoryRowView }) {
+const surname = (name: string) => name.trim().split(/\s+/).pop() ?? name;
+
+/** The people heard in a story: faces, then names, and how many more. */
+export function StoryVoices({ voices, people }: { voices: StoryVoice[]; people: number }) {
+  if (!voices.length) return null;
+  const more = people - voices.length;
   return (
-    <article className="rounded-xl border border-line bg-bg px-6 py-5">
-      <div className="flex items-start justify-between gap-6">
-        <h2 className="text-[17px] leading-snug font-semibold">
-          <Link href={`/stories/${s.id}`} className="hover:underline">{s.title}</Link>
-        </h2>
-        <span className="shrink-0 pt-0.5 text-[13px]"><StoryPulse story={s} /></span>
+    <span className="relative z-10 flex min-w-0 items-center gap-2">
+      <span className="flex shrink-0 -space-x-1.5">
+        {voices.map((v) => (
+          <EntityChip key={v.id} id={v.id} name={v.name} image={v.image} person href={`/people/${encodeURIComponent(v.id)}`}>
+            <Avatar name={v.name} image={v.image} className="size-6 text-[9px] ring-2 ring-bg" />
+          </EntityChip>
+        ))}
+      </span>
+      <span className="min-w-0 truncate text-ink-soft">
+        {voices.map((v, i) => (
+          <span key={v.id}>
+            {i > 0 && ", "}
+            <Link href={`/people/${encodeURIComponent(v.id)}`} className="hover:text-ink hover:underline">{voices.length > 2 ? surname(v.name) : v.name}</Link>
+          </span>
+        ))}
+        {more > 0 && <span className="text-ink-faint"> +{more}</span>}
+      </span>
+    </span>
+  );
+}
+
+/** What a story is about, each a tag that opens its topic page (where it can be tracked). */
+export function StoryTags({ tags }: { tags: EntityRef[] }) {
+  if (!tags.length) return null;
+  return (
+    <ul className="relative z-10 flex flex-wrap items-center gap-1.5">
+      {tags.map((t) => (
+        <li key={t.id}>
+          <Link
+            href={`/topics/${encodeURIComponent(t.id)}`}
+            className="inline-flex items-center rounded-full bg-surface px-2 py-[1px] text-[12.5px] text-ink-soft transition-colors hover:bg-sunk hover:text-ink"
+          >
+            <span aria-hidden className="mr-0.5 text-ink-faint">#</span>
+            {t.name}
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Why a story is in Following, in the reader's words. */
+function Reason({ reason }: { reason: FollowReason }) {
+  const parts = [reason.followed && "You follow this story", reason.about.length && `About ${reason.about.map((t) => t.name).join(", ")}, which you track`].filter(Boolean);
+  return <p className="mt-1.5 text-[12.5px] text-accent">{parts.join(" · ")}</p>;
+}
+
+/**
+ * One story in a list: its title and headline, who is talking and what about, how busy it is, and a follow. Market
+ * moves trail, secondary. `why` says why it is in Following.
+ */
+export function StoryRow({ story: s, also, why = false }: { story: StoryRowView; also: string[]; why?: boolean }) {
+  return (
+    <article className="relative px-4 py-4 transition-colors first:rounded-t-xl last:rounded-b-xl hover:z-20 hover:bg-surface/50 focus-within:z-20 sm:px-6">
+      <div className="flex items-start gap-4">
+        <div className="min-w-0 flex-1">
+          <h2 className="text-[16.5px] leading-snug font-medium tracking-[-0.01em] text-ink">
+            <Link href={`/stories/${s.id}`} className="after:absolute after:inset-0 hover:underline">{s.title}</Link>
+          </h2>
+          {s.headline && <p className="mt-1 line-clamp-2 max-w-[900px] text-[14.5px] leading-relaxed text-ink-soft">{s.headline}</p>}
+          {why && s.reason && <Reason reason={s.reason} />}
+        </div>
+        <StoryFollowButton id={s.id} title={s.title} also={also} />
       </div>
-      {s.headline && <p className="mt-2 line-clamp-3 max-w-3xl text-[15px] leading-relaxed text-ink-soft">{s.headline}</p>}
-      {s.moves.length > 0 && <div className="mt-4"><MoveChips moves={s.moves.slice(0, 4)} /></div>}
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px]">
+        <span className="relative z-10"><StoryPulse story={s} /></span>
+        <StoryVoices voices={s.voices} people={s.people} />
+        <StoryTags tags={s.tags} />
+        <span className="text-ink-faint tabular-nums">{plural(s.claims, "claim")} · {plural(s.sources, "source")}</span>
+        {s.moves.length > 0 && <span className="relative z-10 sm:ml-auto"><MoveChips moves={s.moves.slice(0, 2)} /></span>}
+      </div>
     </article>
+  );
+}
+
+/** The cookie ids the reader follows each story by, so a merged story they followed shows followed on its survivor. */
+export const followIds = (followed: FollowedStory[]) => new Map(followed.map((f) => [f.id, f.from]));
+
+/** A list of stories in one ruled box. */
+export function StoryRows({ stories, followed, why = false }: { stories: StoryRowView[]; followed: FollowedStory[]; why?: boolean }) {
+  const ids = followIds(followed);
+  return (
+    <div className="divide-y divide-line rounded-xl border border-line bg-bg">
+      {stories.map((s) => (
+        <StoryRow key={s.id} story={s} also={ids.get(s.id) ?? []} why={why} />
+      ))}
+    </div>
+  );
+}
+
+/** A rail card of stories: title, then who is talking. */
+export function StoryRail({ title, stories, href = "/topics" }: { title: string; stories: StoryRowView[]; href?: string }) {
+  return (
+    <Box className="px-5 pt-4 pb-4">
+      <div className="flex items-baseline justify-between gap-3">
+        <SubTitle>{title}</SubTitle>
+        <Link href={href} className="shrink-0 text-[13px] font-medium text-accent hover:underline">All stories</Link>
+      </div>
+      {stories.length ? (
+        <ul className="mt-1 divide-y divide-line">
+          {stories.map((s) => (
+            <li key={s.id} className="py-3 last:pb-0">
+              <Link href={`/stories/${s.id}`} className="group block">
+                <p className="line-clamp-2 text-[14.5px] leading-snug font-medium text-ink group-hover:underline">{s.title}</p>
+                <p className="mt-0.5 truncate text-[13px] text-ink-soft">
+                  {s.voices.length ? s.voices.map((v) => surname(v.name)).join(", ") : plural(s.sources, "source")}
+                  {s.tags[0] && <span className="text-ink-faint"> · #{s.tags[0].name}</span>}
+                </p>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-3 text-[14px] text-ink-soft">Nothing here yet.</p>
+      )}
+    </Box>
   );
 }

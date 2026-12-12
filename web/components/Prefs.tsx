@@ -32,12 +32,12 @@ export function usePrefs() {
   const initial = useContext(ServerPrefs);
   const prefs = useSyncExternalStore(subscribe, read, () => initial);
   const router = useRouter();
-  const toggle = (key: PrefKey, id: string, name?: string) => {
+  const toggle = (key: PrefKey, id: string, name?: string, also: string[] = []) => {
     if (name) named.set(id, name);
     const current = read();
-    const next = togglePref(current, key, id);
+    const next = togglePref(current, key, id, also);
     if (next === current) {
-      window.alert("Your list is full in this browser. Remove a saved item, person or topic before adding more.");
+      window.alert("Your list is full in this browser. Remove a saved item, person, story or topic before adding more.");
       return;
     }
     document.cookie = `${PREFS_COOKIE}=${serializePrefs(next)}; path=/; max-age=31536000; samesite=lax`;
@@ -51,13 +51,13 @@ export function usePrefs() {
   return [prefs, toggle] as const;
 }
 
-export type Ref = { id: string; name: string; image?: string | null };
+export type Ref = { id: string; name: string; image?: string | null; href?: string };
 
 /**
- * The people or topics the reader follows right now, in their order: the server's refs for what it already knew, the
+ * The people or stories the reader follows right now, in their order: the server's refs for what it already knew, the
  * names from this tab's toggles for the rest, so a follow or an unfollow shows at once.
  */
-export function useFollowed(key: "people" | "topics", known: Ref[]): Ref[] {
+export function useFollowed(key: "people" | "stories", known: Ref[]): Ref[] {
   const [prefs] = usePrefs();
   const by = new Map(known.map((r) => [r.id, r]));
   return prefs[key].flatMap((id) => by.get(id) ?? (named.has(id) ? [{ id, name: named.get(id)! }] : []));
@@ -130,6 +130,39 @@ export function TrackButton({ id, name }: { id: string; name: string }) {
         </>
       ) : (
         "Track"
+      )}
+    </button>
+  );
+}
+
+/**
+ * Follow or unfollow a story, apart from any topic it is about. `also` names the reader's older ids for it (a story they
+ * followed that merged into this one): any of them shows it followed, and unfollowing drops them all.
+ */
+export function StoryFollowButton({ id, title, also = [] }: { id: string; title: string; also?: string[] }) {
+  const [prefs, toggle] = usePrefs();
+  const on = prefs.stories.includes(id) || also.some((x) => prefs.stories.includes(x));
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.preventDefault();
+        toggle("stories", id, title, also);
+      }}
+      aria-pressed={on}
+      aria-label={on ? `Unfollow story: ${title}` : `Follow story: ${title}`}
+      className={`group relative z-10 inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium transition-colors ${
+        on ? "bg-accent-chip text-accent hover:bg-sunk" : "border border-line bg-bg text-ink-soft hover:border-accent hover:text-accent"
+      }`}
+    >
+      {on ? check : plus}
+      {on ? (
+        <>
+          <span className="group-hover:hidden">Following</span>
+          <span className="hidden group-hover:inline">Unfollow</span>
+        </>
+      ) : (
+        "Follow"
       )}
     </button>
   );

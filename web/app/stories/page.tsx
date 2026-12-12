@@ -4,20 +4,23 @@ import { ClaimFeed } from "@/components/ClaimFeed";
 import { Empty, Page, SPLIT } from "@/components/Page";
 import { TopicsNav, TopicsRail } from "@/components/TopicsNav";
 import { filterParams, parseFilter } from "@/lib/filters";
-import { StoryRow } from "@/components/StoryRow";
+import { StoryRows } from "@/components/StoryRow";
 import { listClaims } from "@/lib/claims";
-import { listStories } from "@/lib/stories";
+import { readPrefs } from "@/lib/prefs-server";
+import { followedStories, listStories } from "@/lib/stories";
 import { SOURCE_GROUPS, SOURCE_GROUP_LABEL } from "@/lib/sources";
 
 export const dynamic = "force-dynamic";
 
-/** Topics, Stories: the hottest open stories beside the market. A source tab or a search shows the claim feed instead. */
+/** Topics, Source feeds: the claims from one group of sources beside the market; with no source, the trending stories. */
 export default async function StoriesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const filter = parseFilter(await searchParams);
   const claimFeed = !!(filter.source || filter.q);
-  const [feed, stories] = await Promise.all([
+  const prefs = await readPrefs();
+  const [feed, stories, followed] = await Promise.all([
     claimFeed ? listClaims({ source: filter.source, q: filter.q }) : null,
-    claimFeed ? [] : listStories(),
+    claimFeed ? [] : listStories().then((p) => p.stories),
+    followedStories(prefs.stories),
   ]);
   const query = new URLSearchParams({ ...(filter.source && { source: filter.source }), ...(filter.q && { q: filter.q }) }).toString();
   const tabs = [null, ...SOURCE_GROUPS].map((source) => {
@@ -27,7 +30,7 @@ export default async function StoriesPage({ searchParams }: { searchParams: Prom
 
   return (
     <Page q={filter.q}>
-      <TopicsNav on="stories" />
+      <TopicsNav on="feeds" />
       <div className={SPLIT}>
         <div className="min-w-0 space-y-4">
           <Tabs tabs={tabs} label="Story feeds" />
@@ -42,11 +45,7 @@ export default async function StoriesPage({ searchParams }: { searchParams: Prom
           {feed ? (
             <ClaimFeed key={query} initial={feed.claims} cursor={feed.next_cursor} query={query} />
           ) : stories.length ? (
-            <div className="space-y-3">
-              {stories.map((s) => (
-                <StoryRow key={s.id} story={s} />
-              ))}
-            </div>
+            <StoryRows stories={stories} followed={followed} />
           ) : (
             <Empty>No stories yet.</Empty>
           )}

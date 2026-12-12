@@ -4,12 +4,15 @@ import { Avatar } from "@/components/Avatar";
 import { ClaimFeed } from "@/components/ClaimFeed";
 import { Box, Empty, Label, Menu, OutLink, Page, PageTabs, SubTitle, withParam } from "@/components/Page";
 import { TrackButton } from "@/components/Prefs";
+import { StoryRows } from "@/components/StoryRow";
 import { TalkCard } from "@/components/TalkCard";
 import { listClaims, type ClaimView } from "@/lib/claims";
 import { ENTITY_TYPE_LABEL, formatClock, idType, withStart } from "@/lib/format";
 import { listTopics } from "@/lib/people";
 import { groupTalks, kindLabel, outletsOf, parseDays, talkEvidence, WINDOWS } from "@/lib/posts";
+import { readPrefs } from "@/lib/prefs-server";
 import { getEntity } from "@/lib/queries";
+import { followedStories, listStories } from "@/lib/stories";
 import { parseSourceGroup, SOURCE_GROUP_LABEL, SOURCE_GROUPS } from "@/lib/sources";
 
 export const dynamic = "force-dynamic";
@@ -63,7 +66,10 @@ function CompareCard({ claim: c, who }: ReturnType<typeof latestPerPerson>[numbe
   );
 }
 
-/** A topic: how the people discussing it compare, the latest mentions, the talks that covered it, and what it comes up with. */
+/**
+ * A topic: the stories about it, how the people discussing it compare, the latest mentions, the talks that covered it,
+ * and what it comes up with. Tracking it puts every story about it, later ones too, in Topics, Following.
+ */
 export default async function TopicPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Params> }) {
   const id = decodeURIComponent((await params).id);
   const entity = await getEntity(id);
@@ -80,7 +86,11 @@ export default async function TopicPage({ params, searchParams }: { params: Prom
   const filters = { entity: id, q, source, days: days || null };
 
   const feedParams = new URLSearchParams({ entity: id, ...(q && { q }), ...(source && { source }), ...(days && { days: String(days) }) });
-  const [stats, related, compare, latest, talkFeed] = await Promise.all([
+  const prefs = await readPrefs();
+  const [stories, followed, stats, related, compare, latest, talkFeed] = await Promise.all([
+    // The stories a reader tracking only this topic would follow.
+    listStories({ list: "following", stories: [], topics: [id], limit: 5 }),
+    followedStories(prefs.stories),
     listTopics({ ids: [id], days: days || null, limit: 1 }),
     listTopics({ relatedTo: id, days: days || null, limit: 6 }),
     tab === null ? listClaims({ ...filters, latestByPerson: true, limit: 200 }) : null,
@@ -117,6 +127,21 @@ export default async function TopicPage({ params, searchParams }: { params: Prom
         {entity.profile?.headline && <span>{entity.profile.headline}. </span>}
         {s ? `${s.people} ${s.people === 1 ? "person" : "people"} on record, ${s.claims} claim${s.claims === 1 ? "" : "s"}, ${days ? `in the ${window}` : "all time"}.` : `No one on record ${days ? `in the ${window}` : "yet"}.`}
       </p>
+      {stories.stories.length > 0 && (
+        <section className="mt-6">
+          <div className="mb-3 flex items-baseline justify-between gap-3">
+            <SubTitle>Stories about {entity.name}</SubTitle>
+            {stories.next &&
+              (prefs.topics.includes(id) ? (
+                <Link href="/topics?list=following" className="text-[13px] font-medium text-accent hover:underline">All in Following</Link>
+              ) : (
+                <span className="text-[13px] text-ink-soft">The newest {stories.stories.length}. Track {entity.name} to follow them all.</span>
+              ))}
+          </div>
+          <StoryRows stories={stories.stories} followed={followed} />
+        </section>
+      )}
+
       <PageTabs label={`${entity.name} views`} tabs={TABS.map((t) => ({ href: withParam(base, here, "tab", t.id), label: t.label, on: t.id === tab }))} />
 
       <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-2">

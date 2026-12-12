@@ -44,14 +44,14 @@ export type TabLink = { href: string; label: string; on: boolean };
 export function PageTabs({ tabs, label, end }: { tabs: TabLink[]; label: string; end?: React.ReactNode }) {
   return (
     <div className="mt-3 mb-5 flex flex-col-reverse gap-x-4 border-b border-line sm:flex-row sm:items-center">
-      <nav className="flex min-w-0 gap-5 overflow-x-auto [scrollbar-width:none]" aria-label={label}>
+      <nav className={`flex min-w-0 overflow-x-auto [scrollbar-width:none] ${tabs.length >= 5 ? "gap-2.5 text-[13px] sm:gap-5 sm:text-[14px]" : "gap-5 text-[14px]"}`} aria-label={label}>
         {tabs.map((t) => (
           <Link
             key={t.href}
             href={t.href}
             scroll={false}
             aria-current={t.on ? "page" : undefined}
-            className={`-mb-px shrink-0 border-b py-2.5 text-[14px] transition-colors ${
+            className={`shrink-0 border-b py-2.5 transition-colors ${
               t.on ? "border-ink text-ink" : "border-transparent text-ink-soft hover:text-ink"
             }`}
           >

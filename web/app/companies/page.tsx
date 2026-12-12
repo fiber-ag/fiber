@@ -156,7 +156,7 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
 
   return (
     <Page>
-      <TopicsNav on="trending" />
+      <TopicsNav on="board" />
       <div className={SPLIT}>
         <div className="min-w-0">
           <Tabs tabs={tabs} label="Trending" />

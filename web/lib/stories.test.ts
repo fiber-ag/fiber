@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { makePool } from "../../src/db/pool.ts";
 import { migrate } from "../../src/db/migrate.ts";
-import { activityOf, getStory, listStories } from "./stories.ts";
+import { activityOf, followedStories, getStory, listStories, parseStoryList, storyListHref } from "./stories.ts";
+
+const TRENDING = { list: "trending" } as const;
 
 async function withDb(fn: (db: ReturnType<typeof makePool>) => Promise<void>) {
   const url = new URL(process.env.TEST_DATABASE_URL ?? "postgres://localhost:5432/fiber_test");
@@ -49,7 +51,7 @@ test("heat uses distinct sources and live claims in 24h", () =>
     await claim(db, 4, 1, "s-b", 30);
     await db.query(`insert into story_briefs (story_id, version, body, claim_count) values (1, 1, '{"headline":"old","timeline":[],"views":[],"open_questions":[]}', 3), (1, 2, '{"headline":"Latest","timeline":[],"views":[],"open_questions":[]}', 4)`);
     await db.query(`insert into story_moves (story_id, target, start_price, end_price, pct_move, benchmark, benchmark_pct, data_source, label) values (1, 'coin:solana', 1, 1.1, 10, 'bitcoin', 2, 'coins', 'Solana')`);
-    const [row] = await listStories(db);
+    const [row] = (await listStories(TRENDING, db)).stories;
     assert.equal(row.claims, 4);
     assert.equal(row.sources, 2);
     assert.ok(Math.abs(row.heat - 2 * Math.log(4)) < 1e-9);
@@ -60,7 +62,7 @@ test("heat uses distinct sources and live claims in 24h", () =>
     assert.deepEqual(row.yesterday, { sources: 1, claims: 1 });
     assert.deepEqual(row.daily, [0, 0, 0, 0, 0, 1, 3], "oldest first; the claim 30h ago lands one day back");
     await db.query(`insert into entities (id, type, name, meta) values ('cg:solana', 'asset', 'Solana', '{"image": "https://img/sol.png"}')`);
-    const [withLogo] = await listStories(db);
+    const [withLogo] = (await listStories(TRENDING, db)).stories;
     assert.deepEqual(withLogo.moves, [{
       target: "coin:solana", label: "Solana", pct_move: 10, benchmark: "bitcoin", benchmark_pct: 2,
       entity: { id: "cg:solana", name: "Solana", image: "https://img/sol.png" },
@@ -82,7 +84,7 @@ test("stories under 3 claims or 1 source are hidden", () =>
     await claim(db, 8, 3, "s-b", 1, "retracted");
     await story(db, 4, "Closed", "closed");
     for (const [id, src] of [[9, "s-a"], [10, "s-b"], [11, "s-a"]] as const) await claim(db, id, 4, src, 1);
-    assert.deepEqual(await listStories(db), []);
+    assert.deepEqual((await listStories(TRENDING, db)).stories, []);
   }));
 
 test("getStory hides a brief item whose claims are all retracted", () =>
@@ -139,7 +141,137 @@ test("heating stories lead the list, then by heat", () =>
     for (let i = 7; i <= 9; i++) await claim(db, i, 1, `s-${i}`, 1);
     await story(db, 2, "Cooler but heating");
     for (const [id, src, h] of [[10, "s-a", 1], [11, "s-b", 2], [12, "s-a", 40]] as const) await claim(db, id, 2, src, h);
-    const rows = await listStories(db);
+    const rows = (await listStories(TRENDING, db)).stories;
     assert.ok(rows[1].heat > rows[0].heat, "the cooling story has more heat, so only the state can put the other first");
     assert.deepEqual(rows.map((s) => s.title), ["Cooler but heating", "Hotter but cooling"]);
+  }));
+
+test("a list comes from its URL value, Trending by default", () => {
+  assert.equal(parseStoryList("following"), "following");
+  assert.equal(parseStoryList("all"), "all");
+  assert.equal(parseStoryList(null), "trending");
+  assert.equal(parseStoryList("discover"), "trending");
+  assert.equal(storyListHref("trending", "2026-12-10T10:00:00Z|4"), "/topics", "Trending has one page");
+  assert.equal(storyListHref("all"), "/topics?list=all");
+  assert.equal(parseStoryList(new URL(`http://x${storyListHref("following", "2026-12-10T10:00:00.5Z|4")}`).searchParams.get("list")), "following");
+  assert.equal(new URL(`http://x${storyListHref("following", "2026-12-10T10:00:00.5Z|4")}`).searchParams.get("after"), "2026-12-10T10:00:00.5Z|4");
+});
+
+const ent = (db: ReturnType<typeof makePool>, id: string, type: string, name: string) =>
+  db.query(`insert into entities (id, type, name) values ($1, $2, $3)`, [id, type, name]);
+const about = (db: ReturnType<typeof makePool>, claimId: number, entity: string, retracted = false) =>
+  db.query(`insert into edges (src_kind, src_id, rel, dst_kind, dst_id, retracted_at) values ('claim', $1, 'about', 'entity', $2, $3)`,
+    [String(claimId), entity, retracted ? new Date() : null]);
+const voices = (db: ReturnType<typeof makePool>, claimId: number, entity: string) =>
+  db.query(`insert into edges (src_kind, src_id, rel, dst_kind, dst_id) values ('entity', $1, 'voices', 'claim', $2)`, [entity, String(claimId)]);
+const titles = (page: { stories: { title: string }[] }) => page.stories.map((s) => s.title);
+
+test("All pages through every story past Trending's 15, quiet, thin and closed ones included, newest activity first", () =>
+  withDb(async (db) => {
+    let n = 100;
+    for (let i = 1; i <= 16; i++) {
+      await story(db, i, `Busy ${i}`);
+      for (const src of ["s-a", "s-b", "s-a"]) await claim(db, n++, i, src, i);
+    }
+    await story(db, 20, "Quiet and thin");
+    await claim(db, 20, 20, "s-a", 50);
+    await story(db, 21, "Closed", "closed");
+    await claim(db, 21, 21, "s-b", 100);
+    await story(db, 22, "Merged away", "merged", 1);
+    await story(db, 23, "Only retracted");
+    await claim(db, 23, 23, "s-a", 1, "retracted");
+
+    assert.equal((await listStories(TRENDING, db)).stories.length, 15);
+    const all = await listStories({ list: "all" }, db);
+    assert.deepEqual(titles(all), [...Array.from({ length: 16 }, (_, i) => `Busy ${i + 1}`), "Quiet and thin", "Closed"]);
+    assert.equal(all.next, null);
+
+    const first = await listStories({ list: "all", limit: 17 }, db);
+    assert.equal(first.stories.length, 17);
+    const rest = await listStories({ list: "all", limit: 17, cursor: first.next }, db);
+    assert.deepEqual(titles(rest), ["Closed"], "the next page starts after the last one shown");
+    assert.equal(rest.next, null);
+    assert.equal(titles(await listStories({ list: "all", limit: 17, cursor: "garbage" }, db))[0], "Busy 1", "a bad cursor starts from the top");
+
+    await db.query(`insert into story_briefs (story_id, version, body, claim_count) values (21, 1, '{"headline":"Regulators circle","timeline":[],"views":[],"open_questions":[]}', 1)`);
+    assert.deepEqual(titles(await listStories({ list: "all", q: "regulators" }, db)), ["Closed"], "q matches the headline");
+    assert.deepEqual(titles(await listStories({ list: "all", q: "quiet" }, db)), ["Quiet and thin"], "q matches the title");
+  }));
+
+test("rows carry what the story is about and the people who voiced it", () =>
+  withDb(async (db) => {
+    await ent(db, "cg:sol", "asset", "Solana");
+    await ent(db, "o:acme", "org", "Acme");
+    await ent(db, "p:ann", "person", "Ann Lee");
+    await ent(db, "p:bob", "person", "Bob Ray");
+    await story(db, 1, "S");
+    for (const id of [1, 2, 3]) await claim(db, id, 1, id === 3 ? "s-b" : "s-a", id);
+    await about(db, 1, "cg:sol");
+    await about(db, 2, "cg:sol");
+    await about(db, 3, "o:acme");
+    await about(db, 3, "p:bob");
+    await voices(db, 1, "p:ann");
+    await voices(db, 2, "p:ann");
+    await voices(db, 3, "p:bob");
+    await voices(db, 3, "o:acme");
+    const [row] = (await listStories(TRENDING, db)).stories;
+    assert.deepEqual(row.tags.map((t) => t.name), ["Solana", "Acme"], "most claims first; a person is a voice, not a tag");
+    assert.deepEqual(row.voices.map((v) => v.name), ["Ann Lee", "Bob Ray"], "people only, most claims first");
+    assert.equal(row.people, 2);
+    assert.equal(row.reason, null, "only Following says why");
+  }));
+
+test("Following holds followed stories and stories about tracked topics, once each, with why", () =>
+  withDb(async (db) => {
+    await ent(db, "cg:sol", "asset", "Solana");
+    await ent(db, "cg:eth", "asset", "Ethereum");
+    await ent(db, "o:acme", "org", "Acme");
+    await ent(db, "o:acme-old", "org", "Acme Inc");
+    await db.query(`insert into edges (src_kind, src_id, rel, dst_kind, dst_id) values ('entity', 'o:acme-old', 'alias_of', 'entity', 'o:acme')`);
+    const filed = async (s: number, c: number, entity: string | null, hoursAgo: number, status = "live") => {
+      await claim(db, c, s, "s-a", hoursAgo, status);
+      if (entity) await about(db, c, entity);
+    };
+    await story(db, 1, "Followed only");
+    await filed(1, 1, "cg:eth", 1);
+    await story(db, 2, "About Solana");
+    await filed(2, 2, "cg:sol", 2);
+    await story(db, 3, "Followed and about Solana");
+    await filed(3, 3, "cg:sol", 3);
+    await story(db, 4, "About Acme");
+    await filed(4, 4, "o:acme", 4);
+    await story(db, 6, "Survivor");
+    await filed(6, 6, null, 6);
+    await story(db, 5, "Merged into survivor", "merged", 6);
+    await story(db, 7, "Untracked");
+    await filed(7, 7, "cg:eth", 7);
+    await story(db, 8, "Retracted about");
+    await claim(db, 8, 8, "s-a", 8);
+    await about(db, 8, "cg:sol", true);
+    await story(db, 9, "About Solana, claim retracted");
+    await filed(9, 9, "cg:sol", 9, "retracted");
+
+    const prefs = { stories: ["1", "3", "5", "404"], topics: ["cg:sol", "o:acme-old"] };
+    const page = await listStories({ list: "following", ...prefs }, db);
+    assert.deepEqual(titles(page), ["Followed only", "About Solana", "Followed and about Solana", "About Acme", "Survivor"]);
+    const why = Object.fromEntries(page.stories.map((s) => [s.title, [s.reason!.followed, s.reason!.about.map((t) => t.name)]]));
+    assert.deepEqual(why, {
+      "Followed only": [true, []],
+      "About Solana": [false, ["Solana"]],
+      "Followed and about Solana": [true, ["Solana"]],
+      "About Acme": [false, ["Acme"]],
+      Survivor: [true, []],
+    }, "a tracked alias matches what it was merged into; a followed merged story is its survivor");
+
+    await story(db, 10, "Filed after tracking");
+    await filed(10, 10, "cg:sol", 0);
+    assert.equal(titles(await listStories({ list: "following", ...prefs }, db))[0], "Filed after tracking");
+
+    const twoByTwo = await listStories({ list: "following", ...prefs, limit: 2 }, db);
+    assert.equal(twoByTwo.stories.length, 2);
+    assert.deepEqual(titles(await listStories({ list: "following", ...prefs, limit: 2, cursor: twoByTwo.next }, db)), ["About Solana", "Followed and about Solana"]);
+
+    assert.deepEqual(await listStories({ list: "following", stories: [], topics: [] }, db), { stories: [], next: null });
+    assert.deepEqual(await followedStories(["5", "6", "404", "x"], db), [{ id: "6", title: "Survivor", from: ["5", "6"] }],
+      "both ids land on the survivor once, so unfollowing it can take both");
   }));

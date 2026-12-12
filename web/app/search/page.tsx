@@ -5,26 +5,36 @@ import { Avatar } from "@/components/Avatar";
 import { ClaimFeed } from "@/components/ClaimFeed";
 import { Box, Empty, Page, PageTitle, SPLIT, SubTitle } from "@/components/Page";
 import { FollowButton, TrackButton } from "@/components/Prefs";
+import { StoryRows } from "@/components/StoryRow";
 import { ENTITY_TYPE_LABEL } from "@/lib/format";
 import { listClaims, listVoices } from "@/lib/claims";
 import { listTopics } from "@/lib/people";
+import { readPrefs } from "@/lib/prefs-server";
+import { followedStories, listStories } from "@/lib/stories";
 import type { EntityType } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
-/** One search over names and words: people and topics whose name matches, then every claim with the words in it. */
+/** One search over names and words: stories whose title or summary matches, every claim with the words in it, and people and topics by name. */
 export default async function SearchPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { q, source } = parseFilter(await searchParams);
   if (!q) {
     return (
       <Page>
         <PageTitle>Search</PageTitle>
-        <p className="mt-2 text-[15px] text-ink-soft">Search people, topics or exact words from the bar above (⌘ K).</p>
+        <p className="mt-2 text-[15px] text-ink-soft">Search stories, people, topics or exact words from the bar above (⌘ K).</p>
       </Page>
     );
   }
   const needle = q.toLowerCase();
-  const [voices, topics, feed] = await Promise.all([listVoices(["person"]), listTopics({ q, limit: 6 }), listClaims({ q, source })]);
+  const prefs = await readPrefs();
+  const [stories, followed, voices, topics, feed] = await Promise.all([
+    listStories({ list: "all", q, limit: 5 }),
+    followedStories(prefs.stories),
+    listVoices(["person"]),
+    listTopics({ q, limit: 6 }),
+    listClaims({ q, source }),
+  ]);
   const people = voices.filter((v) => v.name.toLowerCase().includes(needle)).sort((a, b) => b.said - a.said).slice(0, 6);
   const query = new URLSearchParams({ q, ...(source && { source }) }).toString();
 
@@ -33,6 +43,12 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
       <PageTitle>Results for “{q}”</PageTitle>
       <div className={`mt-5 ${SPLIT}`}>
         <div className="min-w-0">
+          {stories.stories.length > 0 && (
+            <section className="mb-8">
+              <SubTitle className="mb-3">Stories</SubTitle>
+              <StoryRows stories={stories.stories} followed={followed} />
+            </section>
+          )}
           <SubTitle className="mb-3">Said{source && ` · ${SOURCE_GROUP_LABEL[source]}`}</SubTitle>
           <ClaimFeed
             key={query}

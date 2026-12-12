@@ -12,6 +12,13 @@ export type StoryMove = {
   entity: { id: string; name: string; image: string | null } | null;
 };
 
+/** Something a story is about, as a tag that opens its topic page. */
+export type EntityRef = { id: string; name: string; type: string; image: string | null };
+/** A person who voiced one of the story's live claims. */
+export type StoryVoice = { id: string; name: string; image: string | null };
+/** Why a story is in the reader's Following list: they follow it, and/or it is about topics they track. */
+export type FollowReason = { followed: boolean; about: EntityRef[] };
+
 export type StoryRowView = {
   id: string;
   title: string;
@@ -27,6 +34,13 @@ export type StoryRowView = {
   sources: number;
   headline: string | null;
   moves: StoryMove[];
+  /** What its live claims are about (people aside), most claims first. */
+  tags: EntityRef[];
+  /** The people who voiced its live claims, most claims first, and how many there are. */
+  voices: StoryVoice[];
+  people: number;
+  /** Set only in the Following list. */
+  reason: FollowReason | null;
 };
 
 const LIMIT = 15;
@@ -54,7 +68,8 @@ const ROWS = `
       count(distinct source_id) filter (where first_said_at > now() - interval '24 hours') as sources_now,
       count(distinct claim_id) filter (where first_said_at > now() - interval '24 hours') as claims_now,
       count(distinct source_id) filter (where first_said_at <= now() - interval '24 hours' and first_said_at > now() - interval '48 hours') as sources_prev,
-      count(distinct claim_id) filter (where first_said_at <= now() - interval '24 hours' and first_said_at > now() - interval '48 hours') as claims_prev
+      count(distinct claim_id) filter (where first_said_at <= now() - interval '24 hours' and first_said_at > now() - interval '48 hours') as claims_prev,
+      max(first_said_at) as last_at
     from pair group by story_id
   )
   select s.id::text as id, s.title, extract(epoch from now() - s.opened_at) as age_s,
@@ -62,6 +77,7 @@ const ROWS = `
     (a.sources_now * ln(1 + a.claims_now))::float8 as heat,
     (a.sources_prev * ln(1 + a.claims_prev))::float8 as heat_prev,
     a.sources_now::int, a.claims_now::int, a.sources_prev::int, a.claims_prev::int,
+    a.last_at, to_char(a.last_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as last_iso,
     (select b.body->>'headline' from story_briefs b where b.story_id = s.id order by b.version desc limit 1) as headline
   from stories s join agg a on a.story_id = s.id`;
 
@@ -115,29 +131,152 @@ export function activityOf(s: Pick<StoryRowView, "heat" | "heat_prev" | "today" 
   return "steady";
 }
 
-async function shape(db: pg.Pool, rows: Record<string, any>[]): Promise<StoryRowView[]> {
+/** Per story, from its live member claims: the non-person entities they are about and the people who voiced them, most claims first. */
+async function aroundFor(db: pg.Pool, ids: string[]) {
+  const tags = new Map<string, EntityRef[]>();
+  const voices = new Map<string, StoryVoice[]>();
+  if (!ids.length) return { tags, voices };
+  const member = `from edges i join claims c on c.id::text = i.src_id and c.status = 'live'`;
+  const inStory = `i.rel = 'in_story' and i.src_kind = 'claim' and i.dst_kind = 'story' and i.retracted_at is null and i.dst_id = any($1::text[])`;
+  const [about, voiced] = await Promise.all([
+    db.query(
+      `select i.dst_id as story_id, en.id, en.name, en.type, ei.image_url as image, count(distinct c.id) as n
+       ${member}
+       join edges a on a.rel = 'about' and a.src_kind = 'claim' and a.src_id = i.src_id and a.dst_kind = 'entity' and a.retracted_at is null
+       join entities en on en.id = a.dst_id and en.type <> 'person'
+       left join entity_images ei on ei.entity_id = en.id
+       where ${inStory} group by 1, 2, 3, 4, 5 order by n desc, en.name`, [ids]),
+    db.query(
+      `select i.dst_id as story_id, en.id, en.name, ei.image_url as image, count(distinct c.id) as n, max(c.first_said_at) as at
+       ${member}
+       join edges v on v.rel = 'voices' and v.src_kind = 'entity' and v.dst_kind = 'claim' and v.dst_id = i.src_id and v.retracted_at is null
+       join entities en on en.id = v.src_id and en.type = 'person'
+       left join entity_images ei on ei.entity_id = en.id
+       where ${inStory} group by 1, 2, 3, 4 order by n desc, at desc, en.id`, [ids]),
+  ]);
+  for (const r of about.rows) push(tags, r.story_id, { id: r.id, name: r.name, type: r.type, image: r.image ?? null });
+  for (const r of voiced.rows) push(voices, r.story_id, { id: r.id, name: r.name, image: r.image ?? null });
+  return { tags, voices };
+}
+
+function push<V>(m: Map<string, V[]>, k: string, v: V) {
+  const list = m.get(k);
+  if (list) list.push(v);
+  else m.set(k, [v]);
+}
+
+const TAGS = 4;
+const VOICES = 4;
+
+/** The reader's follows a Following list matches: story ids (survivors) and canonical topic ids. */
+type Follows = { stories: Set<string>; topics: Set<string> };
+
+async function shape(db: pg.Pool, rows: Record<string, any>[], follows: Follows | null = null): Promise<StoryRowView[]> {
   const ids = rows.map((r) => r.id);
-  const [moves, daily] = await Promise.all([movesFor(db, ids), dailyFor(db, ids)]);
-  return rows.map((r) => ({
-    id: r.id,
-    title: r.title,
-    heat: r.heat,
-    heat_prev: r.heat_prev,
-    today: { sources: r.sources_now, claims: r.claims_now },
-    yesterday: { sources: r.sources_prev, claims: r.claims_prev },
-    daily: daily.get(r.id) ?? Array(DAYS).fill(0),
-    day: Math.floor(Number(r.age_s) / 86400) + 1,
-    claims: r.claims,
-    sources: r.sources,
-    headline: r.headline,
-    moves: moves.get(r.id) ?? [],
-  }));
+  const [moves, daily, around] = await Promise.all([movesFor(db, ids), dailyFor(db, ids), aroundFor(db, ids)]);
+  return rows.map((r) => {
+    const tags = around.tags.get(r.id) ?? [];
+    const voices = around.voices.get(r.id) ?? [];
+    return {
+      id: r.id,
+      title: r.title,
+      heat: r.heat,
+      heat_prev: r.heat_prev,
+      today: { sources: r.sources_now, claims: r.claims_now },
+      yesterday: { sources: r.sources_prev, claims: r.claims_prev },
+      daily: daily.get(r.id) ?? Array(DAYS).fill(0),
+      day: Math.floor(Number(r.age_s) / 86400) + 1,
+      claims: r.claims,
+      sources: r.sources,
+      headline: r.headline,
+      moves: moves.get(r.id) ?? [],
+      tags: tags.slice(0, TAGS),
+      voices: voices.slice(0, VOICES),
+      people: voices.length,
+      reason: follows && { followed: follows.stories.has(r.id), about: tags.filter((t) => follows.topics.has(t.id)) },
+    };
+  });
 }
 
 const RANK: Record<Momentum, number> = { heating: 0, new: 1, steady: 2, cooling: 3, quiet: 4 };
 
+/** The three story lists under Topics. */
+export const STORY_LISTS = ["trending", "following", "all"] as const;
+export type StoryList = (typeof STORY_LISTS)[number];
+
+/** A list from a URL value; anything else is Trending. */
+export const parseStoryList = (raw: string | null | undefined): StoryList =>
+  STORY_LISTS.includes(raw as StoryList) ? (raw as StoryList) : "trending";
+
+/** The Topics link for a list, and for the page after `cursor`; Trending is the bare /topics. */
+export function storyListHref(list: StoryList, cursor: string | null = null): string {
+  const p = new URLSearchParams();
+  if (list !== "trending") p.set("list", list);
+  if (cursor && list !== "trending") p.set("after", cursor);
+  const q = p.toString();
+  return q ? `/topics?${q}` : "/topics";
+}
+
+/**
+ * Trending is the top 15 worth a reader's time. All and Following page through every story newest activity first, quiet
+ * and closed ones included: All optionally matching `q` in the title or headline, Following the stories the reader
+ * follows (`stories`, ids from their cookie, a merged one counting as its survivor) and those about topics they track
+ * (`topics`), including stories filed after the topic was tracked.
+ */
+export type StoryQuery =
+  | { list: "trending" }
+  | { list: "all"; q?: string | null; cursor?: string | null; limit?: number }
+  | { list: "following"; stories: string[]; topics: string[]; cursor?: string | null; limit?: number };
+
+/** One page of a list; `next` is the cursor for the page after it, null on the last. */
+export type StoryPage = { stories: StoryRowView[]; next: string | null };
+
+const PAGE = 20;
+const CURSOR = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?Z)\|(\d{1,18})$/;
+
+/** "<last_at>|<id>" of the last story on a page; anything else starts from the top. */
+function parseCursor(raw: string | null | undefined): [string, string] | null {
+  const m = raw ? CURSOR.exec(raw) : null;
+  return m && !Number.isNaN(Date.parse(m[1])) ? [m[1], m[2]] : null;
+}
+
+export async function listStories(q: StoryQuery = { list: "trending" }, db: pg.Pool = pool): Promise<StoryPage> {
+  if (q.list === "trending") return { stories: await trending(db), next: null };
+  const limit = Math.min(Math.max(Math.trunc(q.limit ?? PAGE) || PAGE, 1), 100);
+  const params: unknown[] = [limit + 1];
+  const arg = (v: unknown) => `$${params.push(v)}`;
+  let where = "s.status <> 'merged'";
+  const outer: string[] = [];
+  let follows: Follows | null = null;
+  if (q.list === "all" && q.q?.trim()) {
+    const p = arg(`%${q.q.trim().replace(/[\\%_]/g, "\\$&")}%`);
+    outer.push(`(r.title ilike ${p} or r.headline ilike ${p})`);
+  }
+  if (q.list === "following") {
+    follows = {
+      stories: new Set((await followedStories(q.stories, db)).map((s) => s.id)),
+      topics: new Set(await canonicalEntities(q.topics, db)),
+    };
+    if (!follows.stories.size && !follows.topics.size) return { stories: [], next: null };
+    // From the tracked topics' about edges to the stories their live claims are filed in, so the index on edge targets leads.
+    where += ` and (s.id = any(${arg([...follows.stories])}::bigint[]) or s.id in (
+      select i.dst_id::bigint from edges ab
+      join claims c on c.id::text = ab.src_id and c.status = 'live'
+      join edges i on i.src_kind = 'claim' and i.src_id = ab.src_id and i.rel = 'in_story' and i.dst_kind = 'story' and i.retracted_at is null
+      where ab.dst_kind = 'entity' and ab.dst_id = any(${arg([...follows.topics])}::text[]) and ab.rel = 'about' and ab.src_kind = 'claim'
+        and ab.retracted_at is null))`;
+  }
+  const cursor = parseCursor(q.cursor);
+  if (cursor) outer.push(`(r.last_at, r.id::bigint) < (${arg(cursor[0])}::timestamptz, ${arg(cursor[1])}::bigint)`);
+  const { rows } = await db.query(
+    `select * from (${ROWS} where ${where}) r where ${outer.join(" and ") || "true"} order by r.last_at desc, r.id::bigint desc limit $1`, params);
+  const page = rows.slice(0, limit);
+  const last = page[page.length - 1];
+  return { stories: await shape(db, page, follows), next: rows.length > limit && last ? `${last.last_iso}|${last.id}` : null };
+}
+
 /** Open stories that are worth a reader's time (3+ live claims from 2+ sources): heating first, then by heat. */
-export async function listStories(db: pg.Pool = pool): Promise<StoryRowView[]> {
+async function trending(db: pg.Pool): Promise<StoryRowView[]> {
   // ponytail: ranks every qualifying open story in memory; page in SQL if open stories reach the thousands.
   const { rows } = await db.query(
     `${ROWS} where s.status = 'open' and a.claims >= 3 and a.sources >= 2 order by heat desc, s.last_claim_at desc, s.id`);
@@ -146,6 +285,41 @@ export async function listStories(db: pg.Pool = pool): Promise<StoryRowView[]> {
     RANK[activityOf({ heat: r.heat, heat_prev: r.heat_prev, today: { sources: r.sources_now, claims: r.claims_now }, day: day(r) })];
   const top = rows.map((r, i) => ({ r, i, k: rank(r) })).sort((a, b) => a.k - b.k || a.i - b.i).slice(0, LIMIT).map((x) => x.r);
   return shape(db, top);
+}
+
+/** A story the reader follows: the story each followed id now is, with the cookie ids that land on it (a merged story's included). */
+export type FollowedStory = { id: string; title: string; from: string[] };
+
+/** The reader's followed story ids as stories, in the order followed; a merged id lands on its survivor, unknown ids drop out. */
+export async function followedStories(ids: string[], db: pg.Pool = pool): Promise<FollowedStory[]> {
+  const valid = ids.filter((id) => ID.test(id));
+  if (!valid.length) return [];
+  const { rows } = await db.query(
+    `with recursive walk (start, id, status, merged_into, depth) as (
+       select s.id, s.id, s.status, s.merged_into, 0 from stories s where s.id = any($1::bigint[])
+       union all
+       select w.start, s.id, s.status, s.merged_into, w.depth + 1 from walk w join stories s on s.id = w.merged_into
+       where w.status = 'merged' and w.depth < 20
+     )
+     select w.start::text as start, w.id::text as id, s.title from walk w join stories s on s.id = w.id where w.status <> 'merged'`, [valid]);
+  const at = new Map(rows.map((r) => [r.start as string, r as { id: string; title: string }]));
+  const out = new Map<string, FollowedStory>();
+  for (const id of valid) {
+    const s = at.get(id);
+    if (!s) continue;
+    const seen = out.get(s.id);
+    if (seen) seen.from.push(id);
+    else out.set(s.id, { id: s.id, title: s.title, from: [id] });
+  }
+  return [...out.values()];
+}
+
+/** Entity ids as the entities they now are: an alias reads as what it was merged into, whose about edges it gave up. */
+async function canonicalEntities(ids: string[], db: pg.Pool): Promise<string[]> {
+  if (!ids.length) return [];
+  const { rows } = await db.query(
+    `select coalesce(ec.canonical, t) as id from unnest($1::text[]) t left join entity_canonical ec on ec.id = t`, [ids]);
+  return rows.map((r) => r.id);
 }
 
 /** Drops a brief item whose cited claims are all no longer live; an item citing nothing stays. */

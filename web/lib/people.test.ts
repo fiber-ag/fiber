@@ -10,11 +10,11 @@ import { EMPTY_PREFS, parsePrefs, serializePrefs, togglePref } from "./prefs.ts"
 test("prefs parse what the browser kept, drop anything malformed, and toggle ids in and out", () => {
   assert.deepEqual(parsePrefs(undefined), EMPTY_PREFS);
   assert.deepEqual(parsePrefs("not json"), EMPTY_PREFS);
-  assert.deepEqual(parsePrefs(encodeURIComponent(JSON.stringify({ people: ["p:a", "p:a", 7, "bad id!"], topics: "x" }))), { people: ["p:a"], topics: [], saved: [] });
+  assert.deepEqual(parsePrefs(encodeURIComponent(JSON.stringify({ people: ["p:a", "p:a", 7, "bad id!"], topics: "x" }))), { people: ["p:a"], topics: [], stories: [], saved: [] });
   const followed = togglePref(EMPTY_PREFS, "people", "p:a");
   assert.deepEqual(followed.people, ["p:a"]);
   assert.deepEqual(togglePref(followed, "people", "p:a").people, [], "a second toggle unfollows");
-  assert.deepEqual(parsePrefs(serializePrefs(togglePref(followed, "saved", "42"))), { people: ["p:a"], topics: [], saved: ["42"] }, "round trip through the cookie");
+  assert.deepEqual(parsePrefs(serializePrefs(togglePref(followed, "saved", "42"))), { people: ["p:a"], topics: [], stories: [], saved: ["42"] }, "round trip through the cookie");
 });
 
 test("a full browser list keeps old bookmarks and still allows removal", () => {

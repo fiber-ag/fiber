@@ -6,13 +6,22 @@ import { ClaimFeed } from "@/components/ClaimFeed";
 import { Box, Empty, Menu, Page, PageTabs, PageTitle, SPLIT, SubTitle } from "@/components/Page";
 import { FollowButton } from "@/components/Prefs";
 import { FeaturedQuote } from "@/components/TalkCard";
-import { TopicList } from "@/components/TopicList";
+import { StoryRail } from "@/components/StoryRow";
 import { listClaims, listVoices, parseClaimQuery, type FeedKind } from "@/lib/claims";
 import { followingHref, followingView, type FollowingView } from "@/lib/following";
-import { listTopics } from "@/lib/people";
 import { groupTalks } from "@/lib/posts";
 import { readPrefs } from "@/lib/prefs-server";
 import { SOURCE_GROUPS, SOURCE_GROUP_LABEL } from "@/lib/sources";
+import { listStories } from "@/lib/stories";
+
+/** The rail's stories: what the reader follows when they follow any, else what is trending. */
+async function railStories(prefs: { stories: string[]; topics: string[] }) {
+  const mine = prefs.stories.length || prefs.topics.length;
+  const page = await listStories(mine ? { list: "following", stories: prefs.stories, topics: prefs.topics, limit: 6 } : { list: "trending" });
+  return mine
+    ? { title: "Stories you follow", stories: page.stories, href: "/topics?list=following" }
+    : { title: "Trending stories", stories: page.stories.slice(0, 6), href: "/topics" };
+}
 
 export const dynamic = "force-dynamic";
 
@@ -31,9 +40,9 @@ async function latestQuote(people: string[]) {
   return groupTalks(claims)[0] ?? null;
 }
 
-/** Before the first follow: who to follow, what people are discussing, and one recent talk to show what lands here. */
+/** Before the first follow: who to follow, the stories people are discussing, and one recent talk to show what lands here. */
 async function Discover() {
-  const [voices, topics, talk] = await Promise.all([listVoices(["person"]), listTopics({ days: 30, limit: 6 }), latestQuote([])]);
+  const [voices, stories, talk] = await Promise.all([listVoices(["person"]), listStories(), latestQuote([])]);
   const people = voices.filter((v) => v.said > 0).sort((a, b) => b.said - a.said || Date.parse(b.lastAt) - Date.parse(a.lastAt)).slice(0, 8);
   return (
     <>
@@ -73,7 +82,7 @@ async function Discover() {
           </ul>
         </Box>
         <div className="space-y-4">
-          <TopicList title="Topics people are discussing" topics={topics} track />
+          <StoryRail title="Stories people are discussing" stories={stories.stories.slice(0, 6)} />
           {talk && <FeaturedQuote talk={talk} />}
         </div>
       </div>
@@ -143,9 +152,9 @@ export default async function FollowingPage({ searchParams }: { searchParams: Pr
     );
   }
 
-  const [feed, topics, talk] = await Promise.all([
+  const [feed, rail, talk] = await Promise.all([
     listClaims(parseClaimQuery(view.query)),
-    prefs.topics.length ? listTopics({ ids: prefs.topics, limit: 8 }) : listTopics({ days: 30, limit: 3 }),
+    railStories(prefs),
     latestQuote(everyone ? [] : prefs.people),
   ]);
   const kindLabel = view.kind && TABS.find((t) => t.kind === view.kind)!.label.toLowerCase();
@@ -204,7 +213,7 @@ export default async function FollowingPage({ searchParams }: { searchParams: Pr
           />
         </div>
         <aside className="space-y-4">
-          <TopicList title={prefs.topics.length ? "Topics you follow" : "Topics to track"} topics={topics} track={!prefs.topics.length} />
+          <StoryRail {...rail} />
           {talk && <FeaturedQuote talk={talk} />}
         </aside>
       </div>

@@ -6,8 +6,8 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Avatar } from "./Avatar";
 import { SECTIONS, currentSection, isUnder } from "@/lib/nav";
-import type { PersonRef, TopicRef } from "@/lib/people";
-import { useFollowed } from "./Prefs";
+import type { PersonRef } from "@/lib/people";
+import { useFollowed, usePrefs, type Ref } from "./Prefs";
 
 const icon = (d: string, size = "size-[15px]") => (
   <svg
@@ -113,11 +113,14 @@ function Row({
 }
 
 /** The left column: the brand, the main sections, then developer tools folded away at the foot. */
-export function Sidebar({ following: knownPeople, topics: knownTopics }: { following: PersonRef[]; topics: TopicRef[] }) {
+export function Sidebar({ following: knownPeople, stories: knownStories }: { following: PersonRef[]; stories: Ref[] }) {
   const path = usePathname();
   const section = currentSection(path)?.href;
   const following = useFollowed("people", knownPeople);
-  const topics = useFollowed("topics", knownTopics);
+  // A followed story that merged opens its survivor, which another followed id may open too: each story once.
+  const stories = [...new Map(useFollowed("stories", knownStories).map((r) => [r.href ?? `/stories/${r.id}`, r.name])).entries()];
+  const [prefs] = usePrefs();
+  const follows = stories.length > 0 || prefs.topics.length > 0;
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [path]);
   const [mini, setMini] = useState(false);
@@ -198,34 +201,33 @@ export function Sidebar({ following: knownPeople, topics: knownTopics }: { follo
         </div>
       </nav>
 
-      <nav className="border-t border-line pt-4" aria-label="Topics you track">
-        <p className={`mb-1.5 px-3 text-[11.5px] font-medium tracking-wide text-ink-faint uppercase ${fade(m)}`}>Topics you track</p>
+      <nav className="border-t border-line pt-4" aria-label="Stories you follow">
+        <p className={`mb-1.5 px-3 text-[11.5px] font-medium tracking-wide text-ink-faint uppercase ${fade(m)}`}>Stories you follow</p>
         <div className="space-y-px">
-          {topics.map((t) => {
-            const href = `/topics/${encodeURIComponent(t.id)}`;
-            const on = path === href || decodeURIComponent(path) === `/topics/${t.id}`;
+          {stories.map(([href, title]) => {
+            const on = path === href;
             return (
               <Link
-                key={t.id}
+                key={href}
                 href={href}
                 aria-current={on ? "page" : undefined}
-                title={m ? t.name : undefined}
+                title={m ? title : undefined}
                 className={`flex items-center gap-2.5 overflow-hidden rounded-md px-3 py-[6px] text-[14px] transition-colors max-lg:py-2 ${
                   on ? "bg-surface font-medium text-ink" : "text-ink-soft hover:bg-surface hover:text-ink"
                 }`}
               >
-                <span aria-hidden className="w-[15px] shrink-0 text-center font-mono text-[14px] text-ink-faint">#</span>
-                <span className={`truncate ${fade(m)}`}>{t.name}</span>
+                <span aria-hidden className="grid w-[15px] shrink-0 place-items-center"><span className="size-[5px] rounded-full bg-ink-faint" /></span>
+                <span className={`truncate ${fade(m)}`}>{title}</span>
               </Link>
             );
           })}
           <Link
-            href="/topics"
-            title={m ? "Track topic" : undefined}
+            href={follows ? "/topics?list=following" : "/topics"}
+            title={m ? (follows ? "All you follow" : "Find stories") : undefined}
             className="flex items-center gap-2.5 overflow-hidden rounded-md px-3 py-[6px] text-[14px] text-ink-faint hover:bg-surface hover:text-ink"
           >
-            {icon("M12 5v14M5 12h14")}
-            <span className={fade(m)}>Track topic</span>
+            {icon(follows ? "M5 12h14M13 6l6 6-6 6" : "M12 5v14M5 12h14")}
+            <span className={fade(m)}>{follows ? "All you follow" : "Find stories"}</span>
           </Link>
         </div>
       </nav>
