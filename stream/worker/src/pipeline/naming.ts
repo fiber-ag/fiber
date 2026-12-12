@@ -47,7 +47,7 @@ export interface NameWindowConfig {
 const byId = (a: string, b: string): number => a.localeCompare(b, "en", { numeric: true });
 
 /** A voice that is reading promos, or a name from a caption or a known voice: the transcript does not name or rename it. */
-const fixed = (s: Speaker): boolean => s.promo || (s.name !== null && (s.name_source === "caption" || s.name_source === "voiceprint"));
+export const fixed = (s: Speaker): boolean => s.promo || (s.name !== null && (s.name_source === "caption" || s.name_source === "voiceprint"));
 
 /** The last name_window_s of lines with labels resolved to survivors. Null when there are no lines or nobody in them needs a name. */
 export function selectNameWindow(lines: Line[], speakers: Speaker[], cfg: NameWindowConfig): NameWindow | null {
@@ -106,7 +106,7 @@ export interface Judged {
 // Whole words of 2+ characters, so an initial or "Al" inside "also" cannot stand in for a name.
 const words = (text: string): string[] => (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => w.length >= 2);
 
-function mentionsName(quote: string, name: string): boolean {
+export function mentionsName(quote: string, name: string): boolean {
   const said = new Set(words(quote));
   return words(name).some((w) => said.has(w));
 }

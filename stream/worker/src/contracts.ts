@@ -304,6 +304,18 @@ export const NameConfig = z.object({
 });
 export type NameConfig = z.infer<typeof NameConfig>;
 
+// Naming a recording, read out of session.config like NameConfig. One call at the end of a video run, over the whole
+// transcript with the video's title, description and chapters. Unknown keys are ignored.
+export const VideoNameConfig = z.object({
+  video_name: z.boolean().default(true),
+  video_name_model: z.string().min(1).default("sonnet"),
+  video_name_prompt: z.string().regex(/^v\d+$/).default("v1"),
+  // The most the call's input may be. A transcript past it is cut to where people are introduced.
+  video_name_max_chars: z.number().int().min(2000).default(120_000),
+  video_name_floor: z.number().min(0).max(1).default(0.7),
+});
+export type VideoNameConfig = z.infer<typeof VideoNameConfig>;
+
 // Turn settling, read out of session.config like NameConfig. Unknown keys are ignored.
 export const SettleConfig = z.object({
   // Speaker labels keep changing this long after a turn ends: diarization re-reads the last 60 s every 10 s, so after
