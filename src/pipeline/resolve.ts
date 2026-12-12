@@ -118,6 +118,7 @@ export function checkPair(v: Verdict, a: ClaimCard, b: ClaimCard): string[] {
   const speakers = (c: ClaimCard) => new Set(c.evidence.filter((e) => e.attribution === 'primary' && e.speaker_id).map((e) => e.speaker_id!));
   const sa = speakers(a), sb = speakers(b);
   if (sa.size && sb.size && ![...sa].some((s) => sb.has(s))) out.push('speakers differ');
+  else if (v.verdict === 'same' && Boolean(sa.size) !== Boolean(sb.size)) out.push('one side has no speaker');
   return out.map((r) => `pair ${a.id}:${b.id}: ${r}`);
 }
 

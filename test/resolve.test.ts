@@ -135,9 +135,14 @@ test('checkPair refuses a merge across speakers', () => {
   assert.deepEqual(checkPair(reReport, ann, bob), ['pair 1:2: speakers differ']);
   assert.deepEqual(checkPair(diff, ann, bob), []);
   assert.deepEqual(checkPair(same, ann, card({ id: '2', evidence: [ev('p:ann')] })), []);
-  assert.deepEqual(checkPair(same, ann, card({ id: '2', evidence: [ev('p:bob', 'reported')] })), [], 'reported side has no primary speaker');
-  assert.deepEqual(checkPair(same, ann, card({ id: '2', evidence: [ev(null)] })), [], 'null speaker_id has no primary speaker');
-  assert.deepEqual(checkPair(same, ann, card({ id: '2', evidence: [] })), [], 'empty evidence has no primary speaker');
+  assert.deepEqual(checkPair(same, ann, card({ id: '2', evidence: [ev('p:bob', 'reported')] })), ['pair 1:2: one side has no speaker'], 'same refuses when reported side has no primary speaker');
+  assert.deepEqual(checkPair(same, ann, card({ id: '2', evidence: [ev(null)] })), ['pair 1:2: one side has no speaker'], 'same refuses when null speaker_id has no primary speaker');
+  assert.deepEqual(checkPair(same, ann, card({ id: '2', evidence: [] })), ['pair 1:2: one side has no speaker'], 'same refuses when empty evidence has no primary speaker');
+  assert.deepEqual(checkPair(same, card({ id: '1', evidence: [] }), bob), ['pair 1:2: one side has no speaker'], 'speakerless claim never swallows a primary speaker claim');
+  assert.deepEqual(checkPair(reReport, ann, card({ id: '2', evidence: [ev('p:bob', 'reported')] })), [], 're_report allows a reported article to attach to a primary speaker');
+  assert.deepEqual(checkPair(reReport, ann, card({ id: '2', evidence: [ev(null)] })), [], 're_report allows null speaker_id');
+  assert.deepEqual(checkPair(reReport, ann, card({ id: '2', evidence: [] })), [], 're_report allows empty evidence');
+  assert.deepEqual(checkPair(same, card({ id: '1', evidence: [ev(null)] }), card({ id: '2', evidence: [] })), [], 'two speakerless claims can still merge as same');
   assert.deepEqual(checkPair(same, card({ id: '1', evidence: [ev('p:ann'), ev('p:carol')] }), card({ id: '2', evidence: [ev('p:carol'), ev('p:bob')] })), [], 'shared primary speaker allows merge');
   assert.deepEqual(checkPair(same, card({ id: '1', evidence: [ev('p:ann'), ev('p:bob', 'reported')] }), bob), ['pair 1:2: speakers differ'], 'reported evidence does not bridge disjoint primary speakers');
 });
