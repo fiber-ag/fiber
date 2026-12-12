@@ -114,6 +114,8 @@ def create_app(
     app = FastAPI()
     state: dict = {"transcriber": None, "diarizer": None}
     lock = threading.Lock()
+    # One whole-file diarization at a time, whatever the number of video sessions reading.
+    whole_lock = threading.Lock()
     running: set[str] = set()
 
     def transcriber() -> Transcriber:
@@ -203,7 +205,7 @@ def create_app(
                 registry, store = build_registry(start, data_root)
                 for event in run_session(
                     start, source, transcriber(), recorder=recorder, stop=stop, diarizer=diar,
-                    registry=registry, persist=store.save, captions=captions,
+                    registry=registry, persist=store.save, captions=captions, whole_lock=whole_lock,
                 ):
                     loop.call_soon_threadsafe(queue.put_nowait, event)
             except Exception as error:  # a model that fails to load is reported, never silent

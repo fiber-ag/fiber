@@ -4,6 +4,8 @@ import base64
 import json
 from pathlib import Path
 
+import numpy as np
+
 from speech.events import CaptionFrame, Event
 
 
@@ -31,6 +33,11 @@ class Recorder:
 
     def write_audio(self, frame: bytes) -> None:
         self._audio.write(frame)
+
+    def audio(self) -> np.ndarray:
+        """Everything recorded so far, from stream time 0, as int16 samples."""
+        self._audio.flush()
+        return np.fromfile(self._path, dtype=np.int16)
 
     def write_event(self, event: Event) -> None:
         # A caption frame's bytes are kept as a file by write_crop, not inside the event log.

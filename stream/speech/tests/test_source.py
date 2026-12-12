@@ -269,20 +269,71 @@ def test_file_source_passes_its_start_to_spawn():
     assert seen == [3.0] and source.first_t == 3.0
 
 
-def test_probe_reads_the_release_timestamp(monkeypatch):
+def probed(monkeypatch, info, code=0, err=""):
+    import json
     import subprocess as sp
 
     from speech.source import probe_youtube
 
-    def run(out):
-        monkeypatch.setattr("speech.source.subprocess.run", lambda *a, **k: sp.CompletedProcess(a, 0, out, ""))
-        return probe_youtube("u")
+    out = info if isinstance(info, str) else json.dumps(info)
+    monkeypatch.setattr("speech.source.subprocess.run", lambda *a, **k: sp.CompletedProcess(a, code, out, err))
+    return probe_youtube("u")
 
-    assert run("is_live\tNA\thttp://m\t1700000000\n").started_at == 1700000000.0
-    assert run("is_live\tNA\thttp://m\tNA\n").started_at is None
-    assert run("not_live\t30\thttp://m\tNone\n").started_at is None
-    with pytest.raises(SourceError):
-        run("is_live\tNA\thttp://m\n")
+
+def test_probe_reads_the_release_timestamp(monkeypatch):
+    live = {"live_status": "is_live", "url": "http://m", "duration": None}
+    assert probed(monkeypatch, {**live, "release_timestamp": 1700000000}).started_at == 1700000000.0
+    assert probed(monkeypatch, live).started_at is None
+    assert probed(monkeypatch, live).live is True
+    recording = probed(monkeypatch, {"live_status": "not_live", "url": "http://m", "duration": 30, "id": "abc", "title": "T"})
+    assert (recording.live, recording.duration_s, recording.media_url, recording.video_id, recording.title) == (False, 30.0, "http://m", "abc", "T")
+    # A format that is two files lists them; the first is the one read.
+    assert probed(monkeypatch, {"live_status": "not_live", "requested_formats": [{"url": "http://a"}, {"url": "http://b"}]}).media_url == "http://a"
+    for nothing in ({"live_status": "is_live"}, "not json", "null"):
+        with pytest.raises(SourceError):
+            probed(monkeypatch, nothing)
+    with pytest.raises(BlockedError):
+        probed(monkeypatch, "", code=1, err="ERROR: Sign in to confirm you’re not a bot")
+
+
+def test_probe_reads_media(monkeypatch):
+    from speech.events import Chapter, Media
+
+    info = {
+        "live_status": "was_live", "url": "http://m", "duration": 1800.4, "id": "abc123DEF_-", "title": "Fed chair interview",
+        "channel": "Bloomberg Television", "channel_id": "UCx", "description": "00:10 - Jay Powell, Fed",
+        "chapters": [{"start_time": 0.0, "title": "Intro", "end_time": 10.0}, {"start_time": 10, "title": "Jay Powell, Fed", "end_time": 1800.0}, {"title": "no time"}],
+        "tags": ["fed", "rates", 7], "timestamp": 1700003600, "release_timestamp": 1700000000, "upload_date": "20231115",
+    }
+    assert probed(monkeypatch, info).media == Media(
+        title="Fed chair interview", channel="Bloomberg Television", channel_id="UCx", description="00:10 - Jay Powell, Fed",
+        chapters=[Chapter(t0=0.0, title="Intro"), Chapter(t0=10.0, title="Jay Powell, Fed")], tags=["fed", "rates"],
+        # When the broadcast went out, where YouTube says; else when it was uploaded.
+        published_at="2023-11-14T22:13:20+00:00", duration_s=1800.4,
+    )
+    uploaded = probed(monkeypatch, {"live_status": "not_live", "url": "http://m", "timestamp": 1700003600}).media
+    assert uploaded.published_at == "2023-11-14T23:13:20+00:00"
+    dated = probed(monkeypatch, {"live_status": "not_live", "url": "http://m", "upload_date": "20231115"}).media
+    assert dated.published_at == "2023-11-15T00:00:00+00:00"
+    bare = probed(monkeypatch, {"live_status": "not_live", "url": "http://m"}).media
+    assert bare == Media() and bare.chapters == [] and bare.tags == [] and bare.published_at is None
+
+
+def test_a_source_inspected_first_is_read_with_that_lookup_and_knows_its_media():
+    from speech.events import Media
+
+    media = Media(title="T")
+    asked = []
+
+    def probe(url):
+        asked.append(url)
+        return Probe(live=False, duration_s=1.5, media_url="m", media=media)
+
+    source = YoutubeSource("u", probe=probe, spawn=lambda url, live, video=None: FakeProc(FRAME * 3), sleep=lambda s: None)
+    assert source.media is None
+    assert source.inspect().duration_s == 1.5 and source.media == media and source.duration_s == 1.5
+    assert len(list(source.frames())) == 3
+    assert asked == ["u"], "the lookup made to inspect it is the one it is read with"
 
 
 def test_a_resume_leg_whose_first_from_start_read_fails_once_still_rewinds():
@@ -538,16 +589,9 @@ def test_default_path_never_adds_silence():
 
 
 def test_probe_reads_the_video_id_and_title(monkeypatch):
-    import subprocess as sp
-
-    from speech.source import probe_youtube
-
-    monkeypatch.setattr(
-        "speech.source.subprocess.run",
-        lambda *a, **k: sp.CompletedProcess(a, 0, "is_live\tNA\thttp://m\t1700000000\tabc123\tA\ttitle\n", ""),
-    )
-    info = probe_youtube("u")
+    info = probed(monkeypatch, {"live_status": "is_live", "url": "http://m", "release_timestamp": 1700000000, "id": "abc123", "title": "A\ttitle"})
     assert (info.video_id, info.title) == ("abc123", "A\ttitle")
+
 
 MANIFEST = """#EXTM3U
 #EXT-X-TARGETDURATION:5

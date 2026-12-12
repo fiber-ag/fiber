@@ -1,8 +1,9 @@
 import numpy as np
 
-from speech.diarization import Diarization
+from speech.diarization import Diarization, diarize_whole
 from speech.diarizer import FakeDiarizer, LocalSpeaker
-from speech.events import DiarTurns, SessionConfig, SpeakerMerged, SpeakerNew
+from speech.events import DiarTurns, SessionConfig, SpeakerMerged, SpeakerNew, SpeakerVoices
+from speech.registry import Registry
 
 FRAME = np.zeros(8000, dtype=np.float32)  # 0.5 s
 
@@ -161,3 +162,28 @@ def test_persist_is_called_after_a_merge_that_merged():
     events = d.finish(1.0)
     assert any(isinstance(e, SpeakerMerged) for e in events)
     assert len(saved[-1]["entries"]) == 1
+
+
+def test_whole_gives_one_window_and_talk_scaled_n():
+    # The later-listed speaker talks first: ids follow who is heard first, and n follows how long each talked.
+    fake = FakeDiarizer([[
+        LocalSpeaker("SPEAKER_00", emb(0, 1), [(350.0, 362.0)]),
+        LocalSpeaker("SPEAKER_01", emb(1, 0), [(0.0, 200.0), (210.0, 310.0)]),
+        LocalSpeaker("SPEAKER_02", emb(1, 1), [(320.0, 321.0)]),  # too short to be anyone
+    ]])
+    audio = np.zeros(400 * 16000, dtype=np.float32)
+    events = diarize_whole(SessionConfig(), fake, audio, Registry(0.6, 0.75))
+    assert fake.calls == [400.0]
+    assert [type(e).__name__ for e in events] == ["SpeakerNew", "SpeakerNew", "DiarTurns", "SpeakerVoices"]
+    assert [(e.speaker_id, e.first_seen_t) for e in events[:2]] == [("S1", 0.0), ("S2", 350.0)]
+    turns = events[2]
+    assert (turns.window.t0, turns.window.t1) == (0.0, 400.0)
+    assert [(t.t0, t.t1, t.speaker_id) for t in turns.turns] == [(0.0, 200.0, "S1"), (210.0, 310.0, "S1"), (350.0, 362.0, "S2")]
+    assert [(m.local, m.speaker_id) for m in turns.matches] == [("SPEAKER_00", "S2"), ("SPEAKER_01", "S1"), ("SPEAKER_02", None)]
+    assert [(v.speaker_id, v.n) for v in events[3].voices] == [("S1", 30), ("S2", 1)]
+
+
+def test_whole_with_no_speaker():
+    events = diarize_whole(SessionConfig(), FakeDiarizer([[]]), np.zeros(16000, dtype=np.float32), Registry(0.6, 0.75))
+    assert len(events) == 1 and isinstance(events[0], DiarTurns) and events[0].turns == []
+    assert not any(isinstance(e, SpeakerVoices) for e in events)

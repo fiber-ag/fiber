@@ -19,6 +19,47 @@ def _usable(local: LocalSpeaker, min_speech_s: float) -> bool:
     return bool(np.all(np.isfinite(e))) and bool(np.any(e != 0))
 
 
+def diarize_whole(
+    config: SessionConfig, diarizer: Diarizer, audio: np.ndarray, registry: Registry, now: Callable[[], float] = time.time
+) -> list[Event]:
+    """
+    A whole recording through the diarizer once. With all of the audio in front of it the diarizer's own clustering
+    separates the speakers, so there are no windows to link and nothing to merge: each speaker it finds is one speaker,
+    numbered in the order they are first heard. A voiceprint's n is how long the voice talked, in rolling-window steps,
+    so the rules that ask how well a voice is known (n of 3, n of 5) mean the same for a recording as for a live stream.
+    """
+    before = now()
+    locals_ = diarizer.diarize(audio)
+    gpu_ms = round((now() - before) * 1000.0, 1)
+    usable = sorted((s for s in locals_ if _usable(s, config.min_speech_s)), key=lambda s: s.turns[0][0])
+    assignments = registry.match([(s.embedding, s.turns[0][0], s.turns[-1][1]) for s in usable])
+    by_label = dict(zip((s.label for s in usable), assignments))
+    talk = {a.speaker_id: s.speech_s for s, a in zip(usable, assignments)}
+
+    events: list[Event] = [
+        SpeakerNew(speaker_id=a.speaker_id, first_seen_t=round(s.turns[0][0], 3)) for s, a in zip(usable, assignments) if a.new
+    ]
+    matches: list[Match] = []
+    turns: list[Turn] = []
+    for local in locals_:
+        a = by_label.get(local.label)
+        if a is None:
+            matches.append(Match(local=local.label, speech_s=round(local.speech_s, 1), speaker_id=None, scores={}))
+            continue
+        matches.append(Match(local=local.label, speech_s=round(local.speech_s, 1), speaker_id=a.speaker_id, scores=a.scores, new=a.new))
+        turns += [Turn(t0=round(x, 3), t1=round(y, 3), speaker_id=a.speaker_id) for x, y in local.turns]
+    turns.sort(key=lambda t: t.t0)
+    window = DiarWindow(t0=0.0, t1=round(len(audio) / SAMPLE_RATE, 3))
+    events.append(DiarTurns(window=window, turns=turns, matches=matches, gpu_ms=gpu_ms))
+    voices = [
+        Voice(speaker_id=sid, n=max(1, round(talk[sid] / config.diar_step_s)), embedding=emb)
+        for sid, _, emb in registry.voices() if sid in talk
+    ]
+    if voices:
+        events.append(SpeakerVoices(voices=voices))
+    return events
+
+
 class Diarization:
     def __init__(
         self,
