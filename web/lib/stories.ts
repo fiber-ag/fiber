@@ -2,6 +2,7 @@ import type pg from "pg";
 import type { Brief } from "../../src/brief-types.ts";
 import { claimsByIds, type ClaimView } from "./claims.ts";
 import { pool } from "./db.ts";
+import { storySeries, type MoveSeries } from "./move-series.ts";
 
 export type StoryMove = {
   target: string;
@@ -11,6 +12,9 @@ export type StoryMove = {
   benchmark_pct: number;
   entity: { id: string; name: string; image: string | null } | null;
 };
+
+/** A move on the story page, with its price path over the story's window. */
+export type StoryMoveChart = StoryMove & { series: MoveSeries | null };
 
 /** Something a story is about, as a tag that opens its topic page. */
 export type EntityRef = { id: string; name: string; type: string; image: string | null };
@@ -333,7 +337,10 @@ function visibleBrief(brief: Brief, live: Set<string>): Brief {
   };
 }
 
-/** One story with its brief, claims and moves. A merged story resolves to its survivor, whose id the caller redirects to. */
+/**
+ * One story with its brief, claims and charted moves. A merged story resolves to its survivor, whose id the caller
+ * redirects to. `cited` holds the live claims the brief cites that are not (or no longer) filed in the story.
+ */
 export async function getStory(id: string, db: pg.Pool = pool) {
   if (!ID.test(id)) return null;
   let current = id;
@@ -351,13 +358,31 @@ export async function getStory(id: string, db: pg.Pool = pool) {
   if (!story) return null;
   const members = await db.query(
     `select src_id from edges where rel = 'in_story' and src_kind = 'claim' and dst_kind = 'story' and dst_id = $1 and retracted_at is null`, [current]);
-  const claims = await claimsByIds(members.rows.map((r) => r.src_id), db);
-  const latest = await db.query(`select body from story_briefs where story_id = $1 order by version desc limit 1`, [current]);
+  const [claims, latest, series] = await Promise.all([
+    claimsByIds(members.rows.map((r) => r.src_id), db),
+    db.query(`select body from story_briefs where story_id = $1 order by version desc limit 1`, [current]),
+    storySeries(db, current),
+  ]);
   let brief: Brief | null = latest.rows[0]?.body ?? null;
+  let cited: ClaimView[] = [];
+  const articles = new Map<string, string>();
   if (brief) {
-    const cited = [...brief.timeline, ...brief.views, ...brief.open_questions].flatMap((i) => i.claims).filter((c) => ID.test(c));
-    const live = await db.query(`select id::text from claims where status = 'live' and id = any($1::bigint[])`, [cited]);
-    brief = visibleBrief(brief, new Set(live.rows.map((r) => r.id)));
+    const filed = new Set(claims.map((c) => c.id));
+    const ids = [...brief.timeline, ...brief.views, ...brief.open_questions].flatMap((i) => i.claims);
+    cited = await claimsByIds([...new Set(ids)].filter((id) => !filed.has(id)), db);
+    brief = visibleBrief(brief, new Set([...filed, ...cited.map((c) => c.id)]));
+    const citedIds = new Set(ids);
+    const urls = [...claims, ...cited].filter(c => citedIds.has(c.id)).flatMap(c =>
+      c.evidence.filter(e => e.episode.kind === "article" && (!e.quote.trim() || e.episode.title?.includes(e.quote.trim()))).map(e => e.episode.url)
+    );
+    if (urls.length) {
+      const result = await db.query(
+        "select url, left(article_text, 1600) as excerpt from items where url = any($1::text[]) and article_text is not null",
+        [[...new Set(urls)]],
+      );
+      for (const row of result.rows) articles.set(row.url, row.excerpt);
+    }
   }
-  return { story, brief, claims, moves: story.moves };
+  const moves: StoryMoveChart[] = story.moves.map((m) => ({ ...m, series: series.get(m.target) ?? null }));
+  return { story, brief, claims, cited, moves, articles };
 }

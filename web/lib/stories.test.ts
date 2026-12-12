@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { makePool } from "../../src/db/pool.ts";
 import { migrate } from "../../src/db/migrate.ts";
 import { activityOf, followedStories, getStory, listStories, parseStoryList, storyListHref } from "./stories.ts";
+import { peekOf } from "./story-tabs.ts";
 
 const TRENDING = { list: "trending" } as const;
 
@@ -109,6 +110,76 @@ test("getStory hides a brief item whose claims are all retracted", () =>
     assert.deepEqual(got!.brief!.open_questions, []);
     assert.deepEqual(got!.claims.map((c) => c.id).sort(), ["1", "2"], "a retracted claim is not listed");
     assert.equal(got!.story.claims, 2);
+  }));
+
+test("getStory keeps a brief line citing a live claim filed elsewhere, and hands that claim over for the line's peek", () =>
+  withDb(async (db) => {
+    await story(db, 1, "S");
+    await story(db, 2, "Elsewhere");
+    await claim(db, 1, 1, "s-a", 1);
+    await claim(db, 10, 2, "s-b", 1);
+    await claim(db, 11, 2, "s-b", 1, "retracted");
+    const body = {
+      headline: "H",
+      timeline: [{ date: "2026-12-09", text: "from another story", claims: ["10"] }, { date: "2026-12-09", text: "gone", claims: ["11"] }],
+      views: [], open_questions: [{ text: "both", claims: ["1", "10"] }],
+    };
+    await db.query(`insert into story_briefs (story_id, version, body, claim_count) values (1, 1, $1, 1)`, [body]);
+    const got = (await getStory("1", db))!;
+    assert.deepEqual(got.brief!.timeline.map((t) => t.text), ["from another story"]);
+    assert.deepEqual(got.cited.map((c) => c.id), ["10"], "only the live claims the story does not already hold");
+    assert.deepEqual(got.claims.map((c) => c.id), ["1"], "the story's own tabs are unchanged");
+    const byId = new Map([...got.claims, ...got.cited].map((c) => [c.id, c]));
+    const peek = peekOf(got.brief!.open_questions[0].claims, byId)!;
+    assert.deepEqual(peek.sources.map((s) => [s.url, s.quote]), [["https://s-a.example/1", "q"], ["https://s-b.example/10", "q"]]);
+    assert.deepEqual(peek.claims.map((c) => c.id), ["1", "10"]);
+  }));
+
+test("getStory charts each move from the USD prices cached for it between the story opening and the move's computing", () =>
+  withDb(async (db) => {
+    const t0 = Date.parse("2026-12-06T09:26:08Z");
+    const t1 = Date.parse("2026-12-12T07:17:50.704Z");
+    const H = 3_600_000;
+    const s0 = Math.floor(t0 / 1000);
+    const pool = "2ngTuP7xA581dqX9uJkGRqxmKuehY3k4SDfPebeoRG2J";
+    const mint = "XsP7xzNPvEHS1m6qfanPUGjNmdnmsLKEoNAnHjdxxyZ";
+    await db.query(`insert into stories (id, title, status, opened_at, last_claim_at) values (1, 'Hashprice', 'open', $1, $2)`, [new Date(t0), new Date(t1)]);
+    await claim(db, 1, 1, "s-a", 1);
+    await db.query(`insert into entities (id, type, name, meta) values ('cg:microstrategy-xstock', 'asset', 'MicroStrategy xStock', $1)`,
+      [{ coingecko_id: "microstrategy-xstock", platforms: { solana: mint }, solana_pool: pool }]);
+    await db.query(
+      `insert into story_moves (story_id, target, start_price, end_price, pct_move, benchmark, benchmark_pct, data_source, label, computed_at) values
+         (1, 'coin:bitcoin', 43935.2, 47558.7, 8.25, 'ethereum', 4.63, 'coins', null, $1),
+         (1, 'coin:microstrategy-xstock', 59.13, 62.43, 5.57, 'solana', -2.07, $2, 'MSTR via tokenized stock', $1),
+         (1, 'coin:dogecoin', 0.1, 0.11, 10, 'bitcoin', 1, 'coins', null, $1)`,
+      [new Date(t1), `onchain:${pool}`]);
+    const cache = (key: string, payload: unknown) => db.query(`insert into coingecko_cache (cache_key, payload) values ($1, $2)`, [key, JSON.stringify(payload)]);
+    // The shapes the move jobs and the entity charts cache: market_chart prices as [ms, price], GeckoTerminal candles as [s, o, h, l, c, v].
+    await cache(`/coins/bitcoin/market_chart/range?vs_currency=usd&from=${s0 - 7200}&to=${s0 + 200 * 3600}`,
+      { prices: [[t0 - H, 100], [t0 + H, 101], [t0 + 5 * H, 102], [t1 + H, 999]], market_caps: [], total_volumes: [] });
+    await cache("/coins/bitcoin/market_chart?vs_currency=usd&days=30", { prices: [[t0 + 5 * H, 102], [t0 + 48 * H, 110], [t1 - H, 120], [t1 - 2 * H, "bad"], "junk"] });
+    await cache("/coins/bitcoin/market_chart?vs_currency=eur&days=30", { prices: [[t0 + 10 * H, 5]] });
+    await cache("/coins/bitcoin-cash/market_chart?vs_currency=usd&days=30", { prices: [[t0 + 20 * H, 7]] });
+    const candles = (token: string, rows: number[][]) =>
+      cache(`/onchain/networks/solana/pools/${pool}/ohlcv/hour?currency=usd&token=${token}&before_timestamp=${s0 + 30 * 3600}&limit=30`, { data: { attributes: { ohlcv_list: rows } } });
+    await candles(mint, [[s0 + 5 * 3600, 60.5, 61.2, 60.1, 61, 900], [s0 + 3600, 59.9, 60.2, 59.5, 60, 1200], [s0 - 7200, 59, 59, 59, 59, 10]]);
+    await candles("So11111111111111111111111111111111111111112", [[s0 + 3600, 1, 1, 1, 1, 1]]);
+
+    const moves = new Map((await getStory("1", db))!.moves.map((m) => [m.target, m]));
+    const btc = moves.get("coin:bitcoin")!.series!;
+    assert.deepEqual([btc.from, btc.to], [t0, t1], "the window runs from the story opening to the move's computing");
+    assert.deepEqual(btc.points, [
+      { at: t0, price: 43935.2 },
+      { at: t0 + H, price: 101 }, { at: t0 + 5 * H, price: 102 }, { at: t0 + 48 * H, price: 110 }, { at: t1 - H, price: 120 },
+      { at: t1, price: 47558.7 },
+    ], "oldest first, once per moment, only inside the window, USD and this coin only");
+    assert.deepEqual(moves.get("coin:microstrategy-xstock")!.series!.points, [
+      { at: t0, price: 59.13 },
+      { at: (s0 + 2 * 3600) * 1000, price: 60 }, { at: (s0 + 6 * 3600) * 1000, price: 61 },
+      { at: t1, price: 62.43 },
+    ], "a candle's close at the end of its hour, for the asset's own mint");
+    assert.deepEqual(moves.get("coin:dogecoin")!.series!.points, [], "nothing cached: no points, and none made up");
+    assert.equal(moves.get("coin:bitcoin")!.pct_move, 8.25, "the change shown stays the measured move");
   }));
 
 test("getStory of a merged story returns the survivor", () =>

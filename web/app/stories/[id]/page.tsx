@@ -1,16 +1,17 @@
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Avatar } from "@/components/Avatar";
+import { CitePeek } from "@/components/CitePeek";
 import { ClaimCard } from "@/components/ClaimCard";
 import { Box, Empty, Label, OutLink, Page, PageTabs, SubTitle } from "@/components/Page";
 import { StoryFollowButton } from "@/components/Prefs";
-import { followIds, MoveList, plural, StoryPulse, StoryTags, StoryVoices } from "@/components/StoryRow";
+import { followIds, MoveCharts, plural, StoryPulse, StoryTags, StoryVoices } from "@/components/StoryRow";
 import type { ClaimView } from "@/lib/claims";
 import { entityHref, idType, withoutSpeaker } from "@/lib/format";
 import { readPrefs } from "@/lib/prefs-server";
 import { followedStories, getStory } from "@/lib/stories";
 import {
-  opinionsOf, parseStoryTab, predictionsOf, sourcesOf, storyHref, STORY_TABS, timelineOf, type Attributed, type StoryTab, type View,
+  opinionsOf, parseStoryTab, peekOf, predictionsOf, sourcesOf, storyHref, STORY_TABS, timelineOf, type Attributed, type Peek, type StoryTab, type View,
 } from "@/lib/story-tabs";
 export const dynamic = "force-dynamic";
 
@@ -41,16 +42,8 @@ function WithPoint({ text, point, mark }: { text: string; point?: string; mark: 
   );
 }
 
-/** The brief's citations: each claim it rests on, by number. */
-function Cites({ ids }: { ids: string[] }) {
-  return (
-    <span className="ml-1 whitespace-nowrap text-[12px]">
-      {ids.map((id) => (
-        <Link key={id} href={`/claims/${id}`} className="mr-1 text-accent hover:underline">[{id}]</Link>
-      ))}
-    </span>
-  );
-}
+/** The peek for a brief line from the claims it cites. */
+type PeekFor = (ids: string[]) => Peek | null;
 
 function Section({ title, children, end }: { title: string; children: React.ReactNode; end?: React.ReactNode }) {
   return (
@@ -111,7 +104,7 @@ const SaidList = ({ items, time }: { items: Attributed[]; time?: boolean }) => (
   </Box>
 );
 
-function Overview({ found, brief, href }: { found: Found; brief: Brief | null; href: (t: StoryTab) => string }) {
+function Overview({ found, brief, href, peek }: { found: Found; brief: Brief | null; href: (t: StoryTab) => string; peek: PeekFor }) {
   const { story, claims } = found;
   const latest = timelineOf(claims).flatMap((d) => d.said).slice(-3).reverse();
   const split = brief ? (["bullish", "bearish", "neutral"] as const).map((s) => [s, brief.views.filter((v) => v.stance === s).length] as const).filter(([, n]) => n) : [];
@@ -123,7 +116,7 @@ function Overview({ found, brief, href }: { found: Found; brief: Brief | null; h
             {brief.timeline.map((t, i) => (
               <li key={i} className="grid grid-cols-[6.5rem_1fr] gap-3 text-[15px] leading-relaxed">
                 <time className="text-ink-faint tabular-nums">{t.date}</time>
-                <p className="text-ink">{t.text}<Cites ids={t.claims} /></p>
+                <p className="text-ink"><CitePeek peek={peek(t.claims)}>{t.text}</CitePeek></p>
               </li>
             ))}
           </ol>
@@ -156,7 +149,7 @@ function Overview({ found, brief, href }: { found: Found; brief: Brief | null; h
       {brief && brief.open_questions.length > 0 && (
         <Section title="Open questions">
           <ul className="list-disc space-y-1.5 pl-5 text-[15px] leading-relaxed text-ink">
-            {brief.open_questions.map((q, i) => <li key={i}>{q.text}<Cites ids={q.claims} /></li>)}
+            {brief.open_questions.map((q, i) => <li key={i}><CitePeek peek={peek(q.claims)}>{q.text}</CitePeek></li>)}
           </ul>
         </Section>
       )}
@@ -164,10 +157,12 @@ function Overview({ found, brief, href }: { found: Found; brief: Brief | null; h
   );
 }
 
-function ViewItem({ v, mark }: { v: View; mark: string }) {
+function ViewItem({ v, mark, peek }: { v: View; mark: string; peek: PeekFor }) {
   return (
     <li className="py-4 first:pt-0">
-      <p className="text-[15.5px] leading-relaxed text-ink"><WithPoint text={v.text} point={v.point} mark={mark} /><Cites ids={v.cites} /></p>
+      <p className="text-[15.5px] leading-relaxed text-ink">
+        <CitePeek peek={peek(v.cites)}><WithPoint text={v.text} point={v.point} mark={mark} /></CitePeek>
+      </p>
       {v.said.length > 0 && (
         <ul className="mt-3 space-y-4 border-l border-line pl-4">
           {v.said.map((a) => <li key={a.claim}><Said a={a} /></li>)}
@@ -177,14 +172,14 @@ function ViewItem({ v, mark }: { v: View; mark: string }) {
   );
 }
 
-function Opinions({ brief, claims }: { brief: Brief | null; claims: ClaimView[] }) {
+function Opinions({ brief, claims, peek }: { brief: Brief | null; claims: ClaimView[]; peek: PeekFor }) {
   const { stances, others } = opinionsOf(brief, claims);
   if (!stances.length && !others.length) return <Empty>No one on record has said anything about this story in their own name yet.</Empty>;
   return (
     <div className="max-w-[860px]">
       {stances.map(({ stance, views }) => (
         <Section key={stance} title={STANCE[stance].title}>
-          <ul className="divide-y divide-line">{views.map((v, i) => <ViewItem key={i} v={v} mark={STANCE[stance].mark} />)}</ul>
+          <ul className="divide-y divide-line">{views.map((v, i) => <ViewItem key={i} v={v} mark={STANCE[stance].mark} peek={peek} />)}</ul>
         </Section>
       ))}
       {others.length > 0 && (
@@ -251,9 +246,11 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
   const [found, prefs] = await Promise.all([getStory(id), readPrefs()]);
   if (!found) notFound();
   if (found.story.id !== id) redirect(storyHref(found.story.id, tab));
-  const { story, brief, claims, moves } = found;
+  const { story, brief, claims, cited, moves } = found;
   const also = followIds(await followedStories(prefs.stories)).get(story.id) ?? [];
   const href = (t: StoryTab) => storyHref(story.id, t);
+  const byId = new Map([...claims, ...cited].map((c) => [c.id, c]));
+  const peek: PeekFor = (ids) => peekOf(ids, byId, found.articles);
 
   return (
     <Page>
@@ -278,8 +275,8 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
 
       <div className={tab === "overview" && moves.length ? "grid gap-x-12 gap-y-8 lg:grid-cols-[minmax(0,1fr)_288px]" : ""}>
         <div className="min-w-0">
-          {tab === "overview" && <Overview found={found} brief={brief} href={href} />}
-          {tab === "opinions" && <Opinions brief={brief} claims={claims} />}
+          {tab === "overview" && <Overview found={found} brief={brief} href={href} peek={peek} />}
+          {tab === "opinions" && <Opinions brief={brief} claims={claims} peek={peek} />}
           {tab === "timeline" && <Timeline claims={claims} />}
           {tab === "predictions" && <Predictions claims={claims} />}
           {tab === "sources" && <Sources claims={claims} />}
@@ -287,8 +284,10 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
         {tab === "overview" && moves.length > 0 && (
           <aside className="lg:sticky lg:top-20 lg:self-start">
             <SubTitle className="mb-2">Market since it began</SubTitle>
-            <MoveList moves={moves} />
-            <p className="mt-2 text-xs text-ink-soft"><a href="https://www.coingecko.com/" className="hover:underline">Data: CoinGecko</a></p>
+            <MoveCharts moves={moves} />
+            <p className="mt-1 text-xs text-ink-soft">
+              <a href="https://www.coingecko.com/" target="_blank" rel="noreferrer" className="hover:text-ink hover:underline">Powered by CoinGecko</a>
+            </p>
           </aside>
         )}
       </div>

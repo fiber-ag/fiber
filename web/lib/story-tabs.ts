@@ -98,6 +98,54 @@ export function timelineOf(claims: ClaimView[]): { day: string; said: Attributed
   return days;
 }
 
+/** One report or recording behind a brief line, as its peek shows it. */
+export type PeekSource = SourceLink & {
+  /** The words kept verbatim from it; null when none were. */
+  quote: string | null;
+  /** Seconds into the recording its link starts at; null for a report. */
+  offset: number | null;
+  /** Every cited span of it relays another source. */
+  relayed: boolean;
+};
+
+/** What a brief line rests on: the reports and recordings of the live claims it cites, once per link, and those claims. */
+export type Peek = { sources: PeekSource[]; claims: { id: string; statement: string }[] };
+
+/**
+ * The peek for a brief line citing `ids`, from the live claims in `byId`: each link once, originals before relays and
+ * then earliest first, keeping a span with words kept over one without. Null when no cited claim is live.
+ */
+export function peekOf(ids: string[], byId: ReadonlyMap<string, ClaimView>, articles?: ReadonlyMap<string, string>): Peek | null {
+  const claims = [...new Set(ids)].flatMap((id) => byId.get(id) ?? []);
+  if (!claims.length) return null;
+  const by = new Map<string, PeekSource>();
+  for (const c of claims)
+    for (const e of c.evidence) {
+      const text = e.quote.trim();
+      const quote = text && !e.episode.title?.includes(text) ? text : null;
+      const here = { ...linkOf(e), quote, offset: e.episode.kind === "stream" ? e.t0 : null };
+      const s = by.get(e.episode.url);
+      if (!s) by.set(e.episode.url, { ...here, relayed: !!e.re_report_of });
+      else {
+        if (!s.quote && quote) Object.assign(s, here);
+        if (!e.re_report_of) s.relayed = false;
+      }
+    }
+  const sources = [...by.values()].sort((a, b) => Number(a.relayed) - Number(b.relayed) || a.at.localeCompare(b.at) || a.url.localeCompare(b.url));
+  // Extracted pages can start with unrelated site navigation. Use a paragraph that matches the headline.
+  for (const source of sources) {
+    const article = articles?.get(source.url);
+    if (source.quote || !article || !source.title) continue;
+    const terms = new Set(source.title.toLowerCase().match(/[\p{L}\p{N}]{4,}/gu));
+    const paragraph = article.split(/\n+/).find(line => {
+      const lower = line.toLowerCase();
+      return line.length > 60 && !source.title.includes(line.trim()) && [...terms].filter(term => lower.includes(term)).length >= 2;
+    });
+    if (paragraph) source.quote = paragraph.length > 300 ? paragraph.slice(0, 300).replace(/\s+\S*$/, "") + "…" : paragraph.trim();
+  }
+  return { sources, claims: claims.map((c) => ({ id: c.id, statement: c.statement })) };
+}
+
 /** The story's prediction claims, newest first. */
 export const predictionsOf = (claims: ClaimView[]) => newestFirst(claims).filter((c) => c.kind === "prediction");
 

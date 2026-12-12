@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { entityHref } from "@/lib/format";
-import { activityOf, type EntityRef, type FollowedStory, type FollowReason, type Momentum, type StoryMove, type StoryRowView, type StoryVoice } from "@/lib/stories";
+import { chartRuns, type MoveSeries } from "@/lib/move-series";
+import { activityOf, type EntityRef, type FollowedStory, type FollowReason, type Momentum, type StoryMove, type StoryMoveChart, type StoryRowView, type StoryVoice } from "@/lib/stories";
 import { Avatar } from "./Avatar";
 import { EntityChip } from "./EntityChip";
 import { Box, SubTitle } from "./Page";
@@ -42,35 +43,56 @@ function MoveChip({ move: m }: { move: StoryMove }) {
   );
 }
 
-/** Moves as ranked rows with a bar scaled to the largest move, for the story page's side rail. */
-export function MoveList({ moves }: { moves: StoryMove[] }) {
-  const max = Math.max(...moves.map((m) => Math.abs(m.pct_move)), 1);
+const usd = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumSignificantDigits: 6 });
+const shortDay = (ms: number) => new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+const W = 288;
+const H = 44;
+
+/** A move's USD price across the story's window as a thin line over a faint area; a price cut off by gaps on both sides is a dot. */
+function MoveChart({ series, name, pct }: { series: MoveSeries; name: string; pct: number }) {
+  if (series.points.length < 2) return null;
+  const runs = chartRuns(series, W, H);
+  const xy = ([x, y]: [number, number]) => `${x.toFixed(1)},${y.toFixed(1)}`;
+  const line = runs.map((r) => (r.length > 1 ? `M${r.map(xy).join("L")}` : `M${xy(r[0])}h0.01`)).join("");
+  const area = runs.filter((r) => r.length > 1).map((r) => `M${r[0][0].toFixed(1)},${H}L${r.map(xy).join("L")}L${r[r.length - 1][0].toFixed(1)},${H}Z`).join("");
+  const color = pct > 0 ? "var(--bull)" : pct < 0 ? "var(--bear)" : "var(--ink-soft)";
+  const [first, last] = [series.points[0], series.points[series.points.length - 1]];
   return (
-    <ul className="space-y-1">
+    <svg
+      viewBox={`0 -3 ${W} ${H + 6}`}
+      preserveAspectRatio="none"
+      role="img"
+      aria-label={`${name} in USD from ${shortDay(series.from)} to ${shortDay(series.to)}: ${usd(first.price)} to ${usd(last.price)}`}
+      className="mt-2 block h-11 w-full"
+    >
+      <path d={area} fill={color} fillOpacity={0.08} />
+      <path d={line} fill="none" stroke={color} strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+    </svg>
+  );
+}
+
+/** The story page's side rail: per asset, its logo and name, its move since the story opened, and its price over that time. */
+export function MoveCharts({ moves }: { moves: StoryMoveChart[] }) {
+  return (
+    <ul className="divide-y divide-line">
       {moves.map((m) => {
-        const bench = `${BENCHMARK[m.benchmark] ?? m.benchmark} ${formatMove(m.benchmark_pct)}`;
-        const row = (
-          <span className="grid w-full grid-cols-[1.75rem_1fr_auto] items-center gap-x-2 rounded-md px-1.5 py-1.5 text-[13px] tabular-nums transition-colors hover:bg-sunk">
-            {m.entity ? <Avatar name={m.entity.name} image={m.entity.image} person={false} className="size-7 text-[10px]" /> : <span />}
-            <span className="min-w-0">
-              <span className="block truncate font-medium">{moveName(m)}</span>
-              <span className="mt-1 block h-1 rounded-full bg-sunk">
-                <span className={`block h-1 rounded-full ${m.pct_move >= 0 ? "bg-bull" : "bg-bear"}`} style={{ width: `${(Math.abs(m.pct_move) / max) * 100}%` }} />
-              </span>
-            </span>
-            <span className="text-right">
-              <span className={`block font-semibold ${tone(m.pct_move)}`}>{formatMove(m.pct_move)}</span>
-              <span className="block text-[11px] text-ink-faint">{bench}</span>
-            </span>
+        const name = (
+          <span className="flex min-w-0 items-center gap-2">
+            {m.entity && <Avatar name={m.entity.name} image={m.entity.image} person={false} className="size-6 shrink-0 text-[9px]" />}
+            <span className="truncate font-medium text-ink">{moveName(m)}</span>
           </span>
         );
         return (
-          <li key={m.target}>
-            {m.entity ? (
-              <EntityChip id={m.entity.id} name={m.entity.name} image={m.entity.image} person={false} wide href={entityHref({ id: m.entity.id, type: "asset" })} note={<>{m.label && <>{m.label}. </>}Since the story opened, against {bench} over the same window.</>}>
-                {row}
-              </EntityChip>
-            ) : row}
+          <li key={m.target} className="py-3 first:pt-1">
+            <div className="flex items-center gap-3 text-[13.5px]">
+              {m.entity ? (
+                <EntityChip id={m.entity.id} name={m.entity.name} image={m.entity.image} person={false} href={entityHref({ id: m.entity.id, type: "asset" })} note={m.label ?? undefined}>
+                  {name}
+                </EntityChip>
+              ) : name}
+              <span className={`ml-auto shrink-0 font-semibold tabular-nums ${tone(m.pct_move)}`}>{formatMove(m.pct_move)}</span>
+            </div>
+            {m.series && <MoveChart series={m.series} name={moveName(m)} pct={m.pct_move} />}
           </li>
         );
       })}
