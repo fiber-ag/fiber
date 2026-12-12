@@ -135,8 +135,8 @@ test("a new person's first read is the last 7 days", () => withSchema('x_read_fi
   assert.equal(calls[0].cursorBefore, null);
   assert.equal(calls[0].backfilledBefore, null);
 
-  // Completing the first fresh window sets newest_at and backfilled_to = window's since before backfill begins.
-  assert.deepEqual(calls[1].cursorBefore, new Date('2026-12-10T23:00:00Z'));
+  // Completing the first fresh window sets newest_at (now - 15m) and backfilled_to = window's since before backfill begins.
+  assert.deepEqual(calls[1].cursorBefore, new Date('2026-12-10T23:45:00Z'));
   assert.deepEqual(calls[1].backfilledBefore, new Date('2026-12-04T00:00:00Z'));
 }));
 
@@ -215,23 +215,23 @@ test('backfill walks backwards', () => withSchema('x_read_backfill_backwards', a
   assert.deepEqual(calls[2].since, new Date('2026-11-20T00:00:00Z'));
   assert.deepEqual(calls[2].until, new Date('2026-11-27T00:00:00Z'));
 
-  // 1 fresh window (7d) + 12 backfill windows (11*7d + 6d = 83d) = 13 total calls covering 90d.
-  assert.equal(calls.length, 13);
-  assert.deepEqual(calls.at(-1)!.since, new Date('2026-09-12T00:00:00Z'));
-  assert.deepEqual(calls.at(-1)!.until, new Date('2026-09-18T00:00:00Z'));
+  // 1 fresh window (7d) + 4 backfill windows (3*7d + 2d = 23d) = 5 total calls covering the 30d default horizon.
+  assert.equal(calls.length, 5);
+  assert.deepEqual(calls.at(-1)!.since, new Date('2026-11-11T00:00:00Z'));
+  assert.deepEqual(calls.at(-1)!.until, new Date('2026-11-13T00:00:00Z'));
 
   const finalRow = (await db.query(`select newest_at, backfilled_to from x_cursors where entity_id = 'p:ann'`)).rows[0];
-  assert.deepEqual(finalRow.newest_at, new Date('2026-12-10T23:00:00Z'));
-  assert.deepEqual(finalRow.backfilled_to, new Date('2026-09-12T00:00:00Z'));
+  assert.deepEqual(finalRow.newest_at, new Date('2026-12-10T23:45:00Z'));
+  assert.deepEqual(finalRow.backfilled_to, new Date('2026-11-11T00:00:00Z'));
 }));
 
-test('backfill stops at 90 days', () => withSchema('x_read_backfill_90d_stop', async (db) => {
+test('backfill stops at 30 days by default and honors FIBER_X_BACKFILL_DAYS', () => withSchema('x_read_backfill_30d_stop', async (db) => {
   await seedXSource(db);
   await db.query(`insert into entities (id, type, name, meta) values ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb)`);
-  // now = 2026-12-11T00:00:00Z -> horizon = 2026-09-12T00:00:00Z; backfilled_to = now - 88d = 2026-09-14T00:00:00Z.
+  // now = 2026-12-11T00:00:00Z -> default 30d horizon = 2026-11-11T00:00:00Z; backfilled_to = now - 28d = 2026-11-13T00:00:00Z.
   await db.query(
     `insert into x_cursors (entity_id, newest_at, backfilled_to)
-     values ('p:ann', '2026-12-10T23:00:00Z', '2026-09-14T00:00:00Z')`,
+     values ('p:ann', '2026-12-10T23:45:00Z', '2026-11-13T00:00:00Z')`,
   );
 
   const calls: { since: Date; until: Date | undefined }[] = [];
@@ -243,40 +243,49 @@ test('backfill stops at 90 days', () => withSchema('x_read_backfill_90d_stop', a
   const now = () => Date.parse('2026-12-11T00:00:00Z');
   await pollX(db, { read, now, env: {} });
 
-  // Call 0: fresh [2026-12-10T23:00:00Z, undefined]; Call 1: one clamped backfill window [now - 90d, now - 88d].
+  // Call 0: fresh [2026-12-10T23:45:00Z, undefined]; Call 1: one clamped backfill window [now - 30d, now - 28d].
   assert.equal(calls.length, 2);
-  assert.deepEqual(calls[0].since, new Date('2026-12-10T23:00:00Z'));
+  assert.deepEqual(calls[0].since, new Date('2026-12-10T23:45:00Z'));
   assert.equal(calls[0].until, undefined);
-  assert.deepEqual(calls[1].since, new Date('2026-09-12T00:00:00Z'));
-  assert.deepEqual(calls[1].until, new Date('2026-09-14T00:00:00Z'));
+  assert.deepEqual(calls[1].since, new Date('2026-11-11T00:00:00Z'));
+  assert.deepEqual(calls[1].until, new Date('2026-11-13T00:00:00Z'));
 
   const afterFirst = (await db.query(`select backfilled_to from x_cursors where entity_id = 'p:ann'`)).rows[0].backfilled_to;
-  assert.deepEqual(afterFirst, new Date('2026-09-12T00:00:00Z'));
+  assert.deepEqual(afterFirst, new Date('2026-11-11T00:00:00Z'));
 
   // Subsequent poll at same now does fresh only, zero backfill calls.
   calls.length = 0;
   await pollX(db, { read, now, env: {} });
   assert.equal(calls.length, 1);
   assert.equal(calls[0].until, undefined);
+
+  // Overriding FIBER_X_BACKFILL_DAYS extends the horizon further back.
+  calls.length = 0;
+  await pollX(db, { read, now, env: { FIBER_X_BACKFILL_DAYS: '35' } });
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1].since, new Date('2026-11-06T00:00:00Z'));
+  assert.deepEqual(calls[1].until, new Date('2026-11-11T00:00:00Z'));
+  const afterExtended = (await db.query(`select backfilled_to from x_cursors where entity_id = 'p:ann'`)).rows[0].backfilled_to;
+  assert.deepEqual(afterExtended, new Date('2026-11-06T00:00:00Z'));
 }));
 
 test('backfill never moves newest_at', () => withSchema('x_read_backfill_newest_at', async (db) => {
   await seedXSource(db);
   await db.query(`insert into entities (id, type, name, meta) values ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb)`);
-  const initialNewest = new Date('2026-12-11T11:30:00Z');
+  const initialNewest = new Date('2026-12-11T11:50:00Z');
   await db.query(
     `insert into x_cursors (entity_id, newest_at, backfilled_to)
-     values ('p:ann', $1, '2026-09-14T12:00:00Z')`,
+     values ('p:ann', $1, '2026-11-13T12:00:00Z')`,
     [initialNewest],
   );
 
-  // Fresh returns nothing (newest_at stays 11:30 because now - 1h = 11:00 < 11:30).
+  // Fresh returns nothing (newest_at stays 11:50 because now - 15m = 11:45 < 11:50).
   // Backfill returns a historical post AND even a newer-timestamped post to prove backfill never touches newest_at.
   const read: Reader = async (_handles, _since, _maxItems, until) => {
     if (!until) return { raw: [], cost_usd: null };
     return {
       raw: [
-        rawRow({ id: 'bf-1', handle: 'ann', text: 'older post', createdAt: 'Sun Sep 13 12:00:00 +0000 2026' }),
+        rawRow({ id: 'bf-1', handle: 'ann', text: 'older post', createdAt: 'Thu Nov 12 12:00:00 +0000 2026' }),
         rawRow({ id: 'bf-2', handle: 'ann', text: 'skewed newer post', createdAt: 'Fri Dec 11 11:55:00 +0000 2026' }),
       ],
       cost_usd: null,
@@ -287,7 +296,7 @@ test('backfill never moves newest_at', () => withSchema('x_read_backfill_newest_
 
   const row = (await db.query(`select newest_at, backfilled_to from x_cursors where entity_id = 'p:ann'`)).rows[0];
   assert.deepEqual(row.newest_at, initialNewest);
-  assert.deepEqual(row.backfilled_to, new Date('2026-09-12T12:00:00Z'));
+  assert.deepEqual(row.backfilled_to, new Date('2026-11-11T12:00:00Z'));
   assert.equal((await db.query(`select count(*)::int as n from items`)).rows[0].n, 2);
 }));
 
@@ -303,7 +312,7 @@ test('incomplete backfill leaves backfilled_to unchanged', () => withSchema('x_r
   const now = () => Date.parse('2026-12-11T12:00:00Z');
   const getFloor = async () => (await db.query(`select backfilled_to from x_cursors where entity_id = 'p:ann'`)).rows[0].backfilled_to;
 
-  // (a) Daily cap runs out mid-backfill paging -> backfilled_to stays unchanged.
+  // (a) Backfill budget runs out mid-backfill paging -> backfilled_to stays unchanged.
   let bfCalls = 0;
   const capReader: Reader = async (_handles, _since, _maxItems, until) => {
     if (!until) return { raw: [], cost_usd: null };
@@ -322,8 +331,8 @@ test('incomplete backfill leaves backfilled_to unchanged', () => withSchema('x_r
       cost_usd: null,
     };
   };
-  const capRes = await pollX(db, { read: capReader, now, env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '3' } });
-  assert.equal(capRes.capped, true);
+  await pollX(db, { read: capReader, now, env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '303' } });
+  assert.equal(bfCalls, 2);
   assert.deepEqual(await getFloor(), initialFloor);
 
   // (b) Reader throws during backfill -> backfilled_to stays unchanged and x_runs.error is written.
@@ -331,7 +340,7 @@ test('incomplete backfill leaves backfilled_to unchanged', () => withSchema('x_r
     if (!until) return { raw: [], cost_usd: null };
     throw new Error('backfill apify error');
   };
-  await pollX(db, { read: failReader, now, env: { FIBER_X_DAILY_MAX: '100' } });
+  await pollX(db, { read: failReader, now, env: { FIBER_X_DAILY_MAX: '400' } });
   assert.deepEqual(await getFloor(), initialFloor);
   const errs = (await db.query(`select error from x_runs where error is not null`)).rows;
   assert.deepEqual(errs, [{ error: 'backfill apify error' }]);
@@ -349,7 +358,7 @@ test('incomplete backfill leaves backfilled_to unchanged', () => withSchema('x_r
       cost_usd: null,
     };
   };
-  await pollX(db, { read: stallReader, now, env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '100' } });
+  await pollX(db, { read: stallReader, now, env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '400' } });
   assert.equal(stallCalls, 2);
   assert.deepEqual(await getFloor(), initialFloor);
 }));
@@ -370,7 +379,7 @@ test('pre-existing cursors with null backfilled_to are skipped by backfill', () 
   assert.deepEqual(calls[0].since, new Date('2026-12-11T00:00:00Z'));
   assert.equal(calls[0].until, undefined);
   const row = (await db.query(`select newest_at, backfilled_to from x_cursors where entity_id = 'p:ann'`)).rows[0];
-  assert.deepEqual(row.newest_at, new Date('2026-12-11T11:00:00Z'));
+  assert.deepEqual(row.newest_at, new Date('2026-12-11T11:45:00Z'));
   assert.equal(row.backfilled_to, null);
 }));
 
@@ -425,10 +434,10 @@ test('backfill splits >15 people into batches sorted by backfilled_to descending
       `insert into entities (id, type, name, meta) values ($1, 'person', $2, $3::jsonb)`,
       [id, `BF ${i}`, JSON.stringify({ follow: true, x_handle: handle })],
     );
-    // Give b01 the oldest floor (now - 89d) and b16 the newest floor (now - 74d) so descending order reverses id order.
+    // Give b01 the oldest floor (now - 29d) and b16 the newest floor (now - 14d) so descending order reverses id order.
     await db.query(
       `insert into x_cursors (entity_id, newest_at, backfilled_to) values ($1, $2, $3)`,
-      [id, new Date(nowMs - 3_600_000), new Date(nowMs - (90 - i) * dayMs)],
+      [id, new Date(nowMs - 3_600_000), new Date(nowMs - (30 - i) * dayMs)],
     );
   }
 
@@ -477,36 +486,36 @@ test('daily cap across multiple UTC days keeps advancing backfill backwards with
 
   const getCursorRow = async () => (await db.query(`select newest_at, backfilled_to from x_cursors where entity_id = 'p:ann'`)).rows[0] ?? null;
 
-  // Day 1: cap = 3 allows fresh [Dec 4, Dec 11] (1 item, completes -> backfilled_to = Dec 4)
-  // and backfill [Nov 27, Dec 4] (1 item, completes -> backfilled_to = Nov 27);
-  // backfill [Nov 20, Nov 27] asks for n=1 and gets 1 item -> incomplete at cap, backfilled_to stays Nov 27.
+  // Day 1: dailyMax = 303 leaves 3 - usedFresh = 2 for backfill after fresh [Dec 4, Dec 11] (1 item -> backfilled_to = Dec 4):
+  // backfill [Nov 27, Dec 4] (1 item -> backfilled_to = Nov 27);
+  // backfill [Nov 20, Nov 27] asks for n=1 and gets 1 item -> incomplete at backfill share, backfilled_to stays Nov 27.
   const day1Calls: { since: Date; until: Date | undefined }[] = [];
   const day1 = await pollX(db, {
     read: makeReader(day1Calls),
     now: () => Date.parse('2026-12-11T12:00:00Z'),
-    env: { FIBER_X_DAILY_MAX: '3', FIBER_X_RUN_MAX: '5', FIBER_X_WINDOW_DAYS: '7' },
+    env: { FIBER_X_DAILY_MAX: '303', FIBER_X_RUN_MAX: '5', FIBER_X_WINDOW_DAYS: '7', FIBER_X_BACKFILL_DAYS: '45' },
   });
-  assert.equal(day1.capped, true);
+  assert.equal(day1.capped, false);
   assert.equal(day1.stored, 3);
   const afterDay1 = await getCursorRow();
-  assert.deepEqual(afterDay1.newest_at, new Date('2026-12-11T11:00:00Z'));
+  assert.deepEqual(afterDay1.newest_at, new Date('2026-12-11T11:45:00Z'));
   assert.deepEqual(afterDay1.backfilled_to, new Date('2026-11-27T12:00:00Z'));
 
-  // Day 2 (next UTC day): cap resets; fresh runs first [Dec 11 11:00, undefined] (0 items -> moves newest_at),
-  // then backfill resumes right at Nov 27 going backwards to Nov 13 (capped on [Nov 6, Nov 13]).
+  // Day 2 (next UTC day): cap resets; fresh runs first [Dec 11 11:45, undefined] (0 items -> moves newest_at),
+  // then backfill resumes right at Nov 27 going backwards to Nov 13 (stops on [Nov 6, Nov 13]).
   const day2Calls: { since: Date; until: Date | undefined }[] = [];
   const day2 = await pollX(db, {
     read: makeReader(day2Calls),
     now: () => Date.parse('2026-12-12T12:00:00Z'),
-    env: { FIBER_X_DAILY_MAX: '3', FIBER_X_RUN_MAX: '5', FIBER_X_WINDOW_DAYS: '7' },
+    env: { FIBER_X_DAILY_MAX: '303', FIBER_X_RUN_MAX: '5', FIBER_X_WINDOW_DAYS: '7', FIBER_X_BACKFILL_DAYS: '45' },
   });
-  assert.equal(day2.capped, true);
-  assert.deepEqual(day2Calls[0].since, new Date('2026-12-11T11:00:00Z'));
+  assert.equal(day2.capped, false);
+  assert.deepEqual(day2Calls[0].since, new Date('2026-12-11T11:45:00Z'));
   assert.equal(day2Calls[0].until, undefined);
   assert.deepEqual(day2Calls[1].since, new Date('2026-11-20T12:00:00Z'));
   assert.deepEqual(day2Calls[1].until, new Date('2026-11-27T12:00:00Z'));
   const afterDay2 = await getCursorRow();
-  assert.deepEqual(afterDay2.newest_at, new Date('2026-12-12T11:00:00Z'));
+  assert.deepEqual(afterDay2.newest_at, new Date('2026-12-12T11:45:00Z'));
   assert.deepEqual(afterDay2.backfilled_to, new Date('2026-11-13T12:00:00Z'));
   assert.ok(afterDay2.backfilled_to.getTime() < afterDay1.backfilled_to.getTime());
   // d2 was deduplicated on re-read; d0..d4 are each stored once.
@@ -527,17 +536,17 @@ test('the cursor moves only forward and only after storing', () => withSchema('x
   const errRuns = (await db.query(`select error from x_runs`)).rows;
   assert.deepEqual(errRuns, [{ error: 'apify down' }]);
 
-  // (ii) A complete empty read walks forward and ends at now - 1h.
+  // (ii) A complete empty read walks forward and ends at now - 15m.
   const emptyRead: Reader = async () => ({ raw: [], cost_usd: null });
   await pollX(db, { read: emptyRead, now: () => tNow, env: {} });
-  assert.deepEqual(await getCursor(), new Date('2026-12-11T11:00:00Z'));
+  assert.deepEqual(await getCursor(), new Date('2026-12-11T11:45:00Z'));
 
   // (i) Again with an existing cursor: a run that throws leaves the existing cursor unchanged.
   await pollX(db, { read: failingRead, now: () => tNow + 600_000, env: {} });
-  assert.deepEqual(await getCursor(), new Date('2026-12-11T11:00:00Z'));
+  assert.deepEqual(await getCursor(), new Date('2026-12-11T11:45:00Z'));
 
-  // (iii) A complete read with a post at T > now - 1h sets the cursor to T.
-  const postTime = new Date('2026-12-11T11:45:00Z');
+  // (iii) A complete read with a post at T > now - 15m sets the cursor to T.
+  const postTime = new Date('2026-12-11T11:55:00Z');
   const postRead: Reader = async () => ({
     raw: [rawRow({ id: '301', handle: 'ann', text: 'hello', createdAt: postTime.toUTCString() })],
     cost_usd: null,
@@ -545,7 +554,7 @@ test('the cursor moves only forward and only after storing', () => withSchema('x
   await pollX(db, { read: postRead, now: () => tNow, env: {} });
   assert.deepEqual(await getCursor(), postTime);
 
-  // (iv) An existing cursor later than all candidate values (now - 1h and post time) never moves back.
+  // (iv) An existing cursor later than all candidate values (now - 15m and post time) never moves back.
   const futureCursor = new Date('2026-12-11T15:00:00Z');
   await db.query(`update x_cursors set newest_at = $1 where entity_id = 'p:ann'`, [futureCursor]);
   await pollX(db, { read: postRead, now: () => tNow, env: {} });
@@ -591,6 +600,187 @@ test('the daily cap stops the reader', () => withSchema('x_read_cap', async (db)
   assert.deepEqual(res, { runs: 0, stored: 0, dropped: 0, capped: true });
   const src = (await db.query(`select poll_error from sources where id = 'x'`)).rows[0];
   assert.equal(src.poll_error, 'daily cap reached');
+}));
+
+test('the monthly cap stops the reader, sets poll_error, and clears it on the next successful run', () => withSchema('x_read_monthly_cap', async (db) => {
+  await seedXSource(db);
+  await db.query(`insert into entities (id, type, name, meta) values ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb)`);
+  await db.query(`insert into x_cursors (entity_id, newest_at) values ('p:ann', '2026-12-11T00:00:00Z')`);
+  // Previous month's spend does not count toward December; earlier December runs sum to 10.
+  await db.query(
+    `insert into x_runs (started_at, actor, handles, since, items, cost_usd, error, pass) values
+      ('2026-11-30T23:59:00Z', 'test-actor', array['ann'], '2026-11-30T00:00:00Z', 100, null, null, 'fresh'),
+      ('2026-12-01T00:00:00Z', 'test-actor', array['ann'], '2026-12-01T00:00:00Z', 6, null, null, 'fresh'),
+      ('2026-12-10T12:00:00Z', 'test-actor', array['ann'], '2026-12-10T00:00:00Z', 4, null, null, 'backfill')`,
+  );
+
+  let called = 0;
+  const read: Reader = async () => { called++; return { raw: [], cost_usd: null }; };
+
+  const decNow = () => Date.parse('2026-12-11T12:00:00Z');
+  const capped = await pollX(db, { read, now: decNow, env: { FIBER_X_DAILY_MAX: '2000', FIBER_X_MONTHLY_MAX: '10' } });
+  assert.equal(called, 0);
+  assert.deepEqual(capped, { runs: 0, stored: 0, dropped: 0, capped: true });
+  assert.equal((await db.query(`select poll_error from sources where id = 'x'`)).rows[0].poll_error, 'monthly cap reached');
+
+  // Next month resets monthly spend; a successful run clears poll_error.
+  const janNow = () => Date.parse('2027-01-01T00:05:00Z');
+  const ok = await pollX(db, { read, now: janNow, env: { FIBER_X_DAILY_MAX: '2000', FIBER_X_MONTHLY_MAX: '10' } });
+  assert.equal(ok.capped, false);
+  assert.ok(called >= 1);
+  assert.equal((await db.query(`select poll_error from sources where id = 'x'`)).rows[0].poll_error, null);
+
+  // Hitting monthly cap mid-paging stops cleanly, leaves cursor unchanged, and sets poll_error.
+  const cursorBefore = (await db.query(`select newest_at from x_cursors where entity_id = 'p:ann'`)).rows[0].newest_at;
+  const maxItemsSeen: number[] = [];
+  let seq = 0;
+  const pagingRead: Reader = async (_handles, _since, maxItems) => {
+    maxItemsSeen.push(maxItems);
+    const rows = Array.from({ length: maxItems }, (_, i) => {
+      seq++;
+      return rawRow({
+        id: `mc-${seq}`,
+        handle: 'ann',
+        text: `post ${seq}`,
+        createdAt: new Date(Date.parse('2027-01-01T11:50:00Z') - seq * 60_000).toUTCString(),
+      });
+    });
+    return { raw: rows, cost_usd: null };
+  };
+  const midCap = await pollX(db, {
+    read: pagingRead,
+    now: () => Date.parse('2027-01-01T12:00:00Z'),
+    env: { FIBER_X_RUN_MAX: '4', FIBER_X_DAILY_MAX: '2000', FIBER_X_MONTHLY_MAX: '6' },
+  });
+  assert.equal(midCap.capped, true);
+  assert.deepEqual(maxItemsSeen, [4, 2]);
+  assert.deepEqual((await db.query(`select newest_at from x_cursors where entity_id = 'p:ann'`)).rows[0].newest_at, cursorBefore);
+  assert.equal((await db.query(`select poll_error from sources where id = 'x'`)).rows[0].poll_error, 'monthly cap reached');
+}));
+
+test('backfill daily share enforces FIBER_X_BACKFILL_DAILY_MAX and holds back 300 items for fresh polls', () => withSchema('x_read_backfill_share', async (db) => {
+  await seedXSource(db);
+  await db.query(`insert into entities (id, type, name, meta) values ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb)`);
+  await db.query(
+    `insert into x_cursors (entity_id, newest_at, backfilled_to)
+     values ('p:ann', '2026-12-11T10:00:00Z', '2026-12-04T12:00:00Z')`,
+  );
+
+  // Case 1: dailyMax=350, backfillDailyMax=1000. Fresh uses 20 items -> backfill gets min(1000, 350 - 20 - 300) = 30.
+  let freshReturned = false;
+  let seq = 0;
+  const bfMaxItems: number[] = [];
+  const reserveRead: Reader = async (_handles, since, maxItems, until) => {
+    if (!until) {
+      if (freshReturned) return { raw: [], cost_usd: null };
+      freshReturned = true;
+      return {
+        raw: Array.from({ length: 20 }, (_, i) => rawRow({
+          id: `fr-${i}`,
+          handle: 'ann',
+          text: `fresh ${i}`,
+          createdAt: new Date(Date.parse('2026-12-11T11:30:00Z') - i * 1000).toUTCString(),
+        })),
+        cost_usd: null,
+      };
+    }
+    bfMaxItems.push(maxItems);
+    return {
+      raw: Array.from({ length: maxItems }, (_, i) => {
+        seq++;
+        return rawRow({
+          id: `bf-${seq}`,
+          handle: 'ann',
+          text: `bf ${seq}`,
+          createdAt: new Date(until.getTime() - (seq * 60_000 + i * 1000)).toUTCString(),
+        });
+      }),
+      cost_usd: null,
+    };
+  };
+
+  const t1 = Date.parse('2026-12-11T12:00:00Z');
+  const r1 = await pollX(db, {
+    read: reserveRead,
+    now: () => t1,
+    env: { FIBER_X_DAILY_MAX: '350', FIBER_X_BACKFILL_DAILY_MAX: '1000', FIBER_X_RUN_MAX: '25' },
+  });
+  assert.equal(r1.capped, false);
+  assert.deepEqual(bfMaxItems, [25, 5]);
+  assert.equal((await db.query(`select poll_error from sources where id = 'x'`)).rows[0].poll_error, null);
+  const runSummary = (await db.query(`select pass, sum(items)::int as items from x_runs group by pass order by pass`)).rows;
+  assert.deepEqual(runSummary, [
+    { pass: 'backfill', items: 30 },
+    { pass: 'fresh', items: 20 },
+  ]);
+
+  // Later fresh poll the same UTC day can use the held-back 300 items; backfill makes 0 calls.
+  let poll2Fresh = 0;
+  let poll2Bf = 0;
+  const r2 = await pollX(db, {
+    read: async (_handles, _since, maxItems, until) => {
+      if (!until) {
+        poll2Fresh++;
+        return {
+          raw: Array.from({ length: Math.min(maxItems, 10) }, (_, i) => rawRow({
+            id: `fr2-${i}`,
+            handle: 'ann',
+            text: `fresh2 ${i}`,
+            createdAt: new Date(Date.parse('2026-12-11T12:50:00Z') - i * 1000).toUTCString(),
+          })),
+          cost_usd: null,
+        };
+      }
+      poll2Bf++;
+      return { raw: [], cost_usd: null };
+    },
+    now: () => Date.parse('2026-12-11T13:00:00Z'),
+    env: { FIBER_X_DAILY_MAX: '350', FIBER_X_BACKFILL_DAILY_MAX: '1000', FIBER_X_RUN_MAX: '25' },
+  });
+  assert.equal(r2.capped, false);
+  assert.equal(poll2Fresh, 1);
+  assert.equal(poll2Bf, 0);
+
+  // Case 2: next UTC day, FIBER_X_BACKFILL_DAILY_MAX=15 caps backfill across two polls even with huge dailyMax.
+  const day2BfMax: number[] = [];
+  let seq2 = 0;
+  const capBfRead: Reader = async (_handles, _since, maxItems, until) => {
+    if (!until) return { raw: [], cost_usd: null };
+    day2BfMax.push(maxItems);
+    return {
+      raw: Array.from({ length: maxItems }, () => {
+        seq2++;
+        return rawRow({
+          id: `bf2-${seq2}`,
+          handle: 'ann',
+          text: `bf2 ${seq2}`,
+          createdAt: new Date(until.getTime() - seq2 * 60_000).toUTCString(),
+        });
+      }),
+      cost_usd: null,
+    };
+  };
+  await pollX(db, {
+    read: capBfRead,
+    now: () => Date.parse('2026-12-12T12:00:00Z'),
+    env: { FIBER_X_DAILY_MAX: '2000', FIBER_X_BACKFILL_DAILY_MAX: '15', FIBER_X_RUN_MAX: '10' },
+  });
+  assert.deepEqual(day2BfMax, [10, 5]);
+
+  // Second poll same UTC day: fresh runs, backfill spends 0 because backfillUsedToday == 15.
+  let day2Poll2Fresh = 0;
+  let day2Poll2Bf = 0;
+  await pollX(db, {
+    read: async (_handles, _since, _maxItems, until) => {
+      if (!until) day2Poll2Fresh++;
+      else day2Poll2Bf++;
+      return { raw: [], cost_usd: null };
+    },
+    now: () => Date.parse('2026-12-12T13:00:00Z'),
+    env: { FIBER_X_DAILY_MAX: '2000', FIBER_X_BACKFILL_DAILY_MAX: '15', FIBER_X_RUN_MAX: '10' },
+  });
+  assert.equal(day2Poll2Fresh, 1);
+  assert.equal(day2Poll2Bf, 0);
 }));
 
 test('paging fetches older windows until fewer than FIBER_X_RUN_MAX rows return', () => withSchema('x_read_paging', async (db) => {
@@ -725,10 +915,11 @@ test('a stalled backfill window is skipped for the rest of the UTC day and retri
   };
 
   const day1t1 = Date.parse('2026-12-11T12:00:00Z');
-  await pollX(db, { read: stallingRead, now: () => day1t1, env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '50' } });
+  await pollX(db, { read: stallingRead, now: () => day1t1, env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '400' } });
   assert.equal(bfCalls, 2);
-  const stalledRows = (await db.query(`select error, handles, since from x_runs where error = 'stalled:backfill'`)).rows;
+  const stalledRows = (await db.query(`select pass, error, handles, since from x_runs where error = 'stalled' and pass = 'backfill'`)).rows;
   assert.equal(stalledRows.length, 1);
+  assert.equal(stalledRows[0].pass, 'backfill');
   assert.deepEqual(stalledRows[0].handles, ['ann']);
   assert.deepEqual(stalledRows[0].since, new Date('2026-11-27T12:00:00Z'));
 
@@ -746,7 +937,7 @@ test('a stalled backfill window is skipped for the rest of the UTC day and retri
     await pollX(db, {
       read: sameDayRead,
       now: () => Date.parse('2026-12-11T12:15:00Z'),
-      env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '50' },
+      env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '400' },
     });
   } finally {
     console.log = prevLog;
@@ -766,11 +957,11 @@ test('a stalled backfill window is skipped for the rest of the UTC day and retri
   await pollX(db, {
     read: nextDayRead,
     now: () => Date.parse('2026-12-12T00:05:00Z'),
-    env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '50' },
+    env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '400' },
   });
   assert.ok(day2BfCalls >= 1, `expected backfill to run on next UTC day, got ${day2BfCalls}`);
   const floorAfterNextDay = (await db.query(`select backfilled_to from x_cursors where entity_id = 'p:ann'`)).rows[0].backfilled_to;
-  assert.deepEqual(floorAfterNextDay, new Date('2026-09-13T00:05:00Z'));
+  assert.deepEqual(floorAfterNextDay, new Date('2026-11-12T00:05:00Z'));
 }));
 
 test('a stalled fresh window is skipped for the rest of the UTC day and retried the next UTC day', () => withSchema('x_read_fresh_stall_skip', async (db) => {
@@ -791,7 +982,7 @@ test('a stalled fresh window is skipped for the rest of the UTC day and retried 
     env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '50' },
   });
   assert.equal(poll1Calls, 1);
-  assert.equal((await db.query(`select count(*)::int as n from x_runs where error = 'stalled:fresh'`)).rows[0].n, 1);
+  assert.equal((await db.query(`select count(*)::int as n from x_runs where error = 'stalled' and pass = 'fresh'`)).rows[0].n, 1);
 
   // Poll 2 (same UTC day): skipped with zero reader calls, logged once, cursor unchanged.
   const logs: string[] = [];
@@ -821,7 +1012,7 @@ test('a stalled fresh window is skipped for the rest of the UTC day and retried 
   });
   assert.equal(poll3Calls, 1);
   const cursorNextDay = (await db.query(`select newest_at from x_cursors where entity_id = 'p:ann'`)).rows[0].newest_at;
-  assert.deepEqual(cursorNextDay, new Date('2026-12-11T23:05:00Z'));
+  assert.deepEqual(cursorNextDay, new Date('2026-12-11T23:50:00Z'));
 }));
 
 test('a thrown run stays retryable on the next pollX the same day', () => withSchema('x_read_throw_retry', async (db) => {
@@ -829,7 +1020,7 @@ test('a thrown run stays retryable on the next pollX the same day', () => withSc
   await db.query(`insert into entities (id, type, name, meta) values ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb)`);
   await db.query(
     `insert into x_cursors (entity_id, newest_at, backfilled_to)
-     values ('p:ann', '2026-12-11T00:00:00Z', '2026-09-14T12:00:00Z')`,
+     values ('p:ann', '2026-12-11T00:00:00Z', '2026-11-13T12:00:00Z')`,
   );
 
   // Poll 1: both fresh and backfill throw.
@@ -852,8 +1043,8 @@ test('a thrown run stays retryable on the next pollX the same day', () => withSc
   });
   assert.equal(poll2Calls, 2);
   const row = (await db.query(`select newest_at, backfilled_to from x_cursors where entity_id = 'p:ann'`)).rows[0];
-  assert.deepEqual(row.newest_at, new Date('2026-12-11T11:15:00Z'));
-  assert.deepEqual(row.backfilled_to, new Date('2026-09-12T12:15:00Z'));
+  assert.deepEqual(row.newest_at, new Date('2026-12-11T12:00:00Z'));
+  assert.deepEqual(row.backfilled_to, new Date('2026-11-11T12:15:00Z'));
 }));
 
 test('a cursor-less batch whose first fresh read stalls is skipped later the same UTC day', () => withSchema('x_read_new_stall_skip', async (db) => {
@@ -877,7 +1068,7 @@ test('a cursor-less batch whose first fresh read stalls is skipped later the sam
     env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '50' },
   });
   assert.equal(poll1Calls, 2);
-  assert.equal((await db.query(`select count(*)::int as n from x_runs where error = 'stalled:fresh'`)).rows[0].n, 1);
+  assert.equal((await db.query(`select count(*)::int as n from x_runs where error = 'stalled' and pass = 'fresh'`)).rows[0].n, 1);
 
   // Poll 2 (15 min later, same UTC day -> wall-clock defaultSince shifted by 15 min): still skipped and logged once.
   const logs: string[] = [];
@@ -906,14 +1097,14 @@ test('a cursor-less batch whose first fresh read stalls is skipped later the sam
   });
   assert.ok(poll3Calls >= 1);
   const row = (await db.query(`select newest_at from x_cursors where entity_id = 'p:ann'`)).rows[0];
-  assert.deepEqual(row.newest_at, new Date('2026-12-11T23:05:00Z'));
+  assert.deepEqual(row.newest_at, new Date('2026-12-11T23:50:00Z'));
 }));
 
 test('a horizon-clamped backfill window that stalls is skipped later the same UTC day', () => withSchema('x_read_horizon_stall_skip', async (db) => {
   await seedXSource(db);
   await db.query(`insert into entities (id, type, name, meta) values ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb)`);
-  // backfilled_to = now - 88d so windowStart = horizon = now - 90d shifts with wall-clock now.
-  const initialFloor = new Date('2026-09-14T12:00:00Z');
+  // backfilled_to = now - 28d so windowStart = horizon = now - 30d shifts with wall-clock now.
+  const initialFloor = new Date('2026-11-13T12:00:00Z');
   await db.query(
     `insert into x_cursors (entity_id, newest_at, backfilled_to)
      values ('p:ann', '2026-12-11T11:30:00Z', $1)`,
@@ -928,17 +1119,17 @@ test('a horizon-clamped backfill window that stalls is skipped later the same UT
       poll1BfCalls++;
       return {
         raw: [
-          rawRow({ id: `hs-${poll1BfCalls}a`, handle: 'ann', text: 'a', createdAt: 'Sun Sep 13 12:00:00 +0000 2026' }),
-          rawRow({ id: `hs-${poll1BfCalls}b`, handle: 'ann', text: 'b', createdAt: 'Sun Sep 13 12:00:00 +0000 2026' }),
+          rawRow({ id: `hs-${poll1BfCalls}a`, handle: 'ann', text: 'a', createdAt: 'Thu Nov 12 12:00:00 +0000 2026' }),
+          rawRow({ id: `hs-${poll1BfCalls}b`, handle: 'ann', text: 'b', createdAt: 'Thu Nov 12 12:00:00 +0000 2026' }),
         ],
         cost_usd: null,
       };
     },
     now: () => Date.parse('2026-12-11T12:00:00Z'),
-    env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '50' },
+    env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '400' },
   });
   assert.equal(poll1BfCalls, 2);
-  assert.equal((await db.query(`select count(*)::int as n from x_runs where error = 'stalled:backfill'`)).rows[0].n, 1);
+  assert.equal((await db.query(`select count(*)::int as n from x_runs where error = 'stalled' and pass = 'backfill'`)).rows[0].n, 1);
 
   // Poll 2 (15 min later, same UTC day -> horizon shifted by 15 min): fresh runs, backfill is skipped and logged once.
   const logs: string[] = [];
@@ -954,7 +1145,7 @@ test('a horizon-clamped backfill window that stalls is skipped later the same UT
         return { raw: [], cost_usd: null };
       },
       now: () => Date.parse('2026-12-11T12:15:00Z'),
-      env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '50' },
+      env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '400' },
     });
   } finally {
     console.log = prevLog;
@@ -973,11 +1164,11 @@ test('a horizon-clamped backfill window that stalls is skipped later the same UT
       return { raw: [], cost_usd: null };
     },
     now: () => Date.parse('2026-12-12T00:05:00Z'),
-    env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '50' },
+    env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '400' },
   });
   assert.equal(poll3BfCalls, 1);
   const floorNextDay = (await db.query(`select backfilled_to from x_cursors where entity_id = 'p:ann'`)).rows[0].backfilled_to;
-  assert.deepEqual(floorNextDay, new Date('2026-09-13T00:05:00Z'));
+  assert.deepEqual(floorNextDay, new Date('2026-11-12T00:05:00Z'));
 }));
 
 test('20 followed people produce 2 batches of at most 15 handles sorted by cursor', () => withSchema('x_read_batch', async (db) => {
@@ -1008,8 +1199,8 @@ test('20 followed people produce 2 batches of at most 15 handles sorted by curso
   await pollX(db, { read, now: () => nowMs, env: {} });
 
   // Fresh pass runs both batches first (batch 1: 15 new handles last 7d; batch 2: 5 existing handles since c1),
-  // then backfill pass walks the 15 new handles backwards across 12 windows to now - 90d.
-  assert.equal(calls.length, 14);
+  // then backfill pass walks the 15 new handles backwards across 4 windows to now - 30d.
+  assert.equal(calls.length, 6);
   assert.equal(calls[0].handles.length, 15);
   assert.deepEqual(calls[0].since, new Date(nowMs - 7 * 86_400_000));
   assert.equal(calls[0].until, undefined);
@@ -1019,7 +1210,7 @@ test('20 followed people produce 2 batches of at most 15 handles sorted by curso
   assert.equal(calls[2].handles.length, 15);
   assert.deepEqual(calls[2].since, new Date(nowMs - 14 * 86_400_000));
   assert.deepEqual(calls[2].until, new Date(nowMs - 7 * 86_400_000));
-  assert.deepEqual(calls[13].since, new Date(nowMs - 90 * 86_400_000));
+  assert.deepEqual(calls[5].since, new Date(nowMs - 30 * 86_400_000));
   for (const c of calls) {
     assert.ok(buildQuery(c.handles, c.since, new Date(nowMs)).length <= 500);
   }
@@ -1142,19 +1333,21 @@ test('pollOnce runs and awaits X when awaitX is true and swallows errors', () =>
 
   try {
     process.env.APIFY_TOKEN = 'test_token_for_poll_once';
-    process.env.FIBER_X_EVERY_MS = '900000';
+    delete process.env.FIBER_X_EVERY_MS;
     const t0 = Date.parse('2026-12-11T12:00:00Z');
 
     await pollOnce(db, () => t0, { awaitX: true });
     assert.equal(hits, 1);
     assert.equal((await db.query(`select count(*)::int as n from items where source_id = 'x'`)).rows[0].n, 1);
 
-    // Throttled inside FIBER_X_EVERY_MS window.
-    await pollOnce(db, () => t0 + 60_000, { awaitX: true });
+    // Default FIBER_X_EVERY_MS is 60 minutes (3600000 ms): throttled at +15m and +59m59s.
+    await pollOnce(db, () => t0 + 900_000, { awaitX: true });
+    assert.equal(hits, 1);
+    await pollOnce(db, () => t0 + 3_599_999, { awaitX: true });
     assert.equal(hits, 1);
 
-    // After FIBER_X_EVERY_MS, runs again; HTTP 502 is recorded and does not reject pollOnce.
-    await pollOnce(db, () => t0 + 900_000, { awaitX: true });
+    // After 60 minutes, runs again; HTTP 502 is recorded and does not reject pollOnce.
+    await pollOnce(db, () => t0 + 3_600_000, { awaitX: true });
     assert.equal(hits, 2);
 
     // Without awaitX, pollOnce returns before a slow fetch finishes and the in-flight guard blocks a second run.
@@ -1167,11 +1360,11 @@ test('pollOnce runs and awaits X when awaitX is true and swallows errors', () =>
         return new Response('[]', { status: 201, headers: { 'content-type': 'application/json' } });
       }) as typeof fetch;
     });
-    const t2 = t0 + 1_800_000;
+    const t2 = t0 + 7_200_000;
     await pollOnce(db, () => t2);
     await fetchStarted;
     assert.equal(hits, 3);
-    await pollOnce(db, () => t2 + 1_000_000);
+    await pollOnce(db, () => t2 + 3_600_000);
     assert.equal(hits, 3);
     releaseFetch();
     for (let i = 0; i < 100; i++) {

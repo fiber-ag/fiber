@@ -6,7 +6,10 @@ import { buildMatcher } from '../triage.ts';
 import { normHandle, parsePosts, postItem, type XPost } from './posts.ts';
 
 export const DEFAULT_X_ACTOR = 'kaitoeasyapi~twitter-x-data-tweet-scraper-pay-per-result-cheapest';
-export const DEFAULT_X_DAILY_MAX = 5000;
+export const DEFAULT_X_DAILY_MAX = 2000;
+export const DEFAULT_X_MONTHLY_MAX = 28000;
+export const DEFAULT_X_BACKFILL_DAILY_MAX = 1000;
+export const DEFAULT_X_BACKFILL_DAYS = 30;
 export const DEFAULT_X_RUN_MAX = 50;
 export const DEFAULT_X_WINDOW_DAYS = 7;
 
@@ -14,8 +17,8 @@ const MAX_BATCH_HANDLES = 15;
 const MAX_QUERY_LEN = 500;
 const DAY_MS = 86_400_000;
 const SEVEN_DAYS_MS = 7 * DAY_MS;
-const NINETY_DAYS_MS = 90 * DAY_MS;
-const CURSOR_LAG_MS = 3_600_000;
+const BACKFILL_FRESH_RESERVE = 300;
+const CURSOR_LAG_MS = 900_000;
 const DUMMY_TIME = new Date(0);
 const APIFY_TIMEOUT_MS = 180_000;
 const VALID_HANDLE = /^[a-z0-9_]{1,15}$/;
@@ -85,6 +88,11 @@ function utcMidnight(ms: number): Date {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
 }
 
+function utcMonthStart(ms: number): Date {
+  const d = new Date(ms);
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
+}
+
 type FollowedPerson = {
   id: string;
   name: string;
@@ -93,12 +101,16 @@ type FollowedPerson = {
   backfilled_to: Date | null;
 };
 
+type CapReason = 'monthly' | 'daily' | null;
+
 type PollState = {
   usedToday: number;
+  backfillUsedToday: number;
+  usedThisMonth: number;
   runs: number;
   stored: number;
   dropped: number;
-  capped: boolean;
+  capReason: CapReason;
   errors: string[];
 };
 
@@ -111,6 +123,9 @@ type PollContext = {
   now: () => number;
   actor: string;
   dailyMax: number;
+  monthlyMax: number;
+  backfillDailyMax: number;
+  backfillHorizonMs: number;
   runMax: number;
   windowMs: number;
   match: ReturnType<typeof buildMatcher>;
@@ -119,6 +134,17 @@ type PollContext = {
   loggedSkips: Set<string>;
   state: PollState;
 };
+
+function budgetStatus(ctx: PollContext, pass: ReadPass): { left: number; capReason: CapReason } {
+  const monthlyLeft = ctx.monthlyMax - ctx.state.usedThisMonth;
+  if (monthlyLeft <= 0) return { left: 0, capReason: 'monthly' };
+  const dailyLeft = ctx.dailyMax - ctx.state.usedToday;
+  if (dailyLeft <= 0) return { left: 0, capReason: 'daily' };
+  if (pass === 'fresh') return { left: Math.min(monthlyLeft, dailyLeft), capReason: null };
+  const backfillCapLeft = ctx.backfillDailyMax - ctx.state.backfillUsedToday;
+  const reserveLeft = dailyLeft - BACKFILL_FRESH_RESERVE;
+  return { left: Math.max(0, Math.min(monthlyLeft, backfillCapLeft, reserveLeft)), capReason: null };
+}
 
 function stalledBatchKey(pass: ReadPass, handles: string[]): string {
   return `${pass}:${[...new Set(handles)].sort().join(',')}`;
@@ -151,11 +177,12 @@ async function recordRun(
   items: number,
   costUsd: number | null,
   error: string | null,
+  pass: ReadPass,
 ) {
   await db.query(
-    `insert into x_runs (started_at, actor, handles, since, items, cost_usd, error)
-     values ($1, $2, $3, $4, $5, $6, $7)`,
-    [startedAt, actor, handles, since, items, costUsd, error],
+    `insert into x_runs (started_at, actor, handles, since, items, cost_usd, error, pass)
+     values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [startedAt, actor, handles, since, items, costUsd, error, pass],
   );
 }
 
@@ -181,12 +208,12 @@ async function readWindow(
   let prevOldestMs: number | null = null;
 
   for (;;) {
-    const left = ctx.dailyMax - ctx.state.usedToday;
-    if (left <= 0) {
-      ctx.state.capped = true;
+    const budget = budgetStatus(ctx, pass);
+    if (budget.left <= 0) {
+      if (budget.capReason) ctx.state.capReason = budget.capReason;
       return { status: 'capped', maxStoredByEntity };
     }
-    const n = Math.min(ctx.runMax, left);
+    const n = Math.min(ctx.runMax, budget.left);
     const startedAt = new Date(ctx.now());
 
     let result: { raw: unknown[]; cost_usd: number | null };
@@ -197,12 +224,14 @@ async function readWindow(
       ctx.state.runs++;
       ctx.state.errors.push(msg);
       console.log(`x: failed: ${msg}`);
-      await recordRun(ctx.db, startedAt, ctx.actor, handles, windowSince, 0, null, msg);
+      await recordRun(ctx.db, startedAt, ctx.actor, handles, windowSince, 0, null, msg, pass);
       return { status: 'error', maxStoredByEntity };
     }
 
     ctx.state.runs++;
     ctx.state.usedToday += result.raw.length;
+    ctx.state.usedThisMonth += result.raw.length;
+    if (pass === 'backfill') ctx.state.backfillUsedToday += result.raw.length;
 
     const { posts, skipped } = parsePosts(result.raw);
     const toStore: { post: XPost; author: FollowedPerson }[] = [];
@@ -234,7 +263,7 @@ async function readWindow(
       const msg = (err as Error).message || String(err);
       ctx.state.errors.push(msg);
       console.log(`x: failed: ${msg}`);
-      await recordRun(ctx.db, startedAt, ctx.actor, handles, windowSince, result.raw.length, result.cost_usd, msg);
+      await recordRun(ctx.db, startedAt, ctx.actor, handles, windowSince, result.raw.length, result.cost_usd, msg, pass);
       return { status: 'error', maxStoredByEntity };
     }
 
@@ -242,20 +271,23 @@ async function readWindow(
     let oldestMs: number | null = null;
     if (result.raw.length < n) {
       outcome = 'complete';
-    } else if (ctx.dailyMax - ctx.state.usedToday <= 0) {
-      ctx.state.capped = true;
-      outcome = 'capped';
-    } else if (posts.length === 0) {
-      outcome = 'stalled';
     } else {
-      oldestMs = Math.min(...posts.map((p) => p.created_at.getTime()));
-      if (prevOldestMs !== null && oldestMs >= prevOldestMs) {
+      const nextBudget = budgetStatus(ctx, pass);
+      if (nextBudget.left <= 0) {
+        if (nextBudget.capReason) ctx.state.capReason = nextBudget.capReason;
+        outcome = 'capped';
+      } else if (posts.length === 0) {
         outcome = 'stalled';
+      } else {
+        oldestMs = Math.min(...posts.map((p) => p.created_at.getTime()));
+        if (prevOldestMs !== null && oldestMs >= prevOldestMs) {
+          outcome = 'stalled';
+        }
       }
     }
 
-    const runError = outcome === 'stalled' ? `stalled:${pass}` : null;
-    await recordRun(ctx.db, startedAt, ctx.actor, handles, windowSince, result.raw.length, result.cost_usd, runError);
+    const runError = outcome === 'stalled' ? 'stalled' : null;
+    await recordRun(ctx.db, startedAt, ctx.actor, handles, windowSince, result.raw.length, result.cost_usd, runError, pass);
     ctx.state.stored += pageStored;
     ctx.state.dropped += pageDropped;
     for (const [entityId, createdAt] of pageMax) {
@@ -276,8 +308,9 @@ async function readWindow(
 async function runFreshPass(ctx: PollContext, followed: FollowedPerson[]): Promise<void> {
   const batches = chunkBatches(followed);
   for (const batch of batches) {
-    if (ctx.dailyMax - ctx.state.usedToday <= 0) {
-      ctx.state.capped = true;
+    const batchBudget = budgetStatus(ctx, 'fresh');
+    if (batchBudget.left <= 0) {
+      if (batchBudget.capReason) ctx.state.capReason = batchBudget.capReason;
       break;
     }
 
@@ -287,8 +320,9 @@ async function runFreshPass(ctx: PollContext, followed: FollowedPerson[]): Promi
     let batchSinceMs = Math.min(...batch.map((p) => (p.newest_at ? p.newest_at.getTime() : defaultSince)));
 
     for (;;) {
-      if (ctx.dailyMax - ctx.state.usedToday <= 0) {
-        ctx.state.capped = true;
+      const windowBudget = budgetStatus(ctx, 'fresh');
+      if (windowBudget.left <= 0) {
+        if (windowBudget.capReason) ctx.state.capReason = windowBudget.capReason;
         break;
       }
 
@@ -332,14 +366,14 @@ async function runFreshPass(ctx: PollContext, followed: FollowedPerson[]): Promi
       batchSinceMs = nextSinceMs;
     }
 
-    if (ctx.state.capped) break;
+    if (ctx.state.capReason) break;
   }
 }
 
 async function runBackfillPass(ctx: PollContext, followed: FollowedPerson[]): Promise<void> {
-  if (ctx.state.capped) return;
+  if (ctx.state.capReason) return;
 
-  const horizonMs = ctx.now() - NINETY_DAYS_MS;
+  const horizonMs = ctx.now() - ctx.backfillHorizonMs;
   const candidates = followed
     .filter((p): p is FollowedPerson & { backfilled_to: Date } =>
       p.backfilled_to !== null && p.backfilled_to.getTime() > horizonMs,
@@ -348,8 +382,9 @@ async function runBackfillPass(ctx: PollContext, followed: FollowedPerson[]): Pr
 
   const batches = chunkBatches(candidates);
   for (const batch of batches) {
-    if (ctx.dailyMax - ctx.state.usedToday <= 0) {
-      ctx.state.capped = true;
+    const batchBudget = budgetStatus(ctx, 'backfill');
+    if (batchBudget.left <= 0) {
+      if (batchBudget.capReason) ctx.state.capReason = batchBudget.capReason;
       break;
     }
 
@@ -357,8 +392,9 @@ async function runBackfillPass(ctx: PollContext, followed: FollowedPerson[]): Pr
     let floorMs = Math.max(...batch.map((p) => p.backfilled_to.getTime()));
 
     while (floorMs > horizonMs) {
-      if (ctx.dailyMax - ctx.state.usedToday <= 0) {
-        ctx.state.capped = true;
+      const windowBudget = budgetStatus(ctx, 'backfill');
+      if (windowBudget.left <= 0) {
+        if (windowBudget.capReason) ctx.state.capReason = windowBudget.capReason;
         break;
       }
 
@@ -389,7 +425,7 @@ async function runBackfillPass(ctx: PollContext, followed: FollowedPerson[]): Pr
       floorMs = nextFloorMs;
     }
 
-    if (ctx.state.capped) break;
+    if (budgetStatus(ctx, 'backfill').left <= 0) break;
   }
 }
 
@@ -401,16 +437,30 @@ export async function pollX(
   const env = opts?.env ?? process.env;
   const actor = env.FIBER_X_ACTOR?.trim() || DEFAULT_X_ACTOR;
   const dailyMax = envInt(env, 'FIBER_X_DAILY_MAX', DEFAULT_X_DAILY_MAX, 0);
+  const monthlyMax = envInt(env, 'FIBER_X_MONTHLY_MAX', DEFAULT_X_MONTHLY_MAX, 0);
+  const backfillDailyMax = envInt(env, 'FIBER_X_BACKFILL_DAILY_MAX', DEFAULT_X_BACKFILL_DAILY_MAX, 0);
+  const backfillHorizonMs = envInt(env, 'FIBER_X_BACKFILL_DAYS', DEFAULT_X_BACKFILL_DAYS, 0) * DAY_MS;
   const runMax = envInt(env, 'FIBER_X_RUN_MAX', DEFAULT_X_RUN_MAX, 1);
   const windowMs = envInt(env, 'FIBER_X_WINDOW_DAYS', DEFAULT_X_WINDOW_DAYS, 1) * DAY_MS;
 
-  const todayStart = utcMidnight(now());
-  const usedToday: number = (await db.query(
-    `select coalesce(sum(items), 0)::int as used from x_runs where started_at >= $1`,
-    [todayStart],
-  )).rows[0].used;
+  const nowMs = now();
+  const todayStart = utcMidnight(nowMs);
+  const monthStart = utcMonthStart(nowMs);
+  const usage: { used_month: number; used_today: number; backfill_today: number } = (await db.query(
+    `select
+       coalesce(sum(items), 0)::int as used_month,
+       coalesce(sum(items) filter (where started_at >= $2), 0)::int as used_today,
+       coalesce(sum(items) filter (where started_at >= $2 and pass = 'backfill'), 0)::int as backfill_today
+     from x_runs
+     where started_at >= $1`,
+    [monthStart, todayStart],
+  )).rows[0];
 
-  if (usedToday >= dailyMax) {
+  if (usage.used_month >= monthlyMax) {
+    await markPolled(db, 'x', 'monthly cap reached');
+    return { runs: 0, stored: 0, dropped: 0, capped: true };
+  }
+  if (usage.used_today >= dailyMax) {
     await markPolled(db, 'x', 'daily cap reached');
     return { runs: 0, stored: 0, dropped: 0, capped: true };
   }
@@ -446,8 +496,9 @@ export async function pollX(
     return { runs: 0, stored: 0, dropped: 0, capped: false };
   }
 
-  const stalledRows: { error: string; handles: string[] }[] = (await db.query(
-    `select error, handles from x_runs where started_at >= $1 and error in ('stalled:fresh', 'stalled:backfill')`,
+  const stalledRows: { pass: ReadPass; handles: string[] }[] = (await db.query(
+    `select pass, handles from x_runs
+     where started_at >= $1 and error = 'stalled' and pass in ('fresh', 'backfill')`,
     [todayStart],
   )).rows;
 
@@ -457,25 +508,41 @@ export async function pollX(
     now,
     actor,
     dailyMax,
+    monthlyMax,
+    backfillDailyMax,
+    backfillHorizonMs,
     runMax,
     windowMs,
     match: buildMatcher(await loadAliases(db)),
     followedByHandle: new Map(followed.map((p) => [p.handle, p])),
-    stalledToday: new Set(
-      stalledRows.map((r) => stalledBatchKey(r.error === 'stalled:fresh' ? 'fresh' : 'backfill', r.handles)),
-    ),
+    stalledToday: new Set(stalledRows.map((r) => stalledBatchKey(r.pass, r.handles))),
     loggedSkips: new Set(),
-    state: { usedToday, runs: 0, stored: 0, dropped: 0, capped: false, errors: [] },
+    state: {
+      usedToday: usage.used_today,
+      backfillUsedToday: usage.backfill_today,
+      usedThisMonth: usage.used_month,
+      runs: 0,
+      stored: 0,
+      dropped: 0,
+      capReason: null,
+      errors: [],
+    },
   };
 
   await runFreshPass(ctx, followed);
   await runBackfillPass(ctx, followed);
 
-  await markPolled(db, 'x', ctx.state.capped ? 'daily cap reached' : (ctx.state.errors[0] ?? null));
+  const capError =
+    ctx.state.capReason === 'monthly'
+      ? 'monthly cap reached'
+      : ctx.state.capReason === 'daily'
+        ? 'daily cap reached'
+        : null;
+  await markPolled(db, 'x', capError ?? ctx.state.errors[0] ?? null);
   return {
     runs: ctx.state.runs,
     stored: ctx.state.stored,
     dropped: ctx.state.dropped,
-    capped: ctx.state.capped,
+    capped: ctx.state.capReason !== null,
   };
 }

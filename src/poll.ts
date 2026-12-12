@@ -196,7 +196,7 @@ async function pollTreasury(db: Db) {
   }
 }
 
-const DEFAULT_X_EVERY_MS = 900_000;
+const DEFAULT_X_EVERY_MS = 3_600_000;
 let xAt = 0;
 let xInFlight = false;
 
@@ -211,7 +211,7 @@ function startPollX(db: Db, now: () => number, env: NodeJS.ProcessEnv = process.
   xInFlight = true;
   return pollX(db, { now, env })
     .then((r) => {
-      console.log(`x: ${r.runs} runs, stored ${r.stored}, dropped ${r.dropped}${r.capped ? ' (daily cap reached)' : ''}`);
+      console.log(`x: ${r.runs} runs, stored ${r.stored}, dropped ${r.dropped}${r.capped ? ' (cap reached)' : ''}`);
     })
     .catch((err) => {
       console.log(`x: failed: ${(err as Error).message}`);

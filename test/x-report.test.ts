@@ -97,9 +97,9 @@ test('xReport estimates cost when all runs on a day have null cost, counts error
 test('xReport detects capped_days from FIBER_X_DAILY_MAX', () => withSchema('x_report_cap', async (db) => {
   await db.query(
     `insert into x_runs (started_at, actor, handles, since, items, cost_usd, error) values
-      ('2026-12-12T01:00:00Z', 'actor-a', array['ann'], '2026-12-12T00:00:00Z', 3000, null, null),
-      ('2026-12-12T02:00:00Z', 'actor-a', array['ann'], '2026-12-12T01:00:00Z', 2000, null, null),
-      ('2026-12-11T01:00:00Z', 'actor-a', array['ann'], '2026-12-11T00:00:00Z', 4999, null, null),
+      ('2026-12-12T01:00:00Z', 'actor-a', array['ann'], '2026-12-12T00:00:00Z', 1200, null, null),
+      ('2026-12-12T02:00:00Z', 'actor-a', array['ann'], '2026-12-12T01:00:00Z', 800, null, null),
+      ('2026-12-11T01:00:00Z', 'actor-a', array['ann'], '2026-12-11T00:00:00Z', 1999, null, null),
       ('2026-12-10T01:00:00Z', 'actor-a', array['ann'], '2026-12-10T00:00:00Z', 100, null, null)`,
   );
 
