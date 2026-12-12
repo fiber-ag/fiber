@@ -1,0 +1,71 @@
+import type { FeedItem } from '../rss.ts';
+
+export type XPost = {
+  id: string;
+  url: string;
+  handle: string;
+  text: string;
+  created_at: Date;
+  kind: 'post' | 'quote' | 'reply' | 'retweet';
+  quoted_url: string | null;
+};
+
+const ENTITIES: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>' };
+const decodeText = (s: string) => s.replace(/&(?:amp|lt|gt);/g, (m) => ENTITIES[m]);
+const postUrl = (handle: string, id: string) => `https://x.com/${handle}/status/${id}`;
+
+export function normHandle(h: string): string {
+  return h.trim().replace(/^@/, '').toLowerCase();
+}
+
+export function parsePosts(raw: unknown[]): { posts: XPost[]; skipped: string[] } {
+  const posts: XPost[] = [];
+  const skipped: string[] = [];
+
+  for (let i = 0; i < raw.length; i++) {
+    const row = raw[i];
+    if (!row || typeof row !== 'object' || Array.isArray(row)) {
+      skipped.push(`row ${i}: not an object`);
+      continue;
+    }
+    const r = row as Record<string, unknown>;
+    const id = typeof r.id === 'string' ? r.id.trim() : '';
+    if (!id) {
+      skipped.push(`row ${i}: missing id`);
+      continue;
+    }
+    const author = r.author && typeof r.author === 'object' ? (r.author as Record<string, unknown>) : null;
+    const handle = typeof author?.userName === 'string' ? author.userName.trim().replace(/^@/, '') : '';
+    if (!handle) {
+      skipped.push(`${id}: missing author handle`);
+      continue;
+    }
+    const createdAt = typeof r.createdAt === 'string' && r.createdAt.trim() ? new Date(r.createdAt) : null;
+    if (!createdAt || Number.isNaN(createdAt.getTime())) {
+      skipped.push(`${id}: invalid createdAt`);
+      continue;
+    }
+
+    const quoted = r.quoted_tweet && typeof r.quoted_tweet === 'object' ? (r.quoted_tweet as Record<string, unknown>) : null;
+    const kind: XPost['kind'] =
+      r.isRetweet === true || r.retweeted_tweet != null ? 'retweet'
+      : r.isReply === true ? 'reply'
+      : r.isQuote === true || r.quoted_tweet != null ? 'quote'
+      : 'post';
+    const quoted_url = kind === 'quote' && typeof quoted?.url === 'string' && quoted.url ? quoted.url : null;
+    const text = typeof r.text === 'string' ? decodeText(r.text) : '';
+
+    posts.push({ id, url: postUrl(handle, id), handle, text, created_at: createdAt, kind, quoted_url });
+  }
+
+  return { posts, skipped };
+}
+
+export function postItem(p: XPost, authorName: string): FeedItem {
+  return {
+    url: postUrl(p.handle, p.id),
+    title: `${authorName} on X`,
+    body: p.kind === 'quote' && p.quoted_url ? `${p.text}\n\n(quoting ${p.quoted_url})` : p.text,
+    published_at: p.created_at,
+  };
+}
