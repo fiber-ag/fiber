@@ -22,6 +22,8 @@ const DAY_MS = 86_400_000;
 const INPUT_WINDOW_DAYS = 7;
 const REREAD_WINDOW_DAYS = 90;
 const MAX_POST_CHARS = 280;
+const MAX_INPUT_CHARS = 300_000;
+const MAX_PHRASES = 6;
 const FLOOD_SHARE = 0.15;
 
 export type DiscoveryInput = {
@@ -83,17 +85,36 @@ export async function loadDiscoveryInput(db: Db, now: Date = new Date()): Promis
     loadAliases(db),
   ]);
 
+  const prepared = postRes.rows.map((row) => ({
+    item_id: row.item_id,
+    author_id: row.author_id,
+    handle: row.handle?.trim() ? normHandle(row.handle) : row.author_id.replace(/^p:/, ''),
+    text: compactText(row.body),
+  }));
+
+  let keptCount = 0;
+  let totalChars = 0;
+  for (let i = prepared.length - 1; i >= 0; i--) {
+    const p = prepared[i];
+    const lineChars = `[${keptCount + 1}] @${p.handle}: ${p.text}`.length + (keptCount > 0 ? 1 : 0);
+    if (keptCount > 0 && totalChars + lineChars > MAX_INPUT_CHARS) break;
+    totalChars += lineChars;
+    keptCount++;
+  }
+
+  if (keptCount < prepared.length) {
+    console.log(`topics: input truncated to ${keptCount} of ${prepared.length} posts`);
+  }
+
+  const keptRows = prepared.slice(prepared.length - keptCount);
   const handles = new Map<string, string>();
-  const posts: InputPost[] = postRes.rows.map((row, idx) => {
-    if (!handles.has(row.author_id)) {
-      const h = row.handle?.trim() ? normHandle(row.handle) : row.author_id.replace(/^p:/, '');
-      handles.set(row.author_id, h);
-    }
+  const posts: InputPost[] = keptRows.map((row, idx) => {
+    if (!handles.has(row.author_id)) handles.set(row.author_id, row.handle);
     return {
       n: idx + 1,
       item_id: row.item_id,
       author_id: row.author_id,
-      text: compactText(row.body),
+      text: row.text,
     };
   });
 
@@ -249,13 +270,10 @@ export async function topicsAgent(
     trace: ({ posts, ctx }) => ({ posts: posts.length, min_authors: ctx.minAuthors }),
     parse: parseProposals,
     store: async (tx, callId, input, proposals) => {
-      const { kept, refused } = verifyProposals(proposals, input.ctx);
-      if (refused.length > 0) {
-        await tx.query('update llm_calls set dropped = $1 where id = $2', [
-          refused.map((r) => `${r.name}: ${r.reason}`),
-          callId,
-        ]);
-      }
+      const capped = proposals.map((p) => ({ ...p, phrases: p.phrases.slice(0, MAX_PHRASES) }));
+      const { kept, refused } = verifyProposals(capped, input.ctx);
+      const created: Verified[] = [];
+      const allRefused = [...refused];
 
       for (const topic of kept) {
         const slug = topicSlug(topic.name);
@@ -270,23 +288,35 @@ export async function topicsAgent(
           },
           status: 'live',
         };
-        await tx.query(`insert into entities (id, type, name, meta) values ($1, 'topic', $2, $3)`, [
-          topic.id,
-          topic.name,
-          meta,
-        ]);
+        const ins = await tx.query<{ id: string }>(
+          `insert into entities (id, type, name, meta) values ($1, 'topic', $2, $3)
+           on conflict (id) do nothing returning id`,
+          [topic.id, topic.name, meta],
+        );
+        if (ins.rowCount === 0) {
+          allRefused.push({ name: topic.name, reason: 'id taken' });
+          continue;
+        }
         await tx.query(
           `insert into entity_aliases (entity_id, alias, mode)
            select $1, alias, 'word_ci' from unnest($2::text[]) as alias`,
           [topic.id, topic.phrases],
         );
+        created.push(topic);
       }
 
-      const reread = await rereadDropped(tx, kept, input.now);
+      if (allRefused.length > 0) {
+        await tx.query('update llm_calls set dropped = $1 where id = $2', [
+          allRefused.map((r) => `${r.name}: ${r.reason}`),
+          callId,
+        ]);
+      }
+
+      const reread = await rereadDropped(tx, created, input.now);
       return {
         proposed: proposals.length,
-        created: kept.map((t) => t.id),
-        refused,
+        created: created.map((t) => t.id),
+        refused: allRefused,
         reread,
       };
     },

@@ -498,3 +498,163 @@ test('retracted topics and their retracted_phrases are blocked from discovery', 
     assert.match(res.refused[0].reason, /retracted/i);
     assert.match(res.refused[1].reason, /fewer than 2/i);
   }));
+
+test('discovery input caps post lines at 300,000 chars, keeping the most recent posts and logging truncation', () =>
+  withSchema('topics_discover_truncate', async (db) => {
+    await seedBase(db);
+    const total = 1200;
+    const ids: string[] = [];
+    const urls: string[] = [];
+    const bodies: string[] = [];
+    const times: Date[] = [];
+    const authors: string[] = [];
+    const pad = 'a'.repeat(260);
+    for (let i = 1; i <= total; i++) {
+      const id = `p-${String(i).padStart(4, '0')}`;
+      ids.push(id);
+      urls.push(`https://x.com/u/status/${id}`);
+      bodies.push(`post ${id} ${pad}`);
+      // Strictly increasing timestamps within the last 5 days so p-0001 is oldest and p-1200 is newest.
+      times.push(new Date(NOW.getTime() - (total - i) * 60_000));
+      authors.push(i % 2 === 0 ? 'p:alice' : 'p:bob');
+    }
+    await db.query(
+      `insert into items (id, source_id, url, title, body, published_at, triage, author_id)
+       select id, 'x', url, 'Author on X', body, ts, 'out', author
+       from unnest($1::text[], $2::text[], $3::text[], $4::timestamptz[], $5::text[]) as u(id, url, body, ts, author)`,
+      [ids, urls, bodies, times, authors],
+    );
+
+    const logs: string[] = [];
+    console.log = (line: string) => logs.push(line);
+
+    const input = await loadDiscoveryInput(db, NOW);
+    assert.ok(input.posts.length < total, `expected truncation below ${total}, got ${input.posts.length}`);
+    assert.ok(input.posts.length > 900, `expected >900 kept posts, got ${input.posts.length}`);
+    assert.equal(input.posts[0].n, 1, 'posts are numbered starting at 1 after truncation');
+    assert.equal(input.posts.at(-1)!.n, input.posts.length);
+    assert.equal(input.posts.at(-1)!.item_id, 'p-1200', 'most recent post is kept');
+    assert.equal(
+      input.posts.some((p) => p.item_id === 'p-0001'),
+      false,
+      'oldest post is dropped',
+    );
+
+    const rendered = input.posts
+      .map((p) => `[${p.n}] @${input.handles.get(p.author_id)}: ${p.text}`)
+      .join('\n');
+    assert.ok(rendered.length <= 300_000, `rendered post lines ${rendered.length} exceeds 300,000`);
+    assert.ok(
+      logs.includes(`topics: input truncated to ${input.posts.length} of ${total} posts`),
+      `expected truncation log, got: ${JSON.stringify(logs)}`,
+    );
+  }));
+
+test('a proposal with 10 phrases gets at most 6 aliases', () =>
+  withSchema('topics_discover_cap_phrases', async (db) => {
+    await seedBase(db);
+    const phrases = [
+      'alpha signal',
+      'beta flow',
+      'gamma squeeze',
+      'delta hedge',
+      'epsilon shift',
+      'zeta unwind',
+      'eta breakout',
+      'theta decay',
+      'iota bid',
+      'kappa spread',
+    ];
+    const body = `Watching ${phrases.join(', ')} closely this week.`;
+    await addPost(db, { id: 'x-alice-1', authorId: 'p:alice', body, daysAgo: 2, triage: 'out' });
+    await addPost(db, { id: 'x-bob-1', authorId: 'p:bob', body, daysAgo: 1, triage: 'out' });
+    await addFillerPosts(db);
+
+    const run: RunClaude = async () => ({
+      output: {
+        topics: [{ name: 'Greek vol regime', phrases, posts: [1, 2], targets: ['rates'] }],
+      },
+      meta: meta(0.01),
+    });
+
+    const res = await discoverOnce(db, { run, now: NOW });
+    assert.deepEqual(res.created, ['t:greek-vol-regime']);
+
+    const aliases = (
+      await db.query(`select alias from entity_aliases where entity_id = 't:greek-vol-regime' order by alias`)
+    ).rows.map((r) => r.alias);
+    assert.equal(aliases.length, 6);
+    assert.deepEqual(aliases, [...phrases.slice(0, 6)].sort());
+  }));
+
+test('a concurrent id collision refuses that topic with id taken without aborting the run', () =>
+  withSchema('topics_discover_id_collision', async (db) => {
+    await seedBase(db);
+    await addPost(db, {
+      id: 'x-alice-1',
+      authorId: 'p:alice',
+      body: 'Both yen carry trade unwinding and stablecoin bill markup are moving markets.',
+      daysAgo: 2,
+      triage: 'out',
+    });
+    await addPost(db, {
+      id: 'x-bob-1',
+      authorId: 'p:bob',
+      body: 'Watching yen carry trade unwinding alongside stablecoin bill markup in Senate.',
+      daysAgo: 1,
+      triage: 'out',
+    });
+    await addFillerPosts(db);
+
+    const run: RunClaude = async () => {
+      // Simulate another process creating t:yen-carry-trade after loadDiscoveryInput and before store.
+      await db.query(
+        `insert into entities (id, type, name, meta) values ('t:yen-carry-trade', 'topic', 'Concurrent topic', '{}'::jsonb)`,
+      );
+      return {
+        output: {
+          topics: [
+            {
+              name: 'Yen carry trade',
+              phrases: ['yen carry trade', 'carry trade unwinding'],
+              posts: [1, 2],
+              targets: ['rates'],
+            },
+            {
+              name: 'Stablecoin bill',
+              phrases: ['stablecoin bill', 'bill markup'],
+              posts: [1, 2],
+              targets: ['coin:bitcoin'],
+            },
+          ],
+        },
+        meta: meta(0.01),
+      };
+    };
+
+    const res = await discoverOnce(db, { run, now: NOW });
+    assert.equal(res.proposed, 2);
+    assert.deepEqual(res.created, ['t:stablecoin-bill']);
+    assert.deepEqual(res.refused, [{ name: 'Yen carry trade', reason: 'id taken' }]);
+
+    const existing = (
+      await db.query(`select name from entities where id = 't:yen-carry-trade'`)
+    ).rows[0];
+    assert.equal(existing.name, 'Concurrent topic');
+
+    const collidingAliases = (
+      await db.query(`select count(*)::int as n from entity_aliases where entity_id = 't:yen-carry-trade'`)
+    ).rows[0].n;
+    assert.equal(collidingAliases, 0);
+
+    const survivingAliases = (
+      await db.query(`select alias from entity_aliases where entity_id = 't:stablecoin-bill' order by alias`)
+    ).rows.map((r) => r.alias);
+    assert.deepEqual(survivingAliases, ['bill markup', 'stablecoin bill']);
+
+    const call = (
+      await db.query(`select error, dropped from llm_calls where step = 'topics'`)
+    ).rows[0];
+    assert.equal(call.error, null);
+    assert.deepEqual(call.dropped, ['Yen carry trade: id taken']);
+  }));
