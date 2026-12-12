@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { Avatar } from "@/components/Avatar";
 import { ClaimItem } from "@/components/ClaimItem";
-import { Column, ColumnTitle, Panel, Tabs } from "@/components/Column";
-import { Events, Markets, PageRail, SearchBox, TREND_TOPIC, TodaysNews, tag } from "@/components/Rail";
+import { Panel, Tabs } from "@/components/Column";
+import { Page } from "@/components/Page";
+import { TopicsNav, TopicsRail } from "@/components/TopicsNav";
+import { Events, Markets, TREND_TOPIC, TodaysNews, tag } from "@/components/Rail";
 import { marketBoard, type Ticker } from "@/lib/coingecko";
 import { entityHref } from "@/lib/format";
 import { stripCoins, tally, topStories, trending, type Trend } from "@/lib/front";
@@ -10,7 +12,7 @@ import { signalsInWindow } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
 
-const TABS = { trending: "Trending", crypto: "Crypto", companies: "Companies" } as const;
+const TABS = { trending: "All", crypto: "Crypto", companies: "Companies" } as const;
 type TabId = keyof typeof TABS;
 
 const usd = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumSignificantDigits: n < 1 ? 4 : 6 });
@@ -88,7 +90,7 @@ function Empty() {
 }
 
 /**
- * What the world is talking about, X's Explore: today's trends with the day's biggest claims under them, then the
+ * Topics, Trending (the old Explore): today's trends with the day's biggest claims under them, then the
  * coins (with their price) and the companies the claims of the last 24 hours keep naming.
  */
 export default async function ExplorePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -108,11 +110,6 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
     const trends = trending(day, 10);
     body = (
       <>
-        <div className="mb-3 space-y-3 lg:hidden">
-          <TodaysNews stories={topStories(day, 3)} />
-          <Events claims={day} n={3} />
-          <Markets tickers={stripCoins(board, 5)} />
-        </div>
         <Panel>
           {trends.length ? (
             <ol className="divide-y divide-line">
@@ -124,6 +121,11 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
             <Empty />
           )}
         </Panel>
+        <div className="mt-5 space-y-3 lg:hidden">
+          <TodaysNews stories={topStories(day, 3)} />
+          <Events claims={day} n={3} />
+          <Markets tickers={stripCoins(board, 5)} />
+        </div>
         <div>
           <Heading>Popular today</Heading>
           <div className="space-y-3">
@@ -153,17 +155,15 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
   }
 
   return (
-    <Column
-      header={
-        <>
-          <ColumnTitle>Explore</ColumnTitle>
-          <SearchBox q={null} />
-          <Tabs tabs={tabs} label="Explore" />
-        </>
-      }
-      rail={<PageRail search={false} />}
-    >
-      {body}
-    </Column>
+    <Page>
+      <TopicsNav on="trending" />
+      <div className="grid gap-[26px] lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="min-w-0">
+          <Tabs tabs={tabs} label="Trending" />
+          {body}
+        </div>
+        <TopicsRail />
+      </div>
+    </Page>
   );
 }

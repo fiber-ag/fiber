@@ -5,7 +5,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Avatar } from "./Avatar";
-import type { PersonRef } from "@/lib/people";
+import { SECTIONS, currentSection, isUnder } from "@/lib/nav";
+import type { PersonRef, TopicRef } from "@/lib/people";
+import { useFollowed } from "./Prefs";
 
 const icon = (d: string, size = "size-[15px]") => (
   <svg
@@ -28,9 +30,7 @@ const I = {
   topics: "M10 3 6 21M18 3l-4 18M3 9h18M2 15h18",
   talks: "M3 7h13v12H3zM16 11l6-4v12l-6-4",
   saved: "M5 3h14v18l-7-5-7 5z",
-  stories: "M5 4h11v16H6a1 1 0 0 1-1-1zM16 8h3v11a1 1 0 0 1-2 0M8 8h5M8 12h5M8 16h3",
-  claims: "M4 6h16M4 12h16M4 18h10",
-  explore: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm9 16-4-4",
+  predictions: "M4 20V10M10 20V4M16 20v-7M22 20H2M14 7l3-3 3 3M17 4v6",
   memory:
     "M6 6a2 2 0 1 0 0 .01M18 6a2 2 0 1 0 0 .01M12 18a2 2 0 1 0 0 .01M7.5 7.5l3.5 9M16.5 7.5l-3.5 9M8 6h8",
   monitor: "M4 5h16v11H4zM8 20h8M12 16v4",
@@ -45,20 +45,16 @@ const I = {
 };
 
 type Item = { href: string; label: string; icon: string };
-/** The reader's own sections: the people they follow, topics, talks and what they saved. */
-const MAIN: Item[] = [
-  { href: "/", label: "Following", icon: I.following },
-  { href: "/people", label: "People", icon: I.people },
-  { href: "/topics", label: "Topics", icon: I.topics },
-  { href: "/talks", label: "Talks", icon: I.talks },
-  { href: "/saved", label: "Saved", icon: I.saved },
-];
-const MORE: Item[] = [
-  { href: "/stories", label: "Stories", icon: I.stories },
-  { href: "/claims", label: "Claims", icon: I.claims },
-  { href: "/predictions", label: "Predictions", icon: I.status },
-  { href: "/companies", label: "Explore", icon: I.explore },
-];
+const SECTION_ICON: Record<string, string> = {
+  "/": I.following,
+  "/people": I.people,
+  "/topics": I.topics,
+  "/talks": I.talks,
+  "/predictions": I.predictions,
+  "/saved": I.saved,
+};
+/** The reader's own sections: the people they follow, topics, talks, predictions and what they saved. */
+const MAIN: Item[] = SECTIONS.map((s) => ({ href: s.href, label: s.label, icon: SECTION_ICON[s.href] }));
 const DEV: Item[] = [
   { href: "/monitor", label: "Monitor", icon: I.monitor },
   { href: "/agents", label: "Agents", icon: I.agents },
@@ -68,15 +64,6 @@ const DEV: Item[] = [
   { href: "/profiles", label: "Profiles", icon: I.profiles },
   { href: "/database", label: "Database", icon: I.database },
 ];
-
-function useActive() {
-  const path = usePathname();
-  return (href: string) => {
-    const url = new URL(href, "http://x");
-    if (url.pathname === "/") return path === "/";
-    return path.startsWith(url.pathname);
-  };
-}
 
 const fade = (hidden: boolean) =>
   `whitespace-nowrap transition-opacity duration-200 motion-reduce:transition-none ${hidden ? "pointer-events-none opacity-0" : "opacity-100"}`;
@@ -126,9 +113,11 @@ function Row({
 }
 
 /** The left column: the brand, the main sections, then developer tools folded away at the foot. */
-export function Sidebar({ following }: { following: PersonRef[] }) {
-  const active = useActive();
+export function Sidebar({ following: knownPeople, topics: knownTopics }: { following: PersonRef[]; topics: TopicRef[] }) {
   const path = usePathname();
+  const section = currentSection(path)?.href;
+  const following = useFollowed("people", knownPeople);
+  const topics = useFollowed("topics", knownTopics);
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [path]);
   const [mini, setMini] = useState(false);
@@ -147,7 +136,7 @@ export function Sidebar({ following }: { following: PersonRef[] }) {
       } catch {}
       return !m;
     });
-  const [devOpen, setDevOpen] = useState(() => DEV.some((i) => active(i.href)));
+  const [devOpen, setDevOpen] = useState(() => DEV.some((i) => isUnder(path, i.href)));
 
   const body = (m: boolean) => (
     <div className="flex min-h-full flex-col gap-6 px-3 py-6">
@@ -173,7 +162,7 @@ export function Sidebar({ following }: { following: PersonRef[] }) {
 
       <nav className="space-y-1" aria-label="Sections">
         {MAIN.map((item) => (
-          <MainRow key={item.href} item={item} active={active(item.href)} mini={m} />
+          <MainRow key={item.href} item={item} active={item.href === section} mini={m} />
         ))}
       </nav>
 
@@ -193,7 +182,7 @@ export function Sidebar({ following }: { following: PersonRef[] }) {
                   on ? "bg-accent-chip font-semibold text-ink" : "text-ink hover:bg-surface"
                 }`}
               >
-                <Avatar name={p.name} image={p.image} className="size-[30px] text-[11px]" />
+                <Avatar name={p.name} image={p.image ?? null} className="size-[30px] text-[11px]" />
                 <span className={`truncate ${fade(m)}`}>{p.name}</span>
               </Link>
             );
@@ -209,10 +198,36 @@ export function Sidebar({ following }: { following: PersonRef[] }) {
         </div>
       </nav>
 
-      <nav className="space-y-0.5 border-t border-line pt-4" aria-label="More">
-        {MORE.map((item) => (
-          <Row key={item.href} item={item} active={active(item.href)} mini={m} />
-        ))}
+      <nav className="border-t border-line pt-6" aria-label="Topics you track">
+        <p className={`mb-2 px-[11px] font-mono text-[12.5px] tracking-[0.06em] text-ink-soft uppercase ${fade(m)}`}>Topics you track</p>
+        <div className="space-y-0.5">
+          {topics.map((t) => {
+            const href = `/topics/${encodeURIComponent(t.id)}`;
+            const on = path === href || decodeURIComponent(path) === `/topics/${t.id}`;
+            return (
+              <Link
+                key={t.id}
+                href={href}
+                aria-current={on ? "page" : undefined}
+                title={m ? t.name : undefined}
+                className={`flex items-center gap-3.5 overflow-hidden rounded-[10px] px-[11px] py-[8px] text-[16px] transition-colors ${
+                  on ? "bg-accent-chip font-semibold text-ink" : "text-ink hover:bg-surface"
+                }`}
+              >
+                <span aria-hidden className="w-[20px] shrink-0 text-center font-mono text-[17px] text-ink-soft">#</span>
+                <span className={`truncate ${fade(m)}`}>{t.name}</span>
+              </Link>
+            );
+          })}
+          <Link
+            href="/topics"
+            title={m ? "Track topic" : undefined}
+            className="flex items-center gap-3.5 overflow-hidden rounded-[10px] px-[11px] py-[9px] text-[16px] text-ink-soft hover:bg-surface hover:text-ink"
+          >
+            {icon("M12 5v14M5 12h14", "size-[20px]")}
+            <span className={fade(m)}>Track topic</span>
+          </Link>
+        </div>
       </nav>
 
       <div className="mt-auto border-t border-line pt-4">
@@ -247,7 +262,7 @@ export function Sidebar({ following }: { following: PersonRef[] }) {
               <Row
                 key={item.href}
                 item={item}
-                active={active(item.href)}
+                active={isUnder(path, item.href)}
                 mini={m}
               />
             ))}
@@ -298,7 +313,12 @@ export function Sidebar({ following }: { following: PersonRef[] }) {
         </button>
       </div>
       {open && (
-        <div className="fixed inset-x-0 top-12 bottom-0 z-40 overflow-y-auto bg-bg lg:hidden">
+        <div
+          className="fixed inset-x-0 top-12 bottom-0 z-40 overflow-y-auto bg-bg lg:hidden"
+          onClick={(event) => {
+            if (event.target instanceof Element && event.target.closest("a")) setOpen(false);
+          }}
+        >
           {body(false)}
         </div>
       )}

@@ -1,20 +1,22 @@
 import Link from "next/link";
+import { parseFilter, filterParams } from "@/lib/filters";
 import { redirect } from "next/navigation";
 import { Avatar } from "@/components/Avatar";
 import { ClaimFeed } from "@/components/ClaimFeed";
-import { Box, Menu, Page, PageTabs, PageTitle, withParam } from "@/components/Page";
+import { Box, Menu, Page, PageTabs, PageTitle } from "@/components/Page";
 import { FollowButton } from "@/components/Prefs";
 import { FeaturedQuote } from "@/components/TalkCard";
 import { TopicList } from "@/components/TopicList";
-import { FEED_KINDS, listClaims, listVoices, parseClaimQuery, type FeedKind } from "@/lib/claims";
+import { listClaims, listVoices, parseClaimQuery, type FeedKind } from "@/lib/claims";
+import { followingHref, followingView, type FollowingView } from "@/lib/following";
 import { listTopics } from "@/lib/people";
 import { groupTalks } from "@/lib/posts";
 import { readPrefs } from "@/lib/prefs-server";
+import { SOURCE_GROUPS, SOURCE_GROUP_LABEL } from "@/lib/sources";
 
 export const dynamic = "force-dynamic";
 
 type Params = Record<string, string | string[] | undefined>;
-const one = (sp: Params, k: string) => (Array.isArray(sp[k]) ? sp[k][0] : sp[k]) ?? null;
 
 const TABS: { kind: FeedKind | null; label: string }[] = [
   { kind: null, label: "All updates" },
@@ -34,10 +36,10 @@ async function Discover() {
   const [voices, topics, talk] = await Promise.all([listVoices(["person"]), listTopics({ days: 30, limit: 6 }), latestQuote([])]);
   const people = voices.filter((v) => v.said > 0).sort((a, b) => b.said - a.said || Date.parse(b.lastAt) - Date.parse(a.lastAt)).slice(0, 8);
   return (
-    <Page>
-      <PageTitle>Following</PageTitle>
-      <p className="mt-3 max-w-[640px] text-[17px] leading-relaxed text-ink-soft">
+    <>
+      <p className="mt-5 max-w-[640px] text-[17px] leading-relaxed text-ink-soft">
         Follow the people whose views you want to keep. Their opinions, predictions and talks land here, newest first, with every outlet that carried them.
+        Until then, <Link href={followingHref(EMPTY_VIEW, { scope: "everyone" })} className="font-medium text-accent hover:underline">read everyone</Link>.
       </p>
       <div className="mt-8 grid gap-[26px] lg:grid-cols-[minmax(0,1fr)_316px]">
         <Box>
@@ -75,72 +77,127 @@ async function Discover() {
           {talk && <FeaturedQuote talk={talk} />}
         </div>
       </div>
-    </Page>
+    </>
   );
 }
 
-/** Following: what the people this reader follows said, by kind, newest or most reported first. */
+const EMPTY_VIEW = followingView(new URLSearchParams(), []);
+
+/** Following or Everyone, beside the title; it keeps the kind and sort the reader picked. */
+function ScopeSwitch({ view }: { view: FollowingView }) {
+  const scopes = [
+    { scope: "following" as const, label: "Following" },
+    { scope: "everyone" as const, label: "Everyone" },
+  ];
+  return (
+    <nav aria-label="Whose updates" className="inline-flex rounded-[10px] bg-surface p-1">
+      {scopes.map((s) => (
+        <Link
+          key={s.scope}
+          href={followingHref(view, { scope: s.scope })}
+          scroll={false}
+          aria-current={view.scope === s.scope ? "page" : undefined}
+          className={`rounded-[8px] px-3.5 py-1.5 text-[15px] transition-colors ${
+            view.scope === s.scope ? "bg-bg font-semibold text-ink shadow-[0_0_0_1px_var(--color-line)]" : "text-ink-soft hover:text-ink"
+          }`}
+        >
+          {s.label}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
+/**
+ * Following: what the people this reader follows said, or with Everyone every claim (filterable by source), by kind,
+ * newest or most reported first.
+ */
 export default async function FollowingPage({ searchParams }: { searchParams: Promise<Params> }) {
   const sp = await searchParams;
-  // Links from before Following took the home page: a search, or a Stories source tab.
-  const q = one(sp, "q");
-  if (q) redirect(`/search?q=${encodeURIComponent(q)}`);
-  const source = one(sp, "source");
-  if (source) redirect(`/stories?source=${encodeURIComponent(source)}`);
+  // A search link from before Following took the home page.
+  const filter = parseFilter(sp);
+  if (filter.q) redirect(`/search?${filterParams(filter)}`);
 
   const prefs = await readPrefs();
-  if (!prefs.people.length) return <Discover />;
+  const view = followingView(new URLSearchParams(Object.entries(sp).flatMap(([k, v]) => v ? [[k, Array.isArray(v) ? v[0] : v]] : [])), prefs.people);
+  const everyone = view.scope === "everyone";
+  const header = (
+    <div className="flex flex-wrap items-center gap-4">
+      <PageTitle>Following</PageTitle>
+      <ScopeSwitch view={view} />
+      <Link href="/people" className="ml-auto inline-flex h-10 items-center gap-2.5 rounded-[9px] bg-accent px-4 text-[15.5px] font-medium text-white hover:bg-ink">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" className="size-[16px]" aria-hidden>
+          <path d="M12 5v14M5 12h14" />
+        </svg>
+        Follow people
+      </Link>
+    </div>
+  );
+  if (!everyone && !prefs.people.length) {
+    return (
+      <Page>
+        {header}
+        <Discover />
+      </Page>
+    );
+  }
 
-  const raw = one(sp, "kind");
-  const kind = FEED_KINDS.includes(raw as FeedKind) ? (raw as FeedKind) : null;
-  const sort = one(sp, "sort") === "reported" ? "reported" : null;
-  const params = new URLSearchParams();
-  for (const id of prefs.people) params.append("speaker", id);
-  if (kind) params.set("kind", kind);
-  if (sort) params.set("sort", sort);
   const [feed, topics, talk] = await Promise.all([
-    listClaims(parseClaimQuery(params)),
+    listClaims(parseClaimQuery(view.query)),
     prefs.topics.length ? listTopics({ ids: prefs.topics, limit: 8 }) : listTopics({ days: 30, limit: 3 }),
-    latestQuote(prefs.people),
+    latestQuote(everyone ? [] : prefs.people),
   ]);
-  const here = { kind, sort };
+  const kindLabel = view.kind && TABS.find((t) => t.kind === view.kind)!.label.toLowerCase();
 
   return (
     <Page>
-      <div className="flex items-center gap-4">
-        <PageTitle>Following</PageTitle>
-        <Link href="/people" className="ml-auto inline-flex h-10 items-center gap-2.5 rounded-[9px] bg-accent px-4 text-[15.5px] font-medium text-white hover:bg-ink">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" className="size-[16px]" aria-hidden>
-            <path d="M12 5v14M5 12h14" />
-          </svg>
-          Follow people
-        </Link>
-      </div>
+      {header}
       <PageTabs
         label="Kinds of update"
-        tabs={TABS.map((t) => ({ href: withParam("/", here, "kind", t.kind), label: t.label, on: t.kind === kind }))}
+        tabs={TABS.map((t) => ({ href: followingHref(view, { kind: t.kind }), label: t.label, on: t.kind === view.kind }))}
         end={
-          <Menu
-            label="Sort"
-            items={[
-              { href: withParam("/", here, "sort", null), label: "Newest first", on: !sort },
-              { href: withParam("/", here, "sort", "reported"), label: "Most reported", on: !!sort },
-            ]}
-          />
+          <>
+            {everyone && (
+              <Menu
+                label="Source"
+                items={[null, ...SOURCE_GROUPS].map((source) => ({
+                  href: followingHref(view, { source }),
+                  label: source ? SOURCE_GROUP_LABEL[source] : "All sources",
+                  on: view.source === source,
+                }))}
+              />
+            )}
+            <Menu
+              label="Sort"
+              items={[
+                { href: followingHref(view, { sort: null }), label: "Newest first", on: !view.sort },
+                { href: followingHref(view, { sort: "reported" }), label: "Most reported", on: !!view.sort },
+              ]}
+            />
+          </>
         }
       />
       <div className="grid gap-[26px] lg:grid-cols-[minmax(0,1fr)_316px]">
         <div className="min-w-0">
           <ClaimFeed
-            key={params.toString()}
+            key={view.query.toString()}
             initial={feed.claims}
             cursor={feed.next_cursor}
-            query={params.toString()}
+            query={view.query.toString()}
             post
             empty={
               <p className="rounded-[16px] border border-line bg-bg px-6 py-14 text-center text-[16px] text-ink-soft">
-                {kind ? `No ${TABS.find((t) => t.kind === kind)!.label.toLowerCase()} from the people you follow yet.` : "Nothing from the people you follow yet."}{" "}
-                <Link href="/people" className="font-medium text-accent hover:underline">Follow more people</Link>
+                {everyone ? (
+                  <>
+                    {kindLabel ? `No ${kindLabel}` : "Nothing"}
+                    {view.source ? ` from ${SOURCE_GROUP_LABEL[view.source]}` : ""} yet.
+                  </>
+                ) : (
+                  <>
+                    {kindLabel ? `No ${kindLabel} from the people you follow yet.` : "Nothing from the people you follow yet."}{" "}
+                    <Link href="/people" className="font-medium text-accent hover:underline">Follow more people</Link>
+                  </>
+                )}
               </p>
             }
           />

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import { PrefsProvider } from "@/components/Prefs";
 import { Sidebar } from "@/components/Sidebar";
-import { peopleByIds } from "@/lib/people";
+import { peopleByIds, topicsByIds } from "@/lib/people";
 import { readPrefs } from "@/lib/prefs-server";
 import "./globals.css";
 
@@ -17,13 +17,13 @@ export const metadata: Metadata = {
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const prefs = await readPrefs();
-  const following = await peopleByIds(prefs.people);
+  const [following, topics] = await Promise.all([peopleByIds(prefs.people), topicsByIds(prefs.topics)]);
   return (
     <html lang="en" className={`${sans.variable} ${mono.variable}`} suppressHydrationWarning>
       <body className="min-h-dvh font-sans">
         <PrefsProvider initial={prefs}>
           <div className="lg:flex">
-            <Sidebar following={following} />
+            <Sidebar following={following} topics={topics} />
             <main className="mx-auto min-w-0 max-w-[1180px] flex-1 px-4 py-6 sm:px-8 [&:has(>[data-bleed])]:py-0 lg:[&:has(>[data-bleed])]:pr-0 [&:has(>[data-full])]:max-w-none [&:has(>[data-fill])]:h-[calc(100dvh-3rem)] lg:[&:has(>[data-fill])]:h-dvh">{children}</main>
           </div>
         </PrefsProvider>

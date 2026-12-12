@@ -1,7 +1,8 @@
 import Link from "next/link";
-import { Column, Tabs } from "@/components/Column";
+import { Tabs } from "@/components/Column";
 import { ClaimFeed } from "@/components/ClaimFeed";
-import { PageRail, SearchBox } from "@/components/Rail";
+import { Page } from "@/components/Page";
+import { TopicsNav, TopicsRail } from "@/components/TopicsNav";
 import { filterParams, parseFilter } from "@/lib/filters";
 import { StoryRow } from "@/components/StoryRow";
 import { listClaims } from "@/lib/claims";
@@ -10,7 +11,7 @@ import { SOURCE_GROUPS, SOURCE_GROUP_LABEL } from "@/lib/sources";
 
 export const dynamic = "force-dynamic";
 
-/** Stories (the home page before Following): the hottest open stories beside the market, moves after claims, how claims lean and what is heating up. A source tab or a search shows the claim feed instead. */
+/** Topics, Stories: the hottest open stories beside the market. A source tab or a search shows the claim feed instead. */
 export default async function StoriesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const filter = parseFilter(await searchParams);
   const claimFeed = !!(filter.source || filter.q);
@@ -21,17 +22,15 @@ export default async function StoriesPage({ searchParams }: { searchParams: Prom
   const query = new URLSearchParams({ ...(filter.source && { source: filter.source }), ...(filter.q && { q: filter.q }) }).toString();
   const tabs = [null, ...SOURCE_GROUPS].map((source) => {
     const q = filterParams({ ...filter, source }).toString();
-    return { href: q ? `/stories?${q}` : "/stories", label: source ? SOURCE_GROUP_LABEL[source] : "Stories", on: filter.source === source };
+    return { href: q ? `/stories?${q}` : "/stories", label: source ? SOURCE_GROUP_LABEL[source] : "Top stories", on: filter.source === source };
   });
 
   return (
-    <Column
-      header={
-        <>
-          <div className="lg:hidden">
-            <SearchBox q={filter.q} />
-          </div>
-          <Tabs tabs={tabs} label="Feeds" />
+    <Page q={filter.q}>
+      <TopicsNav on="stories" />
+      <div className="grid gap-[26px] lg:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="min-w-0 space-y-4">
+          <Tabs tabs={tabs} label="Story feeds" />
           {filter.q && (
             <p className="flex items-center gap-2 text-[14px] text-ink-soft">
               Results for <span className="font-semibold text-ink">“{filter.q}”</span>
@@ -40,21 +39,20 @@ export default async function StoriesPage({ searchParams }: { searchParams: Prom
               </Link>
             </p>
           )}
-        </>
-      }
-      rail={<PageRail q={filter.q} />}
-    >
-      {feed ? (
-        <ClaimFeed key={query} initial={feed.claims} cursor={feed.next_cursor} query={query} />
-      ) : stories.length ? (
-        <div className="mt-4 space-y-3">
-          {stories.map((s) => (
-            <StoryRow key={s.id} story={s} />
-          ))}
+          {feed ? (
+            <ClaimFeed key={query} initial={feed.claims} cursor={feed.next_cursor} query={query} />
+          ) : stories.length ? (
+            <div className="space-y-3">
+              {stories.map((s) => (
+                <StoryRow key={s.id} story={s} />
+              ))}
+            </div>
+          ) : (
+            <p className="rounded-[16px] border border-line bg-bg px-6 py-14 text-center text-[16px] text-ink-soft">No stories yet.</p>
+          )}
         </div>
-      ) : (
-        <p className="py-12 text-center text-ink-soft">No stories yet.</p>
-      )}
-    </Column>
+        <TopicsRail />
+      </div>
+    </Page>
   );
 }

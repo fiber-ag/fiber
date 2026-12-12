@@ -10,7 +10,7 @@ import { FollowButton } from "@/components/Prefs";
 import { TalkCard } from "@/components/TalkCard";
 import { claimsByIds, listClaims, type ClaimView } from "@/lib/claims";
 import { groupTalks, reminderHref, talkTopics, type Talk } from "@/lib/posts";
-import { getSpeakerHitRate, hitRateLine, listSpeakerPredictions, MIN_SETTLED } from "@/lib/predictions";
+import { hitRateLine, hitRates, listSpeakerPredictions, MIN_SETTLED } from "@/lib/predictions";
 import { readPrefs } from "@/lib/prefs-server";
 import { getEntity } from "@/lib/queries";
 import type { EntityDetail } from "@/lib/types";
@@ -96,7 +96,7 @@ export default async function PersonPage({ params, searchParams }: Props) {
   const query = new URLSearchParams(tab === "about" ? { entity: id } : tab === "predictions" ? { speaker: id, kind: "prediction" } : { speaker: id });
   const [feed, rate, videoPredictions, saved] = await Promise.all([
     tab === "saved" ? null : listClaims({ ...(tab === "about" ? { entity: id } : { speakers: [id] }), kind: tab === "predictions" ? "prediction" : null }),
-    tab === "predictions" ? getSpeakerHitRate(id) : null,
+    tab === "predictions" ? hitRates([id]).then((r) => r.get(id)!) : null,
     tab === "predictions" ? listSpeakerPredictions(id) : [],
     tab === "saved" ? claimsByIds(prefs.saved) : [],
   ]);

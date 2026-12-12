@@ -22,37 +22,6 @@ export function Tabs({ tabs, label }: { tabs: Tab[]; label: string }) {
   );
 }
 
-/**
- * The two-column frame every reading page shares: the reading column with a sticky tab header, and on wide screens a
- * ruled-off rail beside it, like a changelog in the margin.
- */
-export function Column({
-  header,
-  rail,
-  children,
-}: {
-  header: React.ReactNode;
-  rail: React.ReactNode;
-  children: React.ReactNode;
-}) {
-  return (
-    <div data-bleed className="grid lg:grid-cols-[minmax(0,1fr)_320px]">
-      <div className="min-w-0 lg:pr-8">
-        <div className="sticky top-12 z-20 -mx-4 space-y-4 bg-canvas/95 px-4 pt-6 backdrop-blur lg:top-0 lg:mx-0 lg:px-0">{header}</div>
-        <div className="pb-10">{children}</div>
-      </div>
-      <aside className="hidden border-l border-line bg-bg lg:block">
-        <div className="sticky top-0 flex max-h-dvh flex-col">{rail}</div>
-      </aside>
-    </div>
-  );
-}
-
-/** A page's title above its chips. */
-export function ColumnTitle({ children }: { children: React.ReactNode }) {
-  return <h1 className="text-[30px] leading-tight font-light tracking-tight text-ink">{children}</h1>;
-}
-
 /** A ruled list of rows: hairlines above and below, no card. */
 export function Panel({ children, className = "" }: { children: React.ReactNode; className?: string }) {
   return <div className={`mt-4 overflow-hidden rounded-xl border border-line bg-bg ${className}`}>{children}</div>;

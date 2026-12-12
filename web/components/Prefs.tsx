@@ -12,6 +12,8 @@ export function PrefsProvider({ initial, children }: { initial: Prefs; children:
 }
 
 const listeners = new Set<() => void>();
+/** Names of people and topics toggled in this tab, so the sidebar lists a new follow before the server refresh lands. */
+const named = new Map<string, string>();
 let cache = { raw: "\0", prefs: EMPTY_PREFS };
 
 function read(): Prefs {
@@ -30,7 +32,8 @@ export function usePrefs() {
   const initial = useContext(ServerPrefs);
   const prefs = useSyncExternalStore(subscribe, read, () => initial);
   const router = useRouter();
-  const toggle = (key: PrefKey, id: string) => {
+  const toggle = (key: PrefKey, id: string, name?: string) => {
+    if (name) named.set(id, name);
     const current = read();
     const next = togglePref(current, key, id);
     if (next === current) {
@@ -46,6 +49,18 @@ export function usePrefs() {
     router.refresh();
   };
   return [prefs, toggle] as const;
+}
+
+export type Ref = { id: string; name: string; image?: string | null };
+
+/**
+ * The people or topics the reader follows right now, in their order: the server's refs for what it already knew, the
+ * names from this tab's toggles for the rest, so a follow or an unfollow shows at once.
+ */
+export function useFollowed(key: "people" | "topics", known: Ref[]): Ref[] {
+  const [prefs] = usePrefs();
+  const by = new Map(known.map((r) => [r.id, r]));
+  return prefs[key].flatMap((id) => by.get(id) ?? (named.has(id) ? [{ id, name: named.get(id)! }] : []));
 }
 
 const check = (
@@ -69,7 +84,7 @@ export function FollowButton({ id, name, size = "md" }: { id: string; name: stri
       type="button"
       onClick={(e) => {
         e.preventDefault();
-        toggle("people", id);
+        toggle("people", id, name);
       }}
       aria-pressed={on}
       aria-label={on ? `Unfollow ${name}` : `Follow ${name}`}
@@ -99,7 +114,7 @@ export function TrackButton({ id, name }: { id: string; name: string }) {
       type="button"
       onClick={(e) => {
         e.preventDefault();
-        toggle("topics", id);
+        toggle("topics", id, name);
       }}
       aria-pressed={on}
       aria-label={on ? `Stop tracking ${name}` : `Track ${name}`}

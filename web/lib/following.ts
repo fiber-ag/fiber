@@ -1,0 +1,45 @@
+import { FEED_KINDS, type FeedKind } from "./claims.ts";
+import { parseSourceGroup, type SourceGroup } from "./sources.ts";
+
+/** Whose claims the Following page shows: the people this reader follows, or everyone. */
+export type Scope = "following" | "everyone";
+
+export type FollowingView = {
+  scope: Scope;
+  kind: FeedKind | null;
+  sort: "reported" | null;
+  /** A source filter, only ever on the Everyone feed. */
+  source: SourceGroup | null;
+  /** The feed's /api/claims query, so later pages carry the same filters. */
+  query: URLSearchParams;
+};
+
+/**
+ * Reads the Following page's URL. A source filter means Everyone: the old Stories source links (/?source=) and the
+ * old All claims page (/claims?source=) land there.
+ */
+export function followingView(p: URLSearchParams, people: string[]): FollowingView {
+  const source = parseSourceGroup(p.get("source"));
+  const scope: Scope = p.get("scope") === "everyone" || source ? "everyone" : "following";
+  const raw = p.get("kind");
+  const kind = FEED_KINDS.includes(raw as FeedKind) ? (raw as FeedKind) : null;
+  const sort = p.get("sort") === "reported" ? "reported" : null;
+  const query = new URLSearchParams();
+  if (scope === "following") for (const id of people) query.append("speaker", id);
+  if (source) query.set("source", source);
+  if (kind) query.set("kind", kind);
+  if (sort) query.set("sort", sort);
+  return { scope, kind, sort, source, query };
+}
+
+/** The page's link for `v` with some values changed; the default of each is left out. Following drops the source. */
+export function followingHref(v: FollowingView, change: Partial<Pick<FollowingView, "scope" | "kind" | "sort" | "source">>): string {
+  const next = { ...v, ...change };
+  const p = new URLSearchParams();
+  if (next.scope === "everyone") p.set("scope", "everyone");
+  if (next.scope === "everyone" && next.source) p.set("source", next.source);
+  if (next.kind) p.set("kind", next.kind);
+  if (next.sort) p.set("sort", next.sort);
+  const s = p.toString();
+  return s ? `/?${s}` : "/";
+}

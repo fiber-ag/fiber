@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { makePool } from "../../src/db/pool.ts";
 import { migrate } from "../../src/db/migrate.ts";
-import { hitRateLine, listOpenPredictions, listSpeakerPredictions, toHitRate, videoLink } from "./predictions.ts";
+import { hitRateLine, hitRates, listPredictions, listSpeakerPredictions, toHitRate, videoLink } from "./predictions.ts";
 
 test("a rate shows only from five settled predictions", () => {
   assert.equal(toHitRate({ settled: 4, hits: 4, unresolved: 0, open: 1 }).rate, null);
@@ -21,7 +21,7 @@ test("hit rate line", () => {
   assert.equal(hitRateLine(toHitRate({ settled: 3, hits: 2, unresolved: 0, open: 4 })), "3 settled · 4 open");
 });
 
-test("open predictions leave out past-due rows and name a speaker only when the row counts", async () => {
+test("open and resolved predictions leave out unchecked past-due rows, name a speaker only when the row counts, and rates come in one batch", async () => {
   const url = new URL(process.env.TEST_DATABASE_URL ?? "postgres://localhost:5432/fiber_test");
   const admin = makePool(url.href);
   const schema = "predictions_web_test_" + process.pid;
@@ -63,7 +63,7 @@ test("open predictions leave out past-due rows and name a speaker only when the 
     await db.query(`insert into llm_calls (step, prompt_version, model, input, output, subject_kind, subject_id) values ('review', 'v3', 'm', '', $1, 'call', '7')`, [
       JSON.stringify({ reviews: claims.map(([id, , ok]) => ({ key: `c${id}`, ...pass, speaker: ok })) }),
     ]);
-    const rows = await listOpenPredictions(db);
+    const rows = await listPredictions("open", db);
     assert.deepEqual(
       rows.map((r) => [r.statement, r.speaker_id, r.speaker_name, r.counts]),
       [
@@ -73,7 +73,29 @@ test("open predictions leave out past-due rows and name a speaker only when the 
         ["c5", "p:ann", "Ann Lee", true],
       ],
     );
+    assert.deepEqual([rows[0].video_title, rows[0].t0, rows[0].said_on], ["Talk", 5, today], "the talk, the second and the day it was said");
     assert.deepEqual((await listSpeakerPredictions("p:ann", db)).map((r) => r.statement), ["c1", "c2", "c3", "c5"]);
+    assert.deepEqual(await listPredictions("resolved", db), [], "nothing checked yet: an honest empty list");
+
+    await db.query(`insert into claim_verdicts (claim_id, verdict, method, reason) values (1, 'true', 'price', 'SOL closed above'), (4, 'false', 'human', 'did not ship')`);
+    const resolved = await listPredictions("resolved", db);
+    assert.deepEqual(
+      resolved.map((r) => [r.statement, r.speaker_name, r.verdict, r.verdict_reason]),
+      [
+        ["c4", null, "false", "did not ship"],
+        ["c1", "Ann Lee", "true", "SOL closed above"],
+      ],
+      "latest target first; a row that does not count stays unnamed",
+    );
+    assert.deepEqual((await listPredictions("open", db)).map((r) => r.statement), ["c2", "c3", "c5"], "a verdict moves a row out of open");
+    const rates = await hitRates(["p:ann", "p:nobody", "p:ann"], db);
+    assert.deepEqual([...rates.keys()], ["p:ann", "p:nobody"]);
+    assert.deepEqual(rates.get("p:ann"), { settled: 1, hits: 1, unresolved: 0, open: 3, rate: null }, "below five settled there is no percentage");
+    assert.deepEqual(rates.get("p:nobody"), toHitRate(undefined));
+    await db.query(`insert into claim_verdicts (claim_id, verdict, method, reason) values (2, 'unresolved', 'human', 'Insufficient evidence')`);
+    assert.deepEqual((await listPredictions("inconclusive", db)).map((r) => r.statement), ["c2"]);
+    assert.deepEqual((await listPredictions("resolved", db)).map((r) => r.statement), ["c4", "c1"]);
+    assert.equal((await hitRates(["p:ann"], db)).get("p:ann")?.settled, 1);
   } finally {
     await db.end();
     await admin.query(`drop schema ${schema} cascade`);

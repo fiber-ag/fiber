@@ -1,3 +1,5 @@
+import { parseFilter } from "@/lib/filters";
+import { SOURCE_GROUP_LABEL } from "@/lib/sources";
 import Link from "next/link";
 import { Avatar } from "@/components/Avatar";
 import { ClaimFeed } from "@/components/ClaimFeed";
@@ -12,8 +14,7 @@ export const dynamic = "force-dynamic";
 
 /** One search over names and words: people and topics whose name matches, then every claim with the words in it. */
 export default async function SearchPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const raw = (await searchParams).q;
-  const q = (Array.isArray(raw) ? raw[0] : raw)?.trim().slice(0, 200) || null;
+  const { q, source } = parseFilter(await searchParams);
   if (!q) {
     return (
       <Page>
@@ -23,16 +24,16 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
     );
   }
   const needle = q.toLowerCase();
-  const [voices, topics, feed] = await Promise.all([listVoices(["person"]), listTopics({ q, limit: 6 }), listClaims({ q })]);
+  const [voices, topics, feed] = await Promise.all([listVoices(["person"]), listTopics({ q, limit: 6 }), listClaims({ q, source })]);
   const people = voices.filter((v) => v.name.toLowerCase().includes(needle)).sort((a, b) => b.said - a.said).slice(0, 6);
-  const query = new URLSearchParams({ q }).toString();
+  const query = new URLSearchParams({ q, ...(source && { source }) }).toString();
 
   return (
     <Page q={q}>
       <PageTitle>Results for “{q}”</PageTitle>
       <div className="mt-7 grid gap-[26px] lg:grid-cols-[minmax(0,1fr)_316px]">
         <div className="min-w-0">
-          <h2 className="mb-4 text-[21px] font-semibold tracking-[-0.03em] text-ink">Said</h2>
+          <h2 className="mb-4 text-[21px] font-semibold tracking-[-0.03em] text-ink">Said{source && ` · ${SOURCE_GROUP_LABEL[source]}`}</h2>
           <ClaimFeed
             key={query}
             initial={feed.claims}

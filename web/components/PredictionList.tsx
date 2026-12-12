@@ -1,39 +1,84 @@
 import Link from "next/link";
-import { videoLink, type PredictionRow } from "@/lib/predictions";
+import { formatClock } from "@/lib/format";
+import { hitRateLine, videoLink, type HitRate, type PredictionRow, type Verdict } from "@/lib/predictions";
+import { Avatar } from "./Avatar";
+
+const OUTCOME: Record<Verdict, { label: string; tone: string }> = {
+  true: { label: "Came true", tone: "bg-bull/10 text-bull" },
+  false: { label: "Did not come true", tone: "bg-bear/10 text-bear" },
+  unresolved: { label: "Could not be settled", tone: "bg-sunk text-ink-soft" },
+};
+
+const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+
+const term = "font-mono text-[12px] tracking-[0.06em] text-ink-soft uppercase";
 
 /**
- * One prediction: who said it, what, the quote with a link to that moment, and what settles it. A speaker is named and
- * linked only when the row counts toward a hit rate; otherwise (unknown speaker or a failed review) it is "speaker unknown".
+ * One prediction: who said it and their track record, what, the quote with a link to that moment, when it was said,
+ * what settles it and how it came out. A speaker is named only when the row counts toward a hit rate; otherwise
+ * (unknown speaker or a failed review) it reads "Speaker unknown" and carries no record.
  */
-export function PredictionItem({ p, showSpeaker = true }: { p: PredictionRow; showSpeaker?: boolean }) {
+export function PredictionItem({ p, rate, showSpeaker = true }: { p: PredictionRow; rate?: HitRate; showSpeaker?: boolean }) {
+  const named = p.counts && p.speaker_id && p.speaker_name ? { id: p.speaker_id, name: p.speaker_name } : null;
+  const outcome = p.verdict && OUTCOME[p.verdict];
   return (
-    <li className="space-y-1.5 px-4 py-3">
+    <li className="px-5 py-5 sm:px-[26px]">
       {showSpeaker && (
-        <p className="text-[13px] font-medium text-ink-soft">
-          {p.counts && p.speaker_id ? (
-            <Link href={`/people/${encodeURIComponent(p.speaker_id)}`} className="hover:underline">
-              {p.speaker_name}
+        <div className="mb-3 flex items-center gap-3">
+          {named && (
+            <Link href={`/people/${encodeURIComponent(named.id)}`} className="shrink-0">
+              <Avatar name={named.name} image={p.speaker_image} className="size-[38px] text-[13px]" />
             </Link>
-          ) : (
-            "speaker unknown"
           )}
-        </p>
+          <div className="min-w-0">
+            {named ? (
+              <Link href={`/people/${encodeURIComponent(named.id)}`} className="text-[16.5px] font-semibold text-ink hover:underline">
+                {named.name}
+              </Link>
+            ) : (
+              <p className="text-[16.5px] font-semibold text-ink-soft">Speaker unknown</p>
+            )}
+            <p className="text-[14px] text-ink-soft">
+              {named && rate ? `Track record: ${hitRateLine(rate)}` : "Not counted toward anyone's track record"}
+            </p>
+          </div>
+        </div>
       )}
-      <p className="text-[15px] leading-snug text-ink">{p.statement}</p>
-      {p.quote && <blockquote className="border-l-2 border-line pl-3 text-[14px] leading-snug text-ink-soft">“{p.quote}”</blockquote>}
-      <p className="flex flex-wrap gap-x-4 gap-y-1 text-[13px] text-ink-faint">
-        <a href={videoLink(p.video_id, p.t0)} target="_blank" rel="noreferrer" className="text-accent hover:underline">
-          Watch at the quote
+      <Link href={`/claims/${p.claim_id}`} className="block text-[18px] leading-snug font-semibold tracking-[-0.02em] text-ink hover:underline">
+        {p.statement}
+      </Link>
+      {p.quote && (
+        <blockquote className="mt-3 border-l-[3px] border-accent py-0.5 pl-4 font-serif text-[17px] leading-[1.45] text-ink">“{p.quote}”</blockquote>
+      )}
+      <p className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[14px] text-ink-soft">
+        <span>Said {day(p.said_on)}</span>
+        <a href={videoLink(p.video_id, p.t0)} target="_blank" rel="noreferrer" className="min-w-0 font-medium text-accent hover:underline">
+          {p.t0 === null ? "Watch" : `Watch at ${formatClock(p.t0)}`}
+          {p.video_title ? ` · ${p.video_title}` : ""} ↗
         </a>
-        <span>Target date: {p.target_time ?? "none given"}</span>
-        {p.resolves_if && <span>Resolves if: {p.resolves_if}</span>}
-        {p.verdict && (
-          <span>
-            {p.verdict}
-            {p.verdict_reason ? `: ${p.verdict_reason}` : ""}
-          </span>
-        )}
       </p>
+      <dl className="mt-4 grid gap-4 rounded-[12px] bg-surface px-4 py-3.5 text-[15px] sm:grid-cols-2">
+        <div>
+          <dt className={term}>Target</dt>
+          <dd className="mt-1 text-ink">
+            {p.target_time ? day(p.target_time) : "No date given"}
+            {p.resolves_if && <span className="mt-0.5 block text-[14px] text-ink-soft">Resolves if {p.resolves_if}</span>}
+          </dd>
+        </div>
+        <div>
+          <dt className={term}>Outcome</dt>
+          <dd className="mt-1">
+            {outcome ? (
+              <>
+                <span className={`inline-block rounded-[6px] px-2 py-0.5 text-[14px] font-semibold ${outcome.tone}`}>{outcome.label}</span>
+                {p.verdict_reason && <span className="mt-1 block text-[14px] leading-snug text-ink-soft">{p.verdict_reason}</span>}
+              </>
+            ) : (
+              <span className="text-ink">Open, not settled yet</span>
+            )}
+          </dd>
+        </div>
+      </dl>
     </li>
   );
 }

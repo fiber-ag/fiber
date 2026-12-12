@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { makePool } from "../../src/db/pool.ts";
 import { migrate } from "../../src/db/migrate.ts";
 import { listClaims, parseClaimQuery } from "./claims.ts";
-import { listTopics, peopleByIds } from "./people.ts";
+import { listTopics, peopleByIds, topicsByIds } from "./people.ts";
 import { groupTalks, outletsOf, reminderHref } from "./posts.ts";
 import { EMPTY_PREFS, parsePrefs, serializePrefs, togglePref } from "./prefs.ts";
 
@@ -119,6 +119,7 @@ test("people feeds filter by speakers, kind, window and text before paging; topi
     assert.deepEqual((await listTopics({ ids: ["cg:eth"] }, db)).map((t) => t.id), ["cg:eth"]);
     assert.deepEqual((await listTopics({ q: "eth" }, db)).map((t) => t.id), ["cg:eth"]);
     assert.deepEqual((await peopleByIds(["p:bob", "o:acme", "p:ann"], db)).map((p) => p.id), ["p:bob", "p:ann"], "followed order kept; non-people drop out");
+    assert.deepEqual(await topicsByIds(["cg:eth", "p:ann", "nope", "o:acme"], db), [{ id: "cg:eth", name: "Ethereum" }, { id: "o:acme", name: "Acme" }], "tracked order kept; people and unknown ids drop out");
   } finally {
     await db.end();
     await admin.query(`drop schema ${schema} cascade`);

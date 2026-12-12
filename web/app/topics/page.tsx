@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { Avatar } from "@/components/Avatar";
-import { Box, Menu, Page, PageTitle, withParam } from "@/components/Page";
+import { Box, Menu, Page, withParam } from "@/components/Page";
 import { TrackButton } from "@/components/Prefs";
+import { TopicsNav } from "@/components/TopicsNav";
 import { ENTITY_TYPE_LABEL } from "@/lib/format";
 import { listTopics, type Topic } from "@/lib/people";
 import { parseDays, WINDOWS } from "@/lib/posts";
@@ -37,7 +38,7 @@ function TopicCard({ t }: { t: Topic }) {
   );
 }
 
-/** Topics: the ones this reader tracks, then what people are discussing, searchable by name. */
+/** Topics, Discover: the ones this reader tracks, then what people are discussing, searchable by name. */
 export default async function TopicsPage({ searchParams }: { searchParams: Promise<Params> }) {
   const sp = await searchParams;
   const q = one(sp, "q")?.trim().slice(0, 100) || null;
@@ -52,8 +53,8 @@ export default async function TopicsPage({ searchParams }: { searchParams: Promi
 
   return (
     <Page>
-      <PageTitle>Topics</PageTitle>
-      <p className="mt-3 max-w-[640px] text-[17px] leading-relaxed text-ink-soft">
+      <TopicsNav on="discover" />
+      <p className="max-w-[640px] text-[17px] leading-relaxed text-ink-soft">
         Track a coin, a company or a theme to see who is talking about it and how their views compare.
       </p>
 

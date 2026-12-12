@@ -1,33 +1,52 @@
 import type pg from "pg";
 import { pool } from "./db.ts";
 
+export type Verdict = "true" | "false" | "unresolved";
+
 export type PredictionRow = {
   claim_id: string;
   statement: string;
   quote: string | null;
   video_id: string;
+  video_title: string | null;
   t0: number | null;
+  /** The day it was said (UTC), YYYY-MM-DD. */
+  said_on: string;
   target_time: string | null;
   resolves_if: string | null;
   speaker_id: string | null;
   speaker_name: string | null;
-  verdict: "true" | "false" | "unresolved" | null;
+  speaker_image: string | null;
+  verdict: Verdict | null;
   verdict_reason: string | null;
   counts: boolean;
 };
 
 export type HitRate = { settled: number; hits: number; unresolved: number; open: number; rate: number | null };
 
+export type PredictionTab = "open" | "resolved" | "inconclusive";
+
 /** A percentage is shown only from this many settled predictions. */
 export const MIN_SETTLED = 5;
 
-const COLUMNS = `claim_id::text, statement, quote, video_id, t0, to_char(target_time, 'YYYY-MM-DD') as target_time,
-  resolves_if, speaker_id, speaker_name, verdict, verdict_reason, counts`;
-// The same columns, with the speaker kept only on a row that counts.
-const COUNTED_SPEAKER_COLUMNS = COLUMNS.replace(
-  "speaker_id, speaker_name",
-  "case when counts then speaker_id end as speaker_id, case when counts then speaker_name end as speaker_name",
-);
+const FROM = `from video_predictions p join claims c on c.id = p.claim_id left join videos v on v.video_id = p.video_id
+  left join entity_images ei on ei.entity_id = p.speaker_id`;
+/** The row's columns; `counted` keeps the speaker only on a row that counts toward a hit rate. */
+const columns = (counted: boolean) => {
+  const keep = (col: string, as: string) => (counted ? `case when p.counts then ${col} end as ${as}` : `${col} as ${as}`);
+  return `p.claim_id::text, p.statement, p.quote, p.video_id, v.title as video_title, p.t0,
+    to_char(c.first_said_at at time zone 'UTC', 'YYYY-MM-DD') as said_on, to_char(p.target_time, 'YYYY-MM-DD') as target_time,
+    p.resolves_if, ${keep("p.speaker_id", "speaker_id")}, ${keep("p.speaker_name", "speaker_name")}, ${keep("ei.image_url", "speaker_image")},
+    p.verdict, p.verdict_reason, p.counts`;
+};
+
+// A past-due row with no verdict was never checked, so it is omitted.
+const TAB_SQL: Record<PredictionTab, string> = {
+  open: `p.verdict is null and (p.target_time is null or p.target_time >= (now() at time zone 'utc')::date)
+    order by p.target_time nulls last, p.claim_id`,
+  inconclusive: `p.verdict = 'unresolved' order by p.target_time desc nulls last, p.claim_id desc`,
+  resolved: `p.verdict in ('true', 'false') order by p.target_time desc nulls last, p.claim_id desc`,
+};
 
 export function videoLink(videoId: string, t0: number | null): string {
   return `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}${t0 === null ? "" : `&t=${Math.floor(t0)}`}`;
@@ -38,28 +57,27 @@ export function toHitRate(row: { settled: number; hits: number; unresolved: numb
   return { settled, hits, unresolved, open, rate: settled >= MIN_SETTLED ? hits / settled : null };
 }
 
-export async function getSpeakerHitRate(id: string): Promise<HitRate> {
-  const { rows } = await pool.query(`select settled, hits, unresolved, open from speaker_hit_rates where speaker_id = $1`, [id]);
-  return toHitRate(rows[0]);
+/** Each speaker's hit rate in one query; a speaker with no counted predictions gets zeros. */
+export async function hitRates(ids: string[], db: pg.Pool = pool): Promise<Map<string, HitRate>> {
+  const unique = [...new Set(ids)];
+  if (!unique.length) return new Map();
+  const { rows } = await db.query(`select speaker_id, settled, hits, unresolved, open from speaker_hit_rates where speaker_id = any($1::text[])`, [unique]);
+  const by = new Map(rows.map((r) => [r.speaker_id as string, r]));
+  return new Map(unique.map((id) => [id, toHitRate(by.get(id))]));
 }
 
 /**
- * Predictions still open: no verdict, and a target date today or later (UTC) or none. A past-due row with no verdict is
- * one that was never checked, so it is not listed. The speaker is named only when the row counts toward a hit rate.
+ * Open predictions (soonest target first, undated last) or resolved ones (latest target first). The speaker is named
+ * only when the row counts toward a hit rate.
  */
-export async function listOpenPredictions(db: pg.Pool = pool): Promise<PredictionRow[]> {
-  const { rows } = await db.query<PredictionRow>(
-    `select ${COUNTED_SPEAKER_COLUMNS}
-     from video_predictions
-     where verdict is null and (target_time is null or target_time >= (now() at time zone 'utc')::date)
-     order by target_time nulls last, claim_id`,
-  );
+export async function listPredictions(tab: PredictionTab, db: pg.Pool = pool): Promise<PredictionRow[]> {
+  const { rows } = await db.query<PredictionRow>(`select ${columns(true)} ${FROM} where ${TAB_SQL[tab]}`);
   return rows;
 }
 
 export async function listSpeakerPredictions(id: string, db: pg.Pool = pool): Promise<PredictionRow[]> {
   const { rows } = await db.query<PredictionRow>(
-    `select ${COLUMNS} from video_predictions where speaker_id = $1 and counts order by target_time nulls last, claim_id`,
+    `select ${columns(false)} ${FROM} where p.speaker_id = $1 and p.counts order by p.target_time nulls last, p.claim_id`,
     [id],
   );
   return rows;
@@ -70,8 +88,9 @@ export function hitRateLine(h: HitRate): string {
   const parts =
     h.rate !== null
       ? [`${Math.round(h.rate * 100)}%`, `${h.hits} of ${h.settled} came true`]
-      : [`${h.settled} settled`];
+      : h.settled ? [`${h.settled} settled`] : [];
   if (h.unresolved) parts.push(`${h.unresolved} unresolved`);
-  parts.push(`${h.open} open`);
+  if (h.open) parts.push(`${h.open} open`);
+  if (!parts.length) return "No predictions on record";
   return parts.join(" · ");
 }

@@ -2,6 +2,8 @@ import type pg from "pg";
 import { pool } from "./db.ts";
 
 export type PersonRef = { id: string; name: string; image: string | null; headline: string | null };
+/** Just enough of a tracked topic to link to it. */
+export type TopicRef = { id: string; name: string };
 
 /** A thing (not a person) that people's live claims are about: what a reader tracks as a topic. */
 export type Topic = {
@@ -29,6 +31,14 @@ export async function peopleByIds(ids: string[], db: pg.Pool = pool): Promise<Pe
     [ids],
   );
   const by = new Map(rows.map((r) => [r.id as string, { id: r.id, name: r.name, image: r.image ?? null, headline: r.headline ?? null }]));
+  return ids.flatMap((id) => by.get(id) ?? []);
+}
+
+/** Topics by id, in the order given; ids that are a person or unknown drop out. */
+export async function topicsByIds(ids: string[], db: pg.Pool = pool): Promise<TopicRef[]> {
+  if (!ids.length) return [];
+  const { rows } = await db.query(`select id, name from entities where id = any($1::text[]) and type <> 'person'`, [ids]);
+  const by = new Map(rows.map((r) => [r.id as string, { id: r.id as string, name: r.name as string }]));
   return ids.flatMap((id) => by.get(id) ?? []);
 }
 
