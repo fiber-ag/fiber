@@ -4,6 +4,9 @@ export const DEFAULT_X_DAILY_MAX = 4000;
 export const DEFAULT_X_DAILY_USD = 0.55;
 export const DEFAULT_X_USD_PER_1K = 0.16;
 export const DEFAULT_X_READER_SHARE = 0.7;
+export const DEFAULT_X_TOPIC_SHARE = 0.3;
+// = Apify $10 monthly limit / $0.16 per 1k
+export const DEFAULT_X_MONTHLY_MAX = 62500;
 
 export type XBudget = {
   dailyItems: number;
@@ -37,6 +40,35 @@ function envFloatOrDefault(
 export function utcMidnight(ms: number): Date {
   const d = new Date(ms);
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+}
+
+export function utcMonthStart(ms: number): Date {
+  const d = new Date(ms);
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
+}
+
+export type XRunUsage = {
+  used_month: number;
+  used_today: number;
+  backfill_today: number;
+  topic_today: number;
+};
+
+export async function xRunUsage(db: Db, nowMs: number): Promise<XRunUsage> {
+  const todayStart = utcMidnight(nowMs);
+  const monthStart = utcMonthStart(nowMs);
+  return (
+    await db.query<XRunUsage>(
+      `select
+         coalesce(sum(items), 0)::int as used_month,
+         coalesce(sum(items) filter (where started_at >= $2), 0)::int as used_today,
+         coalesce(sum(items) filter (where started_at >= $2 and pass = 'backfill'), 0)::int as backfill_today,
+         coalesce(sum(items) filter (where started_at >= $2 and pass = 'topic'), 0)::int as topic_today
+       from x_runs
+       where started_at >= $1`,
+      [monthStart, todayStart],
+    )
+  ).rows[0];
 }
 
 export function xBudget(env: NodeJS.ProcessEnv = process.env): XBudget {

@@ -13,6 +13,7 @@ import {
   upsertAuthor,
 } from '../src/x/crowd.ts';
 import type { XPost } from '../src/x/posts.ts';
+import { pollX, type Reader } from '../src/x/read.ts';
 import { withSchema } from './schema.ts';
 
 const DAY_MS = 86_400_000;
@@ -260,7 +261,7 @@ test('growth adds top authors that pass the filter', async () => {
 
     const rows = (
       await db.query(
-        `select handle, name, followers, entity_id, origin, status, added_reason, newest_at, backfilled_to
+        `select handle, name, followers, entity_id, origin, status, added_reason, added_at, newest_at, backfilled_to
          from x_accounts
          where handle in ('good_top', 'good_second')
          order by handle`,
@@ -275,7 +276,8 @@ test('growth adds top authors that pass the filter', async () => {
         origin: 'auto',
         status: 'active',
         added_reason: 'topic t:zeta: https://x.com/good_second/status/it-good-2',
-        newest_at: null,
+        added_at: new Date(NOW_MS),
+        newest_at: new Date(NOW_MS),
         backfilled_to: null,
       },
       {
@@ -286,7 +288,8 @@ test('growth adds top authors that pass the filter', async () => {
         origin: 'auto',
         status: 'active',
         added_reason: 'topic t:alpha: https://x.com/good_top/status/it-good-best',
-        newest_at: null,
+        added_at: new Date(NOW_MS),
+        newest_at: new Date(NOW_MS),
         backfilled_to: null,
       },
     ]);
@@ -607,5 +610,55 @@ test('cli x crowd list, add, remove end-to-end', async () => {
         stdio: 'pipe',
       });
     });
+  });
+});
+
+test('growCrowd and addAccount set newest_at = added_at so pollX reads from added time, not 7 days back', async () => {
+  await withSchema('x_crowd_newest_at_cursor', async (db) => {
+    await seedXSource(db);
+    await seedTopic(db, 't:sol', 'Solana');
+    await seedAuthor(db, { handle: 'auto_new' });
+    await seedTopicItem(db, { id: 'it-auto-new', handle: 'auto_new', topicIds: ['t:sol'], likes: 120 });
+
+    const g = await growCrowd(db, { now: () => NOW_MS, env: {} });
+    assert.deepEqual(g.added, ['auto_new']);
+
+    const autoRow = (
+      await db.query<{ added_at: Date; newest_at: Date | null }>(
+        `select added_at, newest_at from x_accounts where handle = 'auto_new'`,
+      )
+    ).rows[0];
+    assert.deepEqual(autoRow.newest_at, autoRow.added_at);
+    assert.deepEqual(autoRow.newest_at, new Date(NOW_MS));
+
+    await addAccount(db, '@Owner_New', ACTOR);
+    const ownerRow = (
+      await db.query<{ added_at: Date; newest_at: Date | null }>(
+        `select added_at, newest_at from x_accounts where handle = 'owner_new'`,
+      )
+    ).rows[0];
+    assert.ok(ownerRow.newest_at instanceof Date, 'addAccount new row must set newest_at');
+    assert.deepEqual(ownerRow.newest_at, ownerRow.added_at);
+
+    // Poll each account separately (pollX batches by newest_at; test both cursors individually via reader calls).
+    const pollTime = Math.max(NOW_MS, ownerRow.added_at.getTime()) + 3_600_000;
+    const seenAuto: Date[] = [];
+    const readAuto: Reader = async (_handles, since) => {
+      seenAuto.push(since);
+      return { raw: [], cost_usd: null };
+    };
+    await db.query(`update x_accounts set status = 'removed' where handle = 'owner_new'`);
+    await pollX(db, { read: readAuto, now: () => pollTime, env: {} });
+    assert.deepEqual(seenAuto, [autoRow.added_at]);
+
+    await db.query(`update x_accounts set status = 'removed' where handle = 'auto_new'`);
+    await db.query(`update x_accounts set status = 'active' where handle = 'owner_new'`);
+    const seenOwner: Date[] = [];
+    const readOwner: Reader = async (_handles, since) => {
+      seenOwner.push(since);
+      return { raw: [], cost_usd: null };
+    };
+    await pollX(db, { read: readOwner, now: () => pollTime, env: {} });
+    assert.deepEqual(seenOwner, [ownerRow.added_at]);
   });
 });

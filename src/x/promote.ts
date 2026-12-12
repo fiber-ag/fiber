@@ -88,8 +88,14 @@ export async function promoteAuthors(db: Db): Promise<{ promoted: number; linked
           promoted++;
         } else {
           const reused = (
-            await tx.query<{ id: string }>(`select id from entities where id = $1`, [autoId])
+            await tx.query<{ id: string; type: string; status: string | null }>(
+              `select id, type, meta->>'status' as status from entities where id = $1`,
+              [autoId],
+            )
           ).rows[0];
+          if (!reused || reused.status === 'retracted' || reused.type !== 'person') {
+            continue;
+          }
           entityId = reused.id;
         }
       }

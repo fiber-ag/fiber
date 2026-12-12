@@ -16,6 +16,20 @@ const DORMANT_DAYS = 30;
 const READER_PRESSURE_DAYS = 3;
 const READER_PRESSURE_RATIO = 0.9;
 
+export type AccountFilterAuthor = {
+  followers: number | null;
+  automated: boolean | null;
+  created_at: Date | null;
+};
+
+export function passesAccountFilter(author: AccountFilterAuthor, now: number | Date = Date.now()): boolean {
+  const nowMs = typeof now === 'number' ? now : now.getTime();
+  if (author.automated === true) return false;
+  if (author.followers === null || author.followers < MIN_FOLLOWERS) return false;
+  if (author.created_at === null) return false;
+  return author.created_at.getTime() <= nowMs - MIN_ACCOUNT_AGE_DAYS * DAY_MS;
+}
+
 export type CrowdRow = {
   handle: string;
   origin: 'seed' | 'auto' | 'owner';
@@ -216,7 +230,6 @@ export async function growCrowd(
 
   const added: string[] = [];
   let skipped = 0;
-  const minCreatedAtMs = nowMs - MIN_ACCOUNT_AGE_DAYS * DAY_MS;
   const addedAt = new Date(nowMs);
 
   for (const c of candidates) {
@@ -225,11 +238,10 @@ export async function growCrowd(
     const passesFilter =
       VALID_HANDLE.test(c.handle) &&
       c.account_status !== 'removed' &&
-      c.followers !== null &&
-      c.followers >= MIN_FOLLOWERS &&
-      c.automated !== true &&
-      c.author_created_at !== null &&
-      c.author_created_at.getTime() <= minCreatedAtMs;
+      passesAccountFilter(
+        { followers: c.followers, automated: c.automated, created_at: c.author_created_at },
+        nowMs,
+      );
 
     if (!passesFilter) {
       skipped++;
@@ -243,8 +255,8 @@ export async function growCrowd(
     }
 
     const res = await db.query(
-      `insert into x_accounts (handle, name, followers, origin, status, added_at, added_reason)
-       values ($1, $2, $3, 'auto', 'active', $4, $5)
+      `insert into x_accounts (handle, name, followers, origin, status, added_at, added_reason, newest_at)
+       values ($1, $2, $3, 'auto', 'active', $4, $5, $4)
        on conflict (handle) do nothing
        returning handle`,
       [c.handle, c.author_name ?? null, c.followers, addedAt, `topic ${c.topic_id}: ${c.url}`],
@@ -282,9 +294,11 @@ export async function addAccount(
   db: Db,
   handle: string,
   a: Actor,
+  opts?: { now?: () => number },
 ): Promise<{ handle: string; revisionId: string }> {
   const h = normHandle(handle);
   if (!VALID_HANDLE.test(h)) throw new Error(`add: invalid handle ${JSON.stringify(handle)}`);
+  const addedAt = new Date((opts?.now ?? Date.now)());
 
   return transaction(db, async (tx) => {
     const existing = (
@@ -303,9 +317,9 @@ export async function addAccount(
 
     if (!existing) {
       await tx.query(
-        `insert into x_accounts (handle, origin, status, added_reason)
-         values ($1, 'owner', 'active', $2)`,
-        [h, a.reason],
+        `insert into x_accounts (handle, origin, status, added_reason, added_at, newest_at)
+         values ($1, 'owner', 'active', $2, $3, $3)`,
+        [h, a.reason, addedAt],
       );
     } else {
       before = {

@@ -3,8 +3,14 @@ import { insertItem } from '../poll.ts';
 import { loadAliases, type AliasRow } from '../registry.ts';
 import { itemId } from '../rss.ts';
 import { buildMatcher } from '../triage.ts';
-import { topicPassRanToday, utcMidnight, xBudget } from './budget.ts';
-import { upsertAuthor } from './crowd.ts';
+import {
+  DEFAULT_X_MONTHLY_MAX,
+  DEFAULT_X_TOPIC_SHARE,
+  topicPassRanToday,
+  xBudget,
+  xRunUsage,
+} from './budget.ts';
+import { passesAccountFilter, upsertAuthor } from './crowd.ts';
 import { normHandle, parsePosts, postItem, type XPost } from './posts.ts';
 import {
   apifySearcher,
@@ -78,17 +84,13 @@ async function loadActiveTopics(db: Db, cutoff: Date): Promise<ActiveTopic[]> {
                select max(i.ingested_at)
                from item_mentions im
                join items i on i.id = im.item_id
+               left join x_accounts xa
+                 on i.source_id = 'x'
+                and xa.handle = lower(regexp_replace(btrim(i.x_handle), '^@', ''))
+                and xa.status in ('active', 'dormant')
                where im.entity_id = e.id
                  and i.ingested_at >= $1
-             ),
-             (
-               select max(ed.created_at)
-               from edges ed
-               where ed.rel = 'about'
-                 and ed.dst_kind = 'entity'
-                 and ed.dst_id = e.id
-                 and ed.retracted_at is null
-                 and ed.created_at >= $1
+                 and (i.source_id <> 'x' or xa.handle is not null)
              )
            ) as last_activity
          from entities e
@@ -140,6 +142,8 @@ export async function searchTopicsOnce(
   const env = opts?.env ?? process.env;
   const actor = env.FIBER_X_ACTOR?.trim() || DEFAULT_X_ACTOR;
   const budget = xBudget(env);
+  const topicShareMax = Math.floor(budget.dailyItems * DEFAULT_X_TOPIC_SHARE);
+  const monthlyMax = envInt(env, 'FIBER_X_MONTHLY_MAX', DEFAULT_X_MONTHLY_MAX, 0);
   const minLikes = envInt(env, 'FIBER_X_TOPIC_MIN_LIKES', DEFAULT_X_TOPIC_MIN_LIKES, 0);
   const topicMax = envInt(env, 'FIBER_X_TOPIC_MAX', DEFAULT_X_TOPIC_MAX, 1);
 
@@ -148,7 +152,6 @@ export async function searchTopicsOnce(
     return { topics: 0, stored: 0, dropped: 0, capped: false };
   }
 
-  const todayStart = utcMidnight(nowMs);
   const since = new Date(nowMs - DAY_MS);
   const activeTopics = await loadActiveTopics(db, new Date(nowMs - ACTIVE_DAYS * DAY_MS));
 
@@ -157,16 +160,16 @@ export async function searchTopicsOnce(
     return { topics: 0, stored: 0, dropped: 0, capped: false };
   }
 
-  let usedToday: number = (
-    await db.query<{ n: number }>(
-      `select coalesce(sum(items), 0)::int as n
-       from x_runs
-       where started_at >= $1`,
-      [todayStart],
-    )
-  ).rows[0].n;
+  const usage = await xRunUsage(db, nowMs);
+  let usedToday = usage.used_today;
+  let usedMonth = usage.used_month;
+  let topicUsedToday = usage.topic_today;
 
-  if (budget.dailyItems - usedToday <= 0) {
+  if (
+    topicShareMax - topicUsedToday <= 0 ||
+    budget.dailyItems - usedToday <= 0 ||
+    monthlyMax - usedMonth <= 0
+  ) {
     await recordRun(db, new Date(now()), actor, [], since, 0, null, null, 'topic', budget.usdPer1k);
     return { topics: 0, stored: 0, dropped: 0, capped: true };
   }
@@ -174,11 +177,17 @@ export async function searchTopicsOnce(
   let search = opts?.search;
   const fullMatch = buildMatcher(await loadAliases(db));
   const accountRows = (
-    await db.query<{ handle: string; entity_id: string }>(
-      `select handle, entity_id from x_accounts where entity_id is not null`,
+    await db.query<{ handle: string; entity_id: string | null; status: string }>(
+      `select handle, entity_id, status from x_accounts`,
     )
   ).rows;
-  const entityIdByHandle = new Map(accountRows.map((r) => [normHandle(r.handle), r.entity_id]));
+  const entityIdByHandle = new Map<string, string>();
+  const removedHandles = new Set<string>();
+  for (const r of accountRows) {
+    const h = normHandle(r.handle);
+    if (r.entity_id) entityIdByHandle.set(h, r.entity_id);
+    if (r.status === 'removed') removedHandles.add(h);
+  }
 
   let topics = 0;
   let stored = 0;
@@ -187,7 +196,10 @@ export async function searchTopicsOnce(
   let recorded = false;
 
   for (const topic of activeTopics) {
-    const remaining = budget.dailyItems - usedToday;
+    const topicShareLeft = topicShareMax - topicUsedToday;
+    const dailyLeft = budget.dailyItems - usedToday;
+    const monthlyLeft = monthlyMax - usedMonth;
+    const remaining = Math.min(topicShareLeft, dailyLeft, monthlyLeft);
     if (remaining <= 0) {
       capped = true;
       break;
@@ -209,21 +221,32 @@ export async function searchTopicsOnce(
       const msg = (err as Error).message || String(err);
       const charged = isTimeoutOrAbort(err) ? maxItems : 0;
       usedToday += charged;
+      usedMonth += charged;
+      topicUsedToday += charged;
       topics++;
       console.log(`x topic ${topic.id}: failed: ${msg}`);
       await recordRun(db, startedAt, actor, handles, since, charged, null, msg, 'topic', budget.usdPer1k);
       recorded = true;
-      if (maxItems < topicMax && charged >= maxItems && usedToday >= budget.dailyItems) capped = true;
+      const capHit = topicUsedToday >= topicShareMax || usedToday >= budget.dailyItems || usedMonth >= monthlyMax;
+      if (maxItems < topicMax && charged >= maxItems && capHit) capped = true;
       continue;
     }
 
     usedToday += result.raw.length;
+    usedMonth += result.raw.length;
+    topicUsedToday += result.raw.length;
     const { posts, skipped } = parsePosts(result.raw);
     const topicMatch = buildMatcher(topic.aliases);
     const kept: XPost[] = [];
     let topicDropped = skipped.length;
     for (const post of posts) {
-      if ((post.kind === 'post' || post.kind === 'quote') && topicMatch(post.text).length > 0) {
+      const handle = normHandle(post.handle);
+      if (
+        (post.kind === 'post' || post.kind === 'quote') &&
+        topicMatch(post.text).length > 0 &&
+        !removedHandles.has(handle) &&
+        passesAccountFilter(post.author, nowMs)
+      ) {
         kept.push(post);
       } else {
         topicDropped++;
@@ -269,7 +292,8 @@ export async function searchTopicsOnce(
     topics++;
     stored += topicStored;
     dropped += topicDropped;
-    if (maxItems < topicMax && result.raw.length >= maxItems && usedToday >= budget.dailyItems) {
+    const capHit = topicUsedToday >= topicShareMax || usedToday >= budget.dailyItems || usedMonth >= monthlyMax;
+    if (maxItems < topicMax && result.raw.length >= maxItems && capHit) {
       capped = true;
     }
   }

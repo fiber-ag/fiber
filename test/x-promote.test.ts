@@ -240,3 +240,37 @@ test('pipelineOnce promotes triaged-in X posts before building X episodes', () =
   const item = (await db.query(`select author_id from items where id = 'x-1'`)).rows[0];
   assert.equal(item.author_id, 'p:x-newvoice');
 }));
+
+test('retracted or non-person p:x-<handle> is skipped, leaving author_id and x_accounts.entity_id null', () => withSchema('x_promote_skip_retracted', async (db) => {
+  await seedXSource(db);
+  await db.query(
+    `insert into entities (id, type, name, meta) values
+       ('p:x-foo', 'person', 'Retracted Foo', '{"x_handle": "foo", "auto": true, "status": "retracted"}'::jsonb),
+       ('p:x-bar', 'topic', 'Not A Person', '{}'::jsonb)`,
+  );
+  await db.query(
+    `insert into x_accounts (handle, name, entity_id, origin, status) values
+       ('foo', 'Foo', null, 'auto', 'active'),
+       ('bar', 'Bar', null, 'auto', 'active')`,
+  );
+  await db.query(
+    `insert into items (id, source_id, url, title, body, published_at, triage, author_id, x_handle) values
+       ('i-foo', 'x', 'https://x.com/foo/status/1', 'Foo on X', 'Bitcoin target', '2026-12-11T10:00:00Z', 'in', null, 'foo'),
+       ('i-bar', 'x', 'https://x.com/bar/status/1', 'Bar on X', 'Solana target', '2026-12-11T10:00:00Z', 'in', null, 'bar')`,
+  );
+
+  const res = await promoteAuthors(db);
+  assert.deepEqual(res, { promoted: 0, linked: 0 });
+
+  const items = (await db.query(`select id, author_id from items order by id`)).rows;
+  assert.deepEqual(items, [
+    { id: 'i-bar', author_id: null },
+    { id: 'i-foo', author_id: null },
+  ]);
+
+  const accounts = (await db.query(`select handle, entity_id from x_accounts order by handle`)).rows;
+  assert.deepEqual(accounts, [
+    { handle: 'bar', entity_id: null },
+    { handle: 'foo', entity_id: null },
+  ]);
+}));

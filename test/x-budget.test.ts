@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { DEFAULT_X_DAILY_MAX, estimateCost, topicPassRanToday, xBudget } from '../src/x/budget.ts';
-import { pollX, type Reader } from '../src/x/read.ts';
+import { DEFAULT_X_MONTHLY_MAX, pollX, type Reader } from '../src/x/read.ts';
 import { withSchema } from './schema.ts';
 
 function rawRow(id: string, handle: string, createdAt: Date) {
@@ -32,8 +32,9 @@ const seedX = async (db: Parameters<Parameters<typeof withSchema>[1]>[0]) => {
   );
 };
 
-test('defaults give 3437 items a day', () => {
+test('defaults give 3437 items a day and 62500 items a month', () => {
   assert.equal(DEFAULT_X_DAILY_MAX, 4000);
+  assert.equal(DEFAULT_X_MONTHLY_MAX, 62500);
   const b = xBudget({});
   assert.deepEqual(b, {
     dailyItems: 3437,

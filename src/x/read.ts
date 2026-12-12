@@ -3,13 +3,20 @@ import { insertItem, markPolled } from '../poll.ts';
 import { loadAliases } from '../registry.ts';
 import { itemId } from '../rss.ts';
 import { buildMatcher } from '../triage.ts';
-import { DEFAULT_X_USD_PER_1K, estimateCost, topicPassRanToday, utcMidnight, xBudget } from './budget.ts';
+import {
+  DEFAULT_X_MONTHLY_MAX,
+  DEFAULT_X_USD_PER_1K,
+  estimateCost,
+  topicPassRanToday,
+  utcMidnight,
+  xBudget,
+  xRunUsage,
+} from './budget.ts';
 import { syncSeeds, upsertAuthor } from './crowd.ts';
 import { normHandle, parsePosts, postItem, VALID_HANDLE, type XPost } from './posts.ts';
 
-export { DEFAULT_X_DAILY_MAX } from './budget.ts';
+export { DEFAULT_X_DAILY_MAX, DEFAULT_X_MONTHLY_MAX } from './budget.ts';
 export const DEFAULT_X_ACTOR = 'kaitoeasyapi~twitter-x-data-tweet-scraper-pay-per-result-cheapest';
-export const DEFAULT_X_MONTHLY_MAX = 28000;
 export const DEFAULT_X_BACKFILL_DAILY_MAX = 1000;
 export const DEFAULT_X_BACKFILL_DAYS = 30;
 export const DEFAULT_X_RUN_MAX = 50;
@@ -101,11 +108,6 @@ function envInt(env: NodeJS.ProcessEnv, key: string, fallback: number, min: numb
   const n = Number(raw);
   if (!Number.isInteger(n) || n < min) throw new Error(`${key} must be an integer >= ${min}, got ${env[key]}`);
   return n;
-}
-
-function utcMonthStart(ms: number): Date {
-  const d = new Date(ms);
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
 }
 
 export type CrowdAccount = {
@@ -565,18 +567,9 @@ export async function pollX(
 
   const nowMs = now();
   const todayStart = utcMidnight(nowMs);
-  const monthStart = utcMonthStart(nowMs);
   const ranToday = await topicPassRanToday(db, nowMs);
   const dailyMax = ranToday ? budget.dailyItems : Math.floor(budget.dailyItems * budget.readerShare);
-  const usage: { used_month: number; used_today: number; backfill_today: number } = (await db.query(
-    `select
-       coalesce(sum(items), 0)::int as used_month,
-       coalesce(sum(items) filter (where started_at >= $2), 0)::int as used_today,
-       coalesce(sum(items) filter (where started_at >= $2 and pass = 'backfill'), 0)::int as backfill_today
-     from x_runs
-     where started_at >= $1`,
-    [monthStart, todayStart],
-  )).rows[0];
+  const usage = await xRunUsage(db, nowMs);
 
   if (usage.used_month >= monthlyMax) {
     await markPolled(db, 'x', 'monthly cap reached');
