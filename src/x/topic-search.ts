@@ -167,10 +167,11 @@ export async function searchTopicsOnce(
   ).rows[0].n;
 
   if (budget.dailyItems - usedToday <= 0) {
+    await recordRun(db, new Date(now()), actor, [], since, 0, null, null, 'topic', budget.usdPer1k);
     return { topics: 0, stored: 0, dropped: 0, capped: true };
   }
 
-  const search = opts?.search ?? apifySearcher(env);
+  let search = opts?.search;
   const fullMatch = buildMatcher(await loadAliases(db));
   const accountRows = (
     await db.query<{ handle: string; entity_id: string }>(
@@ -183,6 +184,7 @@ export async function searchTopicsOnce(
   let stored = 0;
   let dropped = 0;
   let capped = false;
+  let recorded = false;
 
   for (const topic of activeTopics) {
     const remaining = budget.dailyItems - usedToday;
@@ -195,6 +197,7 @@ export async function searchTopicsOnce(
     const phrases = topic.aliases.map((a) => a.alias).filter((a) => a.replaceAll('"', '').trim().length > 0);
     if (phrases.length === 0) continue;
 
+    search ??= apifySearcher(env);
     const query = buildTopicQuery(phrases, minLikes, since);
     const startedAt = new Date(now());
     const handles = [`topic:${topic.id}`];
@@ -209,6 +212,7 @@ export async function searchTopicsOnce(
       topics++;
       console.log(`x topic ${topic.id}: failed: ${msg}`);
       await recordRun(db, startedAt, actor, handles, since, charged, null, msg, 'topic', budget.usdPer1k);
+      recorded = true;
       if (maxItems < topicMax && charged >= maxItems && usedToday >= budget.dailyItems) capped = true;
       continue;
     }
@@ -256,16 +260,22 @@ export async function searchTopicsOnce(
       topics++;
       console.log(`x topic ${topic.id}: failed: ${msg}`);
       await recordRun(db, startedAt, actor, handles, since, result.raw.length, result.cost_usd, msg, 'topic', budget.usdPer1k);
+      recorded = true;
       continue;
     }
 
     await recordRun(db, startedAt, actor, handles, since, result.raw.length, result.cost_usd, null, 'topic', budget.usdPer1k);
+    recorded = true;
     topics++;
     stored += topicStored;
     dropped += topicDropped;
     if (maxItems < topicMax && result.raw.length >= maxItems && usedToday >= budget.dailyItems) {
       capped = true;
     }
+  }
+
+  if (!recorded) {
+    await recordRun(db, new Date(now()), actor, [], since, 0, null, null, 'topic', budget.usdPer1k);
   }
 
   return { topics, stored, dropped, capped };

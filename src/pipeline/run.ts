@@ -18,6 +18,7 @@ import { matchVoices, storeVoiceprints } from './voiceprints.ts';
 import { FINAL_SQL, buildStreamEpisodes } from './streams.ts';
 import { discoverOnce } from '../topics/discover.ts';
 import { buildXEpisodes } from '../x/episodes.ts';
+import { promoteAuthors } from '../x/promote.ts';
 
 type Filed = { filed: number; links: number; dropped: string[] };
 
@@ -343,6 +344,11 @@ export async function pipelineOnce(
         }
       } catch (err) {
         console.error(`pipeline topics: ${(err as Error).message}`);
+      }
+      try {
+        await promoteAuthors(db);
+      } catch (err) {
+        console.error(`pipeline promote: ${(err as Error).message}`);
       }
       sum.episodes += (await buildXEpisodes(db)).episodes;
     }

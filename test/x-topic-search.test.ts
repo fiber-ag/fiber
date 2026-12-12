@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { itemId } from '../src/rss.ts';
+import { topicPassRanToday } from '../src/x/budget.ts';
 import { apifySearcher, type Searcher } from '../src/x/read.ts';
 import { buildTopicQuery, searchTopicsOnce } from '../src/x/topic-search.ts';
 import { withSchema } from './schema.ts';
@@ -513,4 +514,60 @@ test('errored search records x_runs error, charges maxItems on timeout, and move
       pass: 'topic',
     },
   ]);
+}));
+
+test('writes a 0-item topic run when daily budget is already used up at start', () => withSchema('x_topic_budget_exhausted_start', async (db) => {
+  await seedXSource(db);
+  const nowMs = Date.parse('2026-12-11T12:00:00Z');
+
+  await db.query(`insert into entities (id, type, name, created_at) values ('t:live', 'topic', 'Live', '2026-12-11T10:00:00Z')`);
+  await db.query(`insert into entity_aliases (entity_id, alias, mode) values ('t:live', 'live trend', 'word_ci')`);
+  await db.query(
+    `insert into x_runs (started_at, actor, handles, since, items, cost_usd, error, pass)
+     values ('2026-12-11T02:00:00Z', 'test-actor', array['ann'], '2026-12-11T00:00:00Z', 100, 0.016, null, 'fresh')`,
+  );
+
+  let calls = 0;
+  const search: Searcher = async () => {
+    calls++;
+    return { raw: [], cost_usd: null };
+  };
+
+  const res = await searchTopicsOnce(db, {
+    search,
+    now: () => nowMs,
+    env: { FIBER_X_DAILY_MAX: '100' },
+  });
+  assert.deepEqual(res, { topics: 0, stored: 0, dropped: 0, capped: true });
+  assert.equal(calls, 0);
+  assert.equal(await topicPassRanToday(db, nowMs), true);
+
+  const topicRuns = (
+    await db.query(`select handles, items, cost_usd::float8 as cost_usd, error, pass from x_runs where pass = 'topic'`)
+  ).rows;
+  assert.deepEqual(topicRuns, [{ handles: [], items: 0, cost_usd: 0, error: null, pass: 'topic' }]);
+}));
+
+test('writes a 0-item topic run when every active topic has no usable phrases', () => withSchema('x_topic_all_skipped', async (db) => {
+  await seedXSource(db);
+  const nowMs = Date.parse('2026-12-11T12:00:00Z');
+
+  await db.query(`insert into entities (id, type, name, created_at) values ('t:empty', 'topic', 'Empty Phrases', '2026-12-11T10:00:00Z')`);
+  await db.query(`insert into entity_aliases (entity_id, alias, mode) values ('t:empty', '""', 'word_ci')`);
+
+  let calls = 0;
+  const search: Searcher = async () => {
+    calls++;
+    return { raw: [], cost_usd: null };
+  };
+
+  const res = await searchTopicsOnce(db, { search, now: () => nowMs, env: {} });
+  assert.deepEqual(res, { topics: 0, stored: 0, dropped: 0, capped: false });
+  assert.equal(calls, 0);
+  assert.equal(await topicPassRanToday(db, nowMs), true);
+
+  const topicRuns = (
+    await db.query(`select handles, items, cost_usd::float8 as cost_usd, error, pass from x_runs where pass = 'topic'`)
+  ).rows;
+  assert.deepEqual(topicRuns, [{ handles: [], items: 0, cost_usd: 0, error: null, pass: 'topic' }]);
 }));

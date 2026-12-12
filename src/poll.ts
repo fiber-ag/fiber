@@ -6,7 +6,9 @@ import { loadAliases } from './registry.ts';
 import { fetchImages } from './images.ts';
 import { fetchFeed, HttpError, itemId, type FeedItem } from './rss.ts';
 import { buildMatcher, withPublisher, type Matcher } from './triage.ts';
+import { growCrowd, markDormant } from './x/crowd.ts';
 import { pollX } from './x/read.ts';
+import { searchTopicsOnce } from './x/topic-search.ts';
 
 export async function insertItem(
   client: pg.PoolClient,
@@ -199,7 +201,7 @@ async function pollTreasury(db: Db) {
 
 const DEFAULT_X_EVERY_MS = 3_600_000;
 let xAt = 0;
-let xInFlight = false;
+let xInFlight: Promise<void> | null = null;
 
 function startPollX(db: Db, now: () => number, env: NodeJS.ProcessEnv = process.env): Promise<void> | null {
   if (!env.APIFY_TOKEN?.trim() || xInFlight) return null;
@@ -209,17 +211,42 @@ function startPollX(db: Db, now: () => number, env: NodeJS.ProcessEnv = process.
   const current = now();
   if (current - xAt < everyMs) return null;
   xAt = current;
-  xInFlight = true;
-  return pollX(db, { now, env })
-    .then((r) => {
+  const task = (async () => {
+    try {
+      const r = await pollX(db, { now, env });
       console.log(`x: ${r.runs} runs, stored ${r.stored}, dropped ${r.dropped}${r.capped ? ' (cap reached)' : ''}`);
-    })
-    .catch((err) => {
+    } catch (err) {
       console.log(`x: failed: ${(err as Error).message}`);
-    })
-    .finally(() => {
-      xInFlight = false;
-    });
+    }
+    try {
+      const t = await searchTopicsOnce(db, { now, env });
+      if (t.topics > 0 || t.capped) {
+        console.log(`x topics: ${t.topics} topics, stored ${t.stored}, dropped ${t.dropped}${t.capped ? ' (cap reached)' : ''}`);
+      }
+    } catch (err) {
+      console.log(`x topics: failed: ${(err as Error).message}`);
+    }
+    try {
+      const g = await growCrowd(db, { now, env });
+      if (g.added.length > 0 || g.skipped > 0) {
+        console.log(`x crowd: added ${g.added.length}, skipped ${g.skipped}`);
+      }
+    } catch (err) {
+      console.log(`x crowd: failed: ${(err as Error).message}`);
+    }
+    try {
+      const dormant = await markDormant(db, now());
+      if (dormant > 0) {
+        console.log(`x crowd: marked ${dormant} dormant`);
+      }
+    } catch (err) {
+      console.log(`x crowd: failed: ${(err as Error).message}`);
+    }
+  })().finally(() => {
+    if (xInFlight === task) xInFlight = null;
+  });
+  xInFlight = task;
+  return task;
 }
 
 export async function pollOnce(db: Db, now: () => number = Date.now, opts?: { awaitX?: boolean }) {
@@ -252,7 +279,7 @@ export async function pollOnce(db: Db, now: () => number = Date.now, opts?: { aw
   );
   await pollTreasury(db);
   const xTask = startPollX(db, now);
-  if (opts?.awaitX && xTask) await xTask;
+  if (opts?.awaitX && (xTask ?? xInFlight)) await (xTask ?? xInFlight);
   try {
     await windowStreams(db, match);
   } catch (err) {

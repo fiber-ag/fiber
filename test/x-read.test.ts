@@ -1541,12 +1541,10 @@ test('pollOnce runs and awaits X when awaitX is true and swallows errors', () =>
     await pollOnce(db, () => t2 + 3_600_000);
     assert.equal(hits, 3);
     releaseFetch();
-    for (let i = 0; i < 100; i++) {
-      const row = (await db.query(`select poll_error from sources where id = 'x'`)).rows[0];
-      if (row.poll_error === null) break;
-      await new Promise((r) => setTimeout(r, 10));
-    }
-    assert.equal((await db.query(`select count(*)::int as n from x_runs`)).rows[0].n, 3);
+    await pollOnce(db, () => t2, { awaitX: true });
+    assert.equal((await db.query(`select poll_error from sources where id = 'x'`)).rows[0].poll_error, null);
+    assert.equal((await db.query(`select count(*)::int as n from x_runs where pass = 'fresh'`)).rows[0].n, 3);
+    assert.equal((await db.query(`select count(*)::int as n from x_runs where pass = 'topic'`)).rows[0].n, 1);
   } finally {
     globalThis.fetch = origFetch;
     if (origToken === undefined) delete process.env.APIFY_TOKEN;
@@ -1768,4 +1766,123 @@ test('backfill only reads seed accounts', () => withSchema('x_read_backfill_seed
   assert.ok(freshHandles.has('seeduser'));
   assert.ok(freshHandles.has('autonew'));
   assert.ok(freshHandles.has('autofloor'));
+}));
+
+test('pollOnce with awaitX runs topic search and growth once per UTC day', () => withSchema('x_poll_once_daily_passes', async (db) => {
+  await seedXSource(db);
+  const DAY_MS = 86_400_000;
+  const nowUtc = new Date();
+  const todayMidnight = Date.UTC(nowUtc.getUTCFullYear(), nowUtc.getUTCMonth(), nowUtc.getUTCDate());
+  // Yesterday 18:00Z is > 1h after x_poll_once's xAt (2026-12-11T14:00Z), and Postgres now() is >= both utcMidnight(day1) and utcMidnight(day2).
+  const day1 = todayMidnight - 6 * 3_600_000;
+  const day2 = todayMidnight + 12 * 3_600_000;
+
+  await db.query(
+    `insert into entities (id, type, name, meta, created_at) values
+       ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb, $1),
+       ('t:etf', 'topic', 'SOL ETF', '{}'::jsonb, $1)`,
+    [new Date(day1 - DAY_MS)],
+  );
+  await db.query(`insert into entity_aliases (entity_id, alias, mode) values ('t:etf', 'SOL ETF', 'word_ci')`);
+  await db.query(
+    `insert into x_accounts (handle, name, entity_id, origin, status, added_at, newest_at) values
+       ('ann', 'Ann Lee', 'p:ann', 'seed', 'active', $1, $2)`,
+    [new Date(day1 - 10 * DAY_MS), new Date(day1 - 3_600_000)],
+  );
+
+  const origFetch = globalThis.fetch;
+  const origToken = process.env.APIFY_TOKEN;
+  const origEvery = process.env.FIBER_X_EVERY_MS;
+
+  let latestCalls = 0;
+  let topCalls = 0;
+  let failLatest = false;
+
+  globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+    const body = JSON.parse(String(init?.body ?? '{}')) as { queryType?: string };
+    if (body.queryType === 'Latest') {
+      latestCalls++;
+      if (failLatest) return new Response('upstream failure', { status: 502 });
+      return new Response('[]', { status: 201, headers: { 'content-type': 'application/json' } });
+    }
+    if (body.queryType === 'Top') {
+      topCalls++;
+      const row =
+        topCalls === 1
+          ? rawRow({
+              id: 'topic-day1',
+              handle: 'day1voice',
+              text: 'Huge SOL ETF inflows today',
+              createdAt: new Date(day1 - 3_600_000).toUTCString(),
+              likeCount: 60,
+              authorName: 'Day One Voice',
+              authorFollowers: 5000,
+              authorAutomated: false,
+              authorCreatedAt: '2020-01-01T00:00:00Z',
+            })
+          : rawRow({
+              id: 'topic-day2',
+              handle: 'day2voice',
+              text: 'Another SOL ETF milestone',
+              createdAt: new Date(day2 - 3_600_000).toUTCString(),
+              likeCount: 75,
+              authorName: 'Day Two Voice',
+              authorFollowers: 8000,
+              authorAutomated: false,
+              authorCreatedAt: '2020-01-01T00:00:00Z',
+            });
+      return new Response(JSON.stringify([row]), { status: 201, headers: { 'content-type': 'application/json' } });
+    }
+    throw new Error(`unexpected queryType: ${body.queryType}`);
+  }) as typeof fetch;
+
+  try {
+    process.env.APIFY_TOKEN = 'test_token_for_daily_passes';
+    delete process.env.FIBER_X_EVERY_MS;
+
+    // Day 1, 18:00Z: pollX + searchTopicsOnce + growCrowd + markDormant all run.
+    await pollOnce(db, () => day1, { awaitX: true });
+    assert.equal(latestCalls, 1);
+    assert.equal(topCalls, 1);
+
+    const accountsAfter1 = (
+      await db.query(`select handle, origin, status from x_accounts order by handle`)
+    ).rows;
+    assert.deepEqual(accountsAfter1, [
+      { handle: 'ann', origin: 'seed', status: 'active' },
+      { handle: 'day1voice', origin: 'auto', status: 'active' },
+    ]);
+
+    // Same UTC day, +1 hour: pollX runs again, topic search is skipped (already ran today).
+    await pollOnce(db, () => day1 + 3_600_000, { awaitX: true });
+    assert.equal(latestCalls, 2);
+    assert.equal(topCalls, 1);
+
+    // Next UTC day: even if pollX fails (502), searchTopicsOnce, growCrowd, and markDormant still run.
+    await db.query(
+      `insert into x_accounts (handle, name, entity_id, origin, status, added_at, newest_at) values
+         ('staleuser', 'Stale User', null, 'auto', 'active', $1, $1)`,
+      [new Date(day2 - 45 * DAY_MS)],
+    );
+    failLatest = true;
+    await pollOnce(db, () => day2, { awaitX: true });
+    assert.equal(latestCalls, 3);
+    assert.equal(topCalls, 2);
+
+    const accountsAfterDay2 = (
+      await db.query(`select handle, origin, status from x_accounts order by handle`)
+    ).rows;
+    assert.deepEqual(accountsAfterDay2, [
+      { handle: 'ann', origin: 'seed', status: 'active' },
+      { handle: 'day1voice', origin: 'auto', status: 'active' },
+      { handle: 'day2voice', origin: 'auto', status: 'active' },
+      { handle: 'staleuser', origin: 'auto', status: 'dormant' },
+    ]);
+  } finally {
+    globalThis.fetch = origFetch;
+    if (origToken === undefined) delete process.env.APIFY_TOKEN;
+    else process.env.APIFY_TOKEN = origToken;
+    if (origEvery === undefined) delete process.env.FIBER_X_EVERY_MS;
+    else process.env.FIBER_X_EVERY_MS = origEvery;
+  }
 }));
