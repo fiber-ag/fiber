@@ -782,6 +782,18 @@ try {
       }
       break;
     }
+    case 'x': {
+      const [sub] = positional(args);
+      if (sub !== 'report') throw new Error('usage: fiber x report [--days N]');
+      const daysFlag = flag(args, '--days');
+      if (args.includes('--days') && daysFlag === undefined) throw new Error('usage: fiber x report [--days N]');
+      const days = daysFlag === undefined ? 7 : Number(daysFlag);
+      if (!Number.isInteger(days) || days < 1) throw new Error('usage: fiber x report [--days N]');
+      const { xReport, sampleRecentPosts, formatXReport } = await import('./x/report.ts');
+      const [r, sample] = await Promise.all([xReport(db, days), sampleRecentPosts(db, 5, 24)]);
+      console.log(formatXReport(r, sample, days));
+      break;
+    }
     case 'mcp': {
       const [target] = positional(args);
       const pro = args.includes('--pro');
@@ -803,7 +815,7 @@ try {
       break;
     }
     default:
-      console.log('usage: fiber <migrate | seed | avatars [ID...] [--limit N] [--concurrency N] [--force] [--dry-run] | images [--limit N] | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | stories [--since YYYY-MM-DD] [--limit N] [--once] | pipeline [--once] [--streams] [--limit N] [--max-age-days N] [--concurrency N] [--gate-concurrency N] [--prompt vN] [--context | --no-context] | unmerge CALL_ID | lessons <list [--agent A] [--status S] | add --agent A --scope SCOPE --body TEXT | retire ID --reason TEXT | promote ID --to TEXT | mine> | review [--windows] [--limit N] [--prompt vN] | review-set arguments [--n N] | review-eval <arguments | review> --prompt vN [--judge vN] [--context] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | alias <add FROM TO --reason TEXT [--name NAME] | retract FROM --reason TEXT | list> | speaker retract SESSION LABEL --reason TEXT [--to PERSON] | clean [--limit N] [--prompt vN] | clean pending | clean <approve | reject> ID --reason TEXT | edit <merge CLAIM CLAIM | retract-edge EDGE | rename ENTITY NAME | span-speaker SPAN PERSON|none | noise SPAN LABEL | reextract CLAIM> --reason TEXT | revisions [--limit N] [--actor A] | undo REVISION --reason TEXT | photos import [DIR] | profile set ENTITY [--image URL|PATH] [--headline TEXT] [--url URL] | identity | stream <stop ID | status> | speech <serve | on SOURCE | off SOURCE | list> | treasury backfill [ID...] | verdicts [--limit N] | mcp [all | coingecko | wiki | web] [--pro] | eval <set | v2 | report> [--n N]>');
+      console.log('usage: fiber <migrate | seed | avatars [ID...] [--limit N] [--concurrency N] [--force] [--dry-run] | images [--limit N] | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | stories [--since YYYY-MM-DD] [--limit N] [--once] | pipeline [--once] [--streams] [--limit N] [--max-age-days N] [--concurrency N] [--gate-concurrency N] [--prompt vN] [--context | --no-context] | unmerge CALL_ID | lessons <list [--agent A] [--status S] | add --agent A --scope SCOPE --body TEXT | retire ID --reason TEXT | promote ID --to TEXT | mine> | review [--windows] [--limit N] [--prompt vN] | review-set arguments [--n N] | review-eval <arguments | review> --prompt vN [--judge vN] [--context] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] [--name] | speakers backfill | alias <add FROM TO --reason TEXT [--name NAME] | retract FROM --reason TEXT | list> | speaker retract SESSION LABEL --reason TEXT [--to PERSON] | clean [--limit N] [--prompt vN] | clean pending | clean <approve | reject> ID --reason TEXT | edit <merge CLAIM CLAIM | retract-edge EDGE | rename ENTITY NAME | span-speaker SPAN PERSON|none | noise SPAN LABEL | reextract CLAIM> --reason TEXT | revisions [--limit N] [--actor A] | undo REVISION --reason TEXT | photos import [DIR] | profile set ENTITY [--image URL|PATH] [--headline TEXT] [--url URL] | identity | stream <stop ID | status> | speech <serve | on SOURCE | off SOURCE | list> | treasury backfill [ID...] | verdicts [--limit N] | x report [--days N] | mcp [all | coingecko | wiki | web] [--pro] | eval <set | v2 | report> [--n N]>');
       process.exitCode = cmd ? 1 : 0;
   }
 } finally {
