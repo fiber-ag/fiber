@@ -276,3 +276,125 @@ test('reviewMessage shows the author', () => {
   });
   assert.ok(!withoutAuthor.includes('Author (X post):'));
 });
+
+test('X scope argues at most FIBER_X_ARGUE_PER_PASS episodes per pass, and --limit caps it when smaller', () => withSchema('x_argue_per_pass', async (db) => {
+  await db.query(`
+    insert into sources (id, kind, url, tier) values
+      ('x', 'x', 'https://x.com', 2),
+      ('s-rss', 'rss', 'https://example.com/feed', 1);
+    insert into entities (id, type, name) values ('cg:bitcoin', 'asset', 'Bitcoin');
+    insert into entity_aliases (entity_id, alias, mode) values ('cg:bitcoin', 'Bitcoin', 'word_ci');
+  `);
+
+  const seedXPeople = async (from: number, to: number) => {
+    for (let i = from; i <= to; i++) {
+      const id = `p:u${i}`;
+      await db.query(`insert into entities (id, type, name) values ($1, 'person', $2)`, [id, `User ${i}`]);
+      await db.query(
+        `insert into items (id, source_id, url, title, body, published_at, triage, author_id)
+         values ($1, 'x', $2, $3, 'Bitcoin looks strong.', now(), 'in', $4)`,
+        [`x-${i}`, `https://x.com/u${i}/status/1`, `User ${i} on X`, id],
+      );
+    }
+  };
+
+  await seedXPeople(1, 27);
+  for (let i = 1; i <= 3; i++) {
+    await db.query(
+      `insert into items (id, source_id, url, title, body, published_at, triage)
+       values ($1, 's-rss', $2, $3, 'Bitcoin ' || repeat('institutional inflows keep rising across spot funds. ', 8), now(), 'in')`,
+      [`rss-${i}`, `https://example.com/${i}`, `Bitcoin rally ${i}`],
+    );
+  }
+
+  const run: RunClaude = async () => ({
+    output: { claims: [], links: [], new_entities: [] },
+    meta: meta(),
+  });
+
+  const origCap = process.env.FIBER_X_ARGUE_PER_PASS;
+  try {
+    // Default FIBER_X_ARGUE_PER_PASS = 25 applies when limit is unset, while articles remain uncapped.
+    delete process.env.FIBER_X_ARGUE_PER_PASS;
+    const pass1 = await pipelineOnce(db, { run, streams: false, context: false });
+    assert.equal(pass1.calls, 3 + 25);
+    assert.equal(await pendingEpisodeCount(db, ARGUMENTS_PROMPT, null, 'article'), 0);
+    assert.equal(await pendingEpisodeCount(db, ARGUMENTS_PROMPT, null, 'x'), 2);
+
+    // Add 4 more X episodes -> 6 pending. With FIBER_X_ARGUE_PER_PASS=3:
+    await seedXPeople(28, 31);
+    process.env.FIBER_X_ARGUE_PER_PASS = '3';
+
+    // --limit larger than FIBER_X_ARGUE_PER_PASS is capped at 3.
+    const pass2 = await pipelineOnce(db, { run, streams: false, context: false, limit: 10 });
+    assert.equal(pass2.calls, 3);
+    assert.equal(await pendingEpisodeCount(db, ARGUMENTS_PROMPT, null, 'x'), 3);
+
+    // --limit smaller than FIBER_X_ARGUE_PER_PASS caps it at 2.
+    const pass3 = await pipelineOnce(db, { run, streams: false, context: false, limit: 2 });
+    assert.equal(pass3.calls, 2);
+    assert.equal(await pendingEpisodeCount(db, ARGUMENTS_PROMPT, null, 'x'), 1);
+
+    // Final pass drains the remaining 1.
+    const pass4 = await pipelineOnce(db, { run, streams: false, context: false });
+    assert.equal(pass4.calls, 1);
+    assert.equal(await pendingEpisodeCount(db, ARGUMENTS_PROMPT, null, 'x'), 0);
+  } finally {
+    if (origCap === undefined) delete process.env.FIBER_X_ARGUE_PER_PASS;
+    else process.env.FIBER_X_ARGUE_PER_PASS = origCap;
+  }
+}));
+
+test('X prompt version changes re-argue only episodes created in the last 14 days', () => withSchema('x_reargue_window', async (db) => {
+  await db.query(`
+    insert into sources (id, kind, url, tier) values ('x', 'x', 'https://x.com', 2);
+    insert into entities (id, type, name) values
+      ('cg:bitcoin', 'asset', 'Bitcoin'),
+      ('p:old-done', 'person', 'Old Done'),
+      ('p:recent-done', 'person', 'Recent Done'),
+      ('p:old-never', 'person', 'Old Never'),
+      ('p:recent-cur', 'person', 'Recent Current');
+    insert into entity_aliases (entity_id, alias, mode) values ('cg:bitcoin', 'Bitcoin', 'word_ci');
+    insert into items (id, source_id, url, title, body, published_at, triage, author_id) values
+      ('i-old-done', 'x', 'https://x.com/a/status/1', 'Old Done on X', 'Bitcoin call 1.', now() - interval '25 days', 'in', 'p:old-done'),
+      ('i-recent-done', 'x', 'https://x.com/b/status/1', 'Recent Done on X', 'Bitcoin call 2.', now() - interval '25 days', 'in', 'p:recent-done'),
+      ('i-old-never', 'x', 'https://x.com/c/status/1', 'Old Never on X', 'Bitcoin call 3.', now() - interval '25 days', 'in', 'p:old-never'),
+      ('i-recent-cur', 'x', 'https://x.com/d/status/1', 'Recent Current on X', 'Bitcoin call 4.', now() - interval '25 days', 'in', 'p:recent-cur');
+  `);
+  await buildXEpisodes(db);
+
+  const epByTitle = async (title: string) =>
+    (await db.query(`select id::text from episodes where title = $1`, [title])).rows[0].id as string;
+  const oldDone = await epByTitle('Old Done on X');
+  const recentDone = await epByTitle('Recent Done on X');
+  const oldNever = await epByTitle('Old Never on X');
+  const recentCur = await epByTitle('Recent Current on X');
+
+  await db.query(`update episodes set created_at = now() - interval '20 days' where id = any($1::bigint[])`, [[oldDone, oldNever]]);
+  await db.query(`update episodes set created_at = now() - interval '5 days' where id = any($1::bigint[])`, [[recentDone, recentCur]]);
+
+  // Prior calls: oldDone and recentDone succeeded at an older X prompt (x-v0); oldNever only has an errored x-v0 call and a non-X v6 call; recentCur succeeded at current X_PROMPT.
+  await db.query(
+    `insert into llm_calls (step, prompt_version, model, input, subject_kind, subject_id, error) values
+      ('arguments', 'x-v0', 'test', '', 'episode', $1, null),
+      ('arguments', 'x-v0', 'test', '', 'episode', $2, null),
+      ('arguments', 'x-v0', 'test', '', 'episode', $3, 'timeout'),
+      ('arguments', $4, 'test', '', 'episode', $3, null),
+      ('arguments', $5, 'test', '', 'episode', $6, null)`,
+    [oldDone, recentDone, oldNever, ARGUMENTS_PROMPT, X_PROMPT, recentCur],
+  );
+
+  assert.equal(await pendingEpisodeCount(db, ARGUMENTS_PROMPT, null, 'x'), 2);
+
+  const arguedTitles: string[] = [];
+  const run: RunClaude = async (req) => {
+    const match = req.user.match(/^Title: (.+)$/m);
+    if (match) arguedTitles.push(match[1]);
+    return { output: { claims: [], links: [], new_entities: [] }, meta: meta() };
+  };
+
+  const sum = await pipelineOnce(db, { run, streams: false, context: false });
+  assert.equal(sum.calls, 2);
+  assert.deepEqual(arguedTitles.sort(), ['Old Never on X', 'Recent Done on X']);
+  assert.equal(await pendingEpisodeCount(db, ARGUMENTS_PROMPT, null, 'x'), 0);
+}));

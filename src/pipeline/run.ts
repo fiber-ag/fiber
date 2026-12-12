@@ -83,6 +83,16 @@ export async function argumentsAgent(
 }
 
 export const MAX_ATTEMPTS = 3;
+export const DEFAULT_X_ARGUE_PER_PASS = 25;
+export const X_REARGUE_DAYS = 14;
+
+export function xArguePerPass(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env.FIBER_X_ARGUE_PER_PASS?.trim();
+  if (!raw) return DEFAULT_X_ARGUE_PER_PASS;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 0) throw new Error(`FIBER_X_ARGUE_PER_PASS must be an integer >= 0, got ${env.FIBER_X_ARGUE_PER_PASS}`);
+  return n;
+}
 
 // The mentioned entities (`ids`, one column of entity ids) and, for a company org, its Solana xStock: a bare company
 // name finds only the org, and a price prediction needs an asset to price.
@@ -121,7 +131,8 @@ export async function loadEpisodeInput(db: Db, episodeId: string): Promise<Episo
 const X_EPISODE_SQL = (ep: string) =>
   `exists (select 1 from episode_items ei join items it on it.id = ei.item_id where ei.episode_id = ${ep} and it.source_id = 'x')`;
 
-// Episodes not yet argued at their prompt version ($1). Articles enforce maxAgeDays ($3); X post episodes skip the age cutoff.
+// Episodes not yet argued at their prompt version ($1). Articles enforce maxAgeDays ($3); X post episodes skip the age
+// cutoff on their first read, and on a prompt-version change only re-argue episodes created in the last X_REARGUE_DAYS.
 // An episode built from a bare headline is never argued again: a new prompt version must not re-extract what the spec says not to extract.
 const pendingEpisodesSql = (scope: 'article' | 'x') => `
      from episodes e
@@ -130,7 +141,9 @@ const pendingEpisodesSql = (scope: 'article' | 'x') => `
        and ${scope === 'x' ? '' : 'not '}${X_EPISODE_SQL('e.id')}
        and not exists (select 1 from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text and c.prompt_version = $1 and c.error is null)
        and (select count(*) from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text and c.prompt_version = $1) < $2
-       ${scope === 'article' ? `and ($3::int is null or coalesce(e.published_at, e.created_at) > now() - make_interval(days => $3::int))` : ''}`;
+       ${scope === 'article'
+         ? `and ($3::int is null or coalesce(e.published_at, e.created_at) > now() - make_interval(days => $3::int))`
+         : `and (e.created_at > now() - make_interval(days => ${X_REARGUE_DAYS}) or not exists (select 1 from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text and c.prompt_version like 'x-%' and c.error is null))`}`;
 
 export async function pendingEpisodeCount(db: Db, version: string, maxAgeDays: number | null, scope?: 'article' | 'x'): Promise<number> {
   const count = async (s: 'article' | 'x') => (await db.query(
@@ -308,13 +321,18 @@ export async function pipelineOnce(
     }
     sum.episodes += (await buildArticleEpisodes(db, { limit, maxAgeDays })).episodes;
     if (limit !== 0) sum.episodes += (await buildXEpisodes(db)).episodes;
-    // Articles use `version` / `prompt` (the CLI --prompt override) and maxAgeDays; X episodes always use X_PROMPT with no age cutoff.
-    // `limit` applies once per scope, so `--limit N` can argue N articles plus N X episodes.
-    for (const [scope, v, p, age] of [['article', version, prompt, maxAgeDays], ['x', X_PROMPT, undefined, null]] as const) {
+    // Articles use `version` / `prompt` (the CLI --prompt override) and maxAgeDays; X episodes always use X_PROMPT, capped
+    // at FIBER_X_ARGUE_PER_PASS per pass (and by `limit` when smaller).
+    const xCap = xArguePerPass();
+    const xLimit = limit === null ? xCap : Math.min(limit, xCap);
+    for (const [scope, v, p, age, scopeLimit] of [
+      ['article', version, prompt, maxAgeDays, limit],
+      ['x', X_PROMPT, undefined, null, xLimit],
+    ] as const) {
       const agent = await argumentsAgent(v, p);
       // `concurrency` workers pull from one queue. Episodes argued side by side do not see each other's new claims in their
       // context; resolve merges any repeats afterwards.
-      const queue = await pendingEpisodes(db, v, limit, age, scope);
+      const queue = await pendingEpisodes(db, v, scopeLimit, age, scope);
       const worker = async () => {
         for (let input = queue.shift(); input; input = queue.shift()) await argueAndCount(agent, { kind: 'episode', id: input.episode.id }, input);
       };
