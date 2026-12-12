@@ -7,7 +7,7 @@ import type { EntityId } from '../claim.ts';
 import type { RunClaude } from '../llm.ts';
 import { TRADABLE_SQL } from '../registry.ts';
 import { STANCE_COINGECKO_TOOLS, verifyOrgTradableViaCoinGecko, type TradableCheck } from '../tradable.ts';
-import { ARGUMENTS_PROMPT, STREAM_PROMPT, VIDEO_PROMPT, argumentsMessage, argumentsSchema, parseArguments, type ArgumentsDraft, type EpisodeInput } from './arguments.ts';
+import { ARGUMENTS_PROMPT, STREAM_PROMPT, VIDEO_PROMPT, X_PROMPT, argumentsMessage, argumentsSchema, parseArguments, type ArgumentsDraft, type EpisodeInput } from './arguments.ts';
 import { SHORT_EPISODE_SQL, buildArticleEpisodes } from './episodes.ts';
 import { insertClaim, mergeArguments } from './merge.ts';
 import { MEMORY_CONTEXT, assembleContext, contextTrace, lessonAgent } from './memory.ts';
@@ -117,28 +117,37 @@ export async function loadEpisodeInput(db: Db, episodeId: string): Promise<Episo
   return { episode: { ...episode, ...(author ? { author } : {}) }, spans, candidates };
 }
 
-// Article episodes not yet argued at `version` ($1), younger than $3 days (X post episodes skip the age cutoff).
+// An episode whose items come from source 'x' (one author's posts), argued with X_PROMPT and exempt from maxAgeDays.
+const X_EPISODE_SQL = (ep: string) =>
+  `exists (select 1 from episode_items ei join items it on it.id = ei.item_id where ei.episode_id = ${ep} and it.source_id = 'x')`;
+
+// Episodes not yet argued at their prompt version ($1). Articles enforce maxAgeDays ($3); X post episodes skip the age cutoff.
 // An episode built from a bare headline is never argued again: a new prompt version must not re-extract what the spec says not to extract.
-const PENDING_EPISODES_SQL = `
+const pendingEpisodesSql = (scope: 'article' | 'x') => `
      from episodes e
      where e.kind = 'article' and exists (select 1 from spans s where s.episode_id = e.id)
        and not ${SHORT_EPISODE_SQL('e.id')}
+       and ${scope === 'x' ? '' : 'not '}${X_EPISODE_SQL('e.id')}
        and not exists (select 1 from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text and c.prompt_version = $1 and c.error is null)
        and (select count(*) from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text and c.prompt_version = $1) < $2
-       and ($3::int is null
-            or exists (select 1 from episode_items ei join items it on it.id = ei.item_id where ei.episode_id = e.id and it.source_id = 'x')
-            or coalesce(e.published_at, e.created_at) > now() - make_interval(days => $3::int))`;
+       ${scope === 'article' ? `and ($3::int is null or coalesce(e.published_at, e.created_at) > now() - make_interval(days => $3::int))` : ''}`;
 
-export async function pendingEpisodeCount(db: Db, version: string, maxAgeDays: number | null): Promise<number> {
-  return (await db.query(`select count(*)::int n ${PENDING_EPISODES_SQL}`, [version, MAX_ATTEMPTS, maxAgeDays])).rows[0].n;
+export async function pendingEpisodeCount(db: Db, version: string, maxAgeDays: number | null, scope?: 'article' | 'x'): Promise<number> {
+  const count = async (s: 'article' | 'x') => (await db.query(
+    `select count(*)::int n ${pendingEpisodesSql(s)}`,
+    s === 'article' ? [version, MAX_ATTEMPTS, maxAgeDays] : [X_PROMPT, MAX_ATTEMPTS],
+  )).rows[0].n as number;
+  if (scope) return count(scope);
+  return (await count('article')) + (await count('x'));
 }
 
-async function pendingEpisodes(db: Db, version: string, limit: number | null, maxAgeDays: number | null): Promise<EpisodeInput[]> {
+async function pendingEpisodes(db: Db, version: string, limit: number | null, maxAgeDays: number | null, scope: 'article' | 'x' = 'article'): Promise<EpisodeInput[]> {
   const { rows } = await db.query(
-    `select e.id::text ${PENDING_EPISODES_SQL}
+    `select e.id::text ${pendingEpisodesSql(scope)}
      -- Newest first: with a backlog, today's news must not wait behind weeks-old articles.
      order by e.id desc
-     limit $4`, [version, MAX_ATTEMPTS, maxAgeDays, limit]);
+     limit ${scope === 'article' ? '$4' : '$3'}`,
+    scope === 'article' ? [version, MAX_ATTEMPTS, maxAgeDays, limit] : [X_PROMPT, MAX_ATTEMPTS, limit]);
   const out: EpisodeInput[] = [];
   for (const { id } of rows) out.push(await loadEpisodeInput(db, id));
   return out;
@@ -232,7 +241,7 @@ export async function reextractOnce(
      order by max(l.id) limit $2`, [MAX_ATTEMPTS, limit]);
   sum.subjects = rows.length;
   if (!rows.length) return sum;
-  const agents = { episode: await argumentsAgent(ARGUMENTS_PROMPT), window: await argumentsAgent(STREAM_PROMPT), video: await argumentsAgent(VIDEO_PROMPT) };
+  const agents = { episode: await argumentsAgent(ARGUMENTS_PROMPT), x: await argumentsAgent(X_PROMPT), window: await argumentsAgent(STREAM_PROMPT), video: await argumentsAgent(VIDEO_PROMPT) };
   for (const r of rows) {
     const kind = r.subject_kind as 'episode' | 'window';
     const [ep, bucket] = String(r.subject_id).split(':');
@@ -247,10 +256,12 @@ export async function reextractOnce(
         console.log(`reextract window ${r.subject_id} -> no conversation left, claims retracted`);
       } else {
         const input = kind === 'episode' ? await loadEpisodeInput(db, ep) : await loadWindowInput(db, ep, Number(bucket));
-        // A window of a fetched video is argued with the video prompt, as pendingWindows does.
+        // A window of a fetched video uses VIDEO_PROMPT; an X post episode uses X_PROMPT, matching the pending queries.
         const video = kind === 'window' && (await db.query(
           `select 1 from videos v join episodes e on e.stream_session_id = v.session_id::text where e.id = $1`, [ep])).rowCount! > 0;
-        const a = await argue(db, agents[video ? 'video' : kind], { kind, id: r.subject_id }, input, run, context);
+        const x = kind === 'episode' && (await db.query(
+          `select 1 from episodes e where e.id = $1 and ${X_EPISODE_SQL('e.id')}`, [ep])).rowCount! > 0;
+        const a = await argue(db, agents[video ? 'video' : x ? 'x' : kind], { kind, id: r.subject_id }, input, run, context);
         sum.calls++;
         sum.cost_usd += a.cost_usd;
         if (a.error) sum.errors++;
@@ -297,14 +308,17 @@ export async function pipelineOnce(
     }
     sum.episodes += (await buildArticleEpisodes(db, { limit, maxAgeDays })).episodes;
     if (limit !== 0) sum.episodes += (await buildXEpisodes(db)).episodes;
-    const agent = await argumentsAgent(version, prompt);
-    // `concurrency` workers pull from one queue. Episodes argued side by side do not see each other's new claims in their
-    // context; resolve merges any repeats afterwards.
-    const queue = await pendingEpisodes(db, version, limit, maxAgeDays);
-    const worker = async () => {
-      for (let input = queue.shift(); input; input = queue.shift()) await argueAndCount(agent, { kind: 'episode', id: input.episode.id }, input);
-    };
-    await Promise.all(Array.from({ length: Math.max(1, concurrency) }, worker));
+    // Articles use `version` / `prompt` (the CLI --prompt override) and maxAgeDays; X episodes always use X_PROMPT with no age cutoff.
+    for (const [scope, v, p, age] of [['article', version, prompt, maxAgeDays], ['x', X_PROMPT, undefined, null]] as const) {
+      const agent = await argumentsAgent(v, p);
+      // `concurrency` workers pull from one queue. Episodes argued side by side do not see each other's new claims in their
+      // context; resolve merges any repeats afterwards.
+      const queue = await pendingEpisodes(db, v, limit, age, scope);
+      const worker = async () => {
+        for (let input = queue.shift(); input; input = queue.shift()) await argueAndCount(agent, { kind: 'episode', id: input.episode.id }, input);
+      };
+      await Promise.all(Array.from({ length: Math.max(1, concurrency) }, worker));
+    }
   }
   if (streams) {
     const built = await buildStreamEpisodes(db);

@@ -8,6 +8,8 @@ export const ARGUMENTS_PROMPT = 'v6';
 export const STREAM_PROMPT = 'stream-v4';
 // Recorded talks (YouTube captions): like stream-v4, but opinions are filed.
 export const VIDEO_PROMPT = 'video-v1';
+// X post episodes (one author's posts): like video-v1 (opinions are filed), with the author as speaker.
+export const X_PROMPT = 'x-v1';
 export const CLAIM_KINDS = ['prediction', 'fact', 'opinion'] as const;
 
 // tradable: a coin or a US-listed stock, the only kind of candidate a stance may name.

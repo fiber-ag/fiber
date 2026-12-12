@@ -54,6 +54,7 @@ export function reviewMessage({ input, claims }: ReviewInput): string {
     `Published: ${episode.published_at.toISOString()}`,
     `Title: ${episode.title}`,
     ...(episode.title_speaker ? [`Likely speaker (from title): ${episode.title_speaker.name} [${episode.title_speaker.id}]`] : []),
+    ...(episode.author ? [`Author (X post): ${episode.author.name} [${episode.author.id}]`] : []),
     'Spans:',
     ...spans.map((s) => `[${s.ord}] ${s.text}`),
     '',
