@@ -415,22 +415,37 @@ test('a discovery failure is logged and does not stop the pipeline', () =>
       errors.some((line) => line.includes('simulated discovery outage')),
       `expected discovery error to be logged, got: ${JSON.stringify(errors)}`,
     );
+  }));
 
-    // A logged topics error row does not throttle a later retry.
-    await db.query(
-      `insert into llm_calls (step, prompt_version, model, input, subject_kind, subject_id, error)
-       values ('topics', 'v1', 'test', '', 'entity', 'topics', 'rate limit')`,
-    );
-    let retried = false;
-    const retryRun: RunClaude = async (req: ClaudeRequest) => {
+test('a failing discovery call waits an hour before retrying', () =>
+  withSchema('topics_pipeline_failure_backoff', async (db) => {
+    const now = new Date();
+    await seedBase(db);
+    await addPost(db, {
+      id: 'x-alice-1',
+      authorId: 'p:alice',
+      body: 'The yen carry trade unwinding is pressuring global liquidity.',
+      daysAgo: 1,
+      triage: 'out',
+      now,
+    });
+
+    let topicCalls = 0;
+    const run: RunClaude = async (req: ClaudeRequest) => {
       const props = (req.schema as { properties?: Record<string, unknown> }).properties ?? {};
       if ('topics' in props) {
-        retried = true;
-        return { output: { topics: [] }, meta: meta(0.01) };
+        topicCalls++;
+        return { output: null, meta: { ...meta(0.01), error: 'rate limit' } };
       }
       if ('extract' in props) return { output: { extract: false, reason: 'no' }, meta: meta(0.001) };
       return { output: { claims: [], links: [], new_entities: [] }, meta: meta(0.01) };
     };
-    await pipelineOnce(db, { run: retryRun, streams: false, context: false });
-    assert.equal(retried, true, 'errored topics call does not block retry within 24h');
+
+    await pipelineOnce(db, { run, streams: false, context: false });
+    await pipelineOnce(db, { run, streams: false, context: false });
+    assert.equal(topicCalls, 1, 'second pipelineOnce within 1h skips after a failing discovery call');
+
+    await db.query(`update llm_calls set created_at = now() - interval '2 hours' where step = 'topics'`);
+    await pipelineOnce(db, { run, streams: false, context: false });
+    assert.equal(topicCalls, 2, 'discovery retries once the failed call is older than 1h');
   }));

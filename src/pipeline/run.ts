@@ -323,10 +323,15 @@ export async function pipelineOnce(
     sum.episodes += (await buildArticleEpisodes(db, { limit, maxAgeDays })).episodes;
     if (limit !== 0) {
       try {
-        const ranToday = (await db.query<{ ran: boolean }>(
-          `select exists (select 1 from llm_calls where step = 'topics' and error is null and created_at > now() - interval '24 hours') as ran`,
+        const ranRecently = (await db.query<{ ran: boolean }>(
+          `select exists (
+             select 1 from llm_calls
+             where step = 'topics'
+               and ((error is null and created_at > now() - interval '24 hours')
+                 or created_at > now() - interval '1 hour')
+           ) as ran`,
         )).rows[0].ran;
-        if (!ranToday) {
+        if (!ranRecently) {
           const discovered = await discoverOnce(db, { run });
           sum.cost_usd += discovered.cost_usd;
         }
