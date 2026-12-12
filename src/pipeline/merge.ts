@@ -16,7 +16,7 @@ export type ReadyClaim = {
   kind: 'prediction' | 'fact' | 'opinion';
   first_said_at: Date;
   about: EntityId[];
-  evidence: (EvidenceDraft & { span_id: string; speaker_source?: 'title' | 'transcript' | null })[];
+  evidence: (EvidenceDraft & { span_id: string; speaker_source?: 'title' | 'transcript' | 'author' | null })[];
 };
 
 // The boundary between the model's answer and the graph: each broken part is dropped with a reason, never repaired.
@@ -45,7 +45,10 @@ export function mergeArguments(draft: ArgumentsDraft, input: EpisodeInput): { cl
       else if (!isGrounded(ev.quote, '', span.text)) dropped.push(`quote not in span ${ev.span}`);
       else if (ev.attribution === 'primary' && speaker !== null && span.person_id && speaker !== span.person_id) dropped.push(`speaker ${speaker} is not the voice of span ${ev.span}`);
       else {
-        const source = speaker === null ? null : speaker === input.episode.title_speaker?.id ? 'title' : speaker === span.person_id ? 'transcript' : null;
+        const source = speaker === null ? null
+          : speaker === input.episode.title_speaker?.id ? 'title'
+          : speaker === span.person_id ? (speaker === input.episode.author?.id ? 'author' : 'transcript')
+          : null;
         evidence.push({ ...ev, span_id: span.id, speaker_source: source });
       }
     }

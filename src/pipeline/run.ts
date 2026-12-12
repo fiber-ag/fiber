@@ -16,6 +16,7 @@ import { noiseOnce, type NoiseSummary } from './noise.ts';
 import { assignSpeakers, nameStreamSpeakers, type SpeakerSummary } from './speaker.ts';
 import { matchVoices, storeVoiceprints } from './voiceprints.ts';
 import { FINAL_SQL, buildStreamEpisodes } from './streams.ts';
+import { buildXEpisodes } from '../x/episodes.ts';
 
 type Filed = { filed: number; links: number; dropped: string[] };
 
@@ -98,23 +99,35 @@ export async function loadEpisodeInput(db: Db, episodeId: string): Promise<Episo
   if (!episode) throw new Error(`episode ${episodeId} not found`);
   // A span marked as noise (by a person or the clean agent) is left out of what is argued.
   const spans = (await db.query(
-    `select id::text, ord, text, char_start, char_end, said_at from spans where episode_id = $1 and (noise is null or noise = 'conversation') order by ord`, [episodeId])).rows;
+    `select id::text, ord, text, char_start, char_end, said_at, person_id from spans where episode_id = $1 and (noise is null or noise = 'conversation') order by ord`, [episodeId])).rows;
+  const author = episode.source_id === 'x'
+    ? (await db.query(
+        `select p.id, p.name from entities p
+         where p.id = coalesce(
+           (select s.person_id from spans s where s.episode_id = $1 and s.person_id is not null order by s.ord limit 1),
+           (select i.author_id from episode_items ei join items i on i.id = ei.item_id where ei.episode_id = $1 and i.author_id is not null limit 1)
+         )`, [episodeId])).rows[0] ?? null
+    : null;
   const candidates = (await db.query(candidatesSql(`
        select m.entity_id from span_mentions m join spans s on s.id = m.span_id where s.episode_id = $1
        union
-       select im.entity_id from item_mentions im join episode_items ei on ei.item_id = im.item_id where ei.episode_id = $1`), [episodeId])).rows;
-  return { episode, spans, candidates };
+       select im.entity_id from item_mentions im join episode_items ei on ei.item_id = im.item_id where ei.episode_id = $1
+       union
+       select s.person_id from spans s where s.episode_id = $1 and s.person_id is not null`), [episodeId])).rows;
+  return { episode: { ...episode, ...(author ? { author } : {}) }, spans, candidates };
 }
 
-// Article episodes not yet argued at `version` ($1), younger than $3 days. An episode built from a bare headline is
-// never argued again: a new prompt version must not re-extract what the spec says not to extract.
+// Article episodes not yet argued at `version` ($1), younger than $3 days (X post episodes skip the age cutoff).
+// An episode built from a bare headline is never argued again: a new prompt version must not re-extract what the spec says not to extract.
 const PENDING_EPISODES_SQL = `
      from episodes e
      where e.kind = 'article' and exists (select 1 from spans s where s.episode_id = e.id)
        and not ${SHORT_EPISODE_SQL('e.id')}
        and not exists (select 1 from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text and c.prompt_version = $1 and c.error is null)
        and (select count(*) from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text and c.prompt_version = $1) < $2
-       and ($3::int is null or coalesce(e.published_at, e.created_at) > now() - make_interval(days => $3::int))`;
+       and ($3::int is null
+            or exists (select 1 from episode_items ei join items it on it.id = ei.item_id where ei.episode_id = e.id and it.source_id = 'x')
+            or coalesce(e.published_at, e.created_at) > now() - make_interval(days => $3::int))`;
 
 export async function pendingEpisodeCount(db: Db, version: string, maxAgeDays: number | null): Promise<number> {
   return (await db.query(`select count(*)::int n ${PENDING_EPISODES_SQL}`, [version, MAX_ATTEMPTS, maxAgeDays])).rows[0].n;
@@ -283,6 +296,7 @@ export async function pipelineOnce(
       await fetchArticleText(db, { limit, maxAgeDays, lookUp });
     }
     sum.episodes += (await buildArticleEpisodes(db, { limit, maxAgeDays })).episodes;
+    if (limit !== 0) sum.episodes += (await buildXEpisodes(db)).episodes;
     const agent = await argumentsAgent(version, prompt);
     // `concurrency` workers pull from one queue. Episodes argued side by side do not see each other's new claims in their
     // context; resolve merges any repeats afterwards.

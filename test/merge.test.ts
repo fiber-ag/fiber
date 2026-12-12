@@ -226,3 +226,53 @@ test('a forecast is never filed as certain: mergeArguments files it as likely an
   assert.deepEqual(out.claims.map((c) => [c.key, c.certainty]), [['f', 'likely'], ['p', 'possible'], ['n', 'certain']]);
   assert.deepEqual(out.dropped, ['claim f: certain on a forecast, filed as likely']);
 });
+
+test('evidence spoken by the post author is filed as author', () => {
+  const input: EpisodeInput = {
+    ...fixture,
+    episode: { ...fixture.episode, source_id: 'x', author: { id: 'p:ann', name: 'Ann Lee' } },
+    spans: [
+      { id: '20', ord: 0, text: 'SOL rallied 5% after.', char_start: 0, char_end: 21, said_at: new Date('2026-12-01T10:00:00Z'), person_id: 'p:ann' },
+      { id: '21', ord: 1, text: 'SOL rallied 5% after.', char_start: 23, char_end: 44, said_at: new Date('2026-12-01T11:00:00Z'), person_id: null },
+    ],
+    candidates: [...fixture.candidates, { id: id('p:ann'), name: 'Ann Lee', type: 'person' }],
+  };
+  const primary = (span: number, speaker: string): EvidenceDraft => ({ ...ev(span, 'SOL rallied 5%', speaker), attribution: 'primary' });
+  const out = mergeArguments({
+    claims: [
+      claim('by-author', { about: [id('cg:solana')], kind: 'opinion', evidence: [primary(0, 'p:ann')] }),
+      claim('unvoiced-span', { about: [id('cg:solana')], kind: 'opinion', evidence: [primary(1, 'p:ann')] }),
+    ],
+    links: [],
+  }, input);
+  assert.deepEqual(out.dropped, []);
+  assert.deepEqual(out.claims.map((c) => [c.key, c.evidence[0].speaker_source]), [
+    ['by-author', 'author'],
+    ['unvoiced-span', null],
+  ]);
+});
+
+test('primary evidence naming someone else in a post is dropped', () => {
+  const input: EpisodeInput = {
+    ...fixture,
+    episode: { ...fixture.episode, source_id: 'x', author: { id: 'p:ann', name: 'Ann Lee' } },
+    spans: [
+      { id: '20', ord: 0, text: 'SOL rallied 5% after.', char_start: 0, char_end: 21, said_at: new Date('2026-12-01T10:00:00Z'), person_id: 'p:ann' },
+    ],
+    candidates: [
+      ...fixture.candidates,
+      { id: id('p:ann'), name: 'Ann Lee', type: 'person' },
+      { id: id('p:bob'), name: 'Bob Ray', type: 'person' },
+    ],
+  };
+  const out = mergeArguments({
+    claims: [claim('wrong-speaker', {
+      about: [id('cg:solana')],
+      kind: 'opinion',
+      evidence: [{ ...ev(0, 'SOL rallied 5%', 'p:bob'), attribution: 'primary' }],
+    })],
+    links: [],
+  }, input);
+  assert.deepEqual(out.claims, []);
+  assert.deepEqual(out.dropped, ['speaker p:bob is not the voice of span 0', 'claim wrong-speaker: no evidence']);
+});

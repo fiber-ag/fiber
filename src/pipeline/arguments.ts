@@ -16,7 +16,9 @@ export type Candidate = { id: EntityId; name: string; type: EntityType; tradable
 export type EpisodeInput = {
   episode: { id: string; source_id: string; kind: 'article' | 'stream'; title: string; url: string; published_at: Date;
     // The person the video's title names as its speaker (set for videos only).
-    title_speaker?: { id: string; name: string } | null };
+    title_speaker?: { id: string; name: string } | null;
+    // The followed person who wrote these X posts (set for X post episodes only).
+    author?: { id: string; name: string } | null };
   // Stream turns carry their voice: the diarizer label, the person identified for it, and how the session named it.
   spans: (SpanText & { id: string; said_at: Date; voice_label?: string | null; person_id?: string | null; speaker?: string | null })[];
   candidates: Candidate[];
@@ -168,6 +170,7 @@ export function argumentsMessage(input: EpisodeInput): string {
     `Published: ${episode.published_at.toISOString()}`,
     `Title: ${episode.title}`,
     ...(episode.title_speaker ? [`Likely speaker (from title): ${episode.title_speaker.name} [${episode.title_speaker.id}]`] : []),
+    ...(episode.author ? [`Author (X post): ${episode.author.name} [${episode.author.id}]`] : []),
     episode.kind === 'stream' ? 'Turns:' : 'Spans:',
     ...spans.map((s) => `[${s.ord}] ${voice(s)}${s.text}`),
     '',
