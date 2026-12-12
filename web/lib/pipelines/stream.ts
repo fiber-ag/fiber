@@ -116,8 +116,8 @@ export const STREAM: Pipeline = {
       band: "box",
       role: "step",
       title: "Name speakers",
-      runs: "worker · LLM on the transcript, vision on on-screen captions",
-      does: "Proposes a name for each voice from what is said and shown. A judge keeps a name only when its quote proves it.",
+      runs: "worker · LLM on the transcript, vision on on-screen captions, known voices from GET /api/box/voices",
+      does: "Proposes a name for each voice from what is said and shown; a judge keeps a name only when its quote proves it. A voice that clearly matches the voiceprint of a person Fiber named before takes that person's name. A voice whose words are mostly ones aired before is marked as reading promos.",
       produces: [
         {
           name: "speaker",
@@ -128,9 +128,10 @@ export const STREAM: Pipeline = {
             { name: "role", type: "text", note: "role and organisation: Asset Manager, JP Morgan" },
             { name: "name_confidence", type: "float · 0–1" },
             { name: "name_quote", type: "text", note: "the proof" },
-            { name: "name_source", type: "transcript | caption" },
+            { name: "name_source", type: "transcript | caption | voiceprint" },
             { name: "merged_into", type: "text", key: "fk", ref: "speaker" },
             { name: "voice", type: "real[]", note: "voiceprint of this voice in this session" },
+            { name: "promo", type: "boolean", note: "reading promos or idents; lifted once the voice speaks live" },
           ],
         },
       ],
@@ -169,10 +170,10 @@ export const STREAM: Pipeline = {
           fields: [
             { name: "box_id", type: "text", note: "monash" },
             { name: "sessions[]", type: "{ id, source_id, video_id, status, started_at }" },
-            { name: "speakers[]", type: "{ session_id, speaker_id, name, role, merged_into }" },
+            { name: "speakers[]", type: "{ session_id, speaker_id, name, role, name_source, confidence, evidence, merged_into, promo }", note: "every speaker, named or not" },
             { name: "voices[]", type: "{ session_id, speaker_id, n, embedding }", note: "voiceprints, sent when changed" },
             { name: "captions[]", type: "{ session_id, speaker_id, frame_id, jpeg_b64 }", note: "the whole picture a speaker's caption name was on, sent once" },
-            { name: "turns[]", type: "{ session_id, seq, t0, t1, speaker_id, text }", note: "at most 500" },
+            { name: "turns[]", type: "{ session_id, seq, t0, t1, speaker_id, text }", note: "at most 500; sent whether or not the speaker has a name" },
             { name: "heartbeat", type: "{ slots_used, outbox_depth, running[] }" },
           ],
         },
@@ -183,7 +184,7 @@ export const STREAM: Pipeline = {
       role: "step",
       title: "Store",
       runs: "web · ingest route, one transaction",
-      does: "Upserts sessions, speakers and voiceprints and inserts each turn once, so a batch sent twice changes nothing.",
+      does: "Upserts sessions, speakers, voiceprints and caption pictures and inserts each turn once, so a batch sent twice changes nothing. A human edit or a retraction of a speaker outranks the box, and a changed name or a promo flag drops the speaker's link to a person.",
       produces: [
         {
           name: "stream_session",
@@ -208,8 +209,42 @@ export const STREAM: Pipeline = {
             { name: "name", type: "text" },
             { name: "role", type: "text" },
             { name: "confidence", type: "float · 0–1" },
+            { name: "evidence", type: "text", note: "the quote or caption that proves the name" },
             { name: "method", type: "transcript | caption | voiceprint | human" },
             { name: "merged_into", type: "text", key: "fk", ref: "stream_speaker" },
+            { name: "promo", type: "boolean" },
+          ],
+        },
+        {
+          name: "session_voice",
+          where: "Fiber · session_voices",
+          table: "session_voices",
+          fields: [
+            { name: "session_id", type: "uuid", key: "pk" },
+            { name: "label", type: "text", key: "pk", note: "S1" },
+            { name: "embedding", type: "real[]" },
+            { name: "n", type: "int", note: "diarization windows averaged" },
+          ],
+        },
+        {
+          name: "speaker_caption",
+          where: "Fiber · speaker_captions",
+          table: "speaker_captions",
+          fields: [
+            { name: "session_id", type: "uuid", key: "pk" },
+            { name: "label", type: "text", key: "pk" },
+            { name: "frame_id", type: "bigint" },
+            { name: "image", type: "bytea", note: "the picture the name was read from" },
+          ],
+        },
+        {
+          name: "box_status",
+          where: "Fiber · box_status",
+          table: "box_status",
+          fields: [
+            { name: "box_id", type: "text", key: "pk" },
+            { name: "payload", type: "jsonb", note: "the newest heartbeat" },
+            { name: "received_at", type: "timestamptz" },
           ],
         },
         {
@@ -232,7 +267,7 @@ export const STREAM: Pipeline = {
       band: "fiber",
       role: "step",
       title: "Build episodes and spans",
-      runs: "pipeline · buildStreamEpisodes",
+      runs: "pipeline · buildStreamEpisodes (code, no LLM), each pass, 30 s apart",
       does: "One episode per session. Consecutive turns become spans of up to 600 characters with a wall-clock time, and names they mention are matched to entities.",
       produces: [
         {
@@ -278,8 +313,8 @@ export const STREAM: Pipeline = {
       band: "fiber",
       role: "step",
       title: "Label noise",
-      runs: "pipeline · noise agent (LLM)",
-      does: "Labels every span so promos, replays and prompting stay out of claim extraction.",
+      runs: "pipeline · noise agent (LLM, Haiku), up to 40 spans a call",
+      does: "Labels every span so promos, replays and prompting stay out of claim extraction. Only spans labelled conversation go on.",
       produces: [
         {
           name: "span",
@@ -295,7 +330,7 @@ export const STREAM: Pipeline = {
       role: "step",
       title: "Link speakers to people",
       runs: "pipeline · matchVoices, assignSpeakers, storeVoiceprints (code, no LLM)",
-      does: "Names a voice the box left unnamed when it matches a known person's voiceprint, finds or creates the person each named speaker is, credits that person on the speaker's spans, and keeps the voiceprint of each person the box named.",
+      does: "Names a voice the box left unnamed when it matches a known person's voiceprint, then links each named speaker to a person: a name read off a caption or set by a human may create the person, a name heard in the transcript links only to a person already known. Credits that person on the speaker's conversation spans and keeps the voiceprint of each person named by a caption or a human. Promo voices are skipped; an unnamed speaker's spans carry only the voice label.",
       produces: [
         {
           name: "entity",
@@ -312,7 +347,10 @@ export const STREAM: Pipeline = {
           where: "Fiber · stream_speakers",
           table: "stream_speakers",
           updates: true,
-          fields: [{ name: "entity_id", type: "text", key: "fk", ref: "entity" }],
+          fields: [
+            { name: "entity_id", type: "text", key: "fk", ref: "entity" },
+            { name: "link_confidence", type: "float · 0–1", note: "how sure the link to the person is" },
+          ],
         },
         {
           name: "voiceprint",
@@ -329,7 +367,10 @@ export const STREAM: Pipeline = {
           where: "Fiber · spans",
           table: "spans",
           updates: true,
-          fields: [{ name: "person_id", type: "text", key: "fk", ref: "entity" }],
+          fields: [
+            { name: "person_id", type: "text", key: "fk", ref: "entity" },
+            { name: "person_confidence", type: "float · 0–1" },
+          ],
         },
       ],
     },
@@ -337,8 +378,8 @@ export const STREAM: Pipeline = {
       band: "fiber",
       role: "out",
       title: "Extract claims",
-      runs: "pipeline · arguments agent (LLM), 180 s windows",
-      does: "Reads each window's conversation spans and files claims. Code checks every quote is in the source before anything is written.",
+      runs: "pipeline · arguments agent (LLM, prompt stream-v4), one call per 180 s window",
+      does: "Reads each window's conversation spans once a later turn has arrived or the session has ended, and files claims about the entities the spans mention. A speaker without a name still yields claims, filed with no person. Code drops a claim whose quote is not in its span, that names no known entity, or whose speaker is not the voice of the turn.",
       produces: [
         {
           name: "claim",

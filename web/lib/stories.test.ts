@@ -70,6 +70,20 @@ test("heat uses distinct sources and live claims in 24h", () =>
     }]);
   }));
 
+test("an aggregator feed counts each outlet, and a span that relays an earlier report adds none", () =>
+  withDb(async (db) => {
+    await db.query(`insert into sources (id, kind, url, tier) values ('coingecko-news', 'rss', 'https://cg.example/feed', 1)`);
+    await story(db, 1, "Hylo");
+    for (const [id, url] of [[1, "https://www.panewslab.com/a"], [2, "https://lookonchain.com/b"], [3, "https://defiprime.com/c"]] as const) {
+      await claim(db, id, 1, "coingecko-news", 1);
+      await db.query(`update episodes set url = $2 where id = $1`, [id, url]);
+    }
+    await db.query(`insert into edges (src_kind, src_id, rel, dst_kind, dst_id) values ('span', '3', 're_report_of', 'span', '1')`);
+    const [row] = (await listStories(TRENDING, db)).stories;
+    assert.equal(row.sources, 2);
+    assert.deepEqual(row.today, { sources: 2, claims: 3 });
+  }));
+
 test("stories under 3 claims or 1 source are hidden", () =>
   withDb(async (db) => {
     await story(db, 1, "Two claims");
