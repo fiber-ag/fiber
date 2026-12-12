@@ -48,6 +48,15 @@ test('uploads are offered only for channels switched on: dated 2026 on, pending 
   });
 });
 
+test('a link run under a channel switched on is not offered to the old speech service', async () => {
+  await withSchema('sp_links', async (db) => {
+    await db.query(SOURCES);
+    await db.query(`insert into videos (video_id, source_id, title, status, published_at, origin) values
+      ('up', 'chan-on', 'Upload', 'pending', '2026-11-01T00:00:00Z', 'listed'), ('lk', 'chan-on', 'Link', 'pending', '2026-11-02T00:00:00Z', 'link')`);
+    assert.deepEqual((await applySync(db, sync())).videos.map((v) => v.video_id), ['up']);
+  });
+});
+
 test('a video session lands as a fetched upload, spanned only once fetched, and a late retry changes nothing', async () => {
   await withSchema('sp_fetched', async (db) => {
     await db.query(SOURCES);

@@ -172,7 +172,8 @@ export async function applySync(db: Db, req: SyncRequest): Promise<SyncResponse>
   const videos: SyncVideo[] = (await db.query(
     `select v.video_id, v.source_id, 'https://www.youtube.com/watch?v=' || v.video_id as url, v.published_at
      from videos v join sources s on s.id = v.source_id
-     where s.speech and (v.status = 'pending' or (v.status = 'error' and v.attempts < $1)) and v.published_at >= $3
+     -- a link an operator added is run by the stream box (GET /api/box/plan), never by this service
+     where s.speech and v.origin <> 'link' and (v.status = 'pending' or (v.status = 'error' and v.attempts < $1)) and v.published_at >= $3
      order by v.published_at desc, v.video_id limit $2`, [MAX_ATTEMPTS, VIDEOS_PER_SYNC, VIDEOS_SINCE],
   )).rows.map((v) => ({ ...v, published_at: v.published_at?.toISOString() ?? null }));
   // A live session of a source switched off is stopped the same way `fiber stream stop` stops one.

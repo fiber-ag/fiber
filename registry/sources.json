@@ -48,5 +48,6 @@
   { "id": "bls-ppi", "kind": "rss", "url": "https://www.bls.gov/feed/ppi.rss", "tier": 1, "about": "o:bls" },
   { "id": "bls-jolts", "kind": "rss", "url": "https://www.bls.gov/feed/jolts.rss", "tier": 1, "about": "o:bls" },
   { "id": "bls-eci", "kind": "rss", "url": "https://www.bls.gov/feed/eci.rss", "tier": 1, "about": "o:bls" },
-  { "id": "bea", "kind": "rss", "url": "https://apps.bea.gov/rss/rss.xml", "tier": 1, "about": "o:bea" }
+  { "id": "bea", "kind": "rss", "url": "https://apps.bea.gov/rss/rss.xml", "tier": 1, "about": "o:bea" },
+  { "id": "youtube-links", "kind": "video", "url": "https://www.youtube.com", "tier": 2 }
 ]

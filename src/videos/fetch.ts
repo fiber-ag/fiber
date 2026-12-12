@@ -157,7 +157,8 @@ export async function fetchVideos(db: Db, opts: {
     `select video_id, title, source_id, (status = 'pending' or (status = 'error' and attempts < $1)) as todo from videos v
      where ($2::text[] is null or video_id = any($2))
        and ($3::timestamptz is null or published_at >= $3)
-       -- a channel with speech on is transcribed by the GPU box instead
+       -- a channel with speech on is transcribed by the GPU box instead, and so is a link an operator added
+       and v.origin <> 'link'
        and not exists (select 1 from sources s where s.id = v.source_id and s.speech)
      order by published_at desc nulls last, video_id`, [MAX_ATTEMPTS, opts.ids ?? null, opts.since ?? null]))
     .rows as { video_id: string; title: string; source_id: string; todo: boolean }[];
@@ -174,7 +175,7 @@ export async function fetchVideos(db: Db, opts: {
   // be fetched: drop its row. Fetched ones keep theirs, with their claims.
   if (opts.latest && !opts.ids && !opts.match) {
     out.pruned = (await db.query(
-      `delete from videos v where session_id is null and not (video_id = any($1))
+      `delete from videos v where session_id is null and not (video_id = any($1)) and v.origin <> 'link'
          and not exists (select 1 from sources s where s.id = v.source_id and s.speech)`, [inWindow.map((v) => v.video_id)])).rowCount ?? 0;
   }
   for (const [i, v] of todo.entries()) {
