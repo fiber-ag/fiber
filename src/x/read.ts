@@ -3,7 +3,7 @@ import { insertItem, markPolled } from '../poll.ts';
 import { loadAliases } from '../registry.ts';
 import { itemId } from '../rss.ts';
 import { buildMatcher } from '../triage.ts';
-import { estimateCost, topicPassRanToday, utcMidnight, xBudget } from './budget.ts';
+import { DEFAULT_X_USD_PER_1K, estimateCost, topicPassRanToday, utcMidnight, xBudget } from './budget.ts';
 import { syncSeeds, upsertAuthor } from './crowd.ts';
 import { normHandle, parsePosts, postItem, VALID_HANDLE, type XPost } from './posts.ts';
 
@@ -33,6 +33,8 @@ export type Reader = (
   until?: Date,
 ) => Promise<{ raw: unknown[]; cost_usd: number | null }>;
 
+export type Searcher = (query: string, maxItems: number) => Promise<{ raw: unknown[]; cost_usd: number | null }>;
+
 export function formatXTime(d: Date): string {
   const iso = d.toISOString();
   return `${iso.slice(0, 10)}_${iso.slice(11, 19)}_UTC`;
@@ -46,36 +48,51 @@ export function buildQuery(handles: string[], since: Date, until?: Date): string
   return `(${from}) -filter:replies ${range}`;
 }
 
-export function apifyReader(env: NodeJS.ProcessEnv = process.env): Reader {
+function apifyCaller(env: NodeJS.ProcessEnv = process.env) {
   const token = env.APIFY_TOKEN?.trim();
   if (!token) throw new Error('APIFY_TOKEN is not set');
   const actor = env.FIBER_X_ACTOR?.trim() || DEFAULT_X_ACTOR;
   const url = `https://api.apify.com/v2/acts/${encodeURIComponent(actor)}/run-sync-get-dataset-items`;
 
-  return async (handles, since, maxItems, until) => {
-    const query = buildQuery(handles, since, until);
+  return async function callActor(body: Record<string, unknown>): Promise<{ raw: unknown[]; cost_usd: number | null }> {
     const res = await fetch(url, {
       method: 'POST',
       headers: {
         authorization: `Bearer ${token}`,
         'content-type': 'application/json',
       },
-      body: JSON.stringify({
-        searchTerms: [query],
-        queryType: 'Latest',
-        maxItems,
-      }),
+      body: JSON.stringify(body),
       signal: AbortSignal.timeout(APIFY_TIMEOUT_MS),
     });
     if (!res.ok) {
-      const body = await res.text().catch(() => '');
-      const snippet = body.replaceAll(token, '[redacted]').slice(0, 200);
+      const text = await res.text().catch(() => '');
+      const snippet = text.replaceAll(token, '[redacted]').slice(0, 200);
       throw new Error(snippet ? `Apify HTTP ${res.status}: ${snippet}` : `Apify HTTP ${res.status}`);
     }
     const raw = await res.json();
     if (!Array.isArray(raw)) throw new Error('Apify returned non-array dataset items');
     return { raw, cost_usd: null };
   };
+}
+
+export function apifyReader(env: NodeJS.ProcessEnv = process.env): Reader {
+  const callActor = apifyCaller(env);
+  return (handles, since, maxItems, until) =>
+    callActor({
+      searchTerms: [buildQuery(handles, since, until)],
+      queryType: 'Latest',
+      maxItems,
+    });
+}
+
+export function apifySearcher(env: NodeJS.ProcessEnv = process.env): Searcher {
+  const callActor = apifyCaller(env);
+  return (query, maxItems) =>
+    callActor({
+      searchTerms: [query],
+      queryType: 'Top',
+      maxItems,
+    });
 }
 
 function envInt(env: NodeJS.ProcessEnv, key: string, fallback: number, min: number): number {
@@ -116,6 +133,7 @@ type PollState = {
 };
 
 type ReadPass = 'fresh' | 'backfill';
+export type RunPass = ReadPass | 'topic';
 type WindowStatus = 'complete' | 'capped' | 'error' | 'stalled';
 
 type PollContext = {
@@ -149,7 +167,7 @@ function budgetStatus(ctx: PollContext, pass: ReadPass): { left: number; capReas
   return { left: Math.max(0, Math.min(monthlyLeft, backfillCapLeft, reserveLeft)), capReason: null };
 }
 
-function isTimeoutOrAbort(err: unknown, depth = 0): boolean {
+export function isTimeoutOrAbort(err: unknown, depth = 0): boolean {
   if (!err || typeof err !== 'object' || depth > 5) return false;
   const e = err as { name?: unknown; code?: unknown; cause?: unknown };
   if (e.name === 'TimeoutError' || e.name === 'AbortError') return true;
@@ -187,7 +205,7 @@ export function chunkBatches<T extends { handle: string }>(people: T[]): T[][] {
   return batches;
 }
 
-async function recordRun(
+export async function recordRun(
   db: Db,
   startedAt: Date,
   actor: string,
@@ -196,8 +214,8 @@ async function recordRun(
   items: number,
   costUsd: number | null,
   error: string | null,
-  pass: ReadPass,
-  usdPer1k: number,
+  pass: RunPass,
+  usdPer1k: number = DEFAULT_X_USD_PER_1K,
 ) {
   const resolvedCost = costUsd ?? estimateCost(items, usdPer1k);
   await db.query(
