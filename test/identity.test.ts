@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Db } from '../src/db/pool.ts';
 import { addAlias, retractAlias, retractSpeaker } from '../src/identity.ts';
-import type { RunClaude } from '../src/llm.ts';
-import { assignSpeakers, nameStreamSpeakers } from '../src/pipeline/speaker.ts';
+import type { Pool } from 'pg';
+import { assignSpeakers } from '../src/pipeline/speaker.ts';
+import { applyBatch } from '../web/lib/box.ts';
 import { matchVoices } from '../src/pipeline/voiceprints.ts';
 import { withSchema } from './schema.ts';
 
@@ -106,10 +107,11 @@ test('retractSpeaker moves spans and voices, marks claims, and later passes keep
   // Nothing in the pipeline puts the old link back.
   await assignSpeakers(db);
   await matchVoices(db);
-  await db.query(`insert into stream_segments (session_id, seq, t0, t1, text, speaker) values ('${S}', 1, 0, 2, 'I''m Guy Johnson.', 'S1')`);
-  const run: RunClaude = async () => ({ output: { speakers: [{ label: 'S1', name: 'Guy Johnson', role: null, evidence: "I'm Guy Johnson." }] },
-    meta: { model: 'test', duration_ms: 1, usage: null, cost_usd: 0, error: null } });
-  await nameStreamSpeakers(db, { run });
+  // Nor does the box, when it pushes the name it read for that voice again.
+  await applyBatch(db as unknown as Pool, { box_id: 'monash', sessions: [], voices: [], captions: [], turns: [], speakers: [
+    { session_id: S, speaker_id: 'S1', merged_into: null, name: 'Guy Johnson', role: null, name_source: 'transcript', confidence: 0.9, evidence: "I'm Guy Johnson." },
+  ] });
+  await assignSpeakers(db);
   assert.deepEqual((await db.query(`select name, entity_id, method from stream_speakers`)).rows, [{ name: 'Lisa Mateo', entity_id: 'p:lisa-mateo', method: 'human' }]);
   assert.deepEqual((await db.query(`select distinct person_id from spans`)).rows, [{ person_id: 'p:lisa-mateo' }]);
 }));

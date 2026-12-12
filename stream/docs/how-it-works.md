@@ -105,7 +105,7 @@ gantt
 | ASR | chunker cut | 5 to 15 s of audio | one chunk, decoded alone | words with `t0, t1, p` | `segments` |
 | Health | each ASR chunk | 5 to 15 s | timers | `lag_s`, `gpu_ms_asr`, `gpu_ms_diar`, `buffer_s` | SSE only |
 | Diarization | stream time | 10 s (`diar_step_s`) | last 60 s (`diar_window_s`) | turns with global ids, score matrix | `diar_windows`, `turns` |
-| Registry merge | stream time | 120 s (`merge_every_s`) | all speaker centroids | `speaker.merged` | `speakers.merged_into` |
+| Registry merge | stream time | 120 s (`merge_every_s`) | all speaker centroids | `speaker.merged`, `speaker.voices` | `speakers.merged_into`, `speakers.voice` |
 | Word assignment | each segment, each diar window | on event | words + current turns | `speaker_id` per word | `segments.words` |
 | Extraction (LLM) | segment passing a 30 s boundary | 30 s (`extract_interval_s`) | new lines since last success (max 120 s) + 60 s context + 20 prior claims | claims | `llm_calls`, `claims` |
 | Naming (LLM) | segment passing a 60 s boundary | 60 s (`name_interval_s`) | last 180 s of lines + roster | name proposals | `llm_calls`, `name_proposals`, `speakers` |
@@ -183,6 +183,7 @@ flowchart TB
 | `diar.turns` | every 10 s | `window, turns[], matches[], gpu_ms` |
 | `speaker.new` | registry creates an id | `speaker_id, first_seen_t` |
 | `speaker.merged` | merge pass folds one | `speaker_id, into, score` |
+| `speaker.voices` | after each merge pass | `voices: [{ speaker_id, n, embedding }]`: every current speaker's voiceprint |
 | `session.ended` | last | `reason: stopped / source_ended / error, message` |
 
 ## 4. Backend: from events to lines
@@ -439,4 +440,31 @@ flowchart TB
 | Input | The video beside the audio; per sent crop one vision call (about 6 s). |
 | Output | `caption_frames` (crop + OCR text), `caption_readings` (what the model read), `caption_spans` (every judged span, accepted or with a reason), and the speaker's caption name. |
 | Cost | A crop is sent only when its words change: about 3 a minute on talk, more on promo reels. |
+| Video at the live edge | A live-edge session reads its video as a second read of the stream, begun a little after the audio's. Both manifests date their segments, so each picture's stream time is the audio's at the same broadcast time (`edge_start`, `_edge_video` in `speech/source.py`). A video read that ends is read again; a manifest without dates gives no captions, and the log says so. |
 | Known limits | One crop layout for every channel. Anchors are rarely captioned and still rely on transcript naming. A caption name on two unmerged speakers (a split voice) is kept as is. Diarization accuracy is still unmeasured. |
+
+## 10. Voiceprints: a voice known from an earlier session
+
+The box decides what a voice is called; Fiber decides which person that is and remembers the person's voice.
+
+| | |
+| --- | --- |
+| Box, speech | After each diarization window (every 10 s) the registry sends `speaker.voices`: the centroid and `n` (the number of windows it averages) of each speaker whose voiceprint changed. |
+| Box, worker | Stores the voiceprint on the speaker (`speakers.voice`, `voice_n`); the event log keeps only `speaker_id` and `n`. The pusher adds a voiceprint to a batch when its `n` has changed since Fiber last took it. |
+| Box, known voices | When a session's first voiceprint arrives the worker asks Fiber for the people it knows (`GET /api/box/voices`: name, role, voiceprint; one per person). Each changed voiceprint heard over 3 windows or more is compared with them (`ingest/voice-matcher.ts`): a best match of 0.75 or more that leads the next person by 0.05 names the speaker (`name_source = 'voiceprint'`), so a returning host has a name about 30 s after first speaking. Order of trust: caption, then known voice, then transcript. A failed load is retried after 5 minutes. |
+| Fiber | `session_voices` holds one voiceprint per label. `matchVoices` names a voice the box left unnamed when it clearly matches a person's voiceprint from another session, with the role that person last held. `storeVoiceprints` keeps a voiceprint for each person named from a caption or by a human, and removes one whose voice is no longer that person's. A transcript name stores none and makes no new person: it is spelt as heard and can sit on the wrong voice. |
+| Role | A caption's title line (role and organisation, such as "Asset Manager, JP Morgan") is stored as the speaker's `role` and pushed with the name. A later caption that shows the title completes a name first seen without one. |
+| Caption picture | A live read takes the whole 720p picture; the caption feed cuts the caption region from it for the reader and sends the whole picture with a changed crop (`frame_b64`). The worker keeps it (`caption_frames.frame`) only for a crop that shows a person's name. For a speaker named from a caption the pusher sends that picture (`captions[]`, base64 JPEG; the crop when no whole picture was kept, as in a replay), once per speaker and frame. Fiber keeps one per speaker in `speaker_captions` and the streams page shows it as the proof of the name. |
+| Promos | Promos and idents air word for word, again and again. The settler hashes every run of 8 words in a settled turn (`pipeline/promos.ts`) and counts one airing per run per source (`heard_runs`; hearings under 10 minutes apart are one airing; runs unheard for 14 days are dropped). A turn is aired when 60% of its runs were in two earlier airings. A voice with 30 aired words or more, making 60% of its judged words, is a promo voice (`speakers.promo`) for as long as that holds: the namer, the captioner and the voice matcher do not name it, and a name it already has stays for when it speaks live (a host who reads a promo and then talks stops being one). Fiber stores the flag, and while it is set links the voice to no person, matches it to nobody and keeps no voiceprint of it; the streams page shows those turns as promos and leaves them out of the naming shares. Promo voices are not remembered by voiceprint: hosts voice the promos of their own shows. |
+| Known limits | A new promo is recognised from its third airing. A voice the diarizer mixed from a promo and a live speaker follows whichever holds most of its words. The match thresholds (0.75, margin 0.05) were checked on one day of sessions only: the same person scored 0.85 to 0.998 across sessions, strangers under 0.45. |
+
+## 11. Lookups on YouTube
+
+Every "is it live?" question is a yt-dlp lookup, and a steady run of them from one address gets that address refused.
+
+| | |
+| --- | --- |
+| Pacing | The scheduler probes an idle source at most once per 5 minutes, and a source with a running session not at all: the session sees its own broadcast end. |
+| A refusal | yt-dlp's "Sign in to confirm you're not a bot" (or a 429) is a `BlockedError`, not "not live". `/probe` answers `blocked: true`; the scheduler then leaves the source alone for 5 minutes, doubling to 2 hours, until a lookup is answered. |
+| In a session | A refused lookup ends the read at once (no retries); the caption video waits 30 minutes before it asks again. |
+| Seen from Fiber | The heartbeat lists the refused sources (`blocked`), and the streams page says so above the feed. |

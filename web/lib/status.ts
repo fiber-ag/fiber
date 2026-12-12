@@ -94,24 +94,6 @@ export async function streamSessions(): Promise<SessionRow[]> {
   });
 }
 
-export type SpeechHealth =
-  | { ok: true; host: string; profile: string; device: string; asr: string; activeSessions: number; capacity: number | null }
-  | { ok: false; host: string; error: string };
-
-/** The GPU box pushes to `fiber speech serve` every few seconds; each sync rewrites the one speech_host row. */
-export async function speechHealth(): Promise<SpeechHealth> {
-  const host = "the GPU box";
-  if (!process.env.SPEECH_TOKEN) return { ok: false, host, error: "not live yet: SPEECH_TOKEN is not set on this server" };
-  const { rows } = await pool.query<{ health: { profile: string; device: string; asr: string; active_sessions: number; capacity: number | null }; age: number }>(
-    "select health, extract(epoch from now() - seen_at)::int as age from speech_host where id = 1",
-  );
-  const r = rows[0];
-  if (!r) return { ok: false, host, error: "never heard from it" };
-  if (r.age > 30) return { ok: false, host, error: `last heard ${r.age} s ago` };
-  const h = r.health;
-  return { ok: true, host, profile: h.profile, device: h.device, asr: h.asr, activeSessions: h.active_sessions, capacity: h.capacity };
-}
-
 export type CostRow = { step: string; model: string; calls: number; errors: number; cost: number; fresh: number; cacheWrite: number; cacheRead: number; output: number };
 export type LlmCost = {
   hours: number;

@@ -13,14 +13,16 @@ from pydantic import ValidationError
 from speech.asr import Transcriber, WhisperTranscriber
 from speech.captions import CaptionFeed, CaptionGate, LiveCaptionFeed, RapidReader, ReplayCaptionFeed, TextReader
 from speech.diarizer import DEFAULT_DIAR_MODEL, Diarizer, PyannoteDiarizer
-from speech.events import SessionEnded, StartMessage
+from speech.events import Region, SessionEnded, StartMessage
 from speech.recorder import Recorder
 from speech.registry import Registry
 from speech.registry_store import RegistryStore
 from speech.session import run_session
-from speech.source import FileSource, Probe, Source, SourceError, VideoSpec, YoutubeSource, ffmpeg_raw_pcm, probe_youtube
+from speech.source import BlockedError, FileSource, Probe, Source, SourceError, VideoSpec, YoutubeSource, ffmpeg_raw_pcm, probe_youtube
 
 log = logging.getLogger(__name__)
+
+WHOLE = Region(x0=0.0, y0=0.0, x1=1.0, y1=1.0)
 
 
 # One reader for the process, like the transcriber: its models load once, on the first crop of the first session.
@@ -37,7 +39,7 @@ def shared_reader() -> TextReader:
 def live_captions(start: StartMessage, reader_factory: Callable[[], TextReader]) -> LiveCaptionFeed:
     """A reader that fails to load turns the feed off after a few crops; the session still runs on its audio."""
     config = start.config
-    return LiveCaptionFeed(CaptionGate(reader_factory(), config.caption_change), config.caption_region, config.caption_masks)
+    return LiveCaptionFeed(CaptionGate(reader_factory(), config.caption_change), config.caption_region, config.caption_masks, whole=True)
 
 
 def build_source(
@@ -48,7 +50,8 @@ def build_source(
         if not config.captions:
             return YoutubeSource(start.url, start_s=start.start_at, max_speed=start.max_speed, live_edge=config.live_edge), None
         feed = live_captions(start, reader_factory)
-        video = VideoSpec.for_region(config.caption_every_s, config.caption_region)
+        # The whole picture is read; the feed cuts the caption region from it and keeps the rest as proof of the name.
+        video = VideoSpec.for_region(config.caption_every_s, WHOLE)
         source = YoutubeSource(start.url, start_s=start.start_at, max_speed=start.max_speed, video=video, on_picture=feed.push, live_edge=config.live_edge)
         return source, feed
     if start.replay_of is not None:
@@ -141,10 +144,16 @@ def create_app(
 
     @app.get("/probe")
     def probe_url(url: str) -> dict:
-        """Whether a URL is a live stream right now. Anything else, including a failure to find out, is not live."""
+        """
+        Whether a URL is a live stream right now. Anything else, including a failure to find out, is not live;
+        `blocked` says YouTube refused the question, so the caller asks less often.
+        """
         nothing = {"live": False, "video_id": None, "title": None}
         try:
             info = probe(url)
+        except BlockedError as error:
+            log.warning("probe of %s refused by YouTube: %s", url, error)
+            return {**nothing, "blocked": True}
         except Exception as error:
             log.info("probe of %s found nothing: %s", url, error)
             return nothing

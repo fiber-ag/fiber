@@ -6,7 +6,8 @@ export const dynamic = "force-dynamic";
 // Which process log each map stage reads, and which of its lines belong to that stage. `pnpm start` writes the
 // logs; review, clean and lessons run by hand, so their files exist only when run with output sent there.
 const STAGES: Record<string, { task: string; match?: RegExp }> = {
-  streams: { task: "speech" },
+  // The box pushes through the web app's /api/box/ingest, which logs one line per batch that carries data.
+  streams: { task: "web", match: /^\S+ box / },
   articles: { task: "poll", match: /fetched|^\S+ poll |treasury/ },
   noise: { task: "pipeline", match: /noise|streams:/ },
   speaker: { task: "pipeline", match: /speaker|voice|streams:/ },

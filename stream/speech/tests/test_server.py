@@ -359,3 +359,15 @@ def test_probe_not_live_is_200_false(tmp_path: Path):
         with TestClient(app) as client:
             response = client.get("/probe", params={"url": "https://youtube.com/watch?v=abc123"})
         assert response.status_code == 200 and response.json() == nothing
+
+def test_probe_says_when_youtube_refused_the_lookup(tmp_path: Path):
+    from speech.source import BlockedError
+
+    def refused(url):
+        raise BlockedError("Sign in to confirm you're not a bot")
+
+    app = create_app(lambda: FakeTranscriber([]), data_root=tmp_path, probe=refused)
+    with TestClient(app) as client:
+        response = client.get("/probe", params={"url": "https://youtube.com/watch?v=abc123"})
+    assert response.status_code == 200
+    assert response.json() == {"live": False, "video_id": None, "title": None, "blocked": True}

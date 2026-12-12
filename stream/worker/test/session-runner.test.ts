@@ -508,3 +508,20 @@ test("releasing a session clears its watchdog", async () => {
     expect(await sessions.get(tx, created.id)).toMatchObject({ status: "stopped", error: null });
   });
 });
+
+test("speaker.voices stores each voiceprint on its speaker and keeps the numbers out of the event log", async () => {
+  await inRollback(async (tx) => {
+    const speech = fakeSpeech([
+      started,
+      { type: "speaker.new", speaker_id: "S1", first_seen_t: 0 },
+      { type: "speaker.voices", voices: [{ speaker_id: "S1", n: 3, embedding: [0.5, 0.25] }] },
+    ]);
+    const runner = createSessionRunner({ db: tx, hub: createHub(100), connect: speech.connector });
+    const created = await sessions.create(tx, { sourceUrl: URL, sourceFile: null, config: {} });
+    await runner.start(created.id);
+    await speech.done;
+    expect(await speakersRepo.voices(tx, created.id)).toEqual([{ speaker_id: "S1", n: 3, embedding: [0.5, 0.25] }]);
+    const logged = (await tx.query("select payload from events where session_id = $1 and type = 'speaker.voices'", [created.id])).rows[0]?.payload;
+    expect(logged).toEqual({ type: "speaker.voices", voices: [{ speaker_id: "S1", n: 3 }] });
+  });
+});

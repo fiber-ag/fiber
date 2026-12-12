@@ -1,5 +1,6 @@
 // The JSON contract with Fiber's /api/box routes (web/lib/box.ts). These two types are copies; there is no shared code.
 export type Plan = { slots: number; sources: { id: string; url: string; priority: number; enabled: boolean }[] };
+export type KnownVoice = { name: string; role: string | null; embedding: number[]; n: number };
 export type IngestBatch = {
   box_id: string;
   heartbeat?: { at: string; [k: string]: unknown };
@@ -9,8 +10,12 @@ export type IngestBatch = {
   }[];
   speakers: {
     session_id: string; speaker_id: string; merged_into: string | null; name: string | null; role: string | null;
-    name_source: "transcript" | "caption" | null; confidence: number | null; evidence: string | null;
+    name_source: "transcript" | "caption" | "voiceprint" | null; confidence: number | null; evidence: string | null; promo: boolean;
   }[];
+  // A speaker's voiceprint, sent when it changed; n is how many diarization windows it averages.
+  voices: { session_id: string; speaker_id: string; n: number; embedding: number[] }[];
+  // The caption crop that named a speaker, as base64 JPEG, sent once per speaker and caption frame.
+  captions: { session_id: string; speaker_id: string; frame_id: number; jpeg_b64: string }[];
   turns: { session_id: string; seq: number; t0: number; t1: number; speaker_id: string | null; text: string }[];
 };
 
@@ -19,6 +24,8 @@ export type IngestResult = { ok: true; turns: number } | { ok: false; status: nu
 export interface FiberClient {
   /** Throws on any failure. */
   plan(): Promise<Plan>;
+  /** The people Fiber has named before, with a voiceprint of each. Throws on any failure. */
+  voices(): Promise<KnownVoice[]>;
   /** status 0 means the request never got an answer (network failure or timeout). */
   ingest(batch: IngestBatch): Promise<IngestResult>;
 }
@@ -49,6 +56,11 @@ export function fiberClient(opts: { url: string; token: string; fetch?: typeof f
       const res = await request("/api/box/plan", { method: "GET" });
       if (!res.ok) throw new Error(`plan: HTTP ${res.status}: ${await errorOf(res)}`);
       return (await res.json()) as Plan;
+    },
+    async voices() {
+      const res = await request("/api/box/voices", { method: "GET" });
+      if (!res.ok) throw new Error(`voices: HTTP ${res.status}: ${await errorOf(res)}`);
+      return ((await res.json()) as { voices: KnownVoice[] }).voices;
     },
     async ingest(batch) {
       try {

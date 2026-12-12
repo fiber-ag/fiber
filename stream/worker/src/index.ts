@@ -7,6 +7,7 @@ import { namerFactory } from "./ingest/namer";
 import { recoverOrphans } from "./ingest/recover";
 import { createSessionRunner } from "./ingest/session-runner";
 import { settlerFactory } from "./ingest/settler";
+import { createVoiceMatcher } from "./ingest/voice-matcher";
 import { wsSpeechConnector } from "./ingest/speech-client";
 import { childLogger } from "./lib/logger";
 import { createShutdown } from "./lib/shutdown";
@@ -23,18 +24,22 @@ const db = getPool();
 const hub = createHub(config.SSE_RING_CAPACITY);
 const llm = proxyLlmClient();
 // The extractor is not wired: claims are not extracted on the box. Its files stay until the old stack is retired.
-const runner = createSessionRunner({ db, hub, connect: wsSpeechConnector(config.SPEECH_URL), loops: [namerFactory(llm), settlerFactory()], captioners: captionerFactory(llm) });
+const { attached, missing } = attachment(config);
+const fiber = attached ? fiberClient({ url: config.FIBER_URL!, token: config.BOX_INGEST_TOKEN! }) : null;
+const runner = createSessionRunner({
+  db, hub, connect: wsSpeechConnector(config.SPEECH_URL), loops: [namerFactory(llm), settlerFactory()], captioners: captionerFactory(llm),
+  // The voices Fiber knows are asked for once per session, when its first voiceprint arrives.
+  matchers: fiber ? (ctx) => createVoiceMatcher({ ...ctx, load: () => fiber.voices() }) : undefined,
+});
 
 // This process starts with an empty hub and runner, so no row it inherits as live can still be served. The pusher's
 // sweep settles and finalises them; the scheduler starts fresh sessions for sources still live.
 const orphans = await recoverOrphans(db);
 if (orphans > 0) log.info({ count: orphans }, "marked sessions orphaned by a restart as degraded");
 
-const { attached, missing } = attachment(config);
 let scheduler: Scheduler | null = null;
 let pusher: Pusher | null = null;
-if (attached) {
-  const fiber = fiberClient({ url: config.FIBER_URL!, token: config.BOX_INGEST_TOKEN! });
+if (fiber) {
   scheduler = createScheduler({ db, runner, fiber, probe: speechProbe(config.SPEECH_URL), maxSlots: config.MAX_SLOTS });
   pusher = createPusher({
     db, fiber, boxId: config.BOX_ID, isLive: (id) => runner.live().includes(id) || runner.finishing(id),

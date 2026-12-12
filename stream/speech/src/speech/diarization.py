@@ -8,7 +8,7 @@ import numpy as np
 
 from speech.clock import SAMPLE_RATE
 from speech.diarizer import Diarizer, LocalSpeaker
-from speech.events import DiarTurns, DiarWindow, Event, Match, SessionConfig, SpeakerMerged, SpeakerNew, Turn
+from speech.events import DiarTurns, DiarWindow, Event, Match, SessionConfig, SpeakerMerged, SpeakerNew, SpeakerVoices, Turn, Voice
 from speech.registry import Registry
 
 
@@ -40,6 +40,8 @@ class Diarization:
         self._next_step = start_t + config.diar_step_s
         self._next_merge = start_t + config.merge_every_s
         self._last_t1 = start_t
+        # How many windows each speaker's voiceprint averaged when it was last sent.
+        self._sent: dict[str, int] = {}
 
     def push(self, frame: np.ndarray, t1: float) -> list[Event]:
         self._ring.append(frame)
@@ -56,18 +58,25 @@ class Diarization:
             while self._next_merge <= t1:
                 self._next_merge += self.config.merge_every_s
             events += self._merge()
-        return events
+        return events + self._voices()
 
     def finish(self, t1: float) -> list[Event]:
         """At source end the tail since the last step would otherwise stay unlabelled, and a late voice unmerged."""
         events = self._window(t1) if self._ring and t1 > self._last_t1 else []
-        return events + self._merge()
+        return events + self._merge() + self._voices()
 
-    def _merge(self) -> list[Event]:
+    def _merge(self) -> list[SpeakerMerged]:
         merged = self.registry.merge()
         if merged:
             self._save()
         return [SpeakerMerged(speaker_id=gone, into=kept, score=score) for gone, kept, score in merged]
+
+    def _voices(self) -> list[Event]:
+        """The voiceprints that changed since they were last sent: a new voice is known by name within a window or two."""
+        current = self.registry.voices()
+        changed = [Voice(speaker_id=sid, n=n, embedding=emb) for sid, n, emb in current if self._sent.get(sid) != n]
+        self._sent = {sid: n for sid, n, _ in current}
+        return [SpeakerVoices(voices=changed)] if changed else []
 
     def _save(self) -> None:
         if self.persist is None:

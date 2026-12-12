@@ -112,3 +112,30 @@ body {
 .flash {
   animation: flash 2.4s ease-out;
 }
+
+/* A card that just arrived in a live feed: it drops in on top, then its highlight fades. */
+@keyframes feed-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+    background-color: var(--flash);
+  }
+  40% {
+    opacity: 1;
+    transform: none;
+    background-color: var(--flash);
+  }
+  to {
+    background-color: var(--bg);
+  }
+}
+
+.feed-in {
+  animation: feed-in 2.4s ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .feed-in {
+    animation: none;
+  }
+}

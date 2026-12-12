@@ -20,7 +20,7 @@ const planAt = new Date("2026-12-10T10:00:00.000Z");
 const lastOk = new Date("2026-12-10T10:00:05.000Z");
 const scheduler: Scheduler = {
   tick: async () => null, start: () => undefined, stop: async () => undefined,
-  state: () => ({ slots: 2, waiting: ["w1"], planAt, backoff: [{ sourceId: "flaky", nextAttemptAt: new Date("2026-12-10T10:05:00.000Z") }] }),
+  state: () => ({ slots: 2, waiting: ["w1"], planAt, backoff: [{ sourceId: "flaky", nextAttemptAt: new Date("2026-12-10T10:05:00.000Z") }], refused: [] }),
 };
 const pusher: Pusher = { pushOnce: async () => ({ sent: 0, failed: false }), start: () => undefined, stop: async () => undefined, lastOkAt: () => lastOk };
 

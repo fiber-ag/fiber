@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Pool } from 'pg';
-import { applyBatch, BatchRejected, boxAuth, loadPlan, parseBatch, type IngestBatch } from '../web/lib/box.ts';
+import { applyBatch, BatchRejected, boxAuth, boxHealth, knownVoices, loadPlan, parseBatch, type IngestBatch } from '../web/lib/box.ts';
+import { assignSpeakers } from '../src/pipeline/speaker.ts';
+import { matchVoices, storeVoiceprints } from '../src/pipeline/voiceprints.ts';
 import { withSchema } from './schema.ts';
 
 const SID = '11111111-1111-4111-8111-111111111111';
@@ -12,7 +14,7 @@ const session = (over: Partial<IngestBatch['sessions'][number]> = {}) => ({
 const speaker = (over: Partial<IngestBatch['speakers'][number]> = {}) => ({
   session_id: SID, speaker_id: 'S1', merged_into: null, name: null, role: null, name_source: null, confidence: null, evidence: null, ...over,
 });
-const batch = (over: Partial<IngestBatch> = {}): IngestBatch => ({ box_id: 'monash', sessions: [session()], speakers: [], turns: [], ...over });
+const batch = (over: Partial<IngestBatch> = {}): IngestBatch => ({ box_id: 'monash', sessions: [session()], speakers: [], voices: [], captions: [], turns: [], ...over });
 const seed = (db: { query: (t: string) => Promise<unknown> }) => db.query(`insert into sources (id, kind, url, tier) values ('yt', 'stream', 'https://example.com/yt', 1)`);
 const count = async (db: { query: (t: string) => Promise<{ rows: any[] }> }, table: string) => Number((await db.query(`select count(*) from ${table}`)).rows[0].count);
 
@@ -39,7 +41,12 @@ test('parseBatch limits and shapes', () => {
   assert.ok(!zero.ok && zero.status === 400 && /turns\[0\]\.seq/.test(zero.error));
   const min = parseBatch({ box_id: 'monash' });
   assert.ok(min.ok);
-  assert.deepEqual([min.batch.sessions, min.batch.speakers, min.batch.turns], [[], [], []]);
+  assert.deepEqual([min.batch.sessions, min.batch.speakers, min.batch.voices, min.batch.turns], [[], [], [], []]);
+  const voice = { session_id: SID, speaker_id: 'S1', n: 3, embedding: [0.5, 0.25] };
+  assert.ok(parseBatch({ box_id: 'monash', voices: [voice] }).ok);
+  assert.ok(!parseBatch({ box_id: 'monash', voices: [{ ...voice, n: 0 }] }).ok);
+  assert.ok(!parseBatch({ box_id: 'monash', voices: [{ ...voice, embedding: [] }] }).ok);
+  assert.ok(!parseBatch({ box_id: 'monash', voices: [{ ...voice, embedding: [0.5, 'x'] }] }).ok);
   assert.ok(!parseBatch({ box_id: '' }).ok);
   assert.ok(!parseBatch({ box_id: 'monash', turns: [{ ...turn(1), t1: 0 }] }).ok);
   assert.ok(!parseBatch({ box_id: 'monash', turns: [{ ...turn(1), text: '' }] }).ok);
@@ -229,5 +236,84 @@ test('a later batch with merged_into or name null clears neither', async () => {
       { label: 'S1', name: 'Jay Powell', role: 'Chair', method: 'transcript', confidence: 0.9, evidence: 'introduced', merged_into: null },
       { label: 'S2', name: null, role: null, method: null, confidence: null, evidence: null, merged_into: 'S1' },
     ]);
+  });
+});
+
+test('boxHealth reads the newest heartbeat and calls a silent box offline', async () => {
+  await withSchema('box_health', async (db) => {
+    assert.deepEqual(await boxHealth(db), { ok: false, error: 'never heard from it' });
+    await db.query(`insert into box_status (box_id, at, payload, received_at) values ('monash', now(), $1, now() - interval '5 s')`,
+      [JSON.stringify({ slots_used: 1, max_slots: 5, outbox_depth: 210, version: '20c4305abc' })]);
+    assert.deepEqual(await boxHealth(db), { ok: true, boxId: 'monash', ageS: 5, slotsUsed: 1, maxSlots: 5, outboxDepth: 210, version: '20c4305abc' });
+    await db.query(`update box_status set received_at = now() - interval '90 s'`);
+    assert.deepEqual(await boxHealth(db), { ok: false, error: 'last heard 90 s ago' });
+  });
+});
+
+test('a voiceprint lands in session_voices, takes its newest state, and goes when its speaker is merged away', async () => {
+  await withSchema('box_voices', async (db) => {
+    await seed(db);
+    const voice = (speaker_id: string, n: number, embedding: number[]) => ({ session_id: SID, speaker_id, n, embedding });
+    await applyBatch(db as unknown as Pool, batch({ speakers: [speaker(), speaker({ speaker_id: 'S2' })], voices: [voice('S1', 3, [1, 0]), voice('S2', 2, [0, 1])] }));
+    await applyBatch(db as unknown as Pool, batch({ speakers: [speaker(), speaker({ speaker_id: 'S2', merged_into: 'S1' })], voices: [voice('S1', 5, [0.5, 0.5])] }));
+    assert.deepEqual((await db.query(`select label, n, embedding from session_voices`)).rows, [{ label: 'S1', n: 5, embedding: [0.5, 0.5] }]);
+    await assert.rejects(
+      () => applyBatch(db as unknown as Pool, batch({ voices: [{ ...voice('S1', 6, [1, 0]), session_id: '22222222-2222-4222-8222-222222222222' }] })),
+      BatchRejected,
+    );
+  });
+});
+
+test('the caption crop that named a speaker is stored once per speaker, replaced by a newer frame, and must be a JPEG', async () => {
+  const jpeg = (...rest: number[]) => Buffer.from([0xff, 0xd8, 0xff, 0xe0, ...rest]).toString('base64');
+  const crop = (frame_id: number, jpeg_b64: string) => ({ session_id: SID, speaker_id: 'S1', frame_id, jpeg_b64 });
+  assert.ok(parseBatch({ box_id: 'monash', captions: [crop(1, jpeg(1, 2))] }).ok);
+  assert.ok(!parseBatch({ box_id: 'monash', captions: [crop(1, Buffer.from('not a jpeg').toString('base64'))] }).ok);
+  assert.ok(!parseBatch({ box_id: 'monash', captions: [crop(0, jpeg(1, 2))] }).ok);
+  await withSchema('box_captions', async (db) => {
+    await seed(db);
+    await applyBatch(db as unknown as Pool, batch({ speakers: [speaker()], captions: [crop(7, jpeg(1, 2))] }));
+    await applyBatch(db as unknown as Pool, batch({ speakers: [speaker()], captions: [crop(9, jpeg(3, 4))] }));
+    assert.deepEqual((await db.query(`select label, frame_id::int, encode(image, 'base64') as b64 from speaker_captions`)).rows, [{ label: 'S1', frame_id: 9, b64: jpeg(3, 4) }]);
+    await applyBatch(db as unknown as Pool, batch({ speakers: [speaker({ merged_into: 'S2' })] }));
+    assert.equal(await count(db, 'speaker_captions'), 0);
+  });
+});
+
+test('knownVoices gives one voiceprint per person, the longest heard, under the canonical name and with their latest role', async () => {
+  await withSchema('box_known', async (db) => {
+    await seed(db);
+    const OTHER = '22222222-2222-4222-8222-222222222222';
+    await db.query(`
+      insert into stream_sessions (id, source_id, video_id, status) values ('${SID}', 'yt', 'v', 'stopped'), ('${OTHER}', 'yt', 'v', 'stopped');
+      insert into entities (id, type, name) values ('p:lisa', 'person', 'Lisa Abramowicz'), ('p:liza', 'person', 'Liza Abramowitz'), ('p:tom', 'person', 'Tom Keene');
+      insert into edges (src_kind, src_id, rel, dst_kind, dst_id) values ('entity', 'p:liza', 'alias_of', 'entity', 'p:lisa');
+      insert into voiceprints (person_id, embedding, session, label, n) values
+        ('p:lisa', '{1,0}', '${SID}', 'S1', 9), ('p:liza', '{0.5,0.5}', '${OTHER}', 'S1', 40), ('p:tom', '{0,1}', '${SID}', 'S2', 4);
+      insert into stream_speakers (session_id, label, name, entity_id, role, method) values ('${SID}', 'S1', 'Lisa Abramowicz', 'p:lisa', 'Co-host, Bloomberg Surveillance', 'caption');
+    `);
+    assert.deepEqual(await knownVoices(db as unknown as Pool), [{ name: 'Lisa Abramowicz', role: 'Co-host, Bloomberg Surveillance', embedding: [0.5, 0.5], n: 40 }]);
+  });
+});
+
+test('a voice the box marks as a promo voice keeps its name but not its person or its voiceprint, until the box lifts the mark', async () => {
+  await withSchema('box_promo', async (db) => {
+    await seed(db);
+    const named = speaker({ name: 'Jeny Yeung', name_source: 'caption', confidence: 0.8, evidence: 'JENY YEUNG' });
+    await applyBatch(db as unknown as Pool, batch({ speakers: [named], voices: [{ session_id: SID, speaker_id: 'S1', n: 9, embedding: [1, 0] }] }));
+    assert.deepEqual(await assignSpeakers(db), { linked: 1, assigned: 0 });
+    assert.deepEqual(await storeVoiceprints(db), { stored: 1 });
+
+    await applyBatch(db as unknown as Pool, batch({ speakers: [{ ...named, promo: true }] }));
+    assert.deepEqual((await db.query(`select promo, name, method, entity_id, link_confidence from stream_speakers`)).rows,
+      [{ promo: true, name: 'Jeny Yeung', method: 'caption', entity_id: null, link_confidence: null }]);
+    assert.deepEqual(await assignSpeakers(db), { linked: 0, assigned: 0 });
+    assert.deepEqual(await matchVoices(db), { matched: 0 });
+    await storeVoiceprints(db);
+    assert.deepEqual(await knownVoices(db as unknown as Pool), []);
+
+    await applyBatch(db as unknown as Pool, batch({ speakers: [named] }));
+    assert.deepEqual(await assignSpeakers(db), { linked: 1, assigned: 0 });
+    assert.deepEqual(await storeVoiceprints(db), { stored: 1 });
   });
 });
