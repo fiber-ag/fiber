@@ -5,7 +5,7 @@ import { briefsOnce, type BriefsSummary } from './brief.ts';
 import { pendingEpisodeCount } from './run.ts';
 import { retireStories, storiesOnce, storyMergeOnce, type StoriesSummary, type StoryMergeSummary } from './stories.ts';
 
-// held: article episodes still waiting for the arguments prompt; when above zero no story stage ran and the rest is null.
+// held: episodes still waiting for the arguments prompt; when above zero no story stage ran and the rest is null.
 export type StoryStagesSummary = { held: number; stories: StoriesSummary | null; retired: number; merge: StoryMergeSummary | null; briefs: BriefsSummary | null };
 
 /**
@@ -30,7 +30,7 @@ export async function storyStagesOnce(
 }
 
 export function storyStageLines(s: StoryStagesSummary, bold: string, reset: string): string[] {
-  if (!s.stories || !s.briefs) return [`${bold}stories${reset}: held, ${s.held} article episodes still wait for the arguments prompt`];
+  if (!s.stories || !s.briefs) return [`${bold}stories${reset}: held, ${s.held} episodes still wait for the arguments prompt`];
   const m = s.merge;
   return [
     `${bold}stories${reset}: ${s.stories.calls} calls, ${s.stories.filed} filed, ${s.stories.created} new, ${s.stories.none} none, ${s.stories.errors} errors, ${s.retired} retired, cost_usd ${s.stories.cost_usd.toFixed(4)}`,

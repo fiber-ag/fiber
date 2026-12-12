@@ -309,6 +309,7 @@ export async function pipelineOnce(
     sum.episodes += (await buildArticleEpisodes(db, { limit, maxAgeDays })).episodes;
     if (limit !== 0) sum.episodes += (await buildXEpisodes(db)).episodes;
     // Articles use `version` / `prompt` (the CLI --prompt override) and maxAgeDays; X episodes always use X_PROMPT with no age cutoff.
+    // `limit` applies once per scope, so `--limit N` can argue N articles plus N X episodes.
     for (const [scope, v, p, age] of [['article', version, prompt, maxAgeDays], ['x', X_PROMPT, undefined, null]] as const) {
       const agent = await argumentsAgent(v, p);
       // `concurrency` workers pull from one queue. Episodes argued side by side do not see each other's new claims in their

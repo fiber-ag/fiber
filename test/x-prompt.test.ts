@@ -9,6 +9,7 @@ import { buildArticleEpisodes } from '../src/pipeline/episodes.ts';
 import { lessonAgent, VIDEO_LESSON_AGENT } from '../src/pipeline/memory.ts';
 import { reviewMessage, type ReviewInput } from '../src/pipeline/review.ts';
 import { pendingEpisodeCount, pipelineOnce, reextractOnce } from '../src/pipeline/run.ts';
+import { storyStageLines } from '../src/pipeline/story-stages.ts';
 import { buildXEpisodes } from '../src/x/episodes.ts';
 import { meta, withSchema } from './schema.ts';
 
@@ -224,6 +225,13 @@ test('x-v1 prompt file exists and names the Author line', async () => {
   assert.ok(body.includes('Author (X post)'), 'x-v1 prompt must name the Author (X post) line');
   assert.ok(!body.includes('Span 0 is the title'), 'x-v1 prompt must not say Span 0 is the title');
   assert.ok(body.includes('(quoting'), 'x-v1 prompt must cover the quoting suffix rule');
+  assert.ok(body.includes('Never make the subject of the news the speaker'), 'x-v1 prompt must state the unsourced news fact rule');
+  assert.ok(body.includes('BTC just broke $100k'), 'x-v1 prompt must contrast an unsourced headline with the author view');
+});
+
+test('storyStageLines says episodes when held for arguments', () => {
+  const lines = storyStageLines({ held: 2, stories: null, retired: 0, merge: null, briefs: null }, '', '');
+  assert.deepEqual(lines, ['stories: held, 2 episodes still wait for the arguments prompt']);
 });
 
 test('reviewMessage shows the author', () => {
