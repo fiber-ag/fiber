@@ -2915,5 +2915,55 @@
         "reverse repo"
       ]
     }
+  },
+  {
+    "id": "t:post-quantum",
+    "type": "topic",
+    "name": "Post-quantum",
+    "meta": {
+      "market": "post-quantum"
+    },
+    "aliases": {
+      "word_ci": [
+        "post-quantum",
+        "quantum computing",
+        "quantum threat",
+        "post-quantum cryptography",
+        "quantum resistance"
+      ]
+    }
+  },
+  {
+    "id": "t:chip-export-controls",
+    "type": "topic",
+    "name": "Chip export controls",
+    "meta": {
+      "market": "chip-export-controls"
+    },
+    "aliases": {
+      "word_ci": [
+        "export controls",
+        "chip exports",
+        "chip export controls",
+        "semiconductor export controls",
+        "AI chip exports"
+      ]
+    }
+  },
+  {
+    "id": "t:ai-policy",
+    "type": "topic",
+    "name": "AI policy",
+    "meta": {
+      "market": "ai-policy"
+    },
+    "aliases": {
+      "word_ci": [
+        "AI policy",
+        "AI regulation",
+        "AI governance",
+        "AI safety regulation"
+      ]
+    }
   }
 ]

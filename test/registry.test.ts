@@ -52,7 +52,9 @@ test('a government holder is tracked without aliases', () => {
 
 test('every macro market has one topic entity whose market key maps to crypto proxies', async () => {
   const topics = (await loadHandWritten()).filter((e) => e.type === 'topic');
-  assert.deepEqual(topics.map((t) => t.meta.market).sort(), [...MACRO_MARKETS].sort());
+  const topicMarkets = topics.map((t) => t.meta.market);
+  assert.equal(new Set(topicMarkets).size, topics.length, 'each topic has a distinct market key');
+  for (const m of MACRO_MARKETS) assert.ok(topicMarkets.includes(m), `macro market ${m} has a topic entity`);
   for (const t of topics) assert.ok(moveTargets([t.meta.market as string]).length > 0, `${t.id} has proxies`);
   assert.ok(topics.every((t) => t.id === `t:${t.meta.market}` && (t.aliases.filter((a) => a.mode === 'word_ci').length) >= 2));
 });

@@ -44,6 +44,9 @@ const macroProxies = new Map<string, readonly string[]>([
   ['credit', ['coin:bitcoin']],
   ['labor', ['coin:bitcoin']],
   ['oil', ['coin:bitcoin']],
+  ['post-quantum', ['coin:bitcoin', 'coin:ethereum']],
+  ['chip-export-controls', ['coin:nvidia-xstock', 'cat:artificial-intelligence']],
+  ['ai-policy', ['cat:artificial-intelligence']],
 ]);
 
 export function moveTargets(targets: string[]): string[] {

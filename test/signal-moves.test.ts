@@ -33,6 +33,12 @@ test('macro proxies are fixed and overlapping targets are deduplicated', () => {
   for (const target of ['credit', 'labor', 'oil']) assert.deepEqual(moveTargets([target]), ['coin:bitcoin']);
 });
 
+test('new topics map to their reviewed targets', () => {
+  assert.deepEqual(moveTargets(['post-quantum']), ['coin:bitcoin', 'coin:ethereum']);
+  assert.deepEqual(moveTargets(['chip-export-controls']), ['coin:nvidia-xstock', 'cat:artificial-intelligence']);
+  assert.deepEqual(moveTargets(['ai-policy']), ['cat:artificial-intelligence']);
+});
+
 test('move math uses distinct bounded observations, excluding future prices', () => {
   const start = +time;
   const end = start + 15 * minute;
