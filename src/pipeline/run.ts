@@ -99,9 +99,10 @@ export function xArguePerPass(env: NodeJS.ProcessEnv = process.env): number {
 // name finds only the org, and a price prediction needs an asset to price.
 const candidatesSql = (ids: string) => `with ids as (${ids})
      select e.id, e.name, e.type, ${TRADABLE_SQL} as tradable from entities e
-     where e.id in (select * from ids)
+     where (e.id in (select * from ids)
         or (e.type = 'asset' and e.meta->>'coingecko_id' in (
-          select o.meta->>'coingecko_stock_id' from entities o where o.type = 'org' and o.id in (select * from ids)))
+          select o.meta->>'coingecko_stock_id' from entities o where o.type = 'org' and o.id in (select * from ids))))
+       and coalesce(e.meta->>'status', 'live') <> 'retracted'
      order by e.id`;
 
 export async function loadEpisodeInput(db: Db, episodeId: string): Promise<EpisodeInput> {

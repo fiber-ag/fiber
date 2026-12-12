@@ -1,15 +1,18 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { runAgent } from '../src/agent.ts';
 import type { Db } from '../src/db/pool.ts';
 import { undoRevision } from '../src/edits.ts';
 import type { ClaudeRequest, RunClaude } from '../src/llm.ts';
 import { computeMoves } from '../src/moves.ts';
-import { pipelineOnce } from '../src/pipeline/run.ts';
+import { X_PROMPT } from '../src/pipeline/arguments.ts';
+import { argumentsAgent, loadEpisodeInput, pipelineOnce } from '../src/pipeline/run.ts';
 import { loadAliases } from '../src/registry.ts';
 import { discoverOnce } from '../src/topics/discover.ts';
 import { listTopics, retractTopic } from '../src/topics/retract.ts';
 import { buildMatcher } from '../src/triage.ts';
-import { meta, withSchema } from './schema.ts';
+import { buildXEpisodes } from '../src/x/episodes.ts';
+import { draftClaim, meta, withSchema } from './schema.ts';
 
 const DAY = 86_400_000;
 const NOW = new Date('2026-12-12T12:00:00Z');
@@ -448,4 +451,112 @@ test('a failing discovery call waits an hour before retrying', () =>
     await db.query(`update llm_calls set created_at = now() - interval '2 hours' where step = 'topics'`);
     await pipelineOnce(db, { run, streams: false, context: false });
     assert.equal(topicCalls, 2, 'discovery retries once the failed call is older than 1h');
+  }));
+
+test('a retracted topic is never an arguments candidate again (I1)', () =>
+  withSchema('topics_retract_not_candidate', async (db) => {
+    await seedBase(db);
+    await addPost(db, {
+      id: 'x-alice-1',
+      authorId: 'p:alice',
+      body: 'The yen carry trade unwinding is pressuring global liquidity.',
+      daysAgo: 2,
+      triage: 'in',
+    });
+    await addPost(db, {
+      id: 'x-bob-1',
+      authorId: 'p:bob',
+      body: 'Bitcoin drops as yen carry trade unwinding accelerates across funding markets this week.',
+      daysAgo: 1,
+      triage: 'out',
+    });
+    await addFillerPosts(db);
+
+    const discovered = await discoverOnce(db, { run: yenProposalRun, now: NOW });
+    assert.deepEqual(discovered.created, ['t:yen-carry-trade']);
+
+    // Build episodes while the topic is still live so both item_mentions and span_mentions reference it.
+    await buildXEpisodes(db);
+    await retractTopic(db, 't:yen-carry-trade', actor);
+
+    const bobEp = (
+      await db.query<{ episode_id: string }>(
+        `select episode_id::text from episode_items where item_id = 'x-bob-1'`,
+      )
+    ).rows[0];
+    assert.ok(bobEp, 'episode for x-bob-1 exists');
+
+    // Historical mentions still exist on the item and span, which is what candidatesSql must filter out.
+    const itemMention = (
+      await db.query(
+        `select 1 from item_mentions where item_id = 'x-bob-1' and entity_id = 't:yen-carry-trade'`,
+      )
+    ).rowCount;
+    assert.equal(itemMention, 1);
+
+    const input = await loadEpisodeInput(db, bobEp.episode_id);
+    assert.equal(
+      input.candidates.some((c) => c.id === 't:yen-carry-trade'),
+      false,
+      'retracted topic must not be in episode candidates',
+    );
+    assert.equal(
+      input.candidates.some((c) => c.id === 'cg:bitcoin'),
+      true,
+      'live mentioned entity stays in candidates',
+    );
+
+    let seenUser = '';
+    const run: RunClaude = async (req) => {
+      seenUser = req.user;
+      return {
+        output: {
+          claims: [
+            {
+              ...draftClaim(
+                'c1',
+                'cg:bitcoin',
+                0,
+                'Bitcoin drops as yen carry trade unwinding accelerates',
+                'p:bob',
+              ),
+              about: ['t:yen-carry-trade', 'cg:bitcoin'],
+              kind: 'fact',
+            },
+            {
+              ...draftClaim(
+                'c2',
+                't:yen-carry-trade',
+                0,
+                'yen carry trade unwinding accelerates',
+                'p:bob',
+              ),
+              kind: 'fact',
+            },
+          ],
+          links: [],
+          new_entities: [],
+        },
+        meta: meta(0.01),
+      };
+    };
+
+    const agent = await argumentsAgent(X_PROMPT);
+    const res = await runAgent(db, agent, { kind: 'episode', id: bobEp.episode_id }, input, run);
+    assert.equal(res.error, null);
+    assert.ok(!seenUser.includes('t:yen-carry-trade'), 'retracted topic is absent from agent message');
+
+    const liveTopicEdges = (
+      await db.query(
+        `select id from edges where rel = 'about' and dst_kind = 'entity' and dst_id = 't:yen-carry-trade' and retracted_at is null`,
+      )
+    ).rows;
+    assert.deepEqual(liveTopicEdges, [], 'no live about edge to the retracted topic appears');
+
+    const liveBtcEdges = (
+      await db.query(
+        `select id from edges where rel = 'about' and dst_kind = 'entity' and dst_id = 'cg:bitcoin' and retracted_at is null`,
+      )
+    ).rows;
+    assert.equal(liveBtcEdges.length, 1, 'live about edge to cg:bitcoin is still created');
   }));
