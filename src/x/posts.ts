@@ -12,7 +12,7 @@ export type XPost = {
 
 const ENTITIES: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>' };
 const decodeText = (s: string) => s.replace(/&(?:amp|lt|gt);/g, (m) => ENTITIES[m]);
-const postUrl = (handle: string, id: string) => `https://x.com/${handle}/status/${id}`;
+const postUrl = (handle: string, id: string) => `https://x.com/${normHandle(handle)}/status/${id}`;
 
 export function normHandle(h: string): string {
   return h.trim().replace(/^@/, '').toLowerCase();

@@ -105,9 +105,16 @@ test('registry entities and x source seed cleanly and poll skips x without error
     )).rows[0].n;
     assert.equal(followedCount, 138);
 
-    // Confirm pollOnce ignores kind = 'x' without fetching or recording a poll_error.
+    // Confirm pollOnce ignores kind = 'x' without fetching or recording a poll_error when APIFY_TOKEN is unset.
     await db.query(`delete from sources where id <> 'x'`);
-    await pollOnce(db);
+    const origApifyToken = process.env.APIFY_TOKEN;
+    delete process.env.APIFY_TOKEN;
+    try {
+      await pollOnce(db);
+    } finally {
+      if (origApifyToken === undefined) delete process.env.APIFY_TOKEN;
+      else process.env.APIFY_TOKEN = origApifyToken;
+    }
     const xRow = (await db.query(`select kind, polled_at, poll_error from sources where id = 'x'`)).rows[0];
     assert.deepEqual(xRow, { kind: 'x', polled_at: null, poll_error: null });
   });

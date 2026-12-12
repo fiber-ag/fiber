@@ -61,6 +61,8 @@ test('backoff honors a valid Retry-After up to a day and ignores malformed ones'
 });
 
 test('a feed answering 429 with Retry-After: 600 is skipped at +61s and polled again at +601s', () => withSchema('poll_backoff', async (db) => {
+  const origApifyToken = process.env.APIFY_TOKEN;
+  delete process.env.APIFY_TOKEN;
   let hits = 0;
   const server = createServer((_req, res) => { hits++; res.writeHead(429, { 'retry-after': '600' }).end('slow down'); });
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
@@ -78,5 +80,7 @@ test('a feed answering 429 with Retry-After: 600 is skipped at +61s and polled a
     assert.deepEqual(rows, [{ poll_error: 'HTTP 429', polled: true }]);
   } finally {
     server.close();
+    if (origApifyToken === undefined) delete process.env.APIFY_TOKEN;
+    else process.env.APIFY_TOKEN = origApifyToken;
   }
 }));

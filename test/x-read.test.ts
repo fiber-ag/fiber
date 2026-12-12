@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { pollOnce } from '../src/poll.ts';
 import { itemId } from '../src/rss.ts';
-import { apifyReader, buildQuery, pollX, type Reader } from '../src/x/read.ts';
+import { apifyReader, buildQuery, chunkBatches, pollX, type Reader } from '../src/x/read.ts';
 import { withSchema } from './schema.ts';
 
 type RawRowOpts = {
@@ -43,6 +43,7 @@ test("a followed person's post becomes an item with its author", () => withSchem
       ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "@Ann"}'::jsonb),
       ('cg:bitcoin', 'asset', 'Bitcoin', '{}'::jsonb)`,
   );
+  await db.query(`insert into x_cursors (entity_id, newest_at) values ('p:ann', '2026-12-11T00:00:00Z')`);
   await db.query(
     `insert into entity_aliases (entity_id, alias, mode) values
       ('p:ann', 'Ann Lee', 'word_ci'),
@@ -66,10 +67,13 @@ test("a followed person's post becomes an item with its author", () => withSchem
   const res = await pollX(db, { read, now, env: {} });
   assert.deepEqual(res, { runs: 1, stored: 3, dropped: 1, capped: false });
 
-  const items = (await db.query(`select id, source_id, author_id, title, body, triage from items order by url`)).rows;
+  const items = (await db.query(`select id, source_id, author_id, url, title, body, triage from items order by url`)).rows;
   assert.equal(items.length, 3);
 
-  const btc = items.find((r) => r.id === itemId('https://x.com/Ann/status/101'));
+  // Mixed-case handle 'Ann' is lowercased in item URL and item id.
+  const btc = items.find((r) => r.id === itemId('https://x.com/ann/status/101'));
+  assert.ok(btc);
+  assert.equal(btc.url, 'https://x.com/ann/status/101');
   assert.equal(btc.source_id, 'x');
   assert.equal(btc.author_id, 'p:ann');
   assert.equal(btc.title, 'Ann Lee on X');
@@ -97,6 +101,7 @@ test("a followed person's post becomes an item with its author", () => withSchem
 test('retweets and replies store nothing', () => withSchema('x_read_drop', async (db) => {
   await seedXSource(db);
   await db.query(`insert into entities (id, type, name, meta) values ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb)`);
+  await db.query(`insert into x_cursors (entity_id, newest_at) values ('p:ann', '2026-12-11T00:00:00Z')`);
 
   const read: Reader = async () => ({
     raw: [
@@ -111,18 +116,89 @@ test('retweets and replies store nothing', () => withSchema('x_read_drop', async
   assert.equal((await db.query(`select count(*)::int as n from items`)).rows[0].n, 0);
 }));
 
-test('first read goes back 90 days', () => withSchema('x_read_90d', async (db) => {
+test('first read goes back 90 days in 7-day forward windows and advances cursor after each window', () => withSchema('x_read_90d', async (db) => {
   await seedXSource(db);
   await db.query(`insert into entities (id, type, name, meta) values ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb)`);
 
-  let seenSince: Date | null = null;
-  const read: Reader = async (_handles, since) => {
-    seenSince = since;
+  const calls: { since: Date; until: Date | undefined; cursorBefore: Date | null }[] = [];
+  const read: Reader = async (_handles, since, _maxItems, until) => {
+    const cursorBefore = (await db.query(`select newest_at from x_cursors where entity_id = 'p:ann'`)).rows[0]?.newest_at ?? null;
+    calls.push({ since, until, cursorBefore });
     return { raw: [], cost_usd: null };
   };
 
   await pollX(db, { read, now: () => Date.parse('2026-12-11T00:00:00Z'), env: {} });
-  assert.deepEqual(seenSince, new Date('2026-09-12T00:00:00Z'));
+
+  // (a) First call gets since = now - 90d and until = since + 7d.
+  assert.deepEqual(calls[0].since, new Date('2026-09-12T00:00:00Z'));
+  assert.deepEqual(calls[0].until, new Date('2026-09-19T00:00:00Z'));
+  assert.equal(calls[0].cursorBefore, null);
+
+  // (b) Complete empty first window moves cursor in DB to since + 7d, and call 2 starts there.
+  assert.deepEqual(calls[1].cursorBefore, new Date('2026-09-19T00:00:00Z'));
+  assert.deepEqual(calls[1].since, new Date('2026-09-19T00:00:00Z'));
+  assert.deepEqual(calls[1].until, new Date('2026-09-26T00:00:00Z'));
+
+  // 90 days / 7 days = 13 windows; final window reaches readStart so until is omitted.
+  assert.equal(calls.length, 13);
+  assert.equal(calls.at(-1)!.until, undefined);
+  const finalCursor = (await db.query(`select newest_at from x_cursors where entity_id = 'p:ann'`)).rows[0].newest_at;
+  assert.deepEqual(finalCursor, new Date('2026-12-10T23:00:00Z'));
+}));
+
+test('daily cap across multiple UTC days keeps advancing backfill forward without restarting', () => withSchema('x_read_multiday', async (db) => {
+  await seedXSource(db);
+  await db.query(`insert into entities (id, type, name, meta) values ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb)`);
+
+  // One post in each of the first five 7-day windows starting from 2026-09-12T12:00:00Z.
+  const timeline = [
+    { id: 'd1', at: new Date('2026-09-15T12:00:00Z') },
+    { id: 'd2', at: new Date('2026-09-22T12:00:00Z') },
+    { id: 'd3', at: new Date('2026-09-29T12:00:00Z') },
+    { id: 'd4', at: new Date('2026-10-06T12:00:00Z') },
+    { id: 'd5', at: new Date('2026-10-13T12:00:00Z') },
+  ];
+
+  const makeReader = (log: { since: Date; until: Date | undefined }[]): Reader => async (_handles, since, maxItems, until) => {
+    log.push({ since, until });
+    const rows = timeline
+      .filter((p) => p.at.getTime() >= since.getTime() && (!until || p.at.getTime() < until.getTime()))
+      .sort((a, b) => b.at.getTime() - a.at.getTime())
+      .slice(0, maxItems)
+      .map((p) => rawRow({ id: p.id, handle: 'ann', text: `post ${p.id}`, createdAt: p.at.toUTCString() }));
+    return { raw: rows, cost_usd: null };
+  };
+
+  const getCursor = async () => (await db.query(`select newest_at from x_cursors where entity_id = 'p:ann'`)).rows[0]?.newest_at ?? null;
+
+  // Day 1: cap = 3 allows window 1 (1 item, completes) and window 2 (1 item, completes);
+  // window 3 asks for n=1 and gets 1 item -> incomplete at cap, cursor stays at end of window 2 (Sep 26).
+  const day1Calls: { since: Date; until: Date | undefined }[] = [];
+  const day1 = await pollX(db, {
+    read: makeReader(day1Calls),
+    now: () => Date.parse('2026-12-11T12:00:00Z'),
+    env: { FIBER_X_DAILY_MAX: '3', FIBER_X_RUN_MAX: '5', FIBER_X_WINDOW_DAYS: '7' },
+  });
+  assert.equal(day1.capped, true);
+  assert.equal(day1.stored, 3);
+  const cursorAfterDay1 = await getCursor();
+  assert.deepEqual(cursorAfterDay1, new Date('2026-09-26T12:00:00Z'));
+
+  // Day 2 (next UTC day): cap resets; starts right at Sep 26 (never restarts from newest or Sep 12) and advances to Oct 10.
+  const day2Calls: { since: Date; until: Date | undefined }[] = [];
+  const day2 = await pollX(db, {
+    read: makeReader(day2Calls),
+    now: () => Date.parse('2026-12-12T12:00:00Z'),
+    env: { FIBER_X_DAILY_MAX: '3', FIBER_X_RUN_MAX: '5', FIBER_X_WINDOW_DAYS: '7' },
+  });
+  assert.equal(day2.capped, true);
+  assert.deepEqual(day2Calls[0].since, new Date('2026-09-26T12:00:00Z'));
+  assert.deepEqual(day2Calls[0].until, new Date('2026-10-03T12:00:00Z'));
+  const cursorAfterDay2 = await getCursor();
+  assert.deepEqual(cursorAfterDay2, new Date('2026-10-10T12:00:00Z'));
+  assert.ok(cursorAfterDay2.getTime() > cursorAfterDay1.getTime());
+  // d3 was deduplicated on re-read; d1..d5 are each stored once.
+  assert.equal((await db.query(`select count(*)::int as n from items`)).rows[0].n, 5);
 }));
 
 test('the cursor moves only forward and only after storing', () => withSchema('x_read_cursor', async (db) => {
@@ -139,7 +215,7 @@ test('the cursor moves only forward and only after storing', () => withSchema('x
   const errRuns = (await db.query(`select error from x_runs`)).rows;
   assert.deepEqual(errRuns, [{ error: 'apify down' }]);
 
-  // (ii) A complete empty read sets a cursor-less person to now - 1h.
+  // (ii) A complete empty read walks forward and ends at now - 1h.
   const emptyRead: Reader = async () => ({ raw: [], cost_usd: null });
   await pollX(db, { read: emptyRead, now: () => tNow, env: {} });
   assert.deepEqual(await getCursor(), new Date('2026-12-11T11:00:00Z'));
@@ -164,16 +240,22 @@ test('the cursor moves only forward and only after storing', () => withSchema('x
   assert.deepEqual(await getCursor(), futureCursor);
 }));
 
-test('an overlapping run stores a post once', () => withSchema('x_read_overlap', async (db) => {
+test('an overlapping run stores a post once even if handle casing changes', () => withSchema('x_read_overlap', async (db) => {
   await seedXSource(db);
   await db.query(`insert into entities (id, type, name, meta) values ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb)`);
+  await db.query(`insert into x_cursors (entity_id, newest_at) values ('p:ann', '2026-12-11T00:00:00Z')`);
 
-  const row = rawRow({ id: '401', handle: 'ann', text: 'same post twice', createdAt: 'Fri Dec 11 11:30:00 +0000 2026' });
-  const read: Reader = async () => ({ raw: [row], cost_usd: null });
   const now = () => Date.parse('2026-12-11T12:00:00Z');
-
-  const r1 = await pollX(db, { read, now, env: {} });
-  const r2 = await pollX(db, { read, now, env: {} });
+  const r1 = await pollX(db, {
+    read: async () => ({ raw: [rawRow({ id: '401', handle: 'Ann', text: 'same post twice', createdAt: 'Fri Dec 11 11:30:00 +0000 2026' })], cost_usd: null }),
+    now,
+    env: {},
+  });
+  const r2 = await pollX(db, {
+    read: async () => ({ raw: [rawRow({ id: '401', handle: 'ann', text: 'same post twice', createdAt: 'Fri Dec 11 11:30:00 +0000 2026' })], cost_usd: null }),
+    now,
+    env: {},
+  });
   assert.equal(r1.stored, 1);
   assert.equal(r2.stored, 0);
   assert.equal((await db.query(`select count(*)::int as n from items`)).rows[0].n, 1);
@@ -202,6 +284,7 @@ test('the daily cap stops the reader', () => withSchema('x_read_cap', async (db)
 test('paging fetches older windows until fewer than FIBER_X_RUN_MAX rows return', () => withSchema('x_read_paging', async (db) => {
   await seedXSource(db);
   await db.query(`insert into entities (id, type, name, meta) values ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb)`);
+  await db.query(`insert into x_cursors (entity_id, newest_at) values ('p:ann', '2026-12-11T00:00:00Z')`);
 
   const pages = [
     [
@@ -323,52 +406,74 @@ test('20 followed people produce 2 batches of at most 15 handles sorted by curso
     await db.query(`insert into x_cursors (entity_id, newest_at) values ($1, $2)`, [id, i === 1 ? c1 : c2]);
   }
 
-  const calls: { handles: string[]; since: Date }[] = [];
-  const read: Reader = async (handles, since) => {
-    calls.push({ handles, since });
+  const calls: { handles: string[]; since: Date; until: Date | undefined }[] = [];
+  const read: Reader = async (handles, since, _max, until) => {
+    calls.push({ handles, since, until });
     return { raw: [], cost_usd: null };
   };
 
   const nowMs = Date.parse('2026-12-11T12:00:00Z');
   await pollX(db, { read, now: () => nowMs, env: {} });
 
-  assert.equal(calls.length, 2);
+  // Batch 1 (15 cursor-less handles) walks 13 seven-day windows; batch 2 (5 handles with cursors today) runs 1 window.
+  assert.equal(calls.length, 14);
   assert.equal(calls[0].handles.length, 15);
-  assert.equal(calls[1].handles.length, 5);
   assert.deepEqual(calls[0].since, new Date(nowMs - 90 * 86_400_000));
-  assert.deepEqual(calls[1].since, c1);
+  assert.deepEqual(calls[0].until, new Date(nowMs - 83 * 86_400_000));
+  assert.equal(calls[13].handles.length, 5);
+  assert.deepEqual(calls[13].since, c1);
+  assert.equal(calls[13].until, undefined);
   for (const c of calls) {
     assert.ok(buildQuery(c.handles, c.since, new Date(nowMs)).length <= 500);
   }
 }));
 
-test('batches split further when a query would exceed 500 characters', () => withSchema('x_read_qlen', async (db) => {
-  await seedXSource(db);
-  // 15 handles of 35 chars each would be ~660 chars with since+until, so it must split below 15.
-  for (let i = 1; i <= 15; i++) {
-    const id = `p:long${i}`;
-    const handle = `long_handle_name_${String(i).padStart(2, '0')}_${'a'.repeat(15)}`;
-    await db.query(
-      `insert into entities (id, type, name, meta) values ($1, 'person', $2, $3::jsonb)`,
-      [id, `Long ${i}`, JSON.stringify({ follow: true, x_handle: handle })],
-    );
+test('chunkBatches splits further when a query would exceed 500 characters', () => {
+  const longPeople = Array.from({ length: 15 }, (_, i) => ({
+    handle: `long_handle_${String(i).padStart(2, '0')}_${'a'.repeat(20)}`,
+  }));
+  const batches = chunkBatches(longPeople);
+  assert.ok(batches.length >= 2, `expected >1 batch, got ${batches.length}`);
+  assert.equal(batches.reduce((n, b) => n + b.length, 0), 15);
+  const t0 = new Date('2026-12-10T00:00:00Z');
+  const t1 = new Date('2026-12-11T00:00:00Z');
+  for (const b of batches) {
+    assert.ok(b.length <= 15);
+    assert.ok(buildQuery(b.map((p) => p.handle), t0, t1).length <= 500);
   }
+});
 
-  const calls: string[][] = [];
+test('invalid followed handles are dropped, logged once per pollX, and left out of every query', () => withSchema('x_read_bad_handle', async (db) => {
+  await seedXSource(db);
+  await db.query(
+    `insert into entities (id, type, name, meta) values
+      ('p:good', 'person', 'Good User', '{"follow": true, "x_handle": "@Good_User_1"}'::jsonb),
+      ('p:inject', 'person', 'Inject', '{"follow": true, "x_handle": "ann OR from:evil"}'::jsonb),
+      ('p:long', 'person', 'Too Long', '{"follow": true, "x_handle": "sixteen_chars_16"}'::jsonb),
+      ('p:dash', 'person', 'Has Dash', '{"follow": true, "x_handle": "bad-handle"}'::jsonb)`,
+  );
+  await db.query(`insert into x_cursors (entity_id, newest_at) values ('p:good', '2026-12-11T00:00:00Z')`);
+
+  const logs: string[] = [];
+  const prevLog = console.log;
+  console.log = (...args: unknown[]) => logs.push(args.map(String).join(' '));
+
+  const seenHandles: string[][] = [];
   const read: Reader = async (handles) => {
-    calls.push(handles);
+    seenHandles.push(handles);
     return { raw: [], cost_usd: null };
   };
 
-  const nowMs = Date.parse('2026-12-11T12:00:00Z');
-  await pollX(db, { read, now: () => nowMs, env: {} });
-
-  assert.ok(calls.length >= 2, `expected >1 batch, got ${calls.length}`);
-  assert.equal(calls.reduce((n, h) => n + h.length, 0), 15);
-  for (const handles of calls) {
-    assert.ok(handles.length <= 15);
-    assert.ok(buildQuery(handles, new Date(nowMs - 86_400_000), new Date(nowMs)).length <= 500);
+  try {
+    await pollX(db, { read, now: () => Date.parse('2026-12-11T12:00:00Z'), env: {} });
+  } finally {
+    console.log = prevLog;
   }
+
+  assert.deepEqual(seenHandles, [['good_user_1']]);
+  assert.equal(logs.filter((l) => l.includes('p:inject')).length, 1);
+  assert.equal(logs.filter((l) => l.includes('p:long')).length, 1);
+  assert.equal(logs.filter((l) => l.includes('p:dash')).length, 1);
 }));
 
 test('apifyReader sends Bearer auth and never leaks the token in a thrown error', async () => {
@@ -398,7 +503,6 @@ test('apifyReader sends Bearer auth and never leaks the token in a thrown error'
     assert.ok(thrown, 'expected apifyReader to throw on HTTP 500');
     assert.ok(thrown.message.includes('500'), `expected status 500 in error: ${thrown.message}`);
     assert.equal(thrown.message.includes(token), false, 'token must never appear in thrown error');
-    // Error body portion must be capped at 200 characters.
     const bodyPart = thrown.message.replace(/^Apify HTTP 500:\s*/, '');
     assert.ok(bodyPart.length <= 200, `body snippet exceeded 200 chars (${bodyPart.length})`);
 
@@ -421,6 +525,7 @@ test('apifyReader sends Bearer auth and never leaks the token in a thrown error'
 test('pollOnce runs and awaits X when awaitX is true and swallows errors', () => withSchema('x_poll_once', async (db) => {
   await seedXSource(db);
   await db.query(`insert into entities (id, type, name, meta) values ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb)`);
+  await db.query(`insert into x_cursors (entity_id, newest_at) values ('p:ann', '2026-12-11T00:00:00Z')`);
 
   const origFetch = globalThis.fetch;
   const origToken = process.env.APIFY_TOKEN;
@@ -469,11 +574,9 @@ test('pollOnce runs and awaits X when awaitX is true and swallows errors', () =>
     await pollOnce(db, () => t2);
     await fetchStarted;
     assert.equal(hits, 3);
-    // Even if time jumped past FIBER_X_EVERY_MS, a second pollOnce while in-flight must not start another run.
     await pollOnce(db, () => t2 + 1_000_000);
     assert.equal(hits, 3);
     releaseFetch();
-    // Wait for markPolled(db, 'x', null) — the last DB write in pollX — before withSchema drops the schema.
     for (let i = 0; i < 100; i++) {
       const row = (await db.query(`select poll_error from sources where id = 'x'`)).rows[0];
       if (row.poll_error === null) break;

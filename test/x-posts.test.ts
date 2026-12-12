@@ -32,7 +32,7 @@ test('parsePosts reads the fixture', () => {
   const quote = posts.find((p) => p.id === '2131502816380502387');
   assert.equal(quote?.kind, 'quote');
   assert.equal(quote?.handle, 'NickTimiraos');
-  assert.equal(quote?.url, 'https://x.com/NickTimiraos/status/2131502816380502387');
+  assert.equal(quote?.url, 'https://x.com/nicktimiraos/status/2131502816380502387');
   assert.equal(quote?.quoted_url, 'https://x.com/FedResearch/status/2131471990049685912');
   assert.deepEqual(quote?.created_at, new Date('Fri Dec 11 21:34:07 +0000 2026'));
 });
@@ -92,7 +92,8 @@ test('text decodes &amp;, &lt;, and &gt; only and url ignores raw url', () => {
 
   assert.deepEqual(skipped, []);
   assert.equal(posts.length, 1);
-  assert.equal(posts[0].url, `https://x.com/${plainFixture.author.userName}/status/${plainFixture.id}`);
+  assert.equal(posts[0].handle, plainFixture.author.userName);
+  assert.equal(posts[0].url, `https://x.com/${normHandle(plainFixture.author.userName)}/status/${plainFixture.id}`);
   assert.equal(posts[0].text, 'Rates & CPI <3%> &quot;quoted&quot; &lt;literal\n\nline 2');
 });
 
@@ -145,4 +146,7 @@ test('postItem url and time', () => {
     body: 'Bitcoin is hope.',
     published_at: created_at,
   });
+
+  // Mixed-case handle produces the same lowercased URL while keeping original case on XPost.
+  assert.equal(postItem({ ...post, handle: 'Saylor' }, 'Michael Saylor').url, 'https://x.com/saylor/status/1');
 });

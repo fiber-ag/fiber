@@ -8,13 +8,16 @@ import { normHandle, parsePosts, postItem, type XPost } from './posts.ts';
 export const DEFAULT_X_ACTOR = 'kaitoeasyapi~twitter-x-data-tweet-scraper-pay-per-result-cheapest';
 export const DEFAULT_X_DAILY_MAX = 5000;
 export const DEFAULT_X_RUN_MAX = 50;
+export const DEFAULT_X_WINDOW_DAYS = 7;
 
 const MAX_BATCH_HANDLES = 15;
 const MAX_QUERY_LEN = 500;
-const NINETY_DAYS_MS = 90 * 86_400_000;
+const DAY_MS = 86_400_000;
+const NINETY_DAYS_MS = 90 * DAY_MS;
 const CURSOR_LAG_MS = 3_600_000;
 const DUMMY_TIME = new Date(0);
 const APIFY_TIMEOUT_MS = 180_000;
+const VALID_HANDLE = /^[a-z0-9_]{1,15}$/;
 
 export type Reader = (
   handles: string[],
@@ -132,6 +135,7 @@ export async function pollX(
   const actor = env.FIBER_X_ACTOR?.trim() || DEFAULT_X_ACTOR;
   const dailyMax = envInt(env, 'FIBER_X_DAILY_MAX', DEFAULT_X_DAILY_MAX, 0);
   const runMax = envInt(env, 'FIBER_X_RUN_MAX', DEFAULT_X_RUN_MAX, 1);
+  const windowMs = envInt(env, 'FIBER_X_WINDOW_DAYS', DEFAULT_X_WINDOW_DAYS, 1) * DAY_MS;
 
   let usedToday: number = (await db.query(
     `select coalesce(sum(items), 0)::int as used from x_runs where started_at >= $1`,
@@ -156,7 +160,11 @@ export async function pollX(
   const followed: FollowedPerson[] = [];
   for (const row of followedRows) {
     const handle = normHandle(row.handle);
-    if (handle) followed.push({ id: row.id, name: row.name, handle, newest_at: row.newest_at });
+    if (!VALID_HANDLE.test(handle)) {
+      console.log(`x: skipping invalid handle for ${row.id}: ${JSON.stringify(row.handle)}`);
+      continue;
+    }
+    followed.push({ id: row.id, name: row.name, handle, newest_at: row.newest_at });
   }
 
   if (followed.length === 0) {
@@ -183,131 +191,146 @@ export async function pollX(
 
     const readStart = now();
     const defaultSince = readStart - NINETY_DAYS_MS;
-    const batchSince = new Date(
-      Math.min(...batch.map((p) => (p.newest_at ? p.newest_at.getTime() : defaultSince))),
-    );
     const handles = batch.map((p) => p.handle);
-    const maxStoredByEntity = new Map<string, Date>();
-
-    let until: Date | undefined = undefined;
-    let prevOldestMs: number | null = null;
-    let complete = false;
+    let batchSinceMs = Math.min(...batch.map((p) => (p.newest_at ? p.newest_at.getTime() : defaultSince)));
 
     for (;;) {
-      const left = dailyMax - usedToday;
-      if (left <= 0) {
-        capped = true;
-        complete = false;
-        break;
-      }
-      const n = Math.min(runMax, left);
-      const startedAt = new Date(now());
-
-      let result: { raw: unknown[]; cost_usd: number | null };
-      try {
-        result = await read(handles, batchSince, n, until);
-      } catch (err) {
-        const msg = (err as Error).message || String(err);
-        runs++;
-        errors.push(msg);
-        console.log(`x: failed: ${msg}`);
-        await recordRun(db, startedAt, actor, handles, batchSince, 0, null, msg);
-        complete = false;
-        break;
-      }
-
-      runs++;
-      usedToday += result.raw.length;
-
-      const { posts, skipped } = parsePosts(result.raw);
-      const toStore: { post: XPost; author: FollowedPerson }[] = [];
-      let pageDropped = skipped.length;
-      for (const post of posts) {
-        const author = followedByHandle.get(normHandle(post.handle));
-        if ((post.kind === 'post' || post.kind === 'quote') && author) {
-          toStore.push({ post, author });
-        } else {
-          pageDropped++;
-        }
-      }
-
-      let pageStored = 0;
-      const pageMax = new Map<string, Date>();
-      try {
-        if (toStore.length > 0) {
-          await transaction(db, async (client) => {
-            for (const { post, author } of toStore) {
-              const item = postItem(post, author.name);
-              const r = await insertItem(client, 'x', itemId(item.url), item, match, null, author.id);
-              if (r.inserted) pageStored++;
-              const prev = pageMax.get(author.id);
-              if (!prev || post.created_at.getTime() > prev.getTime()) pageMax.set(author.id, post.created_at);
-            }
-          });
-        }
-      } catch (err) {
-        const msg = (err as Error).message || String(err);
-        errors.push(msg);
-        console.log(`x: failed: ${msg}`);
-        await recordRun(db, startedAt, actor, handles, batchSince, result.raw.length, result.cost_usd, msg);
-        complete = false;
-        break;
-      }
-
-      await recordRun(db, startedAt, actor, handles, batchSince, result.raw.length, result.cost_usd, null);
-      stored += pageStored;
-      dropped += pageDropped;
-      for (const [entityId, createdAt] of pageMax) {
-        const prev = maxStoredByEntity.get(entityId);
-        if (!prev || createdAt.getTime() > prev.getTime()) maxStoredByEntity.set(entityId, createdAt);
-      }
-
-      if (result.raw.length < n) {
-        complete = true;
-        break;
-      }
-
       if (dailyMax - usedToday <= 0) {
         capped = true;
-        complete = false;
         break;
       }
 
-      if (posts.length === 0) {
-        complete = false;
-        break;
+      const batchSince = new Date(batchSinceMs);
+      const windowEndMs = Math.min(readStart, batchSinceMs + windowMs);
+      const isFinalWindow = windowEndMs >= readStart;
+      const maxStoredByEntity = new Map<string, Date>();
+
+      let until: Date | undefined = windowEndMs < readStart ? new Date(windowEndMs) : undefined;
+      let prevOldestMs: number | null = null;
+      let complete = false;
+
+      for (;;) {
+        const left = dailyMax - usedToday;
+        if (left <= 0) {
+          capped = true;
+          complete = false;
+          break;
+        }
+        const n = Math.min(runMax, left);
+        const startedAt = new Date(now());
+
+        let result: { raw: unknown[]; cost_usd: number | null };
+        try {
+          result = await read(handles, batchSince, n, until);
+        } catch (err) {
+          const msg = (err as Error).message || String(err);
+          runs++;
+          errors.push(msg);
+          console.log(`x: failed: ${msg}`);
+          await recordRun(db, startedAt, actor, handles, batchSince, 0, null, msg);
+          complete = false;
+          break;
+        }
+
+        runs++;
+        usedToday += result.raw.length;
+
+        const { posts, skipped } = parsePosts(result.raw);
+        const toStore: { post: XPost; author: FollowedPerson }[] = [];
+        let pageDropped = skipped.length;
+        for (const post of posts) {
+          const author = followedByHandle.get(normHandle(post.handle));
+          if ((post.kind === 'post' || post.kind === 'quote') && author) {
+            toStore.push({ post, author });
+          } else {
+            pageDropped++;
+          }
+        }
+
+        let pageStored = 0;
+        const pageMax = new Map<string, Date>();
+        try {
+          if (toStore.length > 0) {
+            await transaction(db, async (client) => {
+              for (const { post, author } of toStore) {
+                const item = postItem(post, author.name);
+                const r = await insertItem(client, 'x', itemId(item.url), item, match, null, author.id);
+                if (r.inserted) pageStored++;
+                const prev = pageMax.get(author.id);
+                if (!prev || post.created_at.getTime() > prev.getTime()) pageMax.set(author.id, post.created_at);
+              }
+            });
+          }
+        } catch (err) {
+          const msg = (err as Error).message || String(err);
+          errors.push(msg);
+          console.log(`x: failed: ${msg}`);
+          await recordRun(db, startedAt, actor, handles, batchSince, result.raw.length, result.cost_usd, msg);
+          complete = false;
+          break;
+        }
+
+        await recordRun(db, startedAt, actor, handles, batchSince, result.raw.length, result.cost_usd, null);
+        stored += pageStored;
+        dropped += pageDropped;
+        for (const [entityId, createdAt] of pageMax) {
+          const prev = maxStoredByEntity.get(entityId);
+          if (!prev || createdAt.getTime() > prev.getTime()) maxStoredByEntity.set(entityId, createdAt);
+        }
+
+        if (result.raw.length < n) {
+          complete = true;
+          break;
+        }
+
+        if (dailyMax - usedToday <= 0) {
+          capped = true;
+          complete = false;
+          break;
+        }
+
+        if (posts.length === 0) {
+          complete = false;
+          break;
+        }
+
+        const oldestMs = Math.min(...posts.map((p) => p.created_at.getTime()));
+        if (prevOldestMs !== null && oldestMs >= prevOldestMs) {
+          complete = false;
+          break;
+        }
+
+        prevOldestMs = oldestMs;
+        until = new Date(Math.min(windowEndMs, oldestMs + 1000));
       }
 
-      const oldestMs = Math.min(...posts.map((p) => p.created_at.getTime()));
-      if (prevOldestMs !== null && oldestMs >= prevOldestMs) {
-        complete = false;
-        break;
-      }
+      if (!complete) break;
 
-      prevOldestMs = oldestMs;
-      until = new Date(oldestMs + 1000);
-    }
-
-    if (complete) {
-      const floorMs = readStart - CURSOR_LAG_MS;
+      const windowFloorMs = Math.min(windowEndMs, readStart - CURSOR_LAG_MS);
       const readAt = new Date(now());
+      const nextCursors = batch.map((person) => new Date(Math.max(
+        windowFloorMs,
+        person.newest_at?.getTime() ?? -Infinity,
+        maxStoredByEntity.get(person.id)?.getTime() ?? -Infinity,
+      )));
       await transaction(db, async (client) => {
-        for (const person of batch) {
-          const nextMs = Math.max(
-            floorMs,
-            person.newest_at?.getTime() ?? -Infinity,
-            maxStoredByEntity.get(person.id)?.getTime() ?? -Infinity,
-          );
+        for (let i = 0; i < batch.length; i++) {
           await client.query(
             `insert into x_cursors (entity_id, newest_at, read_at)
              values ($1, $2, $3)
              on conflict (entity_id) do update
                set newest_at = greatest(x_cursors.newest_at, excluded.newest_at),
                    read_at = excluded.read_at`,
-            [person.id, new Date(nextMs), readAt],
+            [batch[i].id, nextCursors[i], readAt],
           );
         }
       });
+      for (let i = 0; i < batch.length; i++) batch[i].newest_at = nextCursors[i];
+
+      if (isFinalWindow) break;
+      const nextSinceMs = Math.min(...batch.map((p) => p.newest_at!.getTime()));
+      if (nextSinceMs <= batchSinceMs) break;
+      batchSinceMs = nextSinceMs;
     }
 
     if (capped) break;
