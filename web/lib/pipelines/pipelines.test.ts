@@ -12,8 +12,10 @@ test("fiberColumns reads create table, then added, dropped and renamed columns i
     "create table a (\n  id bigserial primary key, -- the key\n  name text not null,\n  ref text references b,\n  unique (id, name),\n  check (name <> '')\n);",
     "alter table a add column extra int, add column if not exists more text;\nalter table a drop column name;",
     "alter table a rename column extra to bonus;",
+    "create or replace view v as select a.id as row_id, coalesce(a.bonus, 0) as score, a.ref from a;",
   ]);
   assert.deepEqual([...cols.get("a")!].sort(), ["bonus", "id", "more", "ref"]);
+  assert.deepEqual([...cols.get("v")!].sort(), ["ref", "row_id", "score"]);
 });
 
 test("every Fiber table and column a pipeline names exists in db/migrations", () => {
@@ -38,6 +40,19 @@ test("the stream pipeline starts with its input and ends with its output", () =>
   assert.equal(s.steps[0].role, "in");
   assert.equal(s.steps.at(-1)!.role, "out");
   assert.ok(s.steps.every((x) => x.produces.length > 0));
+});
+
+test("the x pipeline starts with its input and ends with its output", () => {
+  const x = pickPipeline("x");
+  assert.equal(x.id, "x");
+  assert.equal(x.label, "X");
+  assert.equal(x.steps[0].role, "in");
+  assert.equal(x.steps.at(-1)!.role, "out");
+  assert.ok(x.steps.every((s) => s.produces.length > 0));
+  assert.deepEqual(
+    x.steps.map((s) => s.live),
+    ["crowd", "read", "trends", "topics", "search", "grow", "claims", "records"],
+  );
 });
 
 test("an unknown or missing section falls back to the first pipeline", () => {

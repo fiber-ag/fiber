@@ -90,6 +90,7 @@ const rate = (c: string) => `round(avg((v->>'${c}')::bool::int), 3)::float8 as $
 // ponytail: one round trip of scalar subqueries; fine at hackathon volume, move to rollup tables when it is slow.
 export const COUNTS = `
 with d as (select now() - interval '24 hours' as since),
+utc_today as (select (date_trunc('day', now() at time zone 'UTC') at time zone 'UTC') as since),
 -- Reviews of production calls. Eval runs key all their calls as subject_kind 'eval' and are scored in eval_runs.
 production_reviews as (select * from llm_calls where step = 'review' and subject_kind = 'call')
 select
@@ -195,7 +196,11 @@ select
   (select count(*) from episodes e where ${UNARGUED} and ${ATTEMPTS} < 3 and ${FRESH})::int as pending,
   (select count(*) from episodes e where ${UNARGUED} and ${ATTEMPTS} < 3 and not ${FRESH})::int as stale,
   (select count(*) from episodes e where e.kind = 'article' and not exists (select 1 from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text and c.error is null)
-     and (select count(*) from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text) >= 3)::int as gave_up`;
+     and (select count(*) from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text) >= 3)::int as gave_up,
+  (select coalesce(sum(items), 0) from x_runs, utc_today where started_at >= utc_today.since)::int as x_items_day,
+  (select coalesce(sum(coalesce(cost_usd, items * 0.16 / 1000.0)), 0) from x_runs, utc_today where started_at >= utc_today.since)::float8 as x_cost_day,
+  (select case when error is not null then 1 else 0 end from x_runs, utc_today where started_at >= utc_today.since order by started_at desc, id desc limit 1)::int as x_last_error_day,
+  (select extract(epoch from max(started_at)) * 1000 from x_runs)::float8 as last_x_at`;
 
 export async function monitor(): Promise<Monitor> {
   const [counts, agents, calls, drops, reviews, evals, pendingList, tokTotals, tokHourly, tokBreakdown] = await Promise.all([

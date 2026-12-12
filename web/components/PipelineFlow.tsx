@@ -17,12 +17,13 @@ import {
   type NodeProps,
   useNodesState,
 } from "@xyflow/react";
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatAgo } from "@/lib/format";
 
 type Tone = "live" | "warn" | "planned";
 type Side = "l" | "r" | "t" | "b" | "bl";
-type StageData = { title: string; icon: string; tone: Tone; status: string; detail: string; job: string; lastAt: number | null; now: number; dim: boolean };
+type StageData = { title: string; icon: string; tone: Tone; status: string; detail: string; job: string; lastAt: number | null; now: number; dim: boolean; href?: string };
 type FlowData = { label: string; live: boolean; active: boolean; dim: boolean; lit: boolean };
 type StageNode = Node<StageData, "stage">;
 type FlowEdge = Edge<FlowData, "flow">;
@@ -81,17 +82,8 @@ const HANDLE: [Side, Position, React.CSSProperties?][] = [
 function StageCard({ data }: NodeProps<StageNode>) {
   const planned = data.tone === "planned";
   const active = data.lastAt !== null && data.now - data.lastAt < ACTIVE_MS;
-  return (
-    <div
-      title={data.job}
-      className={`w-[210px] rounded-2xl border bg-bg px-3 py-2.5 transition-opacity duration-200 ${planned ? "border-dashed border-line" : "border-ink-faint/40 shadow-sm"} ${data.dim ? "opacity-20" : planned ? "opacity-60" : ""}`}
-    >
-      {HANDLE.map(([id, pos, style]) => (
-        <span key={id}>
-          <Handle id={`${id}-s`} type="source" position={pos} style={style} className="!h-1 !w-1 !min-w-0 !border-0 !bg-transparent" isConnectable={false} />
-          <Handle id={`${id}-t`} type="target" position={pos} style={style} className="!h-1 !w-1 !min-w-0 !border-0 !bg-transparent" isConnectable={false} />
-        </span>
-      ))}
+  const body = (
+    <>
       <div className="flex items-center gap-2.5">
         <div className="relative grid size-9 shrink-0 place-items-center rounded-[10px] border border-line bg-surface">
           <svg viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="var(--ink-soft)" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round">
@@ -114,6 +106,26 @@ function StageCard({ data }: NodeProps<StageNode>) {
         <div className="truncate text-[11px] text-ink-faint" suppressHydrationWarning>
           {active ? "working · " : ""}last {formatAgo(new Date(data.lastAt).toISOString(), data.now)}
         </div>
+      )}
+    </>
+  );
+  return (
+    <div
+      title={data.job}
+      className={`w-[210px] rounded-2xl border bg-bg px-3 py-2.5 transition-opacity duration-200 ${planned ? "border-dashed border-line" : data.href ? "border-ink-faint/40 shadow-sm hover:border-accent" : "border-ink-faint/40 shadow-sm"} ${data.dim ? "opacity-20" : planned ? "opacity-60" : ""}`}
+    >
+      {HANDLE.map(([id, pos, style]) => (
+        <span key={id}>
+          <Handle id={`${id}-s`} type="source" position={pos} style={style} className="!h-1 !w-1 !min-w-0 !border-0 !bg-transparent" isConnectable={false} />
+          <Handle id={`${id}-t`} type="target" position={pos} style={style} className="!h-1 !w-1 !min-w-0 !border-0 !bg-transparent" isConnectable={false} />
+        </span>
+      ))}
+      {data.href ? (
+        <Link href={data.href} className="nodrag block cursor-pointer">
+          {body}
+        </Link>
+      ) : (
+        body
       )}
     </div>
   );
@@ -179,7 +191,6 @@ type Link = { from: string; to: string; out: Side; in: Side; label: string; live
 
 function graph(t: Record<string, number | null>, failedCalls: number) {
   const v = (k: string) => t[k] ?? 0;
-  const planned = (phase: string) => ({ tone: "planned" as Tone, status: phase, detail: "planned", lastAt: null });
   const specs: Spec[] = [
     {
       id: "streams", x: A, y: R(0), title: "Live streams", icon: ICON.video, job: "Streamed news conversations, transcribed and cut into speaker turns",
@@ -196,7 +207,11 @@ function graph(t: Record<string, number | null>, failedCalls: number) {
       tone: v("gate_errors_day") ? "warn" : "live", status: v("gate_errors_day") ? `${n(v("gate_errors_day"))} failed calls today` : "live",
       detail: `${n(v("gate_yes"))} of ${n(v("gated"))} admitted · ${n(v("full_texts"))} full texts`, lastAt: t.last_gate_at,
     },
-    { id: "x", x: S, y: R(0), title: "X via Grok", icon: ICON.x, job: "Posts from X", ...planned("later") },
+    {
+      id: "x", x: S, y: R(0), title: "X", icon: ICON.x, job: "Crowd posts hourly; trends become topics; topics searched daily",
+      tone: v("x_last_error_day") ? "warn" : "live", status: v("x_last_error_day") ? "last run failed" : "live",
+      detail: `${n(v("x_items_day"))} posts · $${v("x_cost_day").toFixed(4)}`, lastAt: t.last_x_at, href: "/pipeline?section=x",
+    },
     {
       id: "noise", x: A, y: R(1), title: "Noise removal", icon: ICON.filter, job: "Drop promos, prompting and replays; only conversation goes on",
       tone: v("noise_errors_day") ? "warn" : "live", status: v("noise_errors_day") ? `${n(v("noise_errors_day"))} failed calls today` : "live",
@@ -263,7 +278,6 @@ function graph(t: Record<string, number | null>, failedCalls: number) {
     },
   ];
   const live = (from: string, to: string, out: Side, inn: Side, label: string): Link => ({ from, to, out, in: inn, label, live: true });
-  const plan = (from: string, to: string, out: Side, inn: Side, label = ""): Link => ({ from, to, out, in: inn, label, live: false });
   const links: Link[] = [
     live("streams", "noise", "b", "t", `${n(v("stream_spans"))} spans`),
     live("noise", "speaker", "b", "t", `${n(v("conversation"))} conversation`),
@@ -272,7 +286,7 @@ function graph(t: Record<string, number | null>, failedCalls: number) {
     live("videos", "noise", "b", "r", `${n(v("video_segments"))} segments`),
     live("articles", "gate", "b", "t", `${n(v("gated"))} screened`),
     live("gate", "episodes", "b", "r", `${n(v("items"))} articles`),
-    plan("x", "episodes", "b", "r", "later"),
+    live("x", "episodes", "b", "r", `${n(v("x_items_day"))} posts today`),
     live("episodes", "entities", "b", "t", `${n(v("spans"))} spans`),
     live("episodes", "arguments", "b", "t", `${n(v("episodes"))} episodes`),
     live("entities", "arguments", "r", "l", `${n(v("mentions"))} candidates`),
@@ -473,14 +487,15 @@ export function PipelineFlow({ totals, failedCalls, now }: { totals: Record<stri
     };
   });
 
+  const focusedSpec = focus ? specs.find((s) => s.id === focus) : undefined;
   return (
     <div ref={map} className="relative h-[1320px] overflow-hidden rounded-xl border border-line bg-bg" data-pipeline-map>
-      {focus && focusAt && map.current && (
+      {focus && focusAt && map.current && !focusedSpec?.href && (
         <LogPanel
           key={focus}
           stage={focus}
           pinned={pinned?.id === focus}
-          title={specs.find((s) => s.id === focus)?.title ?? focus}
+          title={focusedSpec?.title ?? focus}
           style={panelStyle(focusAt, map.current.getBoundingClientRect())}
         />
       )}
@@ -506,6 +521,7 @@ export function PipelineFlow({ totals, failedCalls, now }: { totals: Record<stri
         }}
         onNodeMouseLeave={() => setHover(null)}
         onNodeClick={(e, nd) => {
+          if (nd.type === "stage" && nd.data.href) return;
           const at = nd.type === "stage" && anchor(e);
           if (at) setPinned((p) => (p?.id === nd.id ? null : { id: nd.id, at }));
         }}

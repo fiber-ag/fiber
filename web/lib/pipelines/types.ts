@@ -11,6 +11,6 @@ export type Entity = { name: string; where: string; table?: string; updates?: bo
 export type Band = "box" | "https" | "fiber";
 
 /** One process: what runs it, what it does, and the data it produces. */
-export type Step = { band: Band; role: "in" | "step" | "out"; title: string; runs: string; does: string; produces: Entity[] };
+export type Step = { band: Band; role: "in" | "step" | "out"; title: string; runs: string; does: string; produces: Entity[]; live?: string };
 
 export type Pipeline = { id: string; label: string; summary: string; steps: Step[] };

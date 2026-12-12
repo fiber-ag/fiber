@@ -31,6 +31,20 @@ test("monitor counts edges of live claims only", async () => {
         ('claim', '1', 'in_story', 'story', '1'), ('claim', '4', 'in_story', 'story', '1');`);
     const [c] = (await db.query(COUNTS)).rows;
     assert.deepEqual([c.voices, c.voices_day, c.links, c.links_day, c.refers, c.in_story], [1, 1, 1, 1, 1, 1]);
+    assert.equal(c.x_items_day, 0);
+    assert.equal(c.x_cost_day, 0);
+    assert.ok("x_last_error_day" in c);
+    assert.ok("last_x_at" in c);
+
+    await db.query(`
+      insert into x_runs (started_at, actor, handles, since, items, cost_usd, error, pass) values
+        (now(), 'apify/x', array['alice'], now() - interval '1 hour', 50, 0.0080, null, 'fresh'),
+        (now(), 'apify/x', array['bob'], now() - interval '1 hour', 30, 0.0048, 'rate limit', 'fresh');`);
+    const [c2] = (await db.query(COUNTS)).rows;
+    assert.equal(c2.x_items_day, 80);
+    assert.ok(Math.abs(c2.x_cost_day - 0.0128) < 1e-9, `expected 0.0128, got ${c2.x_cost_day}`);
+    assert.equal(c2.x_last_error_day, 1);
+    assert.equal(typeof c2.last_x_at, "number");
   } finally {
     await db.end();
     await admin.query(`drop schema ${schema} cascade`);

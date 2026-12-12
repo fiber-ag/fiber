@@ -23,7 +23,14 @@ import type { Band, Entity, Pipeline, Step } from "@/lib/pipelines/types";
 
 const BAND_LABEL: Record<Band, string> = { box: "On the GPU box", https: "Over HTTPS", fiber: "In Fiber" };
 
-type ProcessData = { step: Step; badge: string; selected: boolean; dim: boolean };
+export type LiveStatus = { line: string; tone: "live" | "warn" | "idle" };
+const LIVE_DOT: Record<LiveStatus["tone"], string> = {
+  live: "var(--bull)",
+  warn: "var(--warn)",
+  idle: "var(--ink-faint)",
+};
+
+type ProcessData = { step: Step; badge: string; selected: boolean; dim: boolean; live?: LiveStatus };
 type GroupData = { step: number; entities: Entity[]; selected: number | null; dim: boolean; onPick: (id: string) => void };
 type BandData = { band: Band };
 type FlowData = { lit: boolean; dim: boolean };
@@ -45,6 +52,12 @@ function ProcessNode({ data }: NodeProps<Node<ProcessData, "process">>) {
       <span className="min-w-0">
         <span className="block truncate text-[14px] font-semibold text-ink">{data.step.title}</span>
         <span className="block truncate font-mono text-[11px] text-ink-faint">{data.step.runs}</span>
+        {data.live && (
+          <span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-ink-soft tabular-nums">
+            <span className="size-1.5 shrink-0 rounded-full" style={{ background: LIVE_DOT[data.live.tone] }} />
+            <span className="truncate">{data.live.line}</span>
+          </span>
+        )}
       </span>
       <Handle type="source" position={Position.Right} className={hidden} isConnectable={false} />
     </div>
@@ -141,17 +154,17 @@ function Markers() {
 }
 
 /** The pipeline as a flow diagram: processes and the data they hand on, top to bottom. A click opens the details. */
-export function PipelineDiagram({ pipeline }: { pipeline: Pipeline }) {
+export function PipelineDiagram({ pipeline, live }: { pipeline: Pipeline; live?: Record<string, LiveStatus> }) {
   return (
     <ReactFlowProvider>
-      <Diagram pipeline={pipeline} />
+      <Diagram pipeline={pipeline} live={live} />
     </ReactFlowProvider>
   );
 }
 
 const badge = (s: Step, n: number) => (s.role === "in" ? "In" : s.role === "out" ? "Out" : String(n));
 
-function Diagram({ pipeline }: { pipeline: Pipeline }) {
+function Diagram({ pipeline, live }: { pipeline: Pipeline; live?: Record<string, LiveStatus> }) {
   const layout = useMemo(() => layoutPipeline(pipeline), [pipeline]);
   const [selected, setSelected] = useState<string | null>(null);
   const flow = useReactFlow();
@@ -205,7 +218,7 @@ function Diagram({ pipeline }: { pipeline: Pipeline }) {
       const dim = !!near && !near.has(n.id);
       const picked = selected?.startsWith(`d${n.step}.`) ? Number(selected.split(".")[1]) : null;
       return n.kind === "process"
-        ? { ...common, type: "process", data: { step, badge: badge(step, numbers[n.step]), selected: selected === n.id, dim } }
+        ? { ...common, type: "process", data: { step, badge: badge(step, numbers[n.step]), selected: selected === n.id, dim, live: step.live ? live?.[step.live] : undefined } }
         : { ...common, type: "outputs", selectable: false, data: { step: n.step, entities: step.produces, selected: picked, dim, onPick: (id: string) => select(id === selected ? null : id) } };
     }),
   ];
@@ -239,7 +252,7 @@ function Diagram({ pipeline }: { pipeline: Pipeline }) {
         <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="var(--line)" />
         <Controls showInteractive={false} position="bottom-left" />
       </ReactFlow>
-      {selected && <Details pipeline={pipeline} id={selected} numbers={numbers} onSelect={(id) => select(id, true)} onClose={() => setSelected(null)} />}
+      {selected && <Details pipeline={pipeline} live={live} id={selected} numbers={numbers} onSelect={(id) => select(id, true)} onClose={() => setSelected(null)} />}
       {!selected && (
         <p className="pointer-events-none absolute top-3 right-4 rounded-full border border-line bg-bg/90 px-3 py-1 text-[12px] text-ink-faint">
           Click a step or a data shape for details · scroll to follow the flow
@@ -249,11 +262,12 @@ function Diagram({ pipeline }: { pipeline: Pipeline }) {
   );
 }
 
-function Details({ pipeline, id, numbers, onSelect, onClose }: { pipeline: Pipeline; id: string; numbers: number[]; onSelect: (id: string) => void; onClose: () => void }) {
+function Details({ pipeline, live, id, numbers, onSelect, onClose }: { pipeline: Pipeline; live?: Record<string, LiveStatus>; id: string; numbers: number[]; onSelect: (id: string) => void; onClose: () => void }) {
   const [, si, di] = /^[pd](\d+)(?:\.(\d+))?$/.exec(id) ?? [];
   const i = Number(si);
   const step = pipeline.steps[i];
   if (!step) return null;
+  const stepLive = step.live ? live?.[step.live] : undefined;
   const label = (k: number) => {
     const s = pipeline.steps[k];
     return s.role === "in" ? "Input" : s.role === "out" ? "Output" : `Step ${numbers[k]}`;
@@ -293,6 +307,12 @@ function Details({ pipeline, id, numbers, onSelect, onClose }: { pipeline: Pipel
         {di === undefined ? (
           <>
             <p className="text-[14px] leading-relaxed text-ink-soft">{step.does}</p>
+            {stepLive && (
+              <p className="flex items-start gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-[12.5px] leading-snug text-ink tabular-nums">
+                <span className="mt-1.5 size-2 shrink-0 rounded-full" style={{ background: LIVE_DOT[stepLive.tone] }} />
+                <span>{stepLive.line}</span>
+              </p>
+            )}
             {i > 0 && <Group title="Takes">{chips(i - 1)}</Group>}
             <Group title="Produces">{chips(i)}</Group>
           </>

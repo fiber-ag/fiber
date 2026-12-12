@@ -1,11 +1,15 @@
 import Link from "next/link";
 import { PipelineDiagram } from "@/components/PipelineDiagram";
 import { PIPELINES, pickPipeline } from "@/lib/pipelines";
+import { xLive } from "@/lib/x-live";
+
+export const dynamic = "force-dynamic";
 
 /** How data moves through one of Fiber's pipelines, as a diagram: each process and the data it hands on. */
 export default async function PipelinePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const raw = (await searchParams).section;
   const pipeline = pickPipeline(typeof raw === "string" ? raw : undefined);
+  const live = pipeline.id === "x" ? await xLive() : undefined;
 
   return (
     <div data-full data-fill className="flex h-full min-h-[600px] flex-col gap-4">
@@ -27,7 +31,7 @@ export default async function PipelinePage({ searchParams }: { searchParams: Pro
           ))}
         </nav>
       </div>
-      <PipelineDiagram key={pipeline.id} pipeline={pipeline} />
+      <PipelineDiagram key={pipeline.id} pipeline={pipeline} live={live} />
     </div>
   );
 }
