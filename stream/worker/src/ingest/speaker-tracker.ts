@@ -14,8 +14,11 @@ export interface SpeakerTracker {
   onMerged(event: SpeakerMergedEvent): Promise<void>;
 }
 
-/** One per live session: holds the recent windows so every word is labelled by the newest verdict. */
-export function createSpeakerTracker({ db, hub, sessionId }: { db: Queryable; hub: Hub; sessionId: string }): SpeakerTracker {
+/**
+ * One per live session: holds the recent windows so every word is labelled by the newest verdict. `bulk` is for a
+ * video run, whose one window covers the whole recording: its segments are re-labelled without an event for each.
+ */
+export function createSpeakerTracker({ db, hub, sessionId, bulk = false }: { db: Queryable; hub: Hub; sessionId: string; bulk?: boolean }): SpeakerTracker {
   let timeline = emptyTimeline();
   const published = new Map<string, number>();
 
@@ -40,11 +43,15 @@ export function createSpeakerTracker({ db, hub, sessionId }: { db: Queryable; hu
       await diarization.insertWindow(db, sessionId, { t0: window.t0, t1: window.t1, gpuMs: gpu_ms, matches, turns });
       timeline = pushWindow(timeline, { t0: window.t0, t1: window.t1, turns });
       const now = currentTurns(timeline);
+      let relabelled = 0;
       for (const segment of await segments.overlapping(db, sessionId, window.t0, window.t1)) {
         const words = assignWords(segment.words, now);
         if (sameSpeakers(segment.words, words)) continue;
-        hub.publish(sessionId, { type: "segment.updated", data: await segments.updateWords(db, segment.id, words) });
+        const updated = await segments.updateWords(db, segment.id, words);
+        relabelled++;
+        if (!bulk) hub.publish(sessionId, { type: "segment.updated", data: updated });
       }
+      if (bulk && relabelled > 0) hub.publish(sessionId, { type: "segments.updated", data: { count: relabelled } });
       const talk = talkSeconds(timeline);
       const ranges = new Map<string, { first: number; last: number }>();
       for (const t of turns) {

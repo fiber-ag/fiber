@@ -52,6 +52,15 @@ export async function settleFinal(db: Queryable, sessionId: string, cfg: SettleC
 }
 
 async function settleOnce(db: Queryable, sessionId: string, config: SettleConfig, upTo: number, hub?: Hub): Promise<void> {
+  const final = upTo === Number.POSITIVE_INFINITY;
+  const session = await sessions.get(db, sessionId);
+  // A video run has no speakers until its one whole-file pass, so nothing of it settles while it is read. Its final run
+  // writes every turn at once when that pass landed, and nothing when it did not: an unlabelled half is not a transcript.
+  const video = session?.kind === "video";
+  if (video && (!final || !session.complete)) {
+    if (final) await outbox.markSettled(db, sessionId);
+    return;
+  }
   const cursor = await outbox.cursor(db, sessionId);
   // The cursor is a word position, so a word is emitted once however the labels around it change between runs.
   const fresh = await segments.fromId(db, sessionId, cursor.segmentId);
@@ -66,17 +75,18 @@ async function settleOnce(db: Queryable, sessionId: string, config: SettleConfig
     }
     return current;
   };
-  const settled = settledTurns(buildTurns(items, resolve), { clock: upTo, settleS: config.settle_s, final: upTo === Number.POSITIVE_INFINITY });
+  const settled = settledTurns(buildTurns(items, resolve), { clock: upTo, settleS: config.settle_s, final });
   await outbox.append(db, sessionId, settled);
   try {
-    const session = await sessions.get(db, sessionId);
-    if (session) await hearTurns({ db, hub, sessionId, source: sessions.sourceKey(session) }, settled);
+    // A recording is heard once, top to bottom: nothing in it is a repeat, and its words must not teach the box that
+    // a live channel's lines are promos.
+    if (session && !video) await hearTurns({ db, hub, sessionId, source: sessions.sourceKey(session) }, settled);
   } catch (error) {
     // Telling promos from speech must never hold the transcript back.
     log.error({ sessionId, err: error instanceof Error ? error.message : String(error) }, "promo check failed");
   }
   // Only the final run, and only after its append succeeded: the pusher may then finish the session.
-  if (upTo === Number.POSITIVE_INFINITY) await outbox.markSettled(db, sessionId);
+  if (final) await outbox.markSettled(db, sessionId);
 }
 
 /** Every session settles. Throws on a bad config. */

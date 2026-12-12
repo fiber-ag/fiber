@@ -15,7 +15,7 @@ export interface Loop {
 }
 
 /** What the session runner is given: one per kind of loop. Null means this session does not run it; a throw refuses the session's config. */
-export type LoopFactory = (input: { db: Queryable; hub: Hub; sessionId: string; config: Record<string, unknown> }) => Loop | null;
+export type LoopFactory = (input: { db: Queryable; hub: Hub; sessionId: string; config: Record<string, unknown>; kind?: "live" | "video" }) => Loop | null;
 
 /**
  * A per-session job on stream time, one run at a time. Runs queue instead of skipping, so a replay faster than

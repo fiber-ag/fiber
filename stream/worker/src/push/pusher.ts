@@ -2,6 +2,7 @@ import type { Queryable } from "../db";
 import type { Session } from "../contracts";
 import { settleFinal } from "../ingest/settler";
 import { childLogger } from "../lib/logger";
+import { isRefusal } from "../lib/refusal";
 import * as captions from "../repositories/captions";
 import * as outbox from "../repositories/outbox";
 import * as sessions from "../repositories/sessions";
@@ -62,6 +63,9 @@ const stageOf = (s: Session): Stage => {
   return s.status;
 };
 const isEnded = (s: Session): boolean => s.status === "stopped" || s.status === "degraded";
+/** Why a video run ended without a transcript: what was recorded, else read from how it ended. A plain stop is not a failure. */
+const errorKindOf = (s: Session): NonNullable<IngestBatch["sessions"][number]["error_kind"]> =>
+  s.error_kind ?? (isRefusal(s.error) ? "blocked" : s.status === "degraded" || s.error ? "failed" : "stopped");
 
 export function createPusher(deps: {
   db: Queryable;
@@ -169,16 +173,44 @@ export function createPusher(deps: {
           const image = await captions.proofImage(db, sessionId, s.name_frame_id);
           if (image) crops.push({ session_id: sessionId, speaker_id: s.speaker_id, frame_id: s.name_frame_id, jpeg_b64: image.toString("base64") });
         }
-        const stage = stageOf(current);
+        let stage = stageOf(current);
+        let ended = isEnded(current);
+        let error = current.error ?? (current.status === "degraded" ? "speech connection lost" : null);
+        const video = current.kind === "video";
+        // A video run reaches Fiber as running until the batch that carries its last turn: Fiber takes the first
+        // final status as the outcome, and that must not be a transcript with turns still to come.
+        let last = false;
+        let extra: Partial<IngestBatch["sessions"][number]> = {};
+        if (video) {
+          last = ended && !deps.isLive?.(sessionId) && (item.settled || (await isSettled(sessionId))) && turns.length < batchSize;
+          const m = current.media;
+          extra = {
+            kind: "video", complete: last && current.complete, error_kind: last && !current.complete ? errorKindOf(current) : null,
+            media: m && { title: m.title, channel: m.channel, channel_id: m.channel_id, description: m.description, published_at: m.published_at, duration_s: m.duration_s },
+          };
+          if (!last) {
+            stage = current.status === "starting" ? "starting" : "live";
+            ended = false;
+            error = null;
+          } else if (current.complete) {
+            // The speaker pass landed, so the transcript is whole whatever happened to the link afterwards.
+            stage = "stopped";
+            error = null;
+          } else {
+            stage = "error";
+            error = error ?? "stopped before its speakers were separated";
+          }
+        }
         const batch: IngestBatch = {
           box_id: boxId,
           ...(heartbeat ? { heartbeat } : {}),
           sessions: [{
             id: sessionId, source_id: session.source_id, video_id: session.video_id, status: stage,
             started_at: current.started_at,
-            ended_at: isEnded(current) ? (current.stopped_at ?? new Date().toISOString()) : null,
-            error: current.error ?? (current.status === "degraded" ? "speech connection lost" : null),
+            ended_at: ended ? (current.stopped_at ?? new Date().toISOString()) : null,
+            error,
             asr_model: current.models.asr ?? null,
+            ...extra,
           }],
           speakers: rows.map((s) => ({
             session_id: sessionId, speaker_id: s.speaker_id, merged_into: s.merged_into, name: s.name, role: s.role,
@@ -219,6 +251,8 @@ export function createPusher(deps: {
           if (
             isEnded(current) && !deps.isLive?.(sessionId) && (item.settled || (await isSettled(sessionId)))
             && (await outbox.unsent(db, sessionId, 1)).length === 0
+            // A video run is final only once a batch has said how it ended.
+            && (!video || last)
           ) {
             await outbox.markFinal(db, sessionId);
             for (const sent of [voicesSent, captionsSent]) for (const key of sent.keys()) if (key.startsWith(`${sessionId}/`)) sent.delete(key);

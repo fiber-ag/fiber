@@ -420,6 +420,8 @@ export const LiveEvent = z.discriminatedUnion("type", [
   z.object({ seq: z.number(), type: z.literal("health"), data: Health }),
   z.object({ seq: z.number(), type: z.literal("session"), data: Session }),
   z.object({ seq: z.number(), type: z.literal("segment.updated"), data: Segment }),
+  // A video run's one speaker pass re-labels every segment at once: one event with the count, and the page refetches.
+  z.object({ seq: z.number(), type: z.literal("segments.updated"), data: z.object({ count: z.number() }) }),
   z.object({ seq: z.number(), type: z.literal("turns"), data: TurnsUpdate }),
   z.object({ seq: z.number(), type: z.literal("speaker"), data: Speaker }),
   z.object({ seq: z.number(), type: z.literal("call"), data: CallSummary }),

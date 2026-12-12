@@ -2,6 +2,7 @@ import type { Session, SpeechEvent, StartMessage } from "../contracts";
 import type { Queryable } from "../db";
 import { TerminalError } from "../lib/errors";
 import { childLogger } from "../lib/logger";
+import { isRefusal } from "../lib/refusal";
 import type { Hub } from "../realtime/hub";
 import * as events from "../repositories/events";
 import * as segments from "../repositories/segments";
@@ -48,6 +49,8 @@ export function createSessionRunner(deps: {
   const finishing = new Set<string>();
   const watchdogs = new Map<string, ReturnType<typeof setTimeout>>();
   const heard = new Set<string>();
+  // The sessions that are video runs, for as long as they are served.
+  const videos = new Set<string>();
   const firstEventTimeoutMs = deps.firstEventTimeoutMs ?? 120_000;
   const idleTimeoutMs = deps.idleTimeoutMs ?? 300_000;
 
@@ -64,11 +67,12 @@ export function createSessionRunner(deps: {
     const captioner = captioners.get(sessionId);
     captioners.delete(sessionId);
     matchers.delete(sessionId);
-    const flushes: Promise<void>[] = [];
+    const video = videos.delete(sessionId);
+    const steps: (() => Promise<void>)[] = [];
     // Detached like the loops: the spans still open are judged with the labels in force now. It can still name a
     // speaker, so the session is finishing until it is done.
     if (captioner) {
-      flushes.push(
+      steps.push(() =>
         captioner
           .finish({ cancel: opts.cancel })
           .catch((error: unknown) => log.error({ sessionId, err: error instanceof Error ? error.message : String(error) }, "final caption pass failed")),
@@ -80,7 +84,7 @@ export function createSessionRunner(deps: {
       // A stop keeps only the run in flight and the final pass over everything (extractor only); an end drains the
       // whole queue, so a finished replay's claims keep arriving. Detached either way: a stop must not wait on a model.
       if (opts.cancel) loop.cancelQueued();
-      flushes.push(
+      steps.push(() =>
         loop
           .flush()
           .catch((error: unknown) => log.error({ sessionId, err: error instanceof Error ? error.message : String(error) }, "final loop run failed"))
@@ -88,9 +92,14 @@ export function createSessionRunner(deps: {
       );
     }
     // Marked before the detached runs start, so the pusher's sweep never settles a session whose own final run is in flight.
-    if (flushes.length > 0) {
+    if (steps.length > 0) {
       finishing.add(sessionId);
-      void Promise.all(flushes).finally(() => finishing.delete(sessionId));
+      // A live session's final runs are independent and go side by side. A video run's whole naming happens here, so
+      // they go one after another, in the order given: captions are judged, then names are found, then the turns settle.
+      const all = video
+        ? steps.reduce<Promise<void>>((before, step) => before.then(step), Promise.resolve())
+        : Promise.all(steps.map((step) => step()));
+      void all.finally(() => finishing.delete(sessionId));
     }
     return links.delete(sessionId);
   };
@@ -113,7 +122,9 @@ export function createSessionRunner(deps: {
     await events.append(db, sessionId, seq, event.type, logged);
     switch (event.type) {
       case "session.started": {
-        publishSession(await sessions.markStarted(db, sessionId, { startedAt: event.started_at, models: event.models }));
+        const session = await sessions.markStarted(db, sessionId, { startedAt: event.started_at, models: event.models });
+        // What YouTube says about the video: a video run's speakers are named with it, and Fiber shows it.
+        publishSession(event.media ? await sessions.setMedia(db, sessionId, event.media) : session);
         return;
       }
       case "asr.segment": {
@@ -131,6 +142,8 @@ export function createSessionRunner(deps: {
       case "diar.turns":
         await trackers.get(sessionId)?.onTurns(event);
         captioners.get(sessionId)?.onWindow();
+        // A video run has one of these, over the whole recording: once it is stored the run is a transcript.
+        if (videos.has(sessionId)) publishSession(await sessions.markComplete(db, sessionId));
         return;
       case "caption.frame":
         captioners.get(sessionId)?.onFrame(event);
@@ -146,10 +159,17 @@ export function createSessionRunner(deps: {
         await matchers.get(sessionId)?.onVoices(event.voices);
         return;
       case "session.ended": {
+        const video = videos.has(sessionId);
         release(sessionId);
         if (event.reason === "error") {
           log.error({ sessionId, message: event.message }, "speech ended the session with an error");
-          publishSession(await sessions.setError(db, sessionId, event.message || "speech ended with an error"));
+          const message = event.message || "speech ended with an error";
+          publishSession(await sessions.setError(db, sessionId, message, isRefusal(message) ? "blocked" : "failed"));
+          return;
+        }
+        // A video run that ends without its speaker pass has no transcript: that is a failed try, said plainly.
+        if (video && !(await sessions.get(db, sessionId))?.complete) {
+          publishSession(await sessions.setError(db, sessionId, "the run ended before its speakers were separated", "failed"));
           return;
         }
         publishSession(await sessions.setStatus(db, sessionId, "stopped"));
@@ -204,7 +224,7 @@ export function createSessionRunner(deps: {
     let own: Loop[];
     let captioner: Captioner | null;
     try {
-      own = factories.map((factory) => factory({ db, hub, sessionId, config: session.config })).filter((loop): loop is Loop => loop !== null);
+      own = factories.map((factory) => factory({ db, hub, sessionId, config: session.config, kind: session.kind })).filter((loop): loop is Loop => loop !== null);
       captioner = deps.captioners?.({ db, hub, sessionId, config: session.config }) ?? null;
     } catch (error) {
       publishSession(await sessions.setStatus(db, sessionId, "degraded"));
@@ -212,7 +232,8 @@ export function createSessionRunner(deps: {
     }
     // Numbering continues from storage so a restarted backend never reuses a stored seq.
     seqs.set(sessionId, await events.maxSeq(db, sessionId));
-    trackers.set(sessionId, createSpeakerTracker({ db, hub, sessionId }));
+    trackers.set(sessionId, createSpeakerTracker({ db, hub, sessionId, bulk: session.kind === "video" }));
+    if (session.kind === "video") videos.add(sessionId);
     try {
       const link = await connect(start, {
         onEvent: (event) => handle(sessionId, event),
@@ -227,6 +248,7 @@ export function createSessionRunner(deps: {
     } catch (error) {
       seqs.delete(sessionId);
       trackers.delete(sessionId);
+      videos.delete(sessionId);
       publishSession(await sessions.setStatus(db, sessionId, "degraded"));
       throw error;
     }
