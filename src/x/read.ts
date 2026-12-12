@@ -102,6 +102,8 @@ type PollState = {
   errors: string[];
 };
 
+type WindowStatus = 'complete' | 'capped' | 'error' | 'stalled';
+
 type PollContext = {
   db: Db;
   read: Reader;
@@ -112,8 +114,14 @@ type PollContext = {
   windowMs: number;
   match: ReturnType<typeof buildMatcher>;
   followedByHandle: Map<string, FollowedPerson>;
+  stalledToday: Set<string>;
+  loggedSkips: Set<string>;
   state: PollState;
 };
+
+function stalledWindowKey(since: Date, handles: string[]): string {
+  return `${since.getTime()}:${[...new Set(handles)].sort().join(',')}`;
+}
 
 // Keep every batch within 15 handles and 500 characters even when paging appends `until:...`.
 export function chunkBatches<T extends { handle: string }>(people: T[]): T[][] {
@@ -156,8 +164,17 @@ async function readWindow(
   windowSince: Date,
   windowEndMs: number,
   initialUntil: Date | undefined,
-): Promise<{ complete: boolean; maxStoredByEntity: Map<string, Date> }> {
+): Promise<{ status: WindowStatus; maxStoredByEntity: Map<string, Date> }> {
   const maxStoredByEntity = new Map<string, Date>();
+  const windowKey = stalledWindowKey(windowSince, handles);
+  if (ctx.stalledToday.has(windowKey)) {
+    if (!ctx.loggedSkips.has(windowKey)) {
+      ctx.loggedSkips.add(windowKey);
+      console.log(`x: skipping stalled window since=${windowSince.toISOString()} handles=${handles.join(',')}`);
+    }
+    return { status: 'stalled', maxStoredByEntity };
+  }
+
   let until = initialUntil;
   let prevOldestMs: number | null = null;
 
@@ -165,7 +182,7 @@ async function readWindow(
     const left = ctx.dailyMax - ctx.state.usedToday;
     if (left <= 0) {
       ctx.state.capped = true;
-      return { complete: false, maxStoredByEntity };
+      return { status: 'capped', maxStoredByEntity };
     }
     const n = Math.min(ctx.runMax, left);
     const startedAt = new Date(ctx.now());
@@ -179,7 +196,7 @@ async function readWindow(
       ctx.state.errors.push(msg);
       console.log(`x: failed: ${msg}`);
       await recordRun(ctx.db, startedAt, ctx.actor, handles, windowSince, 0, null, msg);
-      return { complete: false, maxStoredByEntity };
+      return { status: 'error', maxStoredByEntity };
     }
 
     ctx.state.runs++;
@@ -216,10 +233,27 @@ async function readWindow(
       ctx.state.errors.push(msg);
       console.log(`x: failed: ${msg}`);
       await recordRun(ctx.db, startedAt, ctx.actor, handles, windowSince, result.raw.length, result.cost_usd, msg);
-      return { complete: false, maxStoredByEntity };
+      return { status: 'error', maxStoredByEntity };
     }
 
-    await recordRun(ctx.db, startedAt, ctx.actor, handles, windowSince, result.raw.length, result.cost_usd, null);
+    let outcome: WindowStatus | null = null;
+    let oldestMs: number | null = null;
+    if (result.raw.length < n) {
+      outcome = 'complete';
+    } else if (ctx.dailyMax - ctx.state.usedToday <= 0) {
+      ctx.state.capped = true;
+      outcome = 'capped';
+    } else if (posts.length === 0) {
+      outcome = 'stalled';
+    } else {
+      oldestMs = Math.min(...posts.map((p) => p.created_at.getTime()));
+      if (prevOldestMs !== null && oldestMs >= prevOldestMs) {
+        outcome = 'stalled';
+      }
+    }
+
+    const runError = outcome === 'stalled' ? 'stalled' : null;
+    await recordRun(ctx.db, startedAt, ctx.actor, handles, windowSince, result.raw.length, result.cost_usd, runError);
     ctx.state.stored += pageStored;
     ctx.state.dropped += pageDropped;
     for (const [entityId, createdAt] of pageMax) {
@@ -227,26 +261,13 @@ async function readWindow(
       if (!prev || createdAt.getTime() > prev.getTime()) maxStoredByEntity.set(entityId, createdAt);
     }
 
-    if (result.raw.length < n) {
-      return { complete: true, maxStoredByEntity };
+    if (outcome !== null) {
+      if (outcome === 'stalled') ctx.stalledToday.add(windowKey);
+      return { status: outcome, maxStoredByEntity };
     }
 
-    if (ctx.dailyMax - ctx.state.usedToday <= 0) {
-      ctx.state.capped = true;
-      return { complete: false, maxStoredByEntity };
-    }
-
-    if (posts.length === 0) {
-      return { complete: false, maxStoredByEntity };
-    }
-
-    const oldestMs = Math.min(...posts.map((p) => p.created_at.getTime()));
-    if (prevOldestMs !== null && oldestMs >= prevOldestMs) {
-      return { complete: false, maxStoredByEntity };
-    }
-
-    prevOldestMs = oldestMs;
-    until = new Date(Math.min(windowEndMs, oldestMs + 1000));
+    prevOldestMs = oldestMs!;
+    until = new Date(Math.min(windowEndMs, oldestMs! + 1000));
   }
 }
 
@@ -274,8 +295,8 @@ async function runFreshPass(ctx: PollContext, followed: FollowedPerson[]): Promi
       const isFinalWindow = windowEndMs >= readStart;
       const initialUntil = windowEndMs < readStart ? new Date(windowEndMs) : undefined;
 
-      const { complete, maxStoredByEntity } = await readWindow(ctx, handles, batchSince, windowEndMs, initialUntil);
-      if (!complete) break;
+      const { status, maxStoredByEntity } = await readWindow(ctx, handles, batchSince, windowEndMs, initialUntil);
+      if (status !== 'complete') break;
 
       const windowFloorMs = Math.min(windowEndMs, readStart - CURSOR_LAG_MS);
       const readAt = new Date(ctx.now());
@@ -341,8 +362,8 @@ async function runBackfillPass(ctx: PollContext, followed: FollowedPerson[]): Pr
 
       const windowStartMs = Math.max(horizonMs, floorMs - ctx.windowMs);
       const windowStart = new Date(windowStartMs);
-      const { complete } = await readWindow(ctx, handles, windowStart, floorMs, new Date(floorMs));
-      if (!complete) break;
+      const { status } = await readWindow(ctx, handles, windowStart, floorMs, new Date(floorMs));
+      if (status !== 'complete') break;
 
       const readAt = new Date(ctx.now());
       await transaction(ctx.db, async (client) => {
@@ -381,9 +402,10 @@ export async function pollX(
   const runMax = envInt(env, 'FIBER_X_RUN_MAX', DEFAULT_X_RUN_MAX, 1);
   const windowMs = envInt(env, 'FIBER_X_WINDOW_DAYS', DEFAULT_X_WINDOW_DAYS, 1) * DAY_MS;
 
+  const todayStart = utcMidnight(now());
   const usedToday: number = (await db.query(
     `select coalesce(sum(items), 0)::int as used from x_runs where started_at >= $1`,
-    [utcMidnight(now())],
+    [todayStart],
   )).rows[0].used;
 
   if (usedToday >= dailyMax) {
@@ -422,6 +444,11 @@ export async function pollX(
     return { runs: 0, stored: 0, dropped: 0, capped: false };
   }
 
+  const stalledRows: { since: Date; handles: string[] }[] = (await db.query(
+    `select since, handles from x_runs where started_at >= $1 and error = 'stalled'`,
+    [todayStart],
+  )).rows;
+
   const ctx: PollContext = {
     db,
     read: opts?.read ?? apifyReader(env),
@@ -432,6 +459,8 @@ export async function pollX(
     windowMs,
     match: buildMatcher(await loadAliases(db)),
     followedByHandle: new Map(followed.map((p) => [p.handle, p])),
+    stalledToday: new Set(stalledRows.map((r) => stalledWindowKey(r.since, r.handles))),
+    loggedSkips: new Set(),
     state: { usedToday, runs: 0, stored: 0, dropped: 0, capped: false, errors: [] },
   };
 
