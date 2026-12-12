@@ -1,6 +1,6 @@
 import type { Db } from '../db/pool.ts';
+import { DEFAULT_X_DAILY_MAX, xBudget } from './budget.ts';
 import { normHandle } from './posts.ts';
-import { DEFAULT_X_DAILY_MAX } from './read.ts';
 
 export const DEFAULT_X_USD_PER_ITEM = 0.00014;
 
@@ -63,7 +63,8 @@ export async function xReport(
   if (!Number.isFinite(days) || days <= 0) throw new Error(`days must be > 0, got ${days}`);
   const now = opts?.now ?? Date.now;
   const env = opts?.env ?? process.env;
-  const dailyMax = envInt(env, 'FIBER_X_DAILY_MAX', DEFAULT_X_DAILY_MAX, 0);
+  envInt(env, 'FIBER_X_DAILY_MAX', DEFAULT_X_DAILY_MAX, 0);
+  const dailyMax = xBudget(env).dailyItems;
   const usdPerItem = envNumber(env, 'FIBER_X_USD_PER_ITEM', DEFAULT_X_USD_PER_ITEM, 0);
   const since = new Date(now() - days * DAY_MS);
 
