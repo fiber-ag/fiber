@@ -727,7 +727,7 @@ test('a stalled backfill window is skipped for the rest of the UTC day and retri
   const day1t1 = Date.parse('2026-12-11T12:00:00Z');
   await pollX(db, { read: stallingRead, now: () => day1t1, env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '50' } });
   assert.equal(bfCalls, 2);
-  const stalledRows = (await db.query(`select error, handles, since from x_runs where error = 'stalled'`)).rows;
+  const stalledRows = (await db.query(`select error, handles, since from x_runs where error = 'stalled:backfill'`)).rows;
   assert.equal(stalledRows.length, 1);
   assert.deepEqual(stalledRows[0].handles, ['ann']);
   assert.deepEqual(stalledRows[0].since, new Date('2026-11-27T12:00:00Z'));
@@ -791,7 +791,7 @@ test('a stalled fresh window is skipped for the rest of the UTC day and retried 
     env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '50' },
   });
   assert.equal(poll1Calls, 1);
-  assert.equal((await db.query(`select count(*)::int as n from x_runs where error = 'stalled'`)).rows[0].n, 1);
+  assert.equal((await db.query(`select count(*)::int as n from x_runs where error = 'stalled:fresh'`)).rows[0].n, 1);
 
   // Poll 2 (same UTC day): skipped with zero reader calls, logged once, cursor unchanged.
   const logs: string[] = [];
@@ -854,6 +854,130 @@ test('a thrown run stays retryable on the next pollX the same day', () => withSc
   const row = (await db.query(`select newest_at, backfilled_to from x_cursors where entity_id = 'p:ann'`)).rows[0];
   assert.deepEqual(row.newest_at, new Date('2026-12-11T11:15:00Z'));
   assert.deepEqual(row.backfilled_to, new Date('2026-09-12T12:15:00Z'));
+}));
+
+test('a cursor-less batch whose first fresh read stalls is skipped later the same UTC day', () => withSchema('x_read_new_stall_skip', async (db) => {
+  await seedXSource(db);
+  await db.query(`insert into entities (id, type, name, meta) values ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb)`);
+
+  // Poll 1: cursor-less person's first fresh read (since = now - 7d) stalls.
+  let poll1Calls = 0;
+  await pollX(db, {
+    read: async () => {
+      poll1Calls++;
+      return {
+        raw: [
+          rawRow({ id: `ns-${poll1Calls}a`, handle: 'ann', text: 'a', createdAt: 'Thu Dec 10 12:00:00 +0000 2026' }),
+          rawRow({ id: `ns-${poll1Calls}b`, handle: 'ann', text: 'b', createdAt: 'Thu Dec 10 12:00:00 +0000 2026' }),
+        ],
+        cost_usd: null,
+      };
+    },
+    now: () => Date.parse('2026-12-11T12:00:00Z'),
+    env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '50' },
+  });
+  assert.equal(poll1Calls, 2);
+  assert.equal((await db.query(`select count(*)::int as n from x_runs where error = 'stalled:fresh'`)).rows[0].n, 1);
+
+  // Poll 2 (15 min later, same UTC day -> wall-clock defaultSince shifted by 15 min): still skipped and logged once.
+  const logs: string[] = [];
+  const prevLog = console.log;
+  console.log = (...args: unknown[]) => logs.push(args.map(String).join(' '));
+  let poll2Calls = 0;
+  try {
+    await pollX(db, {
+      read: async () => { poll2Calls++; return { raw: [], cost_usd: null }; },
+      now: () => Date.parse('2026-12-11T12:15:00Z'),
+      env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '50' },
+    });
+  } finally {
+    console.log = prevLog;
+  }
+  assert.equal(poll2Calls, 0);
+  assert.equal(logs.filter((l) => l.includes('stalled')).length, 1);
+  assert.equal((await db.query(`select count(*)::int as n from x_cursors`)).rows[0].n, 0);
+
+  // Poll 3 (next UTC day): retried and initializes cursor.
+  let poll3Calls = 0;
+  await pollX(db, {
+    read: async () => { poll3Calls++; return { raw: [], cost_usd: null }; },
+    now: () => Date.parse('2026-12-12T00:05:00Z'),
+    env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '50' },
+  });
+  assert.ok(poll3Calls >= 1);
+  const row = (await db.query(`select newest_at from x_cursors where entity_id = 'p:ann'`)).rows[0];
+  assert.deepEqual(row.newest_at, new Date('2026-12-11T23:05:00Z'));
+}));
+
+test('a horizon-clamped backfill window that stalls is skipped later the same UTC day', () => withSchema('x_read_horizon_stall_skip', async (db) => {
+  await seedXSource(db);
+  await db.query(`insert into entities (id, type, name, meta) values ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb)`);
+  // backfilled_to = now - 88d so windowStart = horizon = now - 90d shifts with wall-clock now.
+  const initialFloor = new Date('2026-09-14T12:00:00Z');
+  await db.query(
+    `insert into x_cursors (entity_id, newest_at, backfilled_to)
+     values ('p:ann', '2026-12-11T11:30:00Z', $1)`,
+    [initialFloor],
+  );
+
+  // Poll 1: fresh returns empty; horizon-clamped backfill window stalls.
+  let poll1BfCalls = 0;
+  await pollX(db, {
+    read: async (_handles, _since, _maxItems, until) => {
+      if (!until) return { raw: [], cost_usd: null };
+      poll1BfCalls++;
+      return {
+        raw: [
+          rawRow({ id: `hs-${poll1BfCalls}a`, handle: 'ann', text: 'a', createdAt: 'Sun Sep 13 12:00:00 +0000 2026' }),
+          rawRow({ id: `hs-${poll1BfCalls}b`, handle: 'ann', text: 'b', createdAt: 'Sun Sep 13 12:00:00 +0000 2026' }),
+        ],
+        cost_usd: null,
+      };
+    },
+    now: () => Date.parse('2026-12-11T12:00:00Z'),
+    env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '50' },
+  });
+  assert.equal(poll1BfCalls, 2);
+  assert.equal((await db.query(`select count(*)::int as n from x_runs where error = 'stalled:backfill'`)).rows[0].n, 1);
+
+  // Poll 2 (15 min later, same UTC day -> horizon shifted by 15 min): fresh runs, backfill is skipped and logged once.
+  const logs: string[] = [];
+  const prevLog = console.log;
+  console.log = (...args: unknown[]) => logs.push(args.map(String).join(' '));
+  let poll2FreshCalls = 0;
+  let poll2BfCalls = 0;
+  try {
+    await pollX(db, {
+      read: async (_handles, _since, _maxItems, until) => {
+        if (!until) poll2FreshCalls++;
+        else poll2BfCalls++;
+        return { raw: [], cost_usd: null };
+      },
+      now: () => Date.parse('2026-12-11T12:15:00Z'),
+      env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '50' },
+    });
+  } finally {
+    console.log = prevLog;
+  }
+  assert.equal(poll2FreshCalls, 1);
+  assert.equal(poll2BfCalls, 0);
+  assert.equal(logs.filter((l) => l.includes('stalled')).length, 1);
+  const floorSameDay = (await db.query(`select backfilled_to from x_cursors where entity_id = 'p:ann'`)).rows[0].backfilled_to;
+  assert.deepEqual(floorSameDay, initialFloor);
+
+  // Poll 3 (next UTC day): retried and completes to the new horizon.
+  let poll3BfCalls = 0;
+  await pollX(db, {
+    read: async (_handles, _since, _maxItems, until) => {
+      if (until) poll3BfCalls++;
+      return { raw: [], cost_usd: null };
+    },
+    now: () => Date.parse('2026-12-12T00:05:00Z'),
+    env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '50' },
+  });
+  assert.equal(poll3BfCalls, 1);
+  const floorNextDay = (await db.query(`select backfilled_to from x_cursors where entity_id = 'p:ann'`)).rows[0].backfilled_to;
+  assert.deepEqual(floorNextDay, new Date('2026-09-13T00:05:00Z'));
 }));
 
 test('20 followed people produce 2 batches of at most 15 handles sorted by cursor', () => withSchema('x_read_batch', async (db) => {

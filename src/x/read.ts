@@ -102,6 +102,7 @@ type PollState = {
   errors: string[];
 };
 
+type ReadPass = 'fresh' | 'backfill';
 type WindowStatus = 'complete' | 'capped' | 'error' | 'stalled';
 
 type PollContext = {
@@ -119,8 +120,8 @@ type PollContext = {
   state: PollState;
 };
 
-function stalledWindowKey(since: Date, handles: string[]): string {
-  return `${since.getTime()}:${[...new Set(handles)].sort().join(',')}`;
+function stalledBatchKey(pass: ReadPass, handles: string[]): string {
+  return `${pass}:${[...new Set(handles)].sort().join(',')}`;
 }
 
 // Keep every batch within 15 handles and 500 characters even when paging appends `until:...`.
@@ -160,17 +161,18 @@ async function recordRun(
 
 async function readWindow(
   ctx: PollContext,
+  pass: ReadPass,
   handles: string[],
   windowSince: Date,
   windowEndMs: number,
   initialUntil: Date | undefined,
 ): Promise<{ status: WindowStatus; maxStoredByEntity: Map<string, Date> }> {
   const maxStoredByEntity = new Map<string, Date>();
-  const windowKey = stalledWindowKey(windowSince, handles);
-  if (ctx.stalledToday.has(windowKey)) {
-    if (!ctx.loggedSkips.has(windowKey)) {
-      ctx.loggedSkips.add(windowKey);
-      console.log(`x: skipping stalled window since=${windowSince.toISOString()} handles=${handles.join(',')}`);
+  const batchKey = stalledBatchKey(pass, handles);
+  if (ctx.stalledToday.has(batchKey)) {
+    if (!ctx.loggedSkips.has(batchKey)) {
+      ctx.loggedSkips.add(batchKey);
+      console.log(`x: skipping stalled ${pass} batch handles=${handles.join(',')}`);
     }
     return { status: 'stalled', maxStoredByEntity };
   }
@@ -252,7 +254,7 @@ async function readWindow(
       }
     }
 
-    const runError = outcome === 'stalled' ? 'stalled' : null;
+    const runError = outcome === 'stalled' ? `stalled:${pass}` : null;
     await recordRun(ctx.db, startedAt, ctx.actor, handles, windowSince, result.raw.length, result.cost_usd, runError);
     ctx.state.stored += pageStored;
     ctx.state.dropped += pageDropped;
@@ -262,7 +264,7 @@ async function readWindow(
     }
 
     if (outcome !== null) {
-      if (outcome === 'stalled') ctx.stalledToday.add(windowKey);
+      if (outcome === 'stalled') ctx.stalledToday.add(batchKey);
       return { status: outcome, maxStoredByEntity };
     }
 
@@ -295,7 +297,7 @@ async function runFreshPass(ctx: PollContext, followed: FollowedPerson[]): Promi
       const isFinalWindow = windowEndMs >= readStart;
       const initialUntil = windowEndMs < readStart ? new Date(windowEndMs) : undefined;
 
-      const { status, maxStoredByEntity } = await readWindow(ctx, handles, batchSince, windowEndMs, initialUntil);
+      const { status, maxStoredByEntity } = await readWindow(ctx, 'fresh', handles, batchSince, windowEndMs, initialUntil);
       if (status !== 'complete') break;
 
       const windowFloorMs = Math.min(windowEndMs, readStart - CURSOR_LAG_MS);
@@ -362,7 +364,7 @@ async function runBackfillPass(ctx: PollContext, followed: FollowedPerson[]): Pr
 
       const windowStartMs = Math.max(horizonMs, floorMs - ctx.windowMs);
       const windowStart = new Date(windowStartMs);
-      const { status } = await readWindow(ctx, handles, windowStart, floorMs, new Date(floorMs));
+      const { status } = await readWindow(ctx, 'backfill', handles, windowStart, floorMs, new Date(floorMs));
       if (status !== 'complete') break;
 
       const readAt = new Date(ctx.now());
@@ -444,8 +446,8 @@ export async function pollX(
     return { runs: 0, stored: 0, dropped: 0, capped: false };
   }
 
-  const stalledRows: { since: Date; handles: string[] }[] = (await db.query(
-    `select since, handles from x_runs where started_at >= $1 and error = 'stalled'`,
+  const stalledRows: { error: string; handles: string[] }[] = (await db.query(
+    `select error, handles from x_runs where started_at >= $1 and error in ('stalled:fresh', 'stalled:backfill')`,
     [todayStart],
   )).rows;
 
@@ -459,7 +461,9 @@ export async function pollX(
     windowMs,
     match: buildMatcher(await loadAliases(db)),
     followedByHandle: new Map(followed.map((p) => [p.handle, p])),
-    stalledToday: new Set(stalledRows.map((r) => stalledWindowKey(r.since, r.handles))),
+    stalledToday: new Set(
+      stalledRows.map((r) => stalledBatchKey(r.error === 'stalled:fresh' ? 'fresh' : 'backfill', r.handles)),
+    ),
     loggedSkips: new Set(),
     state: { usedToday, runs: 0, stored: 0, dropped: 0, capped: false, errors: [] },
   };
