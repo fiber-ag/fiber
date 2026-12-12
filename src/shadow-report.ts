@@ -9,7 +9,10 @@ export const DECISIONS: Record<string, (output: any) => string> = {
   clean: (o) => o.edits.map((e: any) => e.edit).sort().join(','),
 };
 
-// A pair whose shadow call failed (output null) is left out: a failure is not a disagreement.
+// A shadow call that failed, including an answer that failed parsing, has no answer to compare.
+export const pairOf = (r: { main: unknown; shadow: unknown; shadow_error?: string | null }) => ({ main: r.main, shadow: r.shadow_error ? null : r.shadow });
+
+// A pair whose shadow call failed (shadow null) is left out: a failure is not a disagreement.
 export function agreement(step: string, pairs: { main: unknown; shadow: unknown }[]) {
   const decide = DECISIONS[step];
   if (!decide) throw new Error(`no decision field for ${step}`);
@@ -20,5 +23,5 @@ export function agreement(step: string, pairs: { main: unknown; shadow: unknown 
     n++;
     if (decide(main) !== decide(shadow)) disagreements.push(i);
   });
-  return { n, agree: n - disagreements.length, rate: n ? (n - disagreements.length) / n : 0, disagreements };
+  return { n, agree: n - disagreements.length, rate: n ? (n - disagreements.length) / n : null, disagreements };
 }

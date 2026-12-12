@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { makePool } from '../src/db/pool.ts';
 import { migrate } from '../src/db/migrate.ts';
-import { runAgent, shadowModel, stepModel, type Agent } from '../src/agent.ts';
+import { runAgent, shadowModel, shadowsSettled, stepModel, type Agent } from '../src/agent.ts';
 import { withSchema } from './schema.ts';
 import type { ClaudeMeta } from '../src/llm.ts';
 
@@ -92,6 +92,7 @@ test('a shadow call runs beside the main call under its own step, is logged with
   assert.equal(r.result, 'same');
   assert.deepEqual(stored, ['same']);
   assert.deepEqual(models.sort(), ['haiku', 'sonnet']);
+  await shadowsSettled();
   const { rows } = await db.query(`select id::text, step, subject_id, model, output, context, error from llm_calls order by id`);
   assert.deepEqual(rows.map((x) => [x.step, x.subject_id, x.model, x.output.verdict]),
     [['resolve', '1:2', 'm-sonnet', 'same'], ['resolve:shadow', '1:2', 'm-haiku', 'different']]);
@@ -105,8 +106,38 @@ test('a failing shadow call leaves the main call stored and logs the shadow erro
     return { output: { verdict: 'same' }, meta: meta() };
   });
   assert.equal(r.result, 'same');
+  await shadowsSettled();
   const { rows } = await db.query(`select step, output, error from llm_calls where step = 'resolve:shadow'`);
   assert.equal(rows.length, 1);
   assert.equal(rows[0].output, null);
   assert.match(rows[0].error, /SIGKILL/);
 })));
+
+test('runAgent returns without waiting for a slow shadow; the shadow row lands once it settles', () => withShadow(() => withSchema('agent_shadow_slow', async (db) => {
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  const r = await runAgent(db, verdictAgent([]), { kind: 'pair', id: '1:2' }, 'A vs B', async (req) => {
+    if (req.model === 'haiku') await gate;
+    return { output: { verdict: 'same' }, meta: meta() };
+  });
+  assert.equal(r.result, 'same');
+  assert.equal((await db.query(`select 1 from llm_calls where step = 'resolve:shadow'`)).rowCount, 0);
+  release();
+  await shadowsSettled();
+  assert.equal((await db.query(`select 1 from llm_calls where step = 'resolve:shadow'`)).rowCount, 1);
+})));
+
+test('a mistyped FIBER_SHADOW_<STEP> skips the shadow and leaves the step running', () => withSchema('agent_shadow_typo', async (db) => {
+  process.env.FIBER_SHADOW_RESOLVE = 'haiuk';
+  const error = console.error;
+  console.error = () => {};
+  try {
+    const r = await runAgent(db, verdictAgent([]), { kind: 'pair', id: '1:2' }, 'A vs B', async () => ({ output: { verdict: 'same' }, meta: meta() }));
+    assert.equal(r.result, 'same');
+    await shadowsSettled();
+    assert.deepEqual((await db.query(`select step from llm_calls`)).rows.map((x) => x.step), ['resolve']);
+  } finally {
+    delete process.env.FIBER_SHADOW_RESOLVE;
+    console.error = error;
+  }
+}));

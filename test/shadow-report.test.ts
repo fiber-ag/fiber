@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { agreement, DECISIONS } from '../src/shadow-report.ts';
+import { agreement, DECISIONS, pairOf } from '../src/shadow-report.ts';
 
 test('resolve agreement is on merge or not: same vs re_report agrees, same vs different does not', () => {
   const r = agreement('resolve', [
@@ -29,4 +29,17 @@ test('review agreement compares which claims fail, not the notes', () => {
 test('a step with no decision field has no agreement rate', () => {
   assert.equal(DECISIONS['story-brief'], undefined);
   assert.throws(() => agreement('story-brief', []), /no decision field for story-brief/);
+});
+
+test('a shadow answer that failed parsing counts as a shadow error, not a disagreement', () => {
+  const rows = [
+    { main: { verdict: 'same' }, shadow: { nope: 1 }, shadow_error: 'bad answer: no verdict' },
+    { main: { reviews: [] }, shadow: { reviews: 'oops' }, shadow_error: 'bad answer: no reviews' },
+  ];
+  assert.deepEqual(rows.map(pairOf), [{ main: { verdict: 'same' }, shadow: null }, { main: { reviews: [] }, shadow: null }]);
+  assert.equal(agreement('review', [rows[1]].map(pairOf)).n, 0);
+});
+
+test('no pairs means no rate, not 0%', () => {
+  assert.equal(agreement('resolve', []).rate, null);
 });

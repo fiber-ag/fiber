@@ -3,7 +3,7 @@
 // Usage: node --env-file=.env scripts/shadow-report.ts [hours=24]
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { makePool } from '../src/db/pool.ts';
-import { agreement, DECISIONS } from '../src/shadow-report.ts';
+import { agreement, DECISIONS, pairOf } from '../src/shadow-report.ts';
 
 const hours = Number(process.argv[2] ?? 24);
 const db = makePool();
@@ -29,15 +29,15 @@ console.log('| step | pairs | shadow errors | agree % | main $ | shadow $ |\n|--
 for (const step of [...new Set(rows.map((r) => r.step))]) {
   const rs = rows.filter((r) => r.step === step);
   const cost = (k: 'main_cost' | 'shadow_cost') => rs.reduce((a, r) => a + r[k], 0).toFixed(3);
-  const errors = rs.filter((r) => r.shadow === null).length;
+  const errors = rs.filter((r) => pairOf(r).shadow === null).length;
   let agree = '-';
   let picked = rs.slice(0, 20);
   if (DECISIONS[step]) {
-    const a = agreement(step, rs.map((r) => ({ main: r.main, shadow: r.shadow })));
-    agree = (100 * a.rate).toFixed(1);
+    const a = agreement(step, rs.map(pairOf));
+    agree = a.rate === null ? '-' : (100 * a.rate).toFixed(1);
     picked = a.disagreements.map((i) => rs[i]);
     if (step === 'resolve') {
-      const same3 = rs.filter((r) => r.shadow && r.main.verdict === r.shadow.verdict).length;
+      const same3 = rs.filter((r) => pairOf(r).shadow && r.main.verdict === r.shadow.verdict).length;
       agree += ` (3-way ${(100 * same3 / Math.max(1, a.n)).toFixed(1)})`;
     }
   }

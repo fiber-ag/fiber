@@ -102,12 +102,27 @@ export async function runAgent<In, Out, Result>(
     ...(tools?.length ? { tools, toolContext: { db }, maxToolTurns: agent.maxToolTurns } : {}),
     ...(agent.webSearch ? { webSearch: true } : {}),
   };
-  const shadow = shadowModel(agent.id);
+  let shadow: Model | null = null;
+  try {
+    shadow = shadowModel(agent.id);
+  } catch (err) {
+    console.error(`shadow ${agent.id} skipped: ${(err as Error).message}`);
+  }
   const shadowRun = shadow ? Promise.allSettled([run({ ...req, model: shadow })]).then(([s]) => s) : null;
   const main = await runMain(db, agent, subject, input, user, req, run);
-  if (shadow && shadowRun) await logShadow(db, agent, subject, user, shadow, await shadowRun, main.callId);
+  // The trial never holds up the step: it is logged whenever it settles, after the main call has returned.
+  if (shadow && shadowRun) {
+    const logged = shadowRun.then((s) => logShadow(db, agent, subject, user, shadow, s, main.callId));
+    pendingShadows.add(logged);
+    void logged.finally(() => pendingShadows.delete(logged));
+  }
   return main;
 }
+
+const pendingShadows = new Set<Promise<void>>();
+export const shadowsSettled = async (): Promise<void> => {
+  while (pendingShadows.size) await Promise.all(pendingShadows);
+};
 
 async function runMain<In, Out, Result>(
   db: Db, agent: Agent<In, Out, Result>, subject: Subject, input: In, user: string, req: ClaudeRequest, run: RunClaude,
