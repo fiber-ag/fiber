@@ -95,7 +95,7 @@ test("a followed person's post becomes an item with its author", () => withSchem
   assert.deepEqual(mentions.filter((m) => m.item_id === btc.id), [{ item_id: btc.id, entity_id: 'cg:bitcoin' }]);
 
   const runs = (await db.query(`select items, cost_usd, error from x_runs`)).rows;
-  assert.deepEqual(runs, [{ items: 4, cost_usd: null, error: null }]);
+  assert.deepEqual(runs, [{ items: 4, cost_usd: '0.00064', error: null }]);
 }));
 
 test('retweets and replies store nothing', () => withSchema('x_read_drop', async (db) => {
@@ -173,7 +173,7 @@ test('fresh reads come before backfill', () => withSchema('x_read_fresh_before_b
   const res = await pollX(db, {
     read,
     now: () => Date.parse('2026-12-11T12:00:00Z'),
-    env: { FIBER_X_DAILY_MAX: '2', FIBER_X_RUN_MAX: '5' },
+    env: { FIBER_X_DAILY_MAX: '3', FIBER_X_RUN_MAX: '5' },
   });
 
   assert.equal(res.capped, true);
@@ -389,7 +389,7 @@ test('errored and stalled backfill windows leave backfilled_to unchanged', () =>
     }
     throw new Error('backfill apify error');
   };
-  await pollX(db, { read: failReader, now, env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '400' } });
+  await pollX(db, { read: failReader, now, env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '600' } });
   assert.equal(errCalls, 2);
   assert.deepEqual(await getFloor(), initialFloor);
   const errs = (await db.query(`select error from x_runs where error is not null`)).rows;
@@ -408,7 +408,7 @@ test('errored and stalled backfill windows leave backfilled_to unchanged', () =>
       cost_usd: null,
     };
   };
-  await pollX(db, { read: stallReader, now, env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '400' } });
+  await pollX(db, { read: stallReader, now, env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '600' } });
   assert.equal(stallCalls, 2);
   assert.deepEqual(await getFloor(), initialFloor);
 }));
@@ -543,7 +543,7 @@ test('daily cap across multiple UTC days keeps advancing backfill backwards with
   const day1 = await pollX(db, {
     read: makeReader(day1Calls),
     now: () => Date.parse('2026-12-11T12:00:00Z'),
-    env: { FIBER_X_DAILY_MAX: '303', FIBER_X_RUN_MAX: '5', FIBER_X_WINDOW_DAYS: '7', FIBER_X_BACKFILL_DAYS: '45' },
+    env: { FIBER_X_DAILY_MAX: '433', FIBER_X_RUN_MAX: '5', FIBER_X_WINDOW_DAYS: '7', FIBER_X_BACKFILL_DAYS: '45' },
   });
   assert.equal(day1.capped, false);
   assert.equal(day1.stored, 3);
@@ -557,7 +557,7 @@ test('daily cap across multiple UTC days keeps advancing backfill backwards with
   const day2 = await pollX(db, {
     read: makeReader(day2Calls),
     now: () => Date.parse('2026-12-12T12:00:00Z'),
-    env: { FIBER_X_DAILY_MAX: '303', FIBER_X_RUN_MAX: '5', FIBER_X_WINDOW_DAYS: '7', FIBER_X_BACKFILL_DAYS: '45' },
+    env: { FIBER_X_DAILY_MAX: '433', FIBER_X_RUN_MAX: '5', FIBER_X_WINDOW_DAYS: '7', FIBER_X_BACKFILL_DAYS: '45' },
   });
   assert.equal(day2.capped, false);
   assert.deepEqual(day2Calls[0].since, new Date('2026-12-11T11:45:00Z'));
@@ -753,7 +753,7 @@ test('backfill daily share enforces FIBER_X_BACKFILL_DAILY_MAX and holds back 30
   const r1 = await pollX(db, {
     read: reserveRead,
     now: () => t1,
-    env: { FIBER_X_DAILY_MAX: '350', FIBER_X_BACKFILL_DAILY_MAX: '1000', FIBER_X_RUN_MAX: '25' },
+    env: { FIBER_X_DAILY_MAX: '500', FIBER_X_BACKFILL_DAILY_MAX: '1000', FIBER_X_RUN_MAX: '25' },
   });
   assert.equal(r1.capped, false);
   assert.deepEqual(bfMaxItems, [25, 5]);
@@ -785,7 +785,7 @@ test('backfill daily share enforces FIBER_X_BACKFILL_DAILY_MAX and holds back 30
       return { raw: [], cost_usd: null };
     },
     now: () => Date.parse('2026-12-11T13:00:00Z'),
-    env: { FIBER_X_DAILY_MAX: '350', FIBER_X_BACKFILL_DAILY_MAX: '1000', FIBER_X_RUN_MAX: '25' },
+    env: { FIBER_X_DAILY_MAX: '500', FIBER_X_BACKFILL_DAILY_MAX: '1000', FIBER_X_RUN_MAX: '25' },
   });
   assert.equal(r2.capped, false);
   assert.equal(poll2Fresh, 1);
@@ -857,7 +857,7 @@ test('a timed-out or aborted run records items = n and counts n toward usedToday
       throw new DOMException('The operation was aborted', 'AbortError');
     },
     now,
-    env: { FIBER_X_RUN_MAX: '10', FIBER_X_DAILY_MAX: '10' },
+    env: { FIBER_X_RUN_MAX: '10', FIBER_X_DAILY_MAX: '15' },
   });
   assert.equal(calls, 2);
   const runs1 = (await db.query(`select items, error, pass from x_runs order by id`)).rows;
@@ -871,7 +871,7 @@ test('a timed-out or aborted run records items = n and counts n toward usedToday
   const capped = await pollX(db, {
     read: async () => { sameDayCalls++; return { raw: [], cost_usd: null }; },
     now: () => Date.parse('2026-12-11T13:00:00Z'),
-    env: { FIBER_X_RUN_MAX: '10', FIBER_X_DAILY_MAX: '10' },
+    env: { FIBER_X_RUN_MAX: '10', FIBER_X_DAILY_MAX: '15' },
   });
   assert.equal(sameDayCalls, 0);
   assert.equal(capped.capped, true);
@@ -884,7 +884,7 @@ test('a timed-out or aborted run records items = n and counts n toward usedToday
       throw new DOMException('The operation timed out', 'TimeoutError');
     },
     now: () => Date.parse('2026-12-12T12:00:00Z'),
-    env: { FIBER_X_RUN_MAX: '10', FIBER_X_DAILY_MAX: '10' },
+    env: { FIBER_X_RUN_MAX: '10', FIBER_X_DAILY_MAX: '15' },
   });
   assert.equal(day2Calls, 1);
   assert.equal(day2.capped, true);
@@ -997,7 +997,7 @@ test('incomplete paging leaves cursor unchanged when daily cap runs out mid-pagi
   const res = await pollX(db, {
     read,
     now: () => Date.parse('2026-12-11T12:00:00Z'),
-    env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '3' },
+    env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '5' },
   });
 
   assert.equal(res.capped, true);
@@ -1063,7 +1063,7 @@ test('a stalled backfill window is skipped for the rest of the UTC day and retri
   };
 
   const day1t1 = Date.parse('2026-12-11T12:00:00Z');
-  await pollX(db, { read: stallingRead, now: () => day1t1, env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '400' } });
+  await pollX(db, { read: stallingRead, now: () => day1t1, env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '600' } });
   assert.equal(bfCalls, 2);
   const stalledRows = (await db.query(`select pass, error, handles, since from x_runs where error = 'stalled' and pass = 'backfill'`)).rows;
   assert.equal(stalledRows.length, 1);
@@ -1085,7 +1085,7 @@ test('a stalled backfill window is skipped for the rest of the UTC day and retri
     await pollX(db, {
       read: sameDayRead,
       now: () => Date.parse('2026-12-11T12:15:00Z'),
-      env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '400' },
+      env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '600' },
     });
   } finally {
     console.log = prevLog;
@@ -1105,7 +1105,7 @@ test('a stalled backfill window is skipped for the rest of the UTC day and retri
   await pollX(db, {
     read: nextDayRead,
     now: () => Date.parse('2026-12-12T00:05:00Z'),
-    env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '400' },
+    env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '600' },
   });
   assert.ok(day2BfCalls >= 1, `expected backfill to run on next UTC day, got ${day2BfCalls}`);
   const floorAfterNextDay = (await db.query(`select backfilled_to from x_cursors where entity_id = 'p:ann'`)).rows[0].backfilled_to;
@@ -1274,7 +1274,7 @@ test('a horizon-clamped backfill window that stalls is skipped later the same UT
       };
     },
     now: () => Date.parse('2026-12-11T12:00:00Z'),
-    env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '400' },
+    env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '600' },
   });
   assert.equal(poll1BfCalls, 2);
   assert.equal((await db.query(`select count(*)::int as n from x_runs where error = 'stalled' and pass = 'backfill'`)).rows[0].n, 1);
@@ -1293,7 +1293,7 @@ test('a horizon-clamped backfill window that stalls is skipped later the same UT
         return { raw: [], cost_usd: null };
       },
       now: () => Date.parse('2026-12-11T12:15:00Z'),
-      env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '400' },
+      env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '600' },
     });
   } finally {
     console.log = prevLog;
@@ -1312,7 +1312,7 @@ test('a horizon-clamped backfill window that stalls is skipped later the same UT
       return { raw: [], cost_usd: null };
     },
     now: () => Date.parse('2026-12-12T00:05:00Z'),
-    env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '400' },
+    env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '600' },
   });
   assert.equal(poll3BfCalls, 1);
   const floorNextDay = (await db.query(`select backfilled_to from x_cursors where entity_id = 'p:ann'`)).rows[0].backfilled_to;

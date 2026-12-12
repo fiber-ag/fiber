@@ -3,10 +3,11 @@ import { insertItem, markPolled } from '../poll.ts';
 import { loadAliases } from '../registry.ts';
 import { itemId } from '../rss.ts';
 import { buildMatcher } from '../triage.ts';
+import { estimateCost, topicPassRanToday, utcMidnight, xBudget } from './budget.ts';
 import { normHandle, parsePosts, postItem, VALID_HANDLE, type XPost } from './posts.ts';
 
+export { DEFAULT_X_DAILY_MAX } from './budget.ts';
 export const DEFAULT_X_ACTOR = 'kaitoeasyapi~twitter-x-data-tweet-scraper-pay-per-result-cheapest';
-export const DEFAULT_X_DAILY_MAX = 2000;
 export const DEFAULT_X_MONTHLY_MAX = 28000;
 export const DEFAULT_X_BACKFILL_DAILY_MAX = 1000;
 export const DEFAULT_X_BACKFILL_DAYS = 30;
@@ -84,11 +85,6 @@ function envInt(env: NodeJS.ProcessEnv, key: string, fallback: number, min: numb
   return n;
 }
 
-function utcMidnight(ms: number): Date {
-  const d = new Date(ms);
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
-}
-
 function utcMonthStart(ms: number): Date {
   const d = new Date(ms);
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
@@ -124,6 +120,7 @@ type PollContext = {
   now: () => number;
   actor: string;
   dailyMax: number;
+  usdPer1k: number;
   monthlyMax: number;
   backfillDailyMax: number;
   backfillHorizonMs: number;
@@ -195,11 +192,13 @@ async function recordRun(
   costUsd: number | null,
   error: string | null,
   pass: ReadPass,
+  usdPer1k: number,
 ) {
+  const resolvedCost = costUsd ?? estimateCost(items, usdPer1k);
   await db.query(
     `insert into x_runs (started_at, actor, handles, since, items, cost_usd, error, pass)
      values ($1, $2, $3, $4, $5, $6, $7, $8)`,
-    [startedAt, actor, handles, since, items, costUsd, error, pass],
+    [startedAt, actor, handles, since, items, resolvedCost, error, pass],
   );
 }
 
@@ -250,7 +249,7 @@ async function readWindow(
       if (pass === 'backfill') ctx.state.backfillUsedToday += charged;
       ctx.state.errors.push(msg);
       console.log(`x: failed: ${msg}`);
-      await recordRun(ctx.db, startedAt, ctx.actor, handles, windowSince, charged, null, msg, pass);
+      await recordRun(ctx.db, startedAt, ctx.actor, handles, windowSince, charged, null, msg, pass, ctx.usdPer1k);
       return { status: 'error', maxStoredByEntity, oldestReached: null };
     }
 
@@ -289,7 +288,7 @@ async function readWindow(
       const msg = (err as Error).message || String(err);
       ctx.state.errors.push(msg);
       console.log(`x: failed: ${msg}`);
-      await recordRun(ctx.db, startedAt, ctx.actor, handles, windowSince, result.raw.length, result.cost_usd, msg, pass);
+      await recordRun(ctx.db, startedAt, ctx.actor, handles, windowSince, result.raw.length, result.cost_usd, msg, pass, ctx.usdPer1k);
       return { status: 'error', maxStoredByEntity, oldestReached: null };
     }
 
@@ -314,7 +313,7 @@ async function readWindow(
     }
 
     const runError = outcome === 'stalled' ? 'stalled' : null;
-    await recordRun(ctx.db, startedAt, ctx.actor, handles, windowSince, result.raw.length, result.cost_usd, runError, pass);
+    await recordRun(ctx.db, startedAt, ctx.actor, handles, windowSince, result.raw.length, result.cost_usd, runError, pass, ctx.usdPer1k);
     ctx.state.stored += pageStored;
     ctx.state.dropped += pageDropped;
     for (const [entityId, createdAt] of pageMax) {
@@ -474,7 +473,7 @@ export async function pollX(
   const now = opts?.now ?? Date.now;
   const env = opts?.env ?? process.env;
   const actor = env.FIBER_X_ACTOR?.trim() || DEFAULT_X_ACTOR;
-  const dailyMax = envInt(env, 'FIBER_X_DAILY_MAX', DEFAULT_X_DAILY_MAX, 0);
+  const budget = xBudget(env);
   const monthlyMax = envInt(env, 'FIBER_X_MONTHLY_MAX', DEFAULT_X_MONTHLY_MAX, 0);
   const backfillDailyMax = envInt(env, 'FIBER_X_BACKFILL_DAILY_MAX', DEFAULT_X_BACKFILL_DAILY_MAX, 0);
   const backfillHorizonMs = envInt(env, 'FIBER_X_BACKFILL_DAYS', DEFAULT_X_BACKFILL_DAYS, 0) * DAY_MS;
@@ -484,6 +483,8 @@ export async function pollX(
   const nowMs = now();
   const todayStart = utcMidnight(nowMs);
   const monthStart = utcMonthStart(nowMs);
+  const ranToday = await topicPassRanToday(db, nowMs);
+  const dailyMax = ranToday ? budget.dailyItems : Math.floor(budget.dailyItems * budget.readerShare);
   const usage: { used_month: number; used_today: number; backfill_today: number } = (await db.query(
     `select
        coalesce(sum(items), 0)::int as used_month,
@@ -546,6 +547,7 @@ export async function pollX(
     now,
     actor,
     dailyMax,
+    usdPer1k: budget.usdPer1k,
     monthlyMax,
     backfillDailyMax,
     backfillHorizonMs,
