@@ -333,7 +333,8 @@ export async function discoverOnce(
 ): Promise<DiscoverResult> {
   const now = opts?.now ?? new Date();
   const input = await loadDiscoveryInput(db, now);
-  if (input.posts.length === 0) {
+  const distinctAuthors = new Set(input.posts.map((p) => p.author_id)).size;
+  if (input.posts.length === 0 || distinctAuthors < input.ctx.minAuthors) {
     return { proposed: 0, created: [], refused: [], reread: 0, cost_usd: 0 };
   }
 

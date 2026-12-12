@@ -391,6 +391,14 @@ test('a discovery failure is logged and does not stop the pipeline', () =>
       triage: 'out',
       now,
     });
+    await addPost(db, {
+      id: 'x-bob-1',
+      authorId: 'p:bob',
+      body: 'BOJ hike signals point to more yen carry trade unwinding this week.',
+      daysAgo: 1,
+      triage: 'out',
+      now,
+    });
 
     const run: RunClaude = async (req: ClaudeRequest) => {
       const props = (req.schema as { properties?: Record<string, unknown> }).properties ?? {};
@@ -428,6 +436,14 @@ test('a failing discovery call waits an hour before retrying', () =>
       id: 'x-alice-1',
       authorId: 'p:alice',
       body: 'The yen carry trade unwinding is pressuring global liquidity.',
+      daysAgo: 1,
+      triage: 'out',
+      now,
+    });
+    await addPost(db, {
+      id: 'x-bob-1',
+      authorId: 'p:bob',
+      body: 'BOJ hike signals point to more yen carry trade unwinding this week.',
       daysAgo: 1,
       triage: 'out',
       now,

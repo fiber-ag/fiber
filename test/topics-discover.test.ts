@@ -314,6 +314,13 @@ test('posts by people not followed are not input', () =>
       id: 'x-followed',
       authorId: 'p:alice',
       body: 'Line one\nline two about followed commentary ' + 'a'.repeat(300),
+      daysAgo: 2,
+      triage: 'out',
+    });
+    await addPost(db, {
+      id: 'x-followed-bob',
+      authorId: 'p:bob',
+      body: 'Second followed commentary from Bob.',
       daysAgo: 1,
       triage: 'out',
     });
@@ -346,14 +353,17 @@ test('posts by people not followed are not input', () =>
     };
 
     const input = await loadDiscoveryInput(db, NOW);
-    assert.equal(input.posts.length, 1);
+    assert.equal(input.posts.length, 2);
     assert.equal(input.posts[0].item_id, 'x-followed');
     assert.equal(input.posts[0].n, 1);
+    assert.equal(input.posts[1].item_id, 'x-followed-bob');
+    assert.equal(input.posts[1].n, 2);
     assert.ok(!input.posts[0].text.includes('\n'), 'newlines are collapsed');
     assert.ok(input.posts[0].text.length <= 280, 'post text is cut to 280 chars');
 
     await discoverOnce(db, { run, now: NOW });
     assert.ok(recordedMessage.includes('[1] @alicechen: Line one line two'));
+    assert.ok(recordedMessage.includes('[2] @bobray: Second followed commentary from Bob.'));
     assert.ok(!recordedMessage.includes('Secret outsider post'));
     assert.ok(!recordedMessage.includes('@outsider'));
     assert.ok(!recordedMessage.includes('Unmarked author post'));
@@ -848,4 +858,36 @@ test('an already-in X post with the phrase and no episode yet gets the mention',
       { item_id: 'x-alice-in', entity_id: 't:yen-carry-trade', alias: 'yen carry trade' },
       { item_id: 'x-bob-in', entity_id: 't:yen-carry-trade', alias: 'yen carry trade' },
     ]);
+  }));
+
+test('fewer distinct authors than minAuthors returns early with no call', () =>
+  withSchema('topics_discover_too_few_authors', async (db) => {
+    await seedBase(db);
+    // Multiple posts within 7 days, but all from a single author while minAuthors is 2.
+    await addPost(db, {
+      id: 'x-alice-1',
+      authorId: 'p:alice',
+      body: 'The yen carry trade unwinding is pressuring global liquidity.',
+      daysAgo: 2,
+      triage: 'out',
+    });
+    await addPost(db, {
+      id: 'x-alice-2',
+      authorId: 'p:alice',
+      body: 'More commentary on yen carry trade unwinding today.',
+      daysAgo: 1,
+      triage: 'out',
+    });
+
+    let called = false;
+    const run: RunClaude = async () => {
+      called = true;
+      return { output: { topics: [] }, meta: meta(0.01) };
+    };
+
+    const res = await discoverOnce(db, { run, now: NOW });
+    assert.equal(called, false, 'run must not be called when distinct authors < minAuthors');
+    assert.deepEqual(res, { proposed: 0, created: [], refused: [], reread: 0, cost_usd: 0 });
+    const callCount = (await db.query(`select count(*)::int as n from llm_calls where step = 'topics'`)).rows[0].n;
+    assert.equal(callCount, 0);
   }));
