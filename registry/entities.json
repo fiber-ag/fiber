@@ -20,7 +20,8 @@
     "name": "Eric Trump",
     "meta": {
       "x_handle": "EricTrump",
-      "wikidata": "Q3731533"
+      "wikidata": "Q3731533",
+      "follow": true
     },
     "aliases": {
       "word_ci": [
@@ -34,7 +35,8 @@
     "name": "Michael Saylor",
     "meta": {
       "x_handle": "saylor",
-      "wikidata": "Q6831501"
+      "wikidata": "Q6831501",
+      "follow": true
     },
     "aliases": {
       "word_ci": [
@@ -63,7 +65,8 @@
     "name": "Elon Musk",
     "meta": {
       "x_handle": "elonmusk",
-      "wikidata": "Q317521"
+      "wikidata": "Q317521",
+      "follow": true
     },
     "aliases": {
       "word_ci": [
@@ -78,7 +81,8 @@
     "name": "Vitalik Buterin",
     "meta": {
       "x_handle": "VitalikButerin",
-      "wikidata": "Q16197959"
+      "wikidata": "Q16197959",
+      "follow": true
     },
     "aliases": {
       "word_ci": [
@@ -94,7 +98,8 @@
     "name": "Changpeng Zhao",
     "meta": {
       "x_handle": "cz_binance",
-      "wikidata": "Q52714313"
+      "wikidata": "Q52714313",
+      "follow": true
     },
     "aliases": {
       "word_ci": [
@@ -111,7 +116,8 @@
     "name": "Brian Armstrong",
     "meta": {
       "x_handle": "brian_armstrong",
-      "wikidata": "Q64705310"
+      "wikidata": "Q64705310",
+      "follow": true
     },
     "aliases": {
       "word_ci": [
@@ -139,7 +145,8 @@
     "name": "Anatoly Yakovenko",
     "meta": {
       "x_handle": "aeyakovenko",
-      "wikidata": "Q115947586"
+      "wikidata": "Q115947586",
+      "follow": true
     },
     "aliases": {
       "word_ci": [
@@ -153,7 +160,8 @@
     "type": "person",
     "name": "Lily Liu",
     "meta": {
-      "x_handle": "calilyliu"
+      "x_handle": "calilyliu",
+      "follow": true
     },
     "aliases": {
       "word_ci": [
@@ -166,7 +174,10 @@
     "type": "person",
     "name": "Paul Atkins",
     "meta": {
-      "wikidata": "Q7153381"
+      "wikidata": "Q7153381",
+      "x_handle": "SECPaulSAtkins",
+      "follow": true,
+      "role": "SEC chair"
     },
     "aliases": {
       "word_ci": [
@@ -181,7 +192,8 @@
     "name": "Cathie Wood",
     "meta": {
       "x_handle": "CathieDWood",
-      "wikidata": "Q104587868"
+      "wikidata": "Q104587868",
+      "follow": true
     },
     "aliases": {
       "word_ci": [
@@ -195,7 +207,8 @@
     "name": "Justin Sun",
     "meta": {
       "x_handle": "justinsuntron",
-      "wikidata": "Q30948807"
+      "wikidata": "Q30948807",
+      "follow": true
     },
     "aliases": {
       "word_ci": [
@@ -208,7 +221,10 @@
     "type": "person",
     "name": "Scott Bessent",
     "meta": {
-      "wikidata": "Q7435987"
+      "wikidata": "Q7435987",
+      "x_handle": "SecScottBessent",
+      "follow": true,
+      "role": "US Treasury secretary"
     },
     "aliases": {
       "word_ci": [
@@ -253,7 +269,8 @@
     "name": "Richard Teng",
     "meta": {
       "x_handle": "_RichardTeng",
-      "wikidata": "Q116858313"
+      "wikidata": "Q116858313",
+      "follow": true
     },
     "aliases": {
       "word_ci": [
@@ -268,7 +285,8 @@
     "name": "Paolo Ardoino",
     "meta": {
       "x_handle": "paoloardoino",
-      "wikidata": "Q126537585"
+      "wikidata": "Q126537585",
+      "follow": true
     },
     "aliases": {
       "word_ci": [
@@ -282,8 +300,9 @@
     "type": "person",
     "name": "Jeremy Allaire",
     "meta": {
-      "x_handle": "jallaire",
-      "wikidata": "Q6181059"
+      "x_handle": "jerallaire",
+      "wikidata": "Q6181059",
+      "follow": true
     },
     "aliases": {
       "word_ci": [
@@ -298,7 +317,8 @@
     "name": "Charles Hoskinson",
     "meta": {
       "x_handle": "IOHK_Charles",
-      "wikidata": "Q90574565"
+      "wikidata": "Q90574565",
+      "follow": true
     },
     "aliases": {
       "word_ci": [
@@ -313,7 +333,8 @@
     "name": "Brad Garlinghouse",
     "meta": {
       "x_handle": "bgarlinghouse",
-      "wikidata": "Q4953945"
+      "wikidata": "Q4953945",
+      "follow": true
     },
     "aliases": {
       "word_ci": [
@@ -328,7 +349,8 @@
     "name": "Jack Dorsey",
     "meta": {
       "x_handle": "jack",
-      "wikidata": "Q335552"
+      "wikidata": "Q335552",
+      "follow": true
     },
     "aliases": {
       "word_ci": [
@@ -375,7 +397,8 @@
     "name": "Arthur Hayes",
     "meta": {
       "x_handle": "CryptoHayes",
-      "wikidata": "Q107607701"
+      "wikidata": "Q107607701",
+      "follow": true
     },
     "aliases": {
       "word_ci": [
@@ -389,7 +412,8 @@
     "name": "Tom Lee",
     "meta": {
       "x_handle": "fundstrat",
-      "wikidata": "Q112796212"
+      "wikidata": "Q112796212",
+      "follow": true
     },
     "aliases": {
       "word_ci": [
@@ -403,7 +427,8 @@
     "name": "Christine Lagarde",
     "meta": {
       "x_handle": "Lagarde",
-      "wikidata": "Q484605"
+      "wikidata": "Q484605",
+      "follow": true
     },
     "aliases": {
       "word_ci": [
@@ -418,7 +443,8 @@
     "name": "Cynthia Lummis",
     "meta": {
       "x_handle": "SenLummis",
-      "wikidata": "Q456064"
+      "wikidata": "Q456064",
+      "follow": true
     },
     "aliases": {
       "word_ci": [
@@ -433,7 +459,8 @@
     "name": "Howard Lutnick",
     "meta": {
       "x_handle": "howardlutnick",
-      "wikidata": "Q16194176"
+      "wikidata": "Q16194176",
+      "follow": true
     },
     "aliases": {
       "word_ci": [
@@ -476,7 +503,8 @@
     "name": "JD Vance",
     "meta": {
       "x_handle": "JDVance",
-      "wikidata": "Q28935729"
+      "wikidata": "Q28935729",
+      "follow": true
     },
     "aliases": {
       "word_ci": [
@@ -491,7 +519,8 @@
     "name": "David Sacks",
     "meta": {
       "x_handle": "DavidSacks",
-      "wikidata": "Q5238174"
+      "wikidata": "Q5238174",
+      "follow": true
     },
     "aliases": {
       "word_ci": [
@@ -504,7 +533,8 @@
     "type": "person",
     "name": "Hayden Adams",
     "meta": {
-      "x_handle": "haydenzadams"
+      "x_handle": "haydenzadams",
+      "follow": true
     },
     "aliases": {
       "word_ci": [
@@ -523,6 +553,1686 @@
       "word_ci": [
         "Michelle Bowman",
         "Bowman"
+      ]
+    }
+  },
+  {
+    "id": "p:dante-disparte",
+    "type": "person",
+    "name": "Dante Disparte",
+    "meta": {
+      "x_handle": "ddisparte",
+      "follow": true,
+      "role": "Chief strategy officer, Circle"
+    },
+    "aliases": {
+      "word_ci": [
+        "Dante Disparte"
+      ]
+    }
+  },
+  {
+    "id": "p:mohamed-el-erian",
+    "type": "person",
+    "name": "Mohamed El-Erian",
+    "meta": {
+      "x_handle": "elerianm",
+      "follow": true,
+      "role": "Advisor, Allianz; Wharton"
+    },
+    "aliases": {
+      "word_ci": [
+        "Mohamed El-Erian"
+      ]
+    }
+  },
+  {
+    "id": "p:lyn-alden",
+    "type": "person",
+    "name": "Lyn Alden",
+    "meta": {
+      "x_handle": "LynAldenContact",
+      "follow": true,
+      "role": "Macro strategist"
+    },
+    "aliases": {
+      "word_ci": [
+        "Lyn Alden"
+      ]
+    }
+  },
+  {
+    "id": "p:joseph-wang",
+    "type": "person",
+    "name": "Joseph Wang",
+    "meta": {
+      "x_handle": "josephwang",
+      "follow": true,
+      "role": "Rates strategist, Fed Guy"
+    },
+    "aliases": {
+      "word_ci": [
+        "Joseph Wang"
+      ]
+    }
+  },
+  {
+    "id": "p:nick-timiraos",
+    "type": "person",
+    "name": "Nick Timiraos",
+    "meta": {
+      "x_handle": "NickTimiraos",
+      "follow": true,
+      "role": "Chief economics correspondent, Wall Street Journal"
+    },
+    "aliases": {
+      "word_ci": [
+        "Nick Timiraos"
+      ]
+    }
+  },
+  {
+    "id": "p:bill-ackman",
+    "type": "person",
+    "name": "Bill Ackman",
+    "meta": {
+      "x_handle": "BillAckman",
+      "follow": true,
+      "role": "CEO, Pershing Square"
+    },
+    "aliases": {
+      "word_ci": [
+        "Bill Ackman"
+      ]
+    }
+  },
+  {
+    "id": "p:bas-westerbaan",
+    "type": "person",
+    "name": "Bas Westerbaan",
+    "meta": {
+      "x_handle": "bwesterb",
+      "follow": true,
+      "role": "Post-quantum lead, Cloudflare"
+    },
+    "aliases": {
+      "word_ci": [
+        "Bas Westerbaan"
+      ]
+    }
+  },
+  {
+    "id": "p:chris-peikert",
+    "type": "person",
+    "name": "Chris Peikert",
+    "meta": {
+      "x_handle": "ChrisPeikert",
+      "follow": true,
+      "role": "Professor, University of Michigan"
+    },
+    "aliases": {
+      "word_ci": [
+        "Chris Peikert"
+      ]
+    }
+  },
+  {
+    "id": "p:gavin-baker",
+    "type": "person",
+    "name": "Gavin Baker",
+    "meta": {
+      "x_handle": "GavinSBaker",
+      "follow": true,
+      "role": "CIO, Atreides Management"
+    },
+    "aliases": {
+      "word_ci": [
+        "Gavin Baker"
+      ]
+    }
+  },
+  {
+    "id": "p:vlad-tenev",
+    "type": "person",
+    "name": "Vlad Tenev",
+    "meta": {
+      "x_handle": "vladtenev",
+      "follow": true,
+      "role": "CEO, Robinhood"
+    },
+    "aliases": {
+      "word_ci": [
+        "Vlad Tenev"
+      ]
+    }
+  },
+  {
+    "id": "p:brad-gerstner",
+    "type": "person",
+    "name": "Brad Gerstner",
+    "meta": {
+      "x_handle": "altcap",
+      "follow": true,
+      "role": "CEO, Altimeter"
+    },
+    "aliases": {
+      "word_ci": [
+        "Brad Gerstner"
+      ]
+    }
+  },
+  {
+    "id": "p:anthony-pompliano",
+    "type": "person",
+    "name": "Anthony Pompliano",
+    "meta": {
+      "x_handle": "APompliano",
+      "follow": true,
+      "role": "Founder, Professional Capital Management"
+    },
+    "aliases": {
+      "word_ci": [
+        "Anthony Pompliano"
+      ]
+    }
+  },
+  {
+    "id": "p:balaji-srinivasan",
+    "type": "person",
+    "name": "Balaji Srinivasan",
+    "meta": {
+      "x_handle": "balajis",
+      "follow": true,
+      "role": "Investor"
+    },
+    "aliases": {
+      "word_ci": [
+        "Balaji Srinivasan"
+      ]
+    }
+  },
+  {
+    "id": "p:raoul-pal",
+    "type": "person",
+    "name": "Raoul Pal",
+    "meta": {
+      "x_handle": "RaoulGMI",
+      "follow": true,
+      "role": "Founder, Real Vision"
+    },
+    "aliases": {
+      "word_ci": [
+        "Raoul Pal"
+      ]
+    }
+  },
+  {
+    "id": "p:cobie",
+    "type": "person",
+    "name": "Cobie",
+    "meta": {
+      "x_handle": "cobie",
+      "follow": true,
+      "role": "Crypto investor"
+    },
+    "aliases": {
+      "word_ci": [
+        "Cobie"
+      ]
+    }
+  },
+  {
+    "id": "p:tyler-winklevoss",
+    "type": "person",
+    "name": "Tyler Winklevoss",
+    "meta": {
+      "x_handle": "tyler",
+      "follow": true,
+      "role": "Cofounder, Gemini"
+    },
+    "aliases": {
+      "word_ci": [
+        "Tyler Winklevoss"
+      ]
+    }
+  },
+  {
+    "id": "p:erik-voorhees",
+    "type": "person",
+    "name": "Erik Voorhees",
+    "meta": {
+      "x_handle": "ErikVoorhees",
+      "follow": true,
+      "role": "Crypto entrepreneur"
+    },
+    "aliases": {
+      "word_ci": [
+        "Erik Voorhees"
+      ]
+    }
+  },
+  {
+    "id": "p:ansem",
+    "type": "person",
+    "name": "Ansem",
+    "meta": {
+      "x_handle": "blknoiz06",
+      "follow": true,
+      "role": "Crypto trader"
+    },
+    "aliases": {
+      "word_ci": [
+        "Ansem"
+      ]
+    }
+  },
+  {
+    "id": "p:zachxbt",
+    "type": "person",
+    "name": "ZachXBT",
+    "meta": {
+      "x_handle": "zachxbt",
+      "follow": true,
+      "role": "On-chain investigator"
+    },
+    "aliases": {
+      "word_ci": [
+        "ZachXBT"
+      ]
+    }
+  },
+  {
+    "id": "p:peter-brandt",
+    "type": "person",
+    "name": "Peter Brandt",
+    "meta": {
+      "x_handle": "PeterLBrandt",
+      "follow": true,
+      "role": "Trader"
+    },
+    "aliases": {
+      "word_ci": [
+        "Peter Brandt"
+      ]
+    }
+  },
+  {
+    "id": "p:marc-andreessen",
+    "type": "person",
+    "name": "Marc Andreessen",
+    "meta": {
+      "x_handle": "pmarca",
+      "follow": true,
+      "role": "Cofounder, a16z"
+    },
+    "aliases": {
+      "word_ci": [
+        "Marc Andreessen"
+      ]
+    }
+  },
+  {
+    "id": "p:naval-ravikant",
+    "type": "person",
+    "name": "Naval Ravikant",
+    "meta": {
+      "x_handle": "naval",
+      "follow": true,
+      "role": "Investor"
+    },
+    "aliases": {
+      "word_ci": [
+        "Naval Ravikant"
+      ]
+    }
+  },
+  {
+    "id": "p:chamath-palihapitiya",
+    "type": "person",
+    "name": "Chamath Palihapitiya",
+    "meta": {
+      "x_handle": "chamath",
+      "follow": true,
+      "role": "Founder, Social Capital"
+    },
+    "aliases": {
+      "word_ci": [
+        "Chamath Palihapitiya"
+      ]
+    }
+  },
+  {
+    "id": "p:robert-leshner",
+    "type": "person",
+    "name": "Robert Leshner",
+    "meta": {
+      "x_handle": "rleshner",
+      "follow": true,
+      "role": "Cofounder, Robot Ventures"
+    },
+    "aliases": {
+      "word_ci": [
+        "Robert Leshner"
+      ]
+    }
+  },
+  {
+    "id": "p:chris-dixon",
+    "type": "person",
+    "name": "Chris Dixon",
+    "meta": {
+      "x_handle": "cdixon",
+      "follow": true,
+      "role": "GP, a16z crypto"
+    },
+    "aliases": {
+      "word_ci": [
+        "Chris Dixon"
+      ]
+    }
+  },
+  {
+    "id": "p:nic-carter",
+    "type": "person",
+    "name": "Nic Carter",
+    "meta": {
+      "x_handle": "nic_carter",
+      "follow": true,
+      "role": "GP, Castle Island"
+    },
+    "aliases": {
+      "word_ci": [
+        "Nic Carter"
+      ]
+    }
+  },
+  {
+    "id": "p:ben-horowitz",
+    "type": "person",
+    "name": "Ben Horowitz",
+    "meta": {
+      "x_handle": "bhorowitz",
+      "follow": true,
+      "role": "Cofounder, a16z"
+    },
+    "aliases": {
+      "word_ci": [
+        "Ben Horowitz"
+      ]
+    }
+  },
+  {
+    "id": "p:elad-gil",
+    "type": "person",
+    "name": "Elad Gil",
+    "meta": {
+      "x_handle": "eladgil",
+      "follow": true,
+      "role": "Investor"
+    },
+    "aliases": {
+      "word_ci": [
+        "Elad Gil"
+      ]
+    }
+  },
+  {
+    "id": "p:nat-friedman",
+    "type": "person",
+    "name": "Nat Friedman",
+    "meta": {
+      "x_handle": "natfriedman",
+      "follow": true,
+      "role": "Meta Superintelligence Labs"
+    },
+    "aliases": {
+      "word_ci": [
+        "Nat Friedman"
+      ]
+    }
+  },
+  {
+    "id": "p:daniel-gross",
+    "type": "person",
+    "name": "Daniel Gross",
+    "meta": {
+      "x_handle": "danielgross",
+      "follow": true,
+      "role": "Meta Superintelligence Labs"
+    },
+    "aliases": {
+      "word_ci": [
+        "Daniel Gross"
+      ]
+    }
+  },
+  {
+    "id": "p:keith-rabois",
+    "type": "person",
+    "name": "Keith Rabois",
+    "meta": {
+      "x_handle": "rabois",
+      "follow": true,
+      "role": "Managing director, Khosla Ventures"
+    },
+    "aliases": {
+      "word_ci": [
+        "Keith Rabois"
+      ]
+    }
+  },
+  {
+    "id": "p:sriram-krishnan",
+    "type": "person",
+    "name": "Sriram Krishnan",
+    "meta": {
+      "x_handle": "sriramk",
+      "follow": true,
+      "role": "Former White House AI adviser"
+    },
+    "aliases": {
+      "word_ci": [
+        "Sriram Krishnan"
+      ]
+    }
+  },
+  {
+    "id": "p:reid-hoffman",
+    "type": "person",
+    "name": "Reid Hoffman",
+    "meta": {
+      "x_handle": "reidhoffman",
+      "follow": true,
+      "role": "Partner, Greylock"
+    },
+    "aliases": {
+      "word_ci": [
+        "Reid Hoffman"
+      ]
+    }
+  },
+  {
+    "id": "p:vinod-khosla",
+    "type": "person",
+    "name": "Vinod Khosla",
+    "meta": {
+      "x_handle": "vkhosla",
+      "follow": true,
+      "role": "Founder, Khosla Ventures"
+    },
+    "aliases": {
+      "word_ci": [
+        "Vinod Khosla"
+      ]
+    }
+  },
+  {
+    "id": "p:fred-wilson",
+    "type": "person",
+    "name": "Fred Wilson",
+    "meta": {
+      "x_handle": "fredwilson",
+      "follow": true,
+      "role": "Partner, Union Square Ventures"
+    },
+    "aliases": {
+      "word_ci": [
+        "Fred Wilson"
+      ]
+    }
+  },
+  {
+    "id": "p:barry-silbert",
+    "type": "person",
+    "name": "Barry Silbert",
+    "meta": {
+      "x_handle": "BarrySilbert",
+      "follow": true,
+      "role": "CEO, Digital Currency Group"
+    },
+    "aliases": {
+      "word_ci": [
+        "Barry Silbert"
+      ]
+    }
+  },
+  {
+    "id": "p:tim-draper",
+    "type": "person",
+    "name": "Tim Draper",
+    "meta": {
+      "x_handle": "TimDraper",
+      "follow": true,
+      "role": "Investor"
+    },
+    "aliases": {
+      "word_ci": [
+        "Tim Draper"
+      ]
+    }
+  },
+  {
+    "id": "p:jeff-booth",
+    "type": "person",
+    "name": "Jeff Booth",
+    "meta": {
+      "x_handle": "JeffBooth",
+      "follow": true,
+      "role": "Founding partner, Ego Death Capital"
+    },
+    "aliases": {
+      "word_ci": [
+        "Jeff Booth"
+      ]
+    }
+  },
+  {
+    "id": "p:fred-ehrsam",
+    "type": "person",
+    "name": "Fred Ehrsam",
+    "meta": {
+      "x_handle": "FEhrsam",
+      "follow": true,
+      "role": "Cofounder, Paradigm"
+    },
+    "aliases": {
+      "word_ci": [
+        "Fred Ehrsam"
+      ]
+    }
+  },
+  {
+    "id": "p:matt-huang",
+    "type": "person",
+    "name": "Matt Huang",
+    "meta": {
+      "x_handle": "matthuang",
+      "follow": true,
+      "role": "Managing partner, Paradigm"
+    },
+    "aliases": {
+      "word_ci": [
+        "Matt Huang"
+      ]
+    }
+  },
+  {
+    "id": "p:katie-haun",
+    "type": "person",
+    "name": "Katie Haun",
+    "meta": {
+      "x_handle": "katie_haun",
+      "follow": true,
+      "role": "CEO, Haun Ventures"
+    },
+    "aliases": {
+      "word_ci": [
+        "Katie Haun"
+      ]
+    }
+  },
+  {
+    "id": "p:haseeb-qureshi",
+    "type": "person",
+    "name": "Haseeb Qureshi",
+    "meta": {
+      "x_handle": "hosseeb",
+      "follow": true,
+      "role": "Managing partner, Dragonfly"
+    },
+    "aliases": {
+      "word_ci": [
+        "Haseeb Qureshi"
+      ]
+    }
+  },
+  {
+    "id": "p:dovey-wan",
+    "type": "person",
+    "name": "Dovey Wan",
+    "meta": {
+      "x_handle": "DoveyWan",
+      "follow": true,
+      "role": "Founding partner, Primitive"
+    },
+    "aliases": {
+      "word_ci": [
+        "Dovey Wan"
+      ]
+    }
+  },
+  {
+    "id": "p:dan-morehead",
+    "type": "person",
+    "name": "Dan Morehead",
+    "meta": {
+      "x_handle": "dan_pantera",
+      "follow": true,
+      "role": "Managing partner, Pantera"
+    },
+    "aliases": {
+      "word_ci": [
+        "Dan Morehead"
+      ]
+    }
+  },
+  {
+    "id": "p:kyle-samani",
+    "type": "person",
+    "name": "Kyle Samani",
+    "meta": {
+      "x_handle": "KyleSamani",
+      "follow": true,
+      "role": "Cofounder, Multicoin"
+    },
+    "aliases": {
+      "word_ci": [
+        "Kyle Samani"
+      ]
+    }
+  },
+  {
+    "id": "p:chris-burniske",
+    "type": "person",
+    "name": "Chris Burniske",
+    "meta": {
+      "x_handle": "cburniske",
+      "follow": true,
+      "role": "Partner, Placeholder"
+    },
+    "aliases": {
+      "word_ci": [
+        "Chris Burniske"
+      ]
+    }
+  },
+  {
+    "id": "p:meltem-demirors",
+    "type": "person",
+    "name": "Meltem Demirors",
+    "meta": {
+      "x_handle": "Melt_Dem",
+      "follow": true,
+      "role": "GP, Crucible Capital"
+    },
+    "aliases": {
+      "word_ci": [
+        "Meltem Demirors"
+      ]
+    }
+  },
+  {
+    "id": "p:georgios-konstantopoulos",
+    "type": "person",
+    "name": "Georgios Konstantopoulos",
+    "meta": {
+      "x_handle": "gakonst",
+      "follow": true,
+      "role": "CTO, Paradigm"
+    },
+    "aliases": {
+      "word_ci": [
+        "Georgios Konstantopoulos"
+      ]
+    }
+  },
+  {
+    "id": "p:kai-fu-lee",
+    "type": "person",
+    "name": "Kai-Fu Lee",
+    "meta": {
+      "x_handle": "kaifulee",
+      "follow": true,
+      "role": "CEO, Sinovation Ventures"
+    },
+    "aliases": {
+      "word_ci": [
+        "Kai-Fu Lee"
+      ]
+    }
+  },
+  {
+    "id": "p:garry-tan",
+    "type": "person",
+    "name": "Garry Tan",
+    "meta": {
+      "x_handle": "garrytan",
+      "follow": true,
+      "role": "CEO, Y Combinator"
+    },
+    "aliases": {
+      "word_ci": [
+        "Garry Tan"
+      ]
+    }
+  },
+  {
+    "id": "p:shaun-maguire",
+    "type": "person",
+    "name": "Shaun Maguire",
+    "meta": {
+      "x_handle": "shaunmmaguire",
+      "follow": true,
+      "role": "Partner, Sequoia"
+    },
+    "aliases": {
+      "word_ci": [
+        "Shaun Maguire"
+      ]
+    }
+  },
+  {
+    "id": "p:joe-lonsdale",
+    "type": "person",
+    "name": "Joe Lonsdale",
+    "meta": {
+      "x_handle": "JTLonsdale",
+      "follow": true,
+      "role": "Managing partner, 8VC"
+    },
+    "aliases": {
+      "word_ci": [
+        "Joe Lonsdale"
+      ]
+    }
+  },
+  {
+    "id": "p:katherine-boyle",
+    "type": "person",
+    "name": "Katherine Boyle",
+    "meta": {
+      "x_handle": "KTmBoyle",
+      "follow": true,
+      "role": "GP, a16z"
+    },
+    "aliases": {
+      "word_ci": [
+        "Katherine Boyle"
+      ]
+    }
+  },
+  {
+    "id": "p:josh-wolfe",
+    "type": "person",
+    "name": "Josh Wolfe",
+    "meta": {
+      "x_handle": "wolfejosh",
+      "follow": true,
+      "role": "Cofounder, Lux Capital"
+    },
+    "aliases": {
+      "word_ci": [
+        "Josh Wolfe"
+      ]
+    }
+  },
+  {
+    "id": "p:david-friedberg",
+    "type": "person",
+    "name": "David Friedberg",
+    "meta": {
+      "x_handle": "friedberg",
+      "follow": true,
+      "role": "CEO, The Production Board"
+    },
+    "aliases": {
+      "word_ci": [
+        "David Friedberg"
+      ]
+    }
+  },
+  {
+    "id": "p:jason-calacanis",
+    "type": "person",
+    "name": "Jason Calacanis",
+    "meta": {
+      "x_handle": "Jason",
+      "follow": true,
+      "role": "GP, Launch"
+    },
+    "aliases": {
+      "word_ci": [
+        "Jason Calacanis"
+      ]
+    }
+  },
+  {
+    "id": "p:mike-dudas",
+    "type": "person",
+    "name": "Mike Dudas",
+    "meta": {
+      "x_handle": "mdudas",
+      "follow": true,
+      "role": "Managing partner, 6th Man Ventures"
+    },
+    "aliases": {
+      "word_ci": [
+        "Mike Dudas"
+      ]
+    }
+  },
+  {
+    "id": "p:scott-melker",
+    "type": "person",
+    "name": "Scott Melker",
+    "meta": {
+      "x_handle": "scottmelker",
+      "follow": true,
+      "role": "Crypto commentator"
+    },
+    "aliases": {
+      "word_ci": [
+        "Scott Melker"
+      ]
+    }
+  },
+  {
+    "id": "p:dylan-patel",
+    "type": "person",
+    "name": "Dylan Patel",
+    "meta": {
+      "x_handle": "dylan522p",
+      "follow": true,
+      "role": "Founder, SemiAnalysis"
+    },
+    "aliases": {
+      "word_ci": [
+        "Dylan Patel"
+      ]
+    }
+  },
+  {
+    "id": "p:sam-altman",
+    "type": "person",
+    "name": "Sam Altman",
+    "meta": {
+      "x_handle": "sama",
+      "follow": true,
+      "role": "CEO, OpenAI"
+    },
+    "aliases": {
+      "word_ci": [
+        "Sam Altman"
+      ]
+    }
+  },
+  {
+    "id": "p:jack-clark",
+    "type": "person",
+    "name": "Jack Clark",
+    "meta": {
+      "x_handle": "jackclarkSF",
+      "follow": true,
+      "role": "Cofounder, Anthropic"
+    },
+    "aliases": {
+      "word_ci": [
+        "Jack Clark"
+      ]
+    }
+  },
+  {
+    "id": "p:andrej-karpathy",
+    "type": "person",
+    "name": "Andrej Karpathy",
+    "meta": {
+      "x_handle": "karpathy",
+      "follow": true,
+      "role": "AI researcher"
+    },
+    "aliases": {
+      "word_ci": [
+        "Andrej Karpathy"
+      ]
+    }
+  },
+  {
+    "id": "p:dan-ives",
+    "type": "person",
+    "name": "Dan Ives",
+    "meta": {
+      "x_handle": "DivesTech",
+      "follow": true,
+      "role": "Tech analyst, Yorkville Ives"
+    },
+    "aliases": {
+      "word_ci": [
+        "Dan Ives"
+      ]
+    }
+  },
+  {
+    "id": "p:ted-cruz",
+    "type": "person",
+    "name": "Ted Cruz",
+    "meta": {
+      "x_handle": "tedcruz",
+      "follow": true,
+      "role": "US senator, Texas"
+    },
+    "aliases": {
+      "word_ci": [
+        "Ted Cruz"
+      ]
+    }
+  },
+  {
+    "id": "p:masaaki-taira",
+    "type": "person",
+    "name": "Masaaki Taira",
+    "meta": {
+      "x_handle": "TAIRAMASAAKI",
+      "follow": true,
+      "role": "Japanese digital minister"
+    },
+    "aliases": {
+      "word_ci": [
+        "Masaaki Taira"
+      ]
+    }
+  },
+  {
+    "id": "p:satsuki-katayama",
+    "type": "person",
+    "name": "Satsuki Katayama",
+    "meta": {
+      "x_handle": "satsukikatayama",
+      "follow": true,
+      "role": "Japanese finance minister"
+    },
+    "aliases": {
+      "word_ci": [
+        "Satsuki Katayama"
+      ]
+    }
+  },
+  {
+    "id": "p:michael-selig",
+    "type": "person",
+    "name": "Michael Selig",
+    "meta": {
+      "x_handle": "ChairmanSelig",
+      "follow": true,
+      "role": "CFTC chair"
+    },
+    "aliases": {
+      "word_ci": [
+        "Michael Selig"
+      ]
+    }
+  },
+  {
+    "id": "p:gregory-c-allen",
+    "type": "person",
+    "name": "Gregory C. Allen",
+    "meta": {
+      "x_handle": "Gregory_C_Allen",
+      "follow": true,
+      "role": "Senior adviser, CSIS"
+    },
+    "aliases": {
+      "word_ci": [
+        "Gregory C. Allen"
+      ]
+    }
+  },
+  {
+    "id": "p:matthew-green",
+    "type": "person",
+    "name": "Matthew Green",
+    "meta": {
+      "x_handle": "matthew_d_green",
+      "follow": true,
+      "role": "Professor, Johns Hopkins"
+    },
+    "aliases": {
+      "word_ci": [
+        "Matthew Green"
+      ]
+    }
+  },
+  {
+    "id": "p:judy-shelton",
+    "type": "person",
+    "name": "Judy Shelton",
+    "meta": {
+      "x_handle": "judyshel",
+      "follow": true,
+      "role": "Monetary economist"
+    },
+    "aliases": {
+      "word_ci": [
+        "Judy Shelton"
+      ]
+    }
+  },
+  {
+    "id": "p:arianna-simpson",
+    "type": "person",
+    "name": "Arianna Simpson",
+    "meta": {
+      "x_handle": "AriannaSimpson",
+      "follow": true,
+      "role": "GP, a16z crypto"
+    },
+    "aliases": {
+      "word_ci": [
+        "Arianna Simpson"
+      ]
+    }
+  },
+  {
+    "id": "p:nick-tomaino",
+    "type": "person",
+    "name": "Nick Tomaino",
+    "meta": {
+      "x_handle": "NTmoney",
+      "follow": true,
+      "role": "GP, 1confirmation"
+    },
+    "aliases": {
+      "word_ci": [
+        "Nick Tomaino"
+      ]
+    }
+  },
+  {
+    "id": "p:jesse-walden",
+    "type": "person",
+    "name": "Jesse Walden",
+    "meta": {
+      "x_handle": "jessewldn",
+      "follow": true,
+      "role": "Managing partner, Variant"
+    },
+    "aliases": {
+      "word_ci": [
+        "Jesse Walden"
+      ]
+    }
+  },
+  {
+    "id": "p:dan-rose",
+    "type": "person",
+    "name": "Dan Rose",
+    "meta": {
+      "x_handle": "DanRose999",
+      "follow": true,
+      "role": "Chairman, Coatue Ventures"
+    },
+    "aliases": {
+      "word_ci": [
+        "Dan Rose"
+      ]
+    }
+  },
+  {
+    "id": "p:trae-stephens",
+    "type": "person",
+    "name": "Trae Stephens",
+    "meta": {
+      "x_handle": "traestephens",
+      "follow": true,
+      "role": "Partner, Founders Fund"
+    },
+    "aliases": {
+      "word_ci": [
+        "Trae Stephens"
+      ]
+    }
+  },
+  {
+    "id": "p:sarah-guo",
+    "type": "person",
+    "name": "Sarah Guo",
+    "meta": {
+      "x_handle": "saranormous",
+      "follow": true,
+      "role": "GP, Conviction"
+    },
+    "aliases": {
+      "word_ci": [
+        "Sarah Guo"
+      ]
+    }
+  },
+  {
+    "id": "p:jim-bianco",
+    "type": "person",
+    "name": "Jim Bianco",
+    "meta": {
+      "x_handle": "biancoresearch",
+      "follow": true,
+      "role": "President, Bianco Research"
+    },
+    "aliases": {
+      "word_ci": [
+        "Jim Bianco"
+      ]
+    }
+  },
+  {
+    "id": "p:peter-schiff",
+    "type": "person",
+    "name": "Peter Schiff",
+    "meta": {
+      "x_handle": "PeterSchiff",
+      "follow": true,
+      "role": "Chief economist, Euro Pacific"
+    },
+    "aliases": {
+      "word_ci": [
+        "Peter Schiff"
+      ]
+    }
+  },
+  {
+    "id": "p:michael-burry",
+    "type": "person",
+    "name": "Michael Burry",
+    "meta": {
+      "x_handle": "michaeljburry",
+      "follow": true,
+      "role": "Investor, Cassandra Unchained"
+    },
+    "aliases": {
+      "word_ci": [
+        "Michael Burry"
+      ]
+    }
+  },
+  {
+    "id": "p:jurrien-timmer",
+    "type": "person",
+    "name": "Jurrien Timmer",
+    "meta": {
+      "x_handle": "TimmerFidelity",
+      "follow": true,
+      "role": "Director of global macro, Fidelity"
+    },
+    "aliases": {
+      "word_ci": [
+        "Jurrien Timmer"
+      ]
+    }
+  },
+  {
+    "id": "p:andreas-steno-larsen",
+    "type": "person",
+    "name": "Andreas Steno Larsen",
+    "meta": {
+      "x_handle": "AndreasSteno",
+      "follow": true,
+      "role": "Macro strategist, Real Vision"
+    },
+    "aliases": {
+      "word_ci": [
+        "Andreas Steno Larsen"
+      ]
+    }
+  },
+  {
+    "id": "p:bob-elliott",
+    "type": "person",
+    "name": "Bob Elliott",
+    "meta": {
+      "x_handle": "BobEUnlimited",
+      "follow": true,
+      "role": "CIO, Unlimited; former Bridgewater"
+    },
+    "aliases": {
+      "word_ci": [
+        "Bob Elliott"
+      ]
+    }
+  },
+  {
+    "id": "p:mike-mcglone",
+    "type": "person",
+    "name": "Mike McGlone",
+    "meta": {
+      "x_handle": "mikemcglone11",
+      "follow": true,
+      "role": "Senior commodity strategist, Bloomberg Intelligence"
+    },
+    "aliases": {
+      "word_ci": [
+        "Mike McGlone"
+      ]
+    }
+  },
+  {
+    "id": "p:claudia-sahm",
+    "type": "person",
+    "name": "Claudia Sahm",
+    "meta": {
+      "x_handle": "Claudia_Sahm",
+      "follow": true,
+      "role": "Chief economist, New Century Advisors"
+    },
+    "aliases": {
+      "word_ci": [
+        "Claudia Sahm"
+      ]
+    }
+  },
+  {
+    "id": "p:jason-furman",
+    "type": "person",
+    "name": "Jason Furman",
+    "meta": {
+      "x_handle": "jasonfurman",
+      "follow": true,
+      "role": "Professor, Harvard; former CEA chair"
+    },
+    "aliases": {
+      "word_ci": [
+        "Jason Furman"
+      ]
+    }
+  },
+  {
+    "id": "p:jim-chanos",
+    "type": "person",
+    "name": "Jim Chanos",
+    "meta": {
+      "x_handle": "RealJimChanos",
+      "follow": true,
+      "role": "Short seller"
+    },
+    "aliases": {
+      "word_ci": [
+        "Jim Chanos"
+      ]
+    }
+  },
+  {
+    "id": "p:danielle-dimartino-booth",
+    "type": "person",
+    "name": "Danielle DiMartino Booth",
+    "meta": {
+      "x_handle": "DiMartinoBooth",
+      "follow": true,
+      "role": "CEO, QI Research; former Dallas Fed"
+    },
+    "aliases": {
+      "word_ci": [
+        "Danielle DiMartino Booth"
+      ]
+    }
+  },
+  {
+    "id": "p:peter-boockvar",
+    "type": "person",
+    "name": "Peter Boockvar",
+    "meta": {
+      "x_handle": "pboockvar",
+      "follow": true,
+      "role": "CIO, One Point BFG"
+    },
+    "aliases": {
+      "word_ci": [
+        "Peter Boockvar"
+      ]
+    }
+  },
+  {
+    "id": "p:david-rosenberg",
+    "type": "person",
+    "name": "David Rosenberg",
+    "meta": {
+      "x_handle": "EconguyRosie",
+      "follow": true,
+      "role": "Founder, Rosenberg Research"
+    },
+    "aliases": {
+      "word_ci": [
+        "David Rosenberg"
+      ]
+    }
+  },
+  {
+    "id": "p:isabel-schnabel",
+    "type": "person",
+    "name": "Isabel Schnabel",
+    "meta": {
+      "x_handle": "Isabel_Schnabel",
+      "follow": true,
+      "role": "Executive Board, European Central Bank"
+    },
+    "aliases": {
+      "word_ci": [
+        "Isabel Schnabel"
+      ]
+    }
+  },
+  {
+    "id": "p:luke-gromen",
+    "type": "person",
+    "name": "Luke Gromen",
+    "meta": {
+      "x_handle": "LukeGromen",
+      "follow": true,
+      "role": "Founder, FFTT"
+    },
+    "aliases": {
+      "word_ci": [
+        "Luke Gromen"
+      ]
+    }
+  },
+  {
+    "id": "p:jeffrey-gundlach",
+    "type": "person",
+    "name": "Jeffrey Gundlach",
+    "meta": {
+      "x_handle": "TruthGundlach",
+      "follow": true,
+      "role": "CEO, DoubleLine"
+    },
+    "aliases": {
+      "word_ci": [
+        "Jeffrey Gundlach"
+      ]
+    }
+  },
+  {
+    "id": "p:austan-goolsbee",
+    "type": "person",
+    "name": "Austan Goolsbee",
+    "meta": {
+      "x_handle": "Austan_Goolsbee",
+      "follow": true,
+      "role": "President, Chicago Fed"
+    },
+    "aliases": {
+      "word_ci": [
+        "Austan Goolsbee"
+      ]
+    }
+  },
+  {
+    "id": "p:neel-kashkari",
+    "type": "person",
+    "name": "Neel Kashkari",
+    "meta": {
+      "x_handle": "neelkashkari",
+      "follow": true,
+      "role": "President, Minneapolis Fed"
+    },
+    "aliases": {
+      "word_ci": [
+        "Neel Kashkari"
+      ]
+    }
+  },
+  {
+    "id": "p:brad-setser",
+    "type": "person",
+    "name": "Brad Setser",
+    "meta": {
+      "x_handle": "Brad_Setser",
+      "follow": true,
+      "role": "Senior fellow, Council on Foreign Relations"
+    },
+    "aliases": {
+      "word_ci": [
+        "Brad Setser"
+      ]
+    }
+  },
+  {
+    "id": "p:adam-back",
+    "type": "person",
+    "name": "Adam Back",
+    "meta": {
+      "x_handle": "adam3us",
+      "follow": true,
+      "role": "CEO, Blockstream"
+    },
+    "aliases": {
+      "word_ci": [
+        "Adam Back"
+      ]
+    }
+  },
+  {
+    "id": "p:justin-drake",
+    "type": "person",
+    "name": "Justin Drake",
+    "meta": {
+      "x_handle": "drakefjustin",
+      "follow": true,
+      "role": "Researcher, Ethereum Foundation"
+    },
+    "aliases": {
+      "word_ci": [
+        "Justin Drake"
+      ]
+    }
+  },
+  {
+    "id": "p:jameson-lopp",
+    "type": "person",
+    "name": "Jameson Lopp",
+    "meta": {
+      "x_handle": "lopp",
+      "follow": true,
+      "role": "Cofounder, Casa"
+    },
+    "aliases": {
+      "word_ci": [
+        "Jameson Lopp"
+      ]
+    }
+  },
+  {
+    "id": "p:matt-corallo",
+    "type": "person",
+    "name": "Matt Corallo",
+    "meta": {
+      "x_handle": "TheBlueMatt",
+      "follow": true,
+      "role": "Bitcoin developer"
+    },
+    "aliases": {
+      "word_ci": [
+        "Matt Corallo"
+      ]
+    }
+  },
+  {
+    "id": "p:hunter-beast",
+    "type": "person",
+    "name": "Hunter Beast",
+    "meta": {
+      "x_handle": "cryptoquick",
+      "follow": true,
+      "role": "Bitcoin developer"
+    },
+    "aliases": {
+      "word_ci": [
+        "Hunter Beast"
+      ]
+    }
+  },
+  {
+    "id": "p:antoine-poinsot",
+    "type": "person",
+    "name": "Antoine Poinsot",
+    "meta": {
+      "x_handle": "darosior",
+      "follow": true,
+      "role": "Bitcoin developer"
+    },
+    "aliases": {
+      "word_ci": [
+        "Antoine Poinsot"
+      ]
+    }
+  },
+  {
+    "id": "p:jonas-nick",
+    "type": "person",
+    "name": "Jonas Nick",
+    "meta": {
+      "x_handle": "n1ckler",
+      "follow": true,
+      "role": "Cryptographer, Blockstream Research"
+    },
+    "aliases": {
+      "word_ci": [
+        "Jonas Nick"
+      ]
+    }
+  },
+  {
+    "id": "p:mark-erhardt",
+    "type": "person",
+    "name": "Mark Erhardt",
+    "meta": {
+      "x_handle": "murchandamus",
+      "follow": true,
+      "role": "Bitcoin developer"
+    },
+    "aliases": {
+      "word_ci": [
+        "Mark Erhardt"
+      ]
+    }
+  },
+  {
+    "id": "p:greg-sanders",
+    "type": "person",
+    "name": "Greg Sanders",
+    "meta": {
+      "x_handle": "theinstagibbs",
+      "follow": true,
+      "role": "Bitcoin developer"
+    },
+    "aliases": {
+      "word_ci": [
+        "Greg Sanders"
+      ]
+    }
+  },
+  {
+    "id": "p:michael-ford",
+    "type": "person",
+    "name": "Michael Ford",
+    "meta": {
+      "x_handle": "fanquake",
+      "follow": true,
+      "role": "Bitcoin Core maintainer"
+    },
+    "aliases": {
+      "word_ci": [
+        "Michael Ford"
+      ]
+    }
+  },
+  {
+    "id": "p:tim-ruffing",
+    "type": "person",
+    "name": "Tim Ruffing",
+    "meta": {
+      "x_handle": "real_or_random",
+      "follow": true,
+      "role": "Bitcoin cryptographer"
+    },
+    "aliases": {
+      "word_ci": [
+        "Tim Ruffing"
+      ]
+    }
+  },
+  {
+    "id": "p:eli-ben-sasson",
+    "type": "person",
+    "name": "Eli Ben-Sasson",
+    "meta": {
+      "x_handle": "EliBenSasson",
+      "follow": true,
+      "role": "Cofounder, StarkWare"
+    },
+    "aliases": {
+      "word_ci": [
+        "Eli Ben-Sasson"
+      ]
+    }
+  },
+  {
+    "id": "p:chris-mcguire",
+    "type": "person",
+    "name": "Chris McGuire",
+    "meta": {
+      "x_handle": "ChrisRMcGuire",
+      "follow": true,
+      "role": "Senior fellow, Council on Foreign Relations; former NSC"
+    },
+    "aliases": {
+      "word_ci": [
+        "Chris McGuire"
+      ]
+    }
+  },
+  {
+    "id": "p:jordan-schneider",
+    "type": "person",
+    "name": "Jordan Schneider",
+    "meta": {
+      "x_handle": "jordanschneider",
+      "follow": true,
+      "role": "Host, ChinaTalk"
+    },
+    "aliases": {
+      "word_ci": [
+        "Jordan Schneider"
+      ]
+    }
+  },
+  {
+    "id": "p:chris-miller",
+    "type": "person",
+    "name": "Chris Miller",
+    "meta": {
+      "x_handle": "crmiller1",
+      "follow": true,
+      "role": "Author, Chip War; Tufts"
+    },
+    "aliases": {
+      "word_ci": [
+        "Chris Miller"
+      ]
+    }
+  },
+  {
+    "id": "p:john-moolenaar",
+    "type": "person",
+    "name": "John Moolenaar",
+    "meta": {
+      "x_handle": "RepMoolenaar",
+      "follow": true,
+      "role": "Chair, House Select Committee on China"
+    },
+    "aliases": {
+      "word_ci": [
+        "John Moolenaar"
+      ]
+    }
+  },
+  {
+    "id": "p:martin-chorzempa",
+    "type": "person",
+    "name": "Martin Chorzempa",
+    "meta": {
+      "x_handle": "ChorzempaMartin",
+      "follow": true,
+      "role": "Senior fellow, Peterson Institute"
+    },
+    "aliases": {
+      "word_ci": [
+        "Martin Chorzempa"
       ]
     }
   },
