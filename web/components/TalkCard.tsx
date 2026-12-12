@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Avatar } from "./Avatar";
 import { Box, Label, OutLink } from "./Page";
 import { SaveButton } from "./Prefs";
-import { entityHref, idType, sourceName } from "@/lib/format";
+import { entityHref, idType, sourceName, withoutSpeaker } from "@/lib/format";
 import { kindLabel, topicsOf, type Talk, type TalkQuote } from "@/lib/posts";
 
 export const talkDate = (iso: string, year = true) =>
@@ -14,7 +14,7 @@ export const play = (
   </svg>
 );
 
-/** One quote: a play button that opens the recording at the moment, the clock, its topic, and the words in serif. */
+/** One moment: a play button that opens the recording there, the clock, its topic, and what was claimed in serif. */
 export function QuoteRow({ q, speaker = false }: { q: TalkQuote; speaker?: boolean }) {
   const topic = topicsOf(q.claim)[0];
   const who = q.claim.speakers[0];
@@ -44,7 +44,7 @@ export function QuoteRow({ q, speaker = false }: { q: TalkQuote; speaker?: boole
         </span>
       </div>
       <Link href={`/claims/${q.claim.id}`} className="mt-2.5 block border-l-2 border-accent py-0.5 pl-4 font-serif text-[17px] leading-[1.45] tracking-[-0.01em] text-ink hover:text-accent sm:ml-[38px] sm:text-[19px]">
-        “{q.quote}”
+        {withoutSpeaker(q.claim.statement, who?.name)}
       </Link>
     </li>
   );
@@ -88,7 +88,7 @@ export function TalkCard({ talk, showSpeaker = false }: { talk: Talk; showSpeake
   );
 }
 
-/** The rail's pick from a talk: who, the first quote taken from it, and where to watch it. */
+/** The rail's pick from a talk: who, the first claim taken from it, and where to watch it. */
 export function FeaturedQuote({ talk }: { talk: Talk }) {
   const q = talk.quotes[0];
   const who = q.claim.speakers[0] ?? talk.speakers[0];
@@ -109,7 +109,7 @@ export function FeaturedQuote({ talk }: { talk: Talk }) {
         </div>
       )}
       <Link href={`/claims/${q.claim.id}`} className="mt-3 mb-4 block border-l-2 border-accent py-0.5 pl-4 font-serif text-[18px] leading-[1.42] tracking-[-0.01em] text-ink hover:text-accent">
-        “{q.quote}”
+        {withoutSpeaker(q.claim.statement, who?.name)}
       </Link>
       <a href={q.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2.5 text-[14px] font-medium text-accent hover:underline">
         <span className="grid size-7 place-items-center rounded-full bg-accent text-white">{play}</span>
