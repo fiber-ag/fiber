@@ -6,18 +6,12 @@ import { StoryRows } from "@/components/StoryRow";
 import { TopicsNav } from "@/components/TopicsNav";
 import { topicsByIds } from "@/lib/people";
 import { readPrefs } from "@/lib/prefs-server";
-import { followedStories, listStories, parseStoryList, storyListHref, type StoryList, type StoryQuery } from "@/lib/stories";
+import { followedStories, listStories, parseStoryList, storyListHref, type StoryQuery } from "@/lib/stories";
 
 export const dynamic = "force-dynamic";
 
 type Params = Record<string, string | string[] | undefined>;
 const one = (sp: Params, k: string) => (Array.isArray(sp[k]) ? sp[k][0] : sp[k]) ?? null;
-
-const ABOUT: Record<StoryList, string> = {
-  trending: "Stories gaining attention, ranked by recent claims and sources.",
-  following: "Stories you follow, and every story about a topic you track, newest activity first.",
-  all: "Every story on record, newest activity first, quiet ones included.",
-};
 
 const more = "font-medium text-accent hover:underline";
 
@@ -42,10 +36,9 @@ export default async function TopicsPage({ searchParams }: { searchParams: Promi
   return (
     <Page>
       <TopicsNav on={list} />
-      <p className="max-w-[720px] text-[15px] leading-relaxed text-ink-soft">{ABOUT[list]}</p>
 
       {tracked.length > 0 && (
-        <div className="mt-4 flex flex-wrap items-center gap-2">
+        <div className="mb-4 flex flex-wrap items-center gap-2">
           <span className="mr-1 text-[13px] text-ink-soft">Topics you track</span>
           {tracked.map((t) => (
             <span key={t.id} className="inline-flex items-center gap-1.5 rounded-full border border-line py-0.5 pr-0.5 pl-3 text-[13px]">
@@ -59,7 +52,7 @@ export default async function TopicsPage({ searchParams }: { searchParams: Promi
         </div>
       )}
 
-      <div className="mt-5">
+      <div>
         {page.stories.length ? (
           <StoryRows stories={page.stories} followed={followed} why={list === "following"} />
         ) : nothingFollowed ? (

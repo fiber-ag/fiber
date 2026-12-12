@@ -48,7 +48,7 @@ async function Discover() {
     <>
       <p className="mt-3 max-w-[640px] text-[15px] leading-relaxed text-ink-soft">
         Follow the people whose views you want to keep. Their opinions, predictions and talks land here, newest first, with every outlet that carried them.
-        Until then, <Link href={followingHref(EMPTY_VIEW, { scope: "everyone" })} className="font-medium text-accent hover:underline">read everyone</Link>.
+        Until then, <Link href="/following" className="font-medium text-accent hover:underline">read everyone</Link>.
       </p>
       <div className={`mt-6 ${SPLIT}`}>
         <Box>
@@ -90,13 +90,11 @@ async function Discover() {
   );
 }
 
-const EMPTY_VIEW = followingView(new URLSearchParams(), []);
-
-/** Following or Everyone, beside the title; it keeps the kind and sort the reader picked. */
+/** Everyone or Following, beside the title; it keeps the kind and sort the reader picked. */
 function ScopeSwitch({ view }: { view: FollowingView }) {
   const scopes = [
-    { scope: "following" as const, label: "Following" },
     { scope: "everyone" as const, label: "Everyone" },
+    { scope: "following" as const, label: "Following" },
   ];
   return (
     <nav aria-label="Whose updates" className="inline-flex rounded-lg bg-surface p-0.5">
@@ -118,8 +116,8 @@ function ScopeSwitch({ view }: { view: FollowingView }) {
 }
 
 /**
- * Following: what the people this reader follows said, or with Everyone every claim (filterable by source), by kind,
- * newest or most reported first.
+ * Following: every claim by default (Everyone, filterable by source), or with `scope=following` what the people this
+ * reader follows said; by kind, newest or most reported first.
  */
 export default async function FollowingPage({ searchParams }: { searchParams: Promise<Params> }) {
   const sp = await searchParams;

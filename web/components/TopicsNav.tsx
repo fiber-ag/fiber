@@ -10,10 +10,11 @@ const LISTS: { id: StoryList; label: string }[] = [
 ];
 
 /**
- * The Topics title and its story lists. The market board (/companies) and the source feeds (/stories) stay reachable
- * at the end of the tabs, secondary.
+ * The Topics title and its story lists. The legacy market board (/companies) and source feeds (/stories) keep their
+ * links at the end of the tabs on their own pages only; the story lists carry none.
  */
 export function TopicsNav({ on }: { on: StoryList | "board" | "feeds" }) {
+  const legacy = on === "board" || on === "feeds";
   const more = (here: boolean) => `shrink-0 text-[13.5px] hover:text-ink ${here ? "text-ink underline underline-offset-4" : "text-ink-soft"}`;
   return (
     <>
@@ -22,10 +23,12 @@ export function TopicsNav({ on }: { on: StoryList | "board" | "feeds" }) {
         label="Story lists"
         tabs={LISTS.map((l) => ({ href: storyListHref(l.id), label: l.label, on: l.id === on }))}
         end={
-          <>
-            <Link href="/companies" className={more(on === "board")} aria-current={on === "board" ? "page" : undefined}>Coins and companies</Link>
-            <Link href="/stories" className={more(on === "feeds")} aria-current={on === "feeds" ? "page" : undefined}>Source feeds</Link>
-          </>
+          legacy && (
+            <>
+              <Link href="/companies" className={more(on === "board")} aria-current={on === "board" ? "page" : undefined}>Coins and companies</Link>
+              <Link href="/stories" className={more(on === "feeds")} aria-current={on === "feeds" ? "page" : undefined}>Source feeds</Link>
+            </>
+          )
         }
       />
     </>
