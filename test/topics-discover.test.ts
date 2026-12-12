@@ -1,0 +1,500 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { Db } from '../src/db/pool.ts';
+import type { ClaudeRequest, RunClaude } from '../src/llm.ts';
+import { seed } from '../src/registry.ts';
+import { discoverOnce, loadDiscoveryInput, TOPICS_PROMPT } from '../src/topics/discover.ts';
+import { buildXEpisodes } from '../src/x/episodes.ts';
+import { meta, withSchema } from './schema.ts';
+
+const DAY = 86_400_000;
+const NOW = new Date('2026-12-12T12:00:00Z');
+const daysAgo = (days: number) => new Date(NOW.getTime() - days * DAY);
+
+async function seedBase(db: Db) {
+  await db.query(`
+    insert into sources (id, kind, url, tier) values ('x', 'x', 'https://x.com', 2);
+    insert into entities (id, type, name, meta) values
+      ('p:alice', 'person', 'Alice Chen', '{"follow": true, "x_handle": "AliceChen"}'::jsonb),
+      ('p:bob', 'person', 'Bob Ray', '{"follow": true, "x_handle": "@bobray"}'::jsonb),
+      ('cg:bitcoin', 'asset', 'Bitcoin', '{"coingecko_id": "bitcoin"}'::jsonb),
+      ('t:rates', 'topic', 'Interest rates', '{"market": "rates"}'::jsonb);
+    insert into entity_aliases (entity_id, alias, mode) values
+      ('cg:bitcoin', 'Bitcoin', 'word_ci'),
+      ('t:rates', 'rate cut', 'word_ci');
+  `);
+}
+
+async function addPost(
+  db: Db,
+  o: { id: string; authorId: string; body: string; daysAgo: number; triage?: 'in' | 'out' },
+) {
+  await db.query(
+    `insert into items (id, source_id, url, title, body, published_at, triage, author_id)
+     values ($1, 'x', $2, 'Author on X', $3, $4, $5, $6)`,
+    [
+      o.id,
+      `https://x.com/u/status/${o.id}`,
+      o.body,
+      daysAgo(o.daysAgo),
+      o.triage ?? 'out',
+      o.authorId,
+    ],
+  );
+}
+
+// Adds unrelated recent posts so a 2-post topic stays under the 15% flood guard (2/20 = 10%).
+async function addFillerPosts(db: Db, count = 18) {
+  for (let i = 1; i <= count; i++) {
+    await addPost(db, {
+      id: `filler-${i}`,
+      authorId: i % 2 === 0 ? 'p:alice' : 'p:bob',
+      body: `Unrelated daily market note number ${i} about lunch and weather.`,
+      daysAgo: 1 + (i % 5),
+      triage: 'out',
+    });
+  }
+}
+
+test('a discovered topic is created with its phrases, targets and evidence', () =>
+  withSchema('topics_discover_create', async (db) => {
+    await seedBase(db);
+    await addPost(db, {
+      id: 'x-alice-1',
+      authorId: 'p:alice',
+      body: 'The yen carry trade unwinding is pressuring global liquidity.',
+      daysAgo: 2,
+      triage: 'in',
+    });
+    await addPost(db, {
+      id: 'x-bob-1',
+      authorId: 'p:bob',
+      body: 'BOJ hike signals point to more yen carry trade unwinding this week.',
+      daysAgo: 1,
+      triage: 'out',
+    });
+    await addFillerPosts(db);
+
+    const seen: ClaudeRequest[] = [];
+    const run: RunClaude = async (req) => {
+      seen.push(req);
+      return {
+        output: {
+          topics: [
+            {
+              name: 'Yen carry trade',
+              phrases: ['yen carry trade', 'carry trade unwinding'],
+              posts: [1, 2],
+              targets: ['coin:bitcoin', 'coin:made-up', 'rates'],
+            },
+          ],
+        },
+        meta: meta(0.02),
+      };
+    };
+
+    const res = await discoverOnce(db, { run, now: NOW });
+    assert.equal(res.proposed, 1);
+    assert.deepEqual(res.created, ['t:yen-carry-trade']);
+    assert.deepEqual(res.refused, []);
+    assert.equal(res.reread, 1);
+    assert.equal(res.cost_usd, 0.02);
+
+    assert.equal(seen.length, 1);
+    assert.match(seen[0].user, /Interest rates/);
+    assert.match(seen[0].user, /coin:bitcoin/);
+    assert.match(seen[0].user, /@alicechen:/);
+    assert.match(seen[0].user, /@bobray:/);
+
+    const calls = (
+      await db.query(
+        `select id::text, step, prompt_version, subject_kind, subject_id, error
+         from llm_calls where step = 'topics'`,
+      )
+    ).rows;
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0], {
+      id: calls[0].id,
+      step: 'topics',
+      prompt_version: TOPICS_PROMPT,
+      subject_kind: 'entity',
+      subject_id: 'topics',
+      error: null,
+    });
+
+    const entity = (
+      await db.query(`select id, type, name, meta from entities where id = 't:yen-carry-trade'`)
+    ).rows[0];
+    assert.ok(entity, 'discovered topic entity exists');
+    assert.equal(entity.type, 'topic');
+    assert.equal(entity.name, 'Yen carry trade');
+    assert.equal(entity.meta.market, 'yen-carry-trade');
+    assert.equal(entity.meta.status, 'live');
+    assert.deepEqual(entity.meta.targets, ['coin:bitcoin', 'rates']);
+    assert.equal(entity.meta.discovered.at, NOW.toISOString());
+    assert.equal(entity.meta.discovered.call_id, calls[0].id);
+    assert.equal(entity.meta.discovered.authors.length, 2);
+    assert.deepEqual([...entity.meta.discovered.authors].sort(), ['p:alice', 'p:bob']);
+    assert.deepEqual([...entity.meta.discovered.posts].sort(), ['x-alice-1', 'x-bob-1']);
+
+    const aliases = (
+      await db.query(
+        `select alias, mode from entity_aliases where entity_id = 't:yen-carry-trade' order by alias`,
+      )
+    ).rows;
+    assert.deepEqual(aliases, [
+      { alias: 'carry trade unwinding', mode: 'word_ci' },
+      { alias: 'yen carry trade', mode: 'word_ci' },
+    ]);
+  }));
+
+test('dropped posts that match are re-read', () =>
+  withSchema('topics_discover_reread', async (db) => {
+    await seedBase(db);
+    await addPost(db, {
+      id: 'x-alice-1',
+      authorId: 'p:alice',
+      body: 'yen carry trade unwinding hits funding',
+      daysAgo: 2,
+      triage: 'in',
+    });
+    await addPost(db, {
+      id: 'x-bob-1',
+      authorId: 'p:bob',
+      body: 'yen carry trade unwinding again',
+      daysAgo: 1,
+      triage: 'in',
+    });
+    await addFillerPosts(db);
+    await addPost(db, {
+      id: 'x-60d',
+      authorId: 'p:alice',
+      body: 'Early signs of yen carry trade stress showed up in August.',
+      daysAgo: 60,
+      triage: 'out',
+    });
+    await addPost(db, {
+      id: 'x-60d-miss',
+      authorId: 'p:bob',
+      body: 'Just a regular day with no macro talk.',
+      daysAgo: 60,
+      triage: 'out',
+    });
+    await addPost(db, {
+      id: 'x-100d',
+      authorId: 'p:alice',
+      body: 'Old thread mentioning the yen carry trade over three months ago.',
+      daysAgo: 100,
+      triage: 'out',
+    });
+
+    const run: RunClaude = async () => ({
+      output: {
+        topics: [
+          {
+            name: 'Yen carry trade',
+            phrases: ['yen carry trade', 'carry trade unwinding'],
+            posts: [1, 2],
+            targets: ['rates'],
+          },
+        ],
+      },
+      meta: meta(0.01),
+    });
+
+    const res = await discoverOnce(db, { run, now: NOW });
+    assert.deepEqual(res.created, ['t:yen-carry-trade']);
+    assert.equal(res.reread, 1);
+
+    const triages = Object.fromEntries(
+      (
+        await db.query(`select id, triage from items where id in ('x-60d', 'x-60d-miss', 'x-100d')`)
+      ).rows.map((r) => [r.id, r.triage]),
+    );
+    assert.deepEqual(triages, {
+      'x-60d': 'in',
+      'x-60d-miss': 'out',
+      'x-100d': 'out',
+    });
+
+    const mentions = (
+      await db.query(
+        `select item_id, entity_id, alias from item_mentions where entity_id = 't:yen-carry-trade' order by item_id`,
+      )
+    ).rows;
+    assert.deepEqual(mentions, [
+      { item_id: 'x-60d', entity_id: 't:yen-carry-trade', alias: 'yen carry trade' },
+    ]);
+  }));
+
+test('a re-read post that already has an episode is not built twice', () =>
+  withSchema('topics_discover_episode_once', async (db) => {
+    await seedBase(db);
+    await addPost(db, {
+      id: 'x-alice-1',
+      authorId: 'p:alice',
+      body: 'yen carry trade unwinding hits funding',
+      daysAgo: 2,
+      triage: 'in',
+    });
+    await addPost(db, {
+      id: 'x-bob-1',
+      authorId: 'p:bob',
+      body: 'yen carry trade unwinding again',
+      daysAgo: 1,
+      triage: 'in',
+    });
+    await addFillerPosts(db);
+    // Mark recent trigger posts as already having episodes so buildXEpisodes only considers the re-read post.
+    await buildXEpisodes(db);
+
+    await addPost(db, {
+      id: 'x-already-argued',
+      authorId: 'p:alice',
+      body: 'Old post mentioning yen carry trade that already had an episode.',
+      daysAgo: 30,
+      triage: 'out',
+    });
+    const ep = (
+      await db.query(
+        `insert into episodes (source_id, kind, url, title, published_at)
+         values ('x', 'article', 'https://x.com/u/status/x-already-argued', 'Alice Chen on X', $1)
+         returning id`,
+        [daysAgo(30)],
+      )
+    ).rows[0];
+    await db.query(
+      `insert into episode_items (episode_id, item_id) values ($1, 'x-already-argued')`,
+      [ep.id],
+    );
+
+    const run: RunClaude = async () => ({
+      output: {
+        topics: [
+          {
+            name: 'Yen carry trade',
+            phrases: ['yen carry trade', 'carry trade unwinding'],
+            posts: [1, 2],
+            targets: ['rates'],
+          },
+        ],
+      },
+      meta: meta(0.01),
+    });
+
+    const res = await discoverOnce(db, { run, now: NOW });
+    assert.deepEqual(res.created, ['t:yen-carry-trade']);
+    assert.equal(res.reread, 1);
+
+    const item = (await db.query(`select triage from items where id = 'x-already-argued'`)).rows[0];
+    assert.equal(item.triage, 'in');
+    const mentionCount = (
+      await db.query(
+        `select count(*)::int as n from item_mentions where item_id = 'x-already-argued' and entity_id = 't:yen-carry-trade'`,
+      )
+    ).rows[0].n;
+    assert.equal(mentionCount, 1);
+
+    const built = await buildXEpisodes(db);
+    assert.deepEqual(built, { episodes: 0, spans: 0 });
+  }));
+
+test('posts by people not followed are not input', () =>
+  withSchema('topics_discover_followed_only', async (db) => {
+    await seedBase(db);
+    await db.query(`
+      insert into entities (id, type, name, meta) values
+        ('p:outsider', 'person', 'Outsider One', '{"follow": false, "x_handle": "outsider"}'::jsonb),
+        ('p:unmarked', 'person', 'Unmarked Person', '{"x_handle": "unmarked"}'::jsonb);
+    `);
+    await addPost(db, {
+      id: 'x-followed',
+      authorId: 'p:alice',
+      body: 'Line one\nline two about followed commentary ' + 'a'.repeat(300),
+      daysAgo: 1,
+      triage: 'out',
+    });
+    await addPost(db, {
+      id: 'x-outsider',
+      authorId: 'p:outsider',
+      body: 'Secret outsider post that must never enter discovery',
+      daysAgo: 1,
+      triage: 'out',
+    });
+    await addPost(db, {
+      id: 'x-unmarked',
+      authorId: 'p:unmarked',
+      body: 'Unmarked author post that must also stay out',
+      daysAgo: 1,
+      triage: 'out',
+    });
+    await addPost(db, {
+      id: 'x-too-old',
+      authorId: 'p:bob',
+      body: 'Post from 10 days ago outside the 7-day input window',
+      daysAgo: 10,
+      triage: 'out',
+    });
+
+    let recordedMessage = '';
+    const run: RunClaude = async (req) => {
+      recordedMessage = req.user;
+      return { output: { topics: [] }, meta: meta(0.005) };
+    };
+
+    const input = await loadDiscoveryInput(db, NOW);
+    assert.equal(input.posts.length, 1);
+    assert.equal(input.posts[0].item_id, 'x-followed');
+    assert.equal(input.posts[0].n, 1);
+    assert.ok(!input.posts[0].text.includes('\n'), 'newlines are collapsed');
+    assert.ok(input.posts[0].text.length <= 280, 'post text is cut to 280 chars');
+
+    await discoverOnce(db, { run, now: NOW });
+    assert.ok(recordedMessage.includes('[1] @alicechen: Line one line two'));
+    assert.ok(!recordedMessage.includes('Secret outsider post'));
+    assert.ok(!recordedMessage.includes('@outsider'));
+    assert.ok(!recordedMessage.includes('Unmarked author post'));
+    assert.ok(!recordedMessage.includes('outside the 7-day input window'));
+  }));
+
+test('no posts, no call', () =>
+  withSchema('topics_discover_empty', async (db) => {
+    await seedBase(db);
+    // Only an old post outside the 7-day window exists.
+    await addPost(db, {
+      id: 'x-old',
+      authorId: 'p:alice',
+      body: 'Old post from two weeks ago',
+      daysAgo: 14,
+      triage: 'out',
+    });
+
+    let called = false;
+    const run: RunClaude = async () => {
+      called = true;
+      return { output: { topics: [] }, meta: meta(0.01) };
+    };
+
+    const res = await discoverOnce(db, { run, now: NOW });
+    assert.equal(called, false);
+    assert.deepEqual(res, { proposed: 0, created: [], refused: [], reread: 0, cost_usd: 0 });
+    const callCount = (await db.query(`select count(*)::int as n from llm_calls where step = 'topics'`)).rows[0].n;
+    assert.equal(callCount, 0);
+  }));
+
+test('seed keeps discovered topics', () =>
+  withSchema('topics_discover_seed_keeps', async (db) => {
+    await seedBase(db);
+    await addPost(db, {
+      id: 'x-alice-1',
+      authorId: 'p:alice',
+      body: 'The yen carry trade unwinding is spreading.',
+      daysAgo: 2,
+      triage: 'in',
+    });
+    await addPost(db, {
+      id: 'x-bob-1',
+      authorId: 'p:bob',
+      body: 'More yen carry trade unwinding pressure overnight.',
+      daysAgo: 1,
+      triage: 'out',
+    });
+    await addFillerPosts(db);
+
+    const run: RunClaude = async () => ({
+      output: {
+        topics: [
+          {
+            name: 'Yen carry trade',
+            phrases: ['yen carry trade', 'carry trade unwinding'],
+            posts: [1, 2],
+            targets: ['coin:bitcoin'],
+          },
+        ],
+      },
+      meta: meta(0.01),
+    });
+
+    const res = await discoverOnce(db, { run, now: NOW });
+    assert.deepEqual(res.created, ['t:yen-carry-trade']);
+
+    const realFetch = globalThis.fetch;
+    const prevKey = process.env.COINGECKO_API_KEY;
+    process.env.COINGECKO_API_KEY ??= 'test';
+    globalThis.fetch = (async () =>
+      new Response('[]', { status: 200, headers: { 'content-type': 'application/json' } })) as typeof fetch;
+    try {
+      await seed(db);
+    } finally {
+      globalThis.fetch = realFetch;
+      if (prevKey === undefined) delete process.env.COINGECKO_API_KEY;
+      else process.env.COINGECKO_API_KEY = prevKey;
+    }
+
+    const entity = (
+      await db.query(`select id, type, name, meta from entities where id = 't:yen-carry-trade'`)
+    ).rows[0];
+    assert.ok(entity, 'discovered topic survives seed');
+    assert.equal(entity.meta.status, 'live');
+    assert.deepEqual(entity.meta.targets, ['coin:bitcoin']);
+
+    const aliases = (
+      await db.query(`select alias, mode from entity_aliases where entity_id = 't:yen-carry-trade' order by alias`)
+    ).rows;
+    assert.deepEqual(aliases, [
+      { alias: 'carry trade unwinding', mode: 'word_ci' },
+      { alias: 'yen carry trade', mode: 'word_ci' },
+    ]);
+  }));
+
+test('retracted topics and their retracted_phrases are blocked from discovery', () =>
+  withSchema('topics_discover_retracted', async (db) => {
+    await seedBase(db);
+    await db.query(`
+      insert into entities (id, type, name, meta) values
+        ('t:yen-carry-trade', 'topic', 'Yen carry trade',
+         '{"market": "yen-carry-trade", "status": "retracted", "retracted_phrases": ["yen carry trade", "carry trade unwinding"]}'::jsonb);
+    `);
+    await addPost(db, {
+      id: 'x-alice-1',
+      authorId: 'p:alice',
+      body: 'yen carry trade unwinding and boj pivot',
+      daysAgo: 2,
+      triage: 'out',
+    });
+    await addPost(db, {
+      id: 'x-bob-1',
+      authorId: 'p:bob',
+      body: 'yen carry trade unwinding and boj pivot',
+      daysAgo: 1,
+      triage: 'out',
+    });
+    await addFillerPosts(db);
+
+    const run: RunClaude = async () => ({
+      output: {
+        topics: [
+          {
+            name: 'Yen carry trade',
+            phrases: ['yen carry trade', 'boj pivot'],
+            posts: [1, 2],
+            targets: ['rates'],
+          },
+          {
+            name: 'BOJ funding shift',
+            phrases: ['yen carry trade', 'boj pivot'],
+            posts: [1, 2],
+            targets: ['rates'],
+          },
+        ],
+      },
+      meta: meta(0.01),
+    });
+
+    const res = await discoverOnce(db, { run, now: NOW });
+    assert.equal(res.proposed, 2);
+    assert.deepEqual(res.created, []);
+    assert.equal(res.refused.length, 2);
+    assert.match(res.refused[0].reason, /retracted/i);
+    assert.match(res.refused[1].reason, /fewer than 2/i);
+  }));
