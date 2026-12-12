@@ -18,7 +18,7 @@ export async function storyStagesOnce(
     { limit?: number | null; run?: RunClaude; since?: Date; holdForArguments?: { maxAgeDays: number | null; version?: string } } = {},
 ): Promise<StoryStagesSummary> {
   if (holdForArguments) {
-    const held = await pendingEpisodeCount(db, holdForArguments.version ?? ARGUMENTS_PROMPT, holdForArguments.maxAgeDays);
+    const held = await pendingEpisodeCount(db, holdForArguments.version ?? ARGUMENTS_PROMPT, holdForArguments.maxAgeDays, 'article');
     if (held) return { held, stories: null, retired: 0, merge: null, briefs: null };
   }
   const stories = await storiesOnce(db, { limit, run, since });

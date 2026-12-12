@@ -4,6 +4,7 @@ import type { Db } from '../src/db/pool.ts';
 import type { RunClaude } from '../src/llm.ts';
 import { transaction } from '../src/db/pool.ts';
 import { ARGUMENTS_PROMPT } from '../src/pipeline/arguments.ts';
+import { pendingEpisodeCount } from '../src/pipeline/run.ts';
 import { mergeStories, retireStories, storyCandidates, storiesOnce, storyMergeOnce } from '../src/pipeline/stories.ts';
 import { storyStagesOnce } from '../src/pipeline/story-stages.ts';
 import { meta, withSchema } from './schema.ts';
@@ -427,5 +428,30 @@ test('storyStagesOnce holds while article episodes wait for the arguments prompt
     assert.equal((await storyStagesOnce(db, { run, since })).stories?.calls, 1, 'without the hold (fiber stories) the stages run');
     await db.query(`insert into llm_calls (step, prompt_version, model, input, subject_kind, subject_id) values ('arguments', $1, 'test', '', 'episode', '1')`, [ARGUMENTS_PROMPT]);
     assert.equal((await storyStagesOnce(db, { run, since, holdForArguments: { maxAgeDays: 7 } })).held, 0, 'argued at the current prompt: no longer held');
+  });
+});
+
+test('storyStagesOnce ignores pending X episodes when deciding to hold', async () => {
+  await withSchema('stories_stages_ignore_x', async (db) => {
+    await seed(db);
+    await db.query(`
+      insert into sources (id, kind, url, tier) values ('x', 'x', 'https://x.com', 2);
+      insert into entities (id, type, name) values ('p:ann', 'person', 'Ann Lee');
+      insert into items (id, source_id, url, title, body, published_at, triage, author_id)
+        values ('x1', 'x', 'https://x.com/ann/status/1', 'Ann Lee on X', 'Bitcoin hits 200k.', now(), 'in', 'p:ann');
+      insert into episodes (id, source_id, kind, url, title, published_at)
+        values (1, 'x', 'article', 'https://x.com/ann/status/1', 'Ann Lee on X', now());
+      insert into episode_items (episode_id, item_id) values (1, 'x1');
+      insert into spans (episode_id, ord, text, char_start, char_end, said_at, person_id)
+        values (1, 0, 'Bitcoin hits 200k.', 0, 18, now(), 'p:ann');
+    `);
+    await claim(db, { id: 1, statement: 'Quantum computers could break Bitcoin signatures', day: 0 });
+    assert.equal(await pendingEpisodeCount(db, ARGUMENTS_PROMPT, 7, 'x'), 1);
+    assert.equal(await pendingEpisodeCount(db, ARGUMENTS_PROMPT, 7, 'article'), 0);
+
+    const run: RunClaude = async () => ({ output: { none: true }, meta: meta() });
+    const res = await storyStagesOnce(db, { run, since, holdForArguments: { maxAgeDays: 7 } });
+    assert.equal(res.held, 0);
+    assert.equal(res.stories?.calls, 1);
   });
 });
