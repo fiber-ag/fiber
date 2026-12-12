@@ -560,3 +560,60 @@ test('a retracted topic is never an arguments candidate again (I1)', () =>
     ).rows;
     assert.equal(liveBtcEdges.length, 1, 'live about edge to cg:bitcoin is still created');
   }));
+
+test('pipeline skips discovery after 3 topics calls in the last 24 hours', () =>
+  withSchema('topics_pipeline_failure_cap', async (db) => {
+    const now = new Date();
+    await seedBase(db);
+    await addPost(db, {
+      id: 'x-alice-1',
+      authorId: 'p:alice',
+      body: 'The yen carry trade unwinding is pressuring global liquidity.',
+      daysAgo: 1,
+      triage: 'out',
+      now,
+    });
+    await addPost(db, {
+      id: 'x-bob-1',
+      authorId: 'p:bob',
+      body: 'BOJ hike signals point to more yen carry trade unwinding this week.',
+      daysAgo: 1,
+      triage: 'out',
+      now,
+    });
+
+    let topicCalls = 0;
+    const run: RunClaude = async (req: ClaudeRequest) => {
+      const props = (req.schema as { properties?: Record<string, unknown> }).properties ?? {};
+      if ('topics' in props) {
+        topicCalls++;
+        return { output: null, meta: { ...meta(0.01), error: 'rate limit' } };
+      }
+      if ('extract' in props) return { output: { extract: false, reason: 'no' }, meta: meta(0.001) };
+      return { output: { claims: [], links: [], new_entities: [] }, meta: meta(0.01) };
+    };
+
+    for (const hoursAgo of [6, 4, 2]) {
+      await pipelineOnce(db, { run, streams: false, context: false });
+      await db.query(
+        `update llm_calls
+         set created_at = now() - make_interval(hours => $1)
+         where id = (select max(id) from llm_calls where step = 'topics')`,
+        [hoursAgo],
+      );
+    }
+    assert.equal(topicCalls, 3);
+
+    // All 3 failed calls are older than 1h, but 3 calls in the last 24h hits the cap.
+    await pipelineOnce(db, { run, streams: false, context: false });
+    assert.equal(topicCalls, 3, '4th pipelineOnce within 24h is skipped after 3 calls');
+
+    // Once the oldest call falls outside the 24h window, only 2 remain so discovery can run again.
+    await db.query(
+      `update llm_calls
+       set created_at = now() - interval '25 hours'
+       where id = (select min(id) from llm_calls where step = 'topics')`,
+    );
+    await pipelineOnce(db, { run, streams: false, context: false });
+    assert.equal(topicCalls, 4, 'discovery resumes once fewer than 3 calls remain in the last 24h');
+  }));

@@ -330,7 +330,12 @@ export async function pipelineOnce(
              where step = 'topics'
                and ((error is null and created_at > now() - interval '24 hours')
                  or created_at > now() - interval '1 hour')
-           ) as ran`,
+           ) or (
+             select count(*) from llm_calls
+             where step = 'topics'
+               and created_at > now() - interval '24 hours'
+           ) >= $1 as ran`,
+          [MAX_ATTEMPTS],
         )).rows[0].ran;
         if (!ranRecently) {
           const discovered = await discoverOnce(db, { run });
