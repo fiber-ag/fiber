@@ -225,6 +225,8 @@ test('dropped posts that match are re-read', () =>
     ).rows;
     assert.deepEqual(mentions, [
       { item_id: 'x-60d', entity_id: 't:yen-carry-trade', alias: 'yen carry trade' },
+      { item_id: 'x-alice-1', entity_id: 't:yen-carry-trade', alias: 'yen carry trade' },
+      { item_id: 'x-bob-1', entity_id: 't:yen-carry-trade', alias: 'yen carry trade' },
     ]);
   }));
 
@@ -791,4 +793,59 @@ test('loadDiscoveryInput populates entityAliases with non-topic aliases only (I2
       await db.query(`select alias from entity_aliases where entity_id = 't:macro-yield-shock' order by alias`)
     ).rows.map((r) => r.alias);
     assert.deepEqual(aliases, ['bond yield spike', 'rate cut cycle']);
+  }));
+
+test('an already-in X post with the phrase and no episode yet gets the mention', () =>
+  withSchema('topics_discover_in_mentions', async (db) => {
+    await seedBase(db);
+    await addPost(db, {
+      id: 'x-alice-in',
+      authorId: 'p:alice',
+      body: 'The yen carry trade unwinding is pressuring global liquidity.',
+      daysAgo: 2,
+      triage: 'in',
+    });
+    await addPost(db, {
+      id: 'x-bob-in',
+      authorId: 'p:bob',
+      body: 'BOJ hike signals point to more yen carry trade unwinding this week.',
+      daysAgo: 1,
+      triage: 'in',
+    });
+    await addPost(db, {
+      id: 'x-old-in',
+      authorId: 'p:alice',
+      body: 'Old yen carry trade post from over 90 days ago.',
+      daysAgo: 100,
+      triage: 'in',
+    });
+    await addFillerPosts(db);
+
+    const run: RunClaude = async () => ({
+      output: {
+        topics: [
+          {
+            name: 'Yen carry trade',
+            phrases: ['yen carry trade', 'carry trade unwinding'],
+            posts: [1, 2],
+            targets: ['rates'],
+          },
+        ],
+      },
+      meta: meta(0.01),
+    });
+
+    const res = await discoverOnce(db, { run, now: NOW });
+    assert.deepEqual(res.created, ['t:yen-carry-trade']);
+    assert.equal(res.reread, 0, 'no out items needed triage flip');
+
+    const mentions = (
+      await db.query(
+        `select item_id, entity_id, alias from item_mentions where entity_id = 't:yen-carry-trade' order by item_id`,
+      )
+    ).rows;
+    assert.deepEqual(mentions, [
+      { item_id: 'x-alice-in', entity_id: 't:yen-carry-trade', alias: 'yen carry trade' },
+      { item_id: 'x-bob-in', entity_id: 't:yen-carry-trade', alias: 'yen carry trade' },
+    ]);
   }));

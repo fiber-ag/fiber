@@ -197,16 +197,15 @@ async function rereadDropped(tx: pg.PoolClient, kept: Verified[], now: Date): Pr
   const match = buildMatcher(newAliases);
   const since = new Date(now.getTime() - REREAD_WINDOW_DAYS * DAY_MS);
 
-  const { rows } = await tx.query<{ id: string; body: string }>(
-    `select id, body
+  const { rows } = await tx.query<{ id: string; body: string; triage: 'in' | 'out' }>(
+    `select id, body, triage
      from items
      where source_id = 'x'
-       and triage = 'out'
        and coalesce(published_at, ingested_at) >= $1`,
     [since],
   );
 
-  const matchedItemIds: string[] = [];
+  const rereadIds: string[] = [];
   const mentionItemIds: string[] = [];
   const mentionEntityIds: string[] = [];
   const mentionAliases: string[] = [];
@@ -214,7 +213,7 @@ async function rereadDropped(tx: pg.PoolClient, kept: Verified[], now: Date): Pr
   for (const row of rows) {
     const mentions = match(row.body);
     if (mentions.length === 0) continue;
-    matchedItemIds.push(row.id);
+    if (row.triage === 'out') rereadIds.push(row.id);
     for (const m of mentions) {
       mentionItemIds.push(row.id);
       mentionEntityIds.push(m.entity_id);
@@ -222,16 +221,18 @@ async function rereadDropped(tx: pg.PoolClient, kept: Verified[], now: Date): Pr
     }
   }
 
-  if (matchedItemIds.length === 0) return 0;
+  if (mentionItemIds.length === 0) return 0;
 
-  await tx.query(`update items set triage = 'in' where id = any($1::text[])`, [matchedItemIds]);
+  if (rereadIds.length > 0) {
+    await tx.query(`update items set triage = 'in' where id = any($1::text[])`, [rereadIds]);
+  }
   await tx.query(
     `insert into item_mentions (item_id, entity_id, alias)
      select * from unnest($1::text[], $2::text[], $3::text[])
      on conflict (item_id, entity_id) do nothing`,
     [mentionItemIds, mentionEntityIds, mentionAliases],
   );
-  return matchedItemIds.length;
+  return rereadIds.length;
 }
 
 export async function topicsAgent(
