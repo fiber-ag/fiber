@@ -97,3 +97,25 @@ test("a proposal parses, and the snapshot needs the session cost", () => {
   expect(Snapshot.safeParse(snapshot).success).toBe(false);
   expect(Snapshot.parse({ ...snapshot, cost_usd: 0.25 }).cost_usd).toBe(0.25);
 });
+
+
+test("a session.started with the video's media parses, and one without still does", () => {
+  const base = { type: "session.started", session_id: "s", started_at: "2026-12-12T00:00:00Z", source: {}, models: {}, config: {} };
+  const media = { title: "Fed chair interview", channel: "Bloomberg Television", channel_id: "UCx", description: "00:10 - Jay Powell, Fed", chapters: [{ t0: 10, title: "Jay Powell, Fed" }], tags: ["fed"], published_at: "2026-11-20T15:00:00+00:00", duration_s: 1800 };
+  const withMedia = SpeechEvent.parse({ ...base, media });
+  expect(withMedia.type === "session.started" && withMedia.media).toEqual(media);
+  const plain = SpeechEvent.parse(base);
+  expect(plain.type === "session.started" && plain.media).toBeUndefined();
+  // A probe that learned nothing still gives the lists.
+  const bare = SpeechEvent.parse({ ...base, media: {} });
+  expect(bare.type === "session.started" && bare.media).toEqual({ title: null, channel: null, channel_id: null, description: null, chapters: [], tags: [], published_at: null, duration_s: null });
+});
+
+test("health says which phase a video run is in; a live session's health says none", () => {
+  const base = { type: "health", t: 1, lag_s: 0, gpu_ms_asr: 0, buffer_s: 0 };
+  const live = SpeechEvent.parse(base);
+  expect(live.type === "health" && [live.phase, live.duration_s]).toEqual([undefined, undefined]);
+  const waiting = SpeechEvent.parse({ ...base, phase: "waiting", duration_s: 1800 });
+  expect(waiting.type === "health" && [waiting.phase, waiting.duration_s]).toEqual(["waiting", 1800]);
+  expect(SpeechEvent.safeParse({ ...base, phase: "napping" }).success).toBe(false);
+});

@@ -57,7 +57,7 @@ test("GET /box unattached: empty running and waiting, attached false", () =>
   withApp(async ({ plain }) => {
     const res = await request(plain).get("/box").set(auth);
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ slots: 0, max_slots: 3, running: [], waiting: [], backoff: [], last_push_ok_at: null, plan_at: null, attached: false });
+    expect(res.body).toMatchObject({ slots: 0, max_slots: 5, running: [], waiting: [], backoff: [], last_push_ok_at: null, plan_at: null, attached: false });
     expect(Array.isArray(res.body.outbox)).toBe(true);
     expect(Array.isArray(res.body.set_aside)).toBe(true);
   }));
@@ -71,7 +71,7 @@ test("GET /box attached: scheduler state, outbox depths and set-aside sessions",
     await outbox.setAside(tx, b.id, "unknown source");
     const res = await request(app([a.id])).get("/box").set(auth);
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ slots: 2, max_slots: 3, waiting: ["w1"], plan_at: planAt.toISOString(), last_push_ok_at: lastOk.toISOString(), attached: true });
+    expect(res.body).toMatchObject({ slots: 2, max_slots: 5, waiting: ["w1"], plan_at: planAt.toISOString(), last_push_ok_at: lastOk.toISOString(), attached: true });
     expect(res.body.running).toEqual([{ session_id: a.id, source_id: "box-a", priority: 2, status: "live" }]);
     expect(res.body.backoff).toEqual([{ source_id: "flaky", next_attempt_at: "2026-12-10T10:05:00.000Z" }]);
     expect(res.body.outbox).toContainEqual({ session_id: a.id, depth: 2 });

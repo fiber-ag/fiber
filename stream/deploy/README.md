@@ -60,7 +60,7 @@ The worker's environment (all set by `compose.yaml` from `.env`): `FIBER_URL`, `
    - `PG_PASSWORD`, `API_SHARED_SECRET`: you, with `openssl rand -hex 32`.
    - `FIBER_URL`: from the Fiber side (the address of the Fiber web app, for example `https://fiber.ag`).
    - `BOX_INGEST_TOKEN`: from the Fiber side. It must equal `BOX_INGEST_TOKEN` in Fiber's production `.env`.
-   - `BOX_ID` (`monash`) and `MAX_SLOTS` (`3`): the defaults are fine.
+   - `BOX_ID` (`monash`) and `MAX_SLOTS` (`5`): the defaults are fine.
    - `CLAUDE_CODE_OAUTH_TOKEN`: from `claude setup-token` on a logged-in machine. Without it, naming calls fail and are stored as failed.
    - `NGROK_DOMAIN`: the static domain of this stack's ngrok account.
 4. The speech environment: the `diarize` conda environment already has what speech needs, because it runs yt-stream's identical speech code today. `run-speech.sh` runs the code straight from the clone (`PYTHONPATH=$CLONE/stream/speech/src`) with that environment's python, and installs nothing. The scripts never run pip or conda. If a later commit adds a dependency, `auto-deploy.sh` logs `speech dependencies changed: install by hand, see README`. The owner then installs it by hand, with care, because other services share that environment.

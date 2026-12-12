@@ -42,6 +42,26 @@ export type DiarWindow = z.infer<typeof DiarWindow>;
 export const Voice = z.object({ speaker_id: z.string(), n: z.number().int().positive(), embedding: z.array(z.number()).min(1) });
 export type Voice = z.infer<typeof Voice>;
 
+// What YouTube says about a video; the speech service reads it when it looks a recording up.
+export const Media = z.object({
+  title: z.string().nullable().default(null),
+  channel: z.string().nullable().default(null),
+  channel_id: z.string().nullable().default(null),
+  description: z.string().nullable().default(null),
+  chapters: z.array(z.object({ t0: z.number(), title: z.string() })).default([]),
+  tags: z.array(z.string()).default([]),
+  published_at: z.string().nullable().default(null),
+  duration_s: z.number().nullable().default(null),
+});
+export type Media = z.infer<typeof Media>;
+
+export const SessionKind = z.enum(["live", "video"]);
+export type SessionKind = z.infer<typeof SessionKind>;
+
+// Why a video run ended without a transcript: it broke, YouTube refused the lookup, or the box was told to stop it.
+export const ErrorKind = z.enum(["failed", "blocked", "stopped"]);
+export type ErrorKind = z.infer<typeof ErrorKind>;
+
 export const SpeechEvent = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("session.started"),
@@ -50,6 +70,8 @@ export const SpeechEvent = z.discriminatedUnion("type", [
     source: z.record(z.string(), z.string()),
     models: z.record(z.string(), z.string()),
     config: SessionConfig,
+    // A video run only; a live session, or a speech image from before video runs, sends none.
+    media: Media.nullish(),
   }),
   z.object({ type: z.literal("asr.segment"), t0: z.number(), t1: z.number(), text: z.string(), words: z.array(SpeechWord) }),
   z.object({
@@ -60,6 +82,10 @@ export const SpeechEvent = z.discriminatedUnion("type", [
     // A speech image from before diarization omits it.
     gpu_ms_diar: z.number().default(0),
     buffer_s: z.number(),
+    // A video run reads its file, then waits its turn for the one whole-file speaker pass, then is in it.
+    // Absent means reading: a live session, or a speech image from before video runs.
+    phase: z.enum(["reading", "waiting", "diarizing"]).optional(),
+    duration_s: z.number().nullish(),
   }),
   z.object({ type: z.literal("diar.turns"), window: DiarWindow, turns: z.array(Turn), matches: z.array(Match), gpu_ms: z.number() }),
   z.object({ type: z.literal("speaker.new"), speaker_id: z.string(), first_seen_t: z.number() }),
@@ -105,6 +131,11 @@ export const Session = z.object({
   models: z.record(z.string(), z.string()),
   error: z.string().nullable(),
   created_at: z.string(),
+  kind: SessionKind.default("live"),
+  media: Media.nullable().default(null),
+  // A video run whose whole-file speaker pass landed.
+  complete: z.boolean().default(false),
+  error_kind: ErrorKind.nullable().default(null),
 });
 export type Session = z.infer<typeof Session>;
 
@@ -139,7 +170,7 @@ export const Speaker = z.object({
   name_confidence: z.number().nullable(),
   name_quote: z.string().nullable(),
   name_call_id: z.number().nullable(),
-  name_source: z.enum(["transcript", "caption", "voiceprint"]).nullable(),
+  name_source: z.enum(["transcript", "caption", "voiceprint", "description"]).nullable(),
   name_frame_id: z.number().nullable(),
   promo: z.boolean(),
 });
