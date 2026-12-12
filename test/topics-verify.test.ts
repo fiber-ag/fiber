@@ -17,6 +17,7 @@ function makeCtx(overrides: Partial<VerifyContext> = {}): VerifyContext {
   return {
     posts: [],
     aliases: [],
+    entityAliases: [],
     existingIds: new Set(),
     blocked: { ids: new Set(), phrases: new Set() },
     priceable: new Set(['coin:bitcoin', 'coin:ethereum', 'rates', 'oil']),
@@ -377,4 +378,72 @@ test('topicSlug normalizes, trims, and caps length at 40 characters', () => {
   assert.ok(!long.endsWith('-'));
   assert.equal(topicSlug(`${'a'.repeat(39)} b`), 'a'.repeat(39));
   assert.equal(topicSlug('!!!'), '');
+});
+
+test('a proposal whose phrases all contain a coin alias is refused (I2)', () => {
+  const posts = [
+    post(1, 'p:alice', 'Bitcoin crashed hard as Bitcoin selloff hit thin liquidity'),
+    post(2, 'p:bob', 'Another Bitcoin crashed headline during the Bitcoin selloff'),
+    ...Array.from({ length: 18 }, (_, i) => post(i + 3, `p:other-${i}`, `filler ${i}`)),
+  ];
+  const coinAlias = { entity_id: 'cg:bitcoin', alias: 'Bitcoin', mode: 'word_ci' as const };
+  const result = verifyProposals(
+    [
+      {
+        name: 'Bitcoin crash',
+        phrases: ['Bitcoin crashed', 'Bitcoin selloff'],
+        posts: [1, 2],
+        targets: ['coin:bitcoin'],
+      },
+    ],
+    makeCtx({
+      posts,
+      aliases: [coinAlias],
+      entityAliases: [coinAlias],
+    }),
+  );
+
+  assert.equal(result.kept.length, 0);
+  assert.equal(result.refused.length, 1);
+  assert.equal(result.refused[0].name, 'Bitcoin crash');
+  assert.match(result.refused[0].reason, /fewer than 2/i);
+});
+
+test('a proposal with 2 clean phrases plus one containing a person or org alias keeps the 2 (I2)', () => {
+  const posts = [
+    post(
+      1,
+      'p:alice',
+      'Vitalik scaling plan sparks debate on blob fee market and rollup sequencing and Cloudflare situation',
+    ),
+    post(
+      2,
+      'p:bob',
+      'Watching blob fee market and rollup sequencing after the Vitalik scaling plan and Cloudflare situation',
+    ),
+    ...Array.from({ length: 18 }, (_, i) => post(i + 3, `p:other-${i}`, `filler ${i}`)),
+  ];
+  const entityAliases = [
+    { entity_id: 'p:vitalik-buterin', alias: 'Vitalik', mode: 'word_ci' as const },
+    { entity_id: 'o:cloudflare', alias: 'Cloudflare', mode: 'word_ci' as const },
+  ];
+  const result = verifyProposals(
+    [
+      {
+        name: 'Rollup fee market',
+        phrases: ['Vitalik scaling plan', 'Cloudflare situation', 'blob fee market', 'rollup sequencing'],
+        posts: [1, 2],
+        targets: ['coin:ethereum'],
+      },
+    ],
+    makeCtx({
+      posts,
+      aliases: [...entityAliases, { entity_id: 't:rates', alias: 'blob', mode: 'word_ci' }],
+      entityAliases,
+    }),
+  );
+
+  assert.equal(result.refused.length, 0);
+  assert.equal(result.kept.length, 1);
+  assert.deepEqual(result.kept[0].phrases, ['blob fee market', 'rollup sequencing']);
 });

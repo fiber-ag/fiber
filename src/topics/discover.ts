@@ -145,9 +145,12 @@ export async function loadDiscoveryInput(db: Db, now: Date = new Date()): Promis
   ];
 
   const followed = followedRes.rows[0]?.n ?? 0;
+  const topicIds = new Set(topicRes.rows.map((r) => r.id));
+  const entityAliases = aliases.filter((a) => !topicIds.has(a.entity_id));
   const ctx: VerifyContext = {
     posts,
     aliases,
+    entityAliases,
     existingIds,
     blocked: { ids: blockedIds, phrases: blockedPhrases },
     priceable: new Set(priceable),

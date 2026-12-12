@@ -737,3 +737,58 @@ test('a claim about a discovered topic gets moves on its targets', () =>
     assert.equal((await computeMoves(retractingTopic, now)).saved, 0, 'topic retracted while prices loaded');
     assert.equal((await db.query(`select 1 from claim_moves where claim_id = 1`)).rowCount, 0);
   }));
+
+test('loadDiscoveryInput populates entityAliases with non-topic aliases only (I2)', () =>
+  withSchema('topics_discover_entity_aliases', async (db) => {
+    await seedBase(db);
+    await db.query(`
+      insert into entities (id, type, name, meta) values
+        ('o:cloudflare', 'org', 'Cloudflare', '{}'::jsonb);
+      insert into entity_aliases (entity_id, alias, mode) values
+        ('p:alice', 'Alice Chen', 'word_ci'),
+        ('o:cloudflare', 'Cloudflare', 'word_ci');
+    `);
+    await addPost(db, {
+      id: 'x-alice-1',
+      authorId: 'p:alice',
+      body: 'Bitcoin crashed and Cloudflare situation and rate cut cycle and bond yield spike today.',
+      daysAgo: 2,
+      triage: 'out',
+    });
+    await addPost(db, {
+      id: 'x-bob-1',
+      authorId: 'p:bob',
+      body: 'Bitcoin crashed and Cloudflare situation and rate cut cycle and bond yield spike again.',
+      daysAgo: 1,
+      triage: 'out',
+    });
+    await addFillerPosts(db);
+
+    const input = await loadDiscoveryInput(db, NOW);
+    const entityAliasIds = new Set(input.ctx.entityAliases.map((a) => a.entity_id));
+    assert.equal(entityAliasIds.has('cg:bitcoin'), true, 'asset alias included');
+    assert.equal(entityAliasIds.has('p:alice'), true, 'person alias included');
+    assert.equal(entityAliasIds.has('o:cloudflare'), true, 'org alias included');
+    assert.equal(entityAliasIds.has('t:rates'), false, 'topic alias excluded');
+
+    const run: RunClaude = async () => ({
+      output: {
+        topics: [
+          {
+            name: 'Macro yield shock',
+            phrases: ['Bitcoin crashed', 'Cloudflare situation', 'rate cut cycle', 'bond yield spike'],
+            posts: [1, 2],
+            targets: ['rates'],
+          },
+        ],
+      },
+      meta: meta(0.01),
+    });
+
+    const res = await discoverOnce(db, { run, now: NOW });
+    assert.deepEqual(res.created, ['t:macro-yield-shock']);
+    const aliases = (
+      await db.query(`select alias from entity_aliases where entity_id = 't:macro-yield-shock' order by alias`)
+    ).rows.map((r) => r.alias);
+    assert.deepEqual(aliases, ['bond yield spike', 'rate cut cycle']);
+  }));

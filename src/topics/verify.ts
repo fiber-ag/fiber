@@ -18,6 +18,7 @@ export type InputPost = {
 export type VerifyContext = {
   posts: InputPost[];
   aliases: AliasRow[];
+  entityAliases: AliasRow[];
   existingIds: Set<string>;
   blocked: { ids: Set<string>; phrases: Set<string> };
   priceable: Set<string>;
@@ -77,6 +78,7 @@ export function verifyProposals(
 ): { kept: Verified[]; refused: { name: string; reason: string }[] } {
   const existingAliases = new Set(ctx.aliases.map((a) => a.alias.trim().toLowerCase()));
   const blockedPhrases = new Set([...ctx.blocked.phrases].map((p) => p.trim().toLowerCase()));
+  const matchEntity = buildMatcher(ctx.entityAliases);
   const keptIds = new Set<string>();
   const keptPhrases = new Set<string>();
   const kept: Verified[] = [];
@@ -113,6 +115,7 @@ export function verifyProposals(
       if (existingAliases.has(key)) continue;
       if (blockedPhrases.has(key)) continue;
       if (keptPhrases.has(key)) continue;
+      if (matchEntity(phrase).length > 0) continue;
       if (!phraseFitsWindow(phrase, ctx.posts, ctx.floodShare)) continue;
       phrases.push(phrase);
     }
