@@ -31,6 +31,8 @@ import { addLesson, listLessons, mineLessons, parseScope, scopeLabel, setLessonS
 import { allTools, coingeckoProTools, coingeckoTools, serveMcpStdio, webTools, wikiTools } from './tools/index.ts';
 import { shadowsSettled } from './agent.ts';
 import { costReport, type CostRow } from './cost-report.ts';
+import { discoverOnce } from './topics/discover.ts';
+import { listTopics, retractTopic } from './topics/retract.ts';
 
 const C: Record<string, string> = {
   reset: '\x1b[0m', dim: '\x1b[2m', bold: '\x1b[1m', asset: '\x1b[33m', person: '\x1b[35m', org: '\x1b[36m',
@@ -411,6 +413,7 @@ async function revisions(db: Db, args: string[]) {
 
 const ALIAS_USAGE = 'usage: fiber alias <add FROM TO --reason TEXT [--name NAME] | retract FROM --reason TEXT | list>';
 const SPEAKER_USAGE = 'usage: fiber speaker retract SESSION LABEL --reason TEXT [--to PERSON]';
+const TOPICS_USAGE = 'usage: fiber topics <discover | list | retract ID --reason TEXT>';
 
 const [cmd, ...args] = process.argv.slice(2);
 const db = makePool();
@@ -794,6 +797,34 @@ try {
       console.log(formatXReport(r, sample, days));
       break;
     }
+    case 'topics': {
+      const [sub, id] = positional(args);
+      if (sub === 'discover') {
+        const s = await discoverOnce(db);
+        console.log(
+          `${C.bold}topics${C.reset}: ${s.proposed} proposed, ${s.created.length} created, ${s.refused.length} refused, ${s.reread} re-read, cost_usd ${s.cost_usd.toFixed(4)}`,
+        );
+        for (const created of s.created) console.log(`  + ${created}`);
+        for (const r of s.refused) console.log(`  ${C.dim}- ${r.name}: ${r.reason}${C.reset}`);
+      } else if (sub === 'list') {
+        const rows = await listTopics(db);
+        for (const t of rows) {
+          const date = t.at ? t.at.slice(0, 10) : '-';
+          const phrases = t.phrases.join(', ') || '-';
+          const targets = t.targets.join(', ') || '-';
+          const status = t.status !== 'live' ? `  [${t.status}]` : '';
+          const line = `${t.id.padEnd(28)} ${date}  ${String(t.authors).padStart(2)} authors  phrases: ${phrases}  targets: ${targets}${status}`;
+          console.log(t.status === 'retracted' ? `${C.dim}${line}${C.reset}` : line);
+        }
+        console.log(`${rows.length} topics`);
+      } else if (sub === 'retract' && id) {
+        const r = await retractTopic(db, id, human(args));
+        console.log(`retract ${id}: revision ${r.revisionId}`);
+      } else {
+        throw new Error(TOPICS_USAGE);
+      }
+      break;
+    }
     case 'mcp': {
       const [target] = positional(args);
       const pro = args.includes('--pro');
@@ -815,7 +846,7 @@ try {
       break;
     }
     default:
-      console.log('usage: fiber <migrate | seed | avatars [ID...] [--limit N] [--concurrency N] [--force] [--dry-run] | images [--limit N] | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | stories [--since YYYY-MM-DD] [--limit N] [--once] | pipeline [--once] [--streams] [--limit N] [--max-age-days N] [--concurrency N] [--gate-concurrency N] [--prompt vN] [--context | --no-context] | unmerge CALL_ID | lessons <list [--agent A] [--status S] | add --agent A --scope SCOPE --body TEXT | retire ID --reason TEXT | promote ID --to TEXT | mine> | review [--windows] [--limit N] [--prompt vN] | review-set arguments [--n N] | review-eval <arguments | review> --prompt vN [--judge vN] [--context] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N | --from ISO [--to ISO]] | speakers [SESSION] | speakers backfill | alias <add FROM TO --reason TEXT [--name NAME] | retract FROM --reason TEXT | list> | speaker retract SESSION LABEL --reason TEXT [--to PERSON] | clean [--limit N] [--prompt vN] | clean pending | clean <approve | reject> ID --reason TEXT | edit <merge CLAIM CLAIM | retract-edge EDGE | rename ENTITY NAME | span-speaker SPAN PERSON|none | noise SPAN LABEL | reextract CLAIM> --reason TEXT | revisions [--limit N] [--actor A] | undo REVISION --reason TEXT | photos import [DIR] | profile set ENTITY [--image URL|PATH] [--headline TEXT] [--url URL] | identity | stream <stop ID | status> | speech <serve | on SOURCE | off SOURCE | list> | treasury backfill [ID...] | verdicts [--limit N] | x report [--days N] | mcp [all | coingecko | wiki | web] [--pro] | eval <set | v2 | report> [--n N]>');
+      console.log('usage: fiber <migrate | seed | avatars [ID...] [--limit N] [--concurrency N] [--force] [--dry-run] | images [--limit N] | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | stories [--since YYYY-MM-DD] [--limit N] [--once] | pipeline [--once] [--streams] [--limit N] [--max-age-days N] [--concurrency N] [--gate-concurrency N] [--prompt vN] [--context | --no-context] | unmerge CALL_ID | lessons <list [--agent A] [--status S] | add --agent A --scope SCOPE --body TEXT | retire ID --reason TEXT | promote ID --to TEXT | mine> | review [--windows] [--limit N] [--prompt vN] | review-set arguments [--n N] | review-eval <arguments | review> --prompt vN [--judge vN] [--context] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N | --from ISO [--to ISO]] | speakers [SESSION] | speakers backfill | alias <add FROM TO --reason TEXT [--name NAME] | retract FROM --reason TEXT | list> | speaker retract SESSION LABEL --reason TEXT [--to PERSON] | clean [--limit N] [--prompt vN] | clean pending | clean <approve | reject> ID --reason TEXT | edit <merge CLAIM CLAIM | retract-edge EDGE | rename ENTITY NAME | span-speaker SPAN PERSON|none | noise SPAN LABEL | reextract CLAIM> --reason TEXT | revisions [--limit N] [--actor A] | undo REVISION --reason TEXT | photos import [DIR] | profile set ENTITY [--image URL|PATH] [--headline TEXT] [--url URL] | identity | stream <stop ID | status> | speech <serve | on SOURCE | off SOURCE | list> | treasury backfill [ID...] | verdicts [--limit N] | x report [--days N] | topics <discover | list | retract ID --reason TEXT> | mcp [all | coingecko | wiki | web] [--pro] | eval <set | v2 | report> [--n N]>');
       process.exitCode = cmd ? 1 : 0;
   }
 } finally {

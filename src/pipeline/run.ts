@@ -16,6 +16,7 @@ import { noiseOnce, type NoiseSummary } from './noise.ts';
 import { assignSpeakers } from './speaker.ts';
 import { matchVoices, storeVoiceprints } from './voiceprints.ts';
 import { FINAL_SQL, buildStreamEpisodes } from './streams.ts';
+import { discoverOnce } from '../topics/discover.ts';
 import { buildXEpisodes } from '../x/episodes.ts';
 
 type Filed = { filed: number; links: number; dropped: string[] };
@@ -320,7 +321,20 @@ export async function pipelineOnce(
       await fetchArticleText(db, { limit, maxAgeDays, lookUp });
     }
     sum.episodes += (await buildArticleEpisodes(db, { limit, maxAgeDays })).episodes;
-    if (limit !== 0) sum.episodes += (await buildXEpisodes(db)).episodes;
+    if (limit !== 0) {
+      try {
+        const ranToday = (await db.query<{ ran: boolean }>(
+          `select exists (select 1 from llm_calls where step = 'topics' and error is null and created_at > now() - interval '24 hours') as ran`,
+        )).rows[0].ran;
+        if (!ranToday) {
+          const discovered = await discoverOnce(db, { run });
+          sum.cost_usd += discovered.cost_usd;
+        }
+      } catch (err) {
+        console.error(`pipeline topics: ${(err as Error).message}`);
+      }
+      sum.episodes += (await buildXEpisodes(db)).episodes;
+    }
     // Articles use `version` / `prompt` (the CLI --prompt override) and maxAgeDays; X episodes always use X_PROMPT, capped
     // at FIBER_X_ARGUE_PER_PASS per pass (and by `limit` when smaller).
     const xCap = xArguePerPass();

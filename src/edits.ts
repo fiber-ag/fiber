@@ -220,6 +220,30 @@ export async function undoRevision(db: Db, id: string, a: Actor): Promise<Done> 
             [rev.target_id, before.source, before.headline, before.summary, before.image_url?.replace(/^\/profiles\//, '/api/profile-images/') ?? null, before.url, before.website, JSON.stringify(before.roles ?? [])]);
         }
         break;
+      case 'retract_topic': {
+        const phrases: string[] = Array.isArray(before?.phrases) ? before.phrases : [];
+        const edges: string[] = Array.isArray(before?.edges) ? before.edges : [];
+        await tx.query(
+          `update entities
+           set meta = (meta - 'retracted_phrases') || jsonb_build_object('status', $2::text)
+           where id = $1`,
+          [rev.target_id, typeof before?.status === 'string' ? before.status : 'live']);
+        if (phrases.length) {
+          await tx.query(
+            `insert into entity_aliases (entity_id, alias, mode)
+             select $1, alias, 'word_ci' from unnest($2::text[]) as alias
+             on conflict (entity_id, alias) do nothing`,
+            [rev.target_id, phrases]);
+        }
+        if (edges.length) {
+          await tx.query(
+            `insert into edges (src_kind, src_id, rel, dst_kind, dst_id, confidence, meta, call_id)
+             select src_kind, src_id, rel, dst_kind, dst_id, confidence, meta, call_id from edges where id = any($1::bigint[])
+             on conflict (src_kind, src_id, rel, dst_kind, dst_id) where retracted_at is null do nothing`,
+            [edges]);
+        }
+        break;
+      }
       default:
         throw new Error(`undo: no undo for edit ${rev.edit}`);
     }
