@@ -1,9 +1,11 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Landing } from "@/components/Landing";
 import { Empty, Page } from "@/components/Page";
 import { TrackButton } from "@/components/Prefs";
 import { StoryRows } from "@/components/StoryRow";
 import { TopicsNav } from "@/components/TopicsNav";
+import { landingStories } from "@/lib/landing-data";
 import { topicsByIds } from "@/lib/people";
 import { readPrefs } from "@/lib/prefs-server";
 import { followedStories, listStories, parseStoryList, storyListHref, type StoryQuery } from "@/lib/stories";
@@ -32,6 +34,16 @@ export default async function TopicsPage({ searchParams }: { searchParams: Promi
     list === "following" ? topicsByIds(prefs.topics) : [],
   ]);
   const nothingFollowed = list === "following" && !followed.length && !tracked.length;
+  // Trending with stories is the front page; its windows end when its counts were read.
+  const landing = list === "trending" && page.stories.length ? await landingStories(page.stories) : null;
+  if (landing) {
+    return (
+      <Page>
+        <TopicsNav on={list} />
+        <Landing stories={landing} followed={followed} asOf={Date.now()} />
+      </Page>
+    );
+  }
 
   return (
     <Page>

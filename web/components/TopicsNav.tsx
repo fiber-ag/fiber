@@ -11,14 +11,15 @@ const LISTS: { id: StoryList; label: string }[] = [
 
 /**
  * The Topics title and its story lists. The legacy market board (/companies) and source feeds (/stories) keep their
- * links at the end of the tabs on their own pages only; the story lists carry none.
+ * links at the end of the tabs on their own pages only; the story lists carry none, and name Topics only for screen
+ * readers, so the tabs sit at the top and stay put between lists.
  */
 export function TopicsNav({ on }: { on: StoryList | "board" | "feeds" }) {
   const legacy = on === "board" || on === "feeds";
   const more = (here: boolean) => `shrink-0 text-[13.5px] hover:text-ink ${here ? "text-ink underline underline-offset-4" : "text-ink-soft"}`;
   return (
     <>
-      <PageTitle>Topics</PageTitle>
+      {legacy ? <PageTitle>Topics</PageTitle> : <div className="-mt-5"><h1 className="sr-only">Topics</h1></div>}
       <PageTabs
         label="Story lists"
         tabs={LISTS.map((l) => ({ href: storyListHref(l.id), label: l.label, on: l.id === on }))}
