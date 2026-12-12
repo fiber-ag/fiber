@@ -143,6 +143,7 @@ test("xLive shows usage warning on read and covers trends, topics, search, claim
     const live = await xLive(db, { now });
 
     assert.equal(live.read.tone, "warn");
+    assert.ok(live.read.line.startsWith("0 runs · 0 posts · $0.0040"), live.read.line);
     assert.ok(live.read.line.includes("apify usage $1.5000"), live.read.line);
 
     assert.equal(live.trends.tone, "live");
@@ -160,5 +161,29 @@ test("xLive shows usage warning on read and covers trends, topics, search, claim
 
     assert.equal(live.records.line, "1 predictions from X speakers");
     assert.equal(live.records.tone, "live");
+  });
+});
+
+test("xLive read line excludes pass='topic' from runs/posts while keeping shared spend", async () => {
+  await withTestDb("topic_split", async (db) => {
+    const now = Date.UTC(2026, 11, 13, 12, 0, 0);
+    const t1 = new Date(now - 10 * 60_000);
+    const t2 = new Date(now - 5 * 60_000);
+    const t3 = new Date(now - 2 * 60_000);
+
+    await db.query(
+      `insert into x_runs (started_at, actor, handles, since, items, cost_usd, error, pass) values
+         ($1, 'apify/x', array['alice'], $1, 50, 0.0080, null, 'fresh'),
+         ($2, 'apify/x', array['topic:t:ai'], $2, 25, 0.0040, null, 'topic'),
+         ($3, 'apify/x', array[]::text[], $3, 0, 0.0000, null, 'topic')`,
+      [t1, t2, t3],
+    );
+
+    const live = await xLive(db, { now });
+
+    assert.ok(live.read.line.startsWith("1 runs · 50 posts · $0.0120 of $0.5500"), live.read.line);
+    assert.equal(live.read.tone, "live");
+    assert.equal(live.search.line, "1 topics · 25 posts · $0.0040");
+    assert.equal(live.search.tone, "live");
   });
 });

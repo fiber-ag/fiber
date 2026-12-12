@@ -5,11 +5,34 @@ import { xLive } from "@/lib/x-live";
 
 export const dynamic = "force-dynamic";
 
+const LIVE_TIMEOUT_MS = 5_000;
+
+async function loadXLive() {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const timeout = new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => {
+        console.error("xLive timed out after 5s");
+        resolve(undefined);
+      }, LIVE_TIMEOUT_MS);
+    });
+    return await Promise.race([
+      xLive().catch((e) => {
+        console.error(e);
+        return undefined;
+      }),
+      timeout,
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
 /** How data moves through one of Fiber's pipelines, as a diagram: each process and the data it hands on. */
 export default async function PipelinePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const raw = (await searchParams).section;
   const pipeline = pickPipeline(typeof raw === "string" ? raw : undefined);
-  const live = pipeline.id === "x" ? await xLive() : undefined;
+  const live = pipeline.id === "x" ? await loadXLive() : undefined;
 
   return (
     <div data-full data-fill className="flex h-full min-h-[600px] flex-col gap-4">
