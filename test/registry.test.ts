@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { assetEntity, canonical, companiesOfWrappers, dedupeAssetAliases, heldEntities, holderEntity, isTradable, loadAliases, loadHandWritten } from '../src/registry.ts';
+import { assetEntity, canonical, companiesOfWrappers, dedupeAssetAliases, heldEntities, holderEntity, isTradable, loadAliases, loadHandWritten, retireMissingSources } from '../src/registry.ts';
 import { buildMatcher } from '../src/triage.ts';
 import { withSchema } from './schema.ts';
 import { MACRO_MARKETS } from '../src/classify.ts';
@@ -155,3 +155,16 @@ test('an alias two assets share stays with the better-ranked one, so a bridged c
   assert.deepEqual(names(hype), ['$HYPE', 'HYPE', 'Hyperliquid']);
   assert.deepEqual(names(wormhole), ['Wormhole Bridged HYPE']);
 });
+
+test('seed retires sources missing from the registry and revives them when listed again', () => withSchema('retire', async (db) => {
+  await db.query(`insert into sources (id, kind, url, tier) values ('a', 'rss', 'https://a', 1), ('b', 'rss', 'https://b', 1)`);
+  await retireMissingSources(db, ['a']);
+  const first = (await db.query(`select id, retired_at from sources order by id`)).rows;
+  assert.equal(first[0].retired_at, null);
+  assert.ok(first[1].retired_at instanceof Date, 'b retired');
+  await retireMissingSources(db, ['a']);
+  const again = (await db.query(`select retired_at from sources where id = 'b'`)).rows[0];
+  assert.equal(again.retired_at.getTime(), first[1].retired_at.getTime(), 'retire time is kept on re-seed');
+  await retireMissingSources(db, ['a', 'b']);
+  assert.deepEqual((await db.query(`select id from sources where retired_at is not null`)).rows, []);
+}));

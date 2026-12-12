@@ -273,6 +273,7 @@ export async function seed(db: Db): Promise<{ entities: number; aliases: number 
         [s.id, s.kind, s.url, s.tier, s.about ?? null, s.extract ?? 'always', s.speech ?? s.kind === 'stream'],
       );
     }
+    await retireMissingSources(client, sources.map((s) => s.id));
     await relinkToXStocks(client, entities.filter((e) => e.type === 'asset'));
     await client.query('commit');
   } catch (err) {
@@ -292,6 +293,11 @@ export async function seed(db: Db): Promise<{ entities: number; aliases: number 
  * a new one added, the stance follows, and the wrapper's price moves are dropped for the moves job to redo on the xStock.
  * Safe to rerun: a second pass finds no active edge to move.
  */
+// A source missing from registry/sources.json stops being polled; its items and claims stay.
+export async function retireMissingSources(db: Db | pg.PoolClient, ids: string[]): Promise<void> {
+  await db.query('update sources set retired_at = case when id = any($1) then null else coalesce(retired_at, now()) end', [ids]);
+}
+
 export async function relinkToXStocks(db: Db | pg.PoolClient, assets: Entity[]): Promise<number> {
   const xstock = new Map(assets.filter((e) => XSTOCK_ID.test(String(e.meta.coingecko_id))).map((e) => [underlying(e), e]));
   let moved = 0;
