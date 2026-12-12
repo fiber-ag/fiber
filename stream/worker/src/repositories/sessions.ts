@@ -127,3 +127,18 @@ export async function markComplete(db: Queryable, id: string): Promise<Session> 
   const { rows } = await db.query<Row>(`update sessions set complete = true where id = $1 returning ${COLUMNS}`, [id]);
   return toFoundSession(id, rows[0]);
 }
+
+/**
+ * The URLs of video runs that ended and whose outcome Fiber does not have yet, or got less than graceS ago. Until then
+ * Fiber's plan still lists the video as it was before the run, and starting it again would run it twice.
+ */
+export async function unsettledVideoUrls(db: Queryable, graceS: number): Promise<Set<string>> {
+  const { rows } = await db.query<{ source_url: string }>(
+    `select distinct s.source_url from sessions s
+     left join push_state p on p.session_id = s.id
+     where s.kind = 'video' and s.source_id is not null and s.source_url is not null and s.status in ('stopped', 'degraded')
+       and (p.final_pushed_at is null or p.final_pushed_at > now() - make_interval(secs => $1::float8))`,
+    [graceS],
+  );
+  return new Set(rows.map((r) => r.source_url));
+}

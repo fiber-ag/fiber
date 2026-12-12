@@ -20,7 +20,7 @@ const planAt = new Date("2026-12-10T10:00:00.000Z");
 const lastOk = new Date("2026-12-10T10:00:05.000Z");
 const scheduler: Scheduler = {
   tick: async () => null, start: () => undefined, stop: async () => undefined,
-  state: () => ({ slots: 2, waiting: ["w1"], planAt, backoff: [{ sourceId: "flaky", nextAttemptAt: new Date("2026-12-10T10:05:00.000Z") }], refused: [] }),
+  state: () => ({ slots: 2, waiting: ["w1"], planAt, backoff: [{ sourceId: "flaky", nextAttemptAt: new Date("2026-12-10T10:05:00.000Z") }], refused: [], queued: ["vq1"], videosRefused: null }),
 };
 const pusher: Pusher = { pushOnce: async () => ({ sent: 0, failed: false }), start: () => undefined, stop: async () => undefined, lastOkAt: () => lastOk };
 
@@ -71,8 +71,8 @@ test("GET /box attached: scheduler state, outbox depths and set-aside sessions",
     await outbox.setAside(tx, b.id, "unknown source");
     const res = await request(app([a.id])).get("/box").set(auth);
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ slots: 2, max_slots: 5, waiting: ["w1"], plan_at: planAt.toISOString(), last_push_ok_at: lastOk.toISOString(), attached: true });
-    expect(res.body.running).toEqual([{ session_id: a.id, source_id: "box-a", priority: 2, status: "live" }]);
+    expect(res.body).toMatchObject({ slots: 2, max_slots: 5, waiting: ["w1"], queued: ["vq1"], plan_at: planAt.toISOString(), last_push_ok_at: lastOk.toISOString(), attached: true });
+    expect(res.body.running).toEqual([{ session_id: a.id, source_id: "box-a", priority: 2, status: "live", kind: "live", video_id: "QB5BNdBFujE" }]);
     expect(res.body.backoff).toEqual([{ source_id: "flaky", next_attempt_at: "2026-12-10T10:05:00.000Z" }]);
     expect(res.body.outbox).toContainEqual({ session_id: a.id, depth: 2 });
     expect(res.body.set_aside).toContainEqual({ session_id: b.id, reason: "unknown source", at: expect.any(String) });

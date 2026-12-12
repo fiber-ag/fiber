@@ -28,7 +28,7 @@ export function boxRouter({ db, runner, scheduler, pusher, attached }: BoxDeps):
       const running = [];
       for (const id of runner.live()) {
         const s = await sessions.get(db, id);
-        if (s?.source_id) running.push({ session_id: id, source_id: s.source_id, priority: s.priority, status: s.status });
+        if (s?.source_id) running.push({ session_id: id, source_id: s.source_id, priority: s.priority, status: s.status, kind: s.kind, video_id: s.video_id });
       }
       res.json({
         slots: state?.slots ?? 0,
@@ -36,6 +36,8 @@ export function boxRouter({ db, runner, scheduler, pusher, attached }: BoxDeps):
         // Both come from the scheduler: without one the box does not plan.
         running: state ? running : [],
         waiting: state?.waiting ?? [],
+        // Videos in the plan with no run yet.
+        queued: state?.queued ?? [],
         // Sources whose sessions died soon after starting, and when the next start is tried.
         backoff: (state?.backoff ?? []).map((b) => ({ source_id: b.sourceId, next_attempt_at: b.nextAttemptAt.toISOString() })),
         outbox: await outbox.depths(db),

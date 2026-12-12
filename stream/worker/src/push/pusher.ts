@@ -17,8 +17,16 @@ export type Heartbeat = {
   gpu_mem_used_mb: number | null;
   gpu_mem_total_mb: number | null;
   version: string;
-  running: { session_id: string; source_id: string | null; lag_s: number | null; speakers: number }[];
+  /** progress: a video run only, how many seconds of the file have been read and how long it is. */
+  running: {
+    session_id: string; source_id: string | null; lag_s: number | null; speakers: number;
+    kind: "live" | "video"; video_id: string | null; progress: { read_s: number; duration_s: number | null } | null;
+  }[];
   waiting: string[];
+  /** Video ids in the plan with no run yet. */
+  queued: string[];
+  /** Set while YouTube refuses video lookups. */
+  videos_blocked: { since: string; next_attempt_at: string } | null;
   /** Sources whose lookup YouTube is refusing. */
   blocked: { source_id: string; since: string; next_attempt_at: string }[];
 };
