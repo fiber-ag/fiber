@@ -1,15 +1,9 @@
 [
-  { "id": "coindesk", "kind": "rss", "url": "https://www.coindesk.com/arc/outboundfeeds/rss/", "tier": 1 },
-  { "id": "theblock", "kind": "rss", "url": "https://www.theblock.co/rss.xml", "tier": 1 },
-  { "id": "decrypt", "kind": "rss", "url": "https://decrypt.co/feed", "tier": 2 },
-  { "id": "watcherguru", "kind": "telegram", "url": "https://t.me/s/WatcherGuru", "tier": 3 },
   { "id": "coingecko-treasury", "kind": "treasury", "url": "https://pro-api.coingecko.com/api/v3/public_treasury", "tier": 1 },
   { "id": "coingecko-news", "kind": "coingecko", "url": "https://pro-api.coingecko.com/api/v3/news?per_page=20", "tier": 3 },
-  { "id": "helius", "kind": "rss", "url": "https://www.helius.dev/blog/rss.xml", "tier": 2 },
   { "id": "solana-foundation-yt", "kind": "rss", "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UC9AdQPUe4BdVJ8M9X7wxHUA", "tier": 2 },
   { "id": "jupiter-yt", "kind": "rss", "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCcCw30eydG_4EqOeHtadaWg", "tier": 2 },
   { "id": "lightspeed-yt", "kind": "rss", "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCjsgQKPpR7ubPQhPqjf8kyA", "tier": 2 },
-  { "id": "cointelegraph", "kind": "rss", "url": "https://cointelegraph.com/rss", "tier": 2 },
   { "id": "goldman-sachs-yt", "kind": "rss", "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCyz6-taovlaOkPsPtK4KNEg", "tier": 2, "extract": "gate" },
   { "id": "coindesk-yt", "kind": "rss", "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UC7TghOL755nBk7HelHoi9LQ", "tier": 2 },
   { "id": "blockworks-yt", "kind": "rss", "url": "https://www.youtube.com/feeds/videos.xml?channel_id=UCgK_jxvgUZ7iJKlZUS3YvuA", "tier": 2 },
@@ -24,17 +18,8 @@
   { "id": "blockworks-live", "kind": "stream", "url": "https://www.youtube.com/@BlockworksHQ/live", "tier": 2 },
   { "id": "bankless-live", "kind": "stream", "url": "https://www.youtube.com/@Bankless/live", "tier": 2 },
 
-  { "id": "bloomberg-markets", "kind": "rss", "url": "https://feeds.bloomberg.com/markets/news.rss", "tier": 1 },
-  { "id": "bloomberg-economics", "kind": "rss", "url": "https://feeds.bloomberg.com/economics/news.rss", "tier": 1, "extract": "gate" },
-  { "id": "wsj-markets", "kind": "rss", "url": "https://feeds.content.dowjones.io/public/rss/RSSMarketsMain", "tier": 1, "extract": "gate" },
-  { "id": "marketwatch", "kind": "rss", "url": "https://feeds.content.dowjones.io/public/rss/mw_topstories", "tier": 2, "extract": "gate" },
-  { "id": "nikkei-asia", "kind": "rss", "url": "https://asia.nikkei.com/rss/feed/nar", "tier": 1, "extract": "gate" },
 
-  { "id": "businesswire", "kind": "rss", "url": "https://feed.businesswire.com/rss/home/?rss=G1QFDERJXkJeEFtRWA==", "tier": 2, "extract": "gate" },
-  { "id": "prnewswire", "kind": "rss", "url": "https://www.prnewswire.com/rss/news-releases-list.rss", "tier": 2, "extract": "gate" },
 
-  { "id": "sec-8k", "kind": "rss", "url": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=8-K&owner=include&count=100&output=atom", "tier": 1 },
-  { "id": "sec-form4", "kind": "rss", "url": "https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=4&owner=only&count=100&output=atom", "tier": 1, "extract": "gate" },
   { "id": "sec-press", "kind": "rss", "url": "https://www.sec.gov/news/pressreleases.rss", "tier": 1, "about": "o:sec" },
   { "id": "esma", "kind": "rss", "url": "https://www.esma.europa.eu/rss.xml", "tier": 2 },
 
