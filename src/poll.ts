@@ -182,7 +182,7 @@ let treasuryAt = 0;
 async function pollTreasury(db: Db) {
   if (Date.now() - treasuryAt < TREASURY_EVERY_MS) return;
   treasuryAt = Date.now();
-  const sources: { id: string; url: string }[] = (await db.query(`select id, url from sources where kind = 'treasury'`)).rows;
+  const sources: { id: string; url: string }[] = (await db.query(`select id, url from sources where kind = 'treasury' and retired_at is null`)).rows;
   for (const s of sources) {
     try {
       const r = await ingestTreasury(db, s.id, s.url);
@@ -224,7 +224,7 @@ function startPollX(db: Db, now: () => number, env: NodeJS.ProcessEnv = process.
 export async function pollOnce(db: Db, now: () => number = Date.now, opts?: { awaitX?: boolean }) {
   const match = buildMatcher(await loadAliases(db));
   const sources: { id: string; kind: string; url: string; about: string | null }[] = (
-    await db.query('select id, kind, url, about from sources where kind = any($1) order by id', [Object.keys(FETCHERS)])
+    await db.query('select id, kind, url, about from sources where kind = any($1) and retired_at is null order by id', [Object.keys(FETCHERS)])
   ).rows;
   if (sources.length === 0) console.log('no sources: run `fiber seed` first');
   await Promise.all(

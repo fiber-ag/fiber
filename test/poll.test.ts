@@ -84,3 +84,17 @@ test('a feed answering 429 with Retry-After: 600 is skipped at +61s and polled a
     else process.env.APIFY_TOKEN = origApifyToken;
   }
 }));
+
+test('pollOnce does not fetch a retired source', () => withSchema('poll_retired', async (db) => {
+  let hits = 0;
+  const server = createServer((_req, res) => { hits++; res.writeHead(200, { 'content-type': 'application/rss+xml' }).end('<rss><channel></channel></rss>'); });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/rss`;
+    await db.query(`insert into sources (id, kind, url, tier, retired_at) values ('gone', 'rss', $1, 1, now())`, [url]);
+    await pollOnce(db);
+    assert.equal(hits, 0);
+  } finally {
+    server.close();
+  }
+}));

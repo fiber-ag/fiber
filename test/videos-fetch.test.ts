@@ -370,3 +370,11 @@ test('sync lists the Solana channel and every YouTube channel with speech on, an
     assert.deepEqual((await db.query('select kind from stream_sessions')).rows, [{ kind: 'video' }]);
   });
 });
+
+test('sync leaves out a retired YouTube channel', () => withSchema('vf_retired', async (db) => {
+  const { listedChannels } = await import('../src/videos/fetch.ts');
+  await db.query(`insert into sources (id, kind, url, tier, speech, retired_at) values
+    ('live-yt', 'rss', 'https://www.youtube.com/feeds/videos.xml?channel_id=UClive', 2, true, null),
+    ('dead-yt', 'rss', 'https://www.youtube.com/feeds/videos.xml?channel_id=UCdead', 2, true, now())`);
+  assert.deepEqual((await listedChannels(db)).map((c) => c.id), ['solana-foundation-yt', 'live-yt']);
+}));

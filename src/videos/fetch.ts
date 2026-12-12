@@ -72,7 +72,7 @@ export async function listVideos(db: Db, sourceId: string, channelUrl: string, y
 export async function listedChannels(db: Db): Promise<{ id: string; url: string }[]> {
   const on = (await db.query(
     `select id, substring(url from 'channel_id=([\\w-]+)') as channel from sources
-     where speech and kind = 'rss' and url ~ '^https://www\\.youtube\\.com/feeds/videos\\.xml\\?channel_id=' order by id`)).rows;
+     where speech and kind = 'rss' and retired_at is null and url ~ '^https://www\\.youtube\\.com/feeds/videos\\.xml\\?channel_id=' order by id`)).rows;
   return [{ id: 'solana-foundation-yt', url: 'https://www.youtube.com/@solana' },
     ...on.filter((r) => r.id !== 'solana-foundation-yt').map((r) => ({ id: r.id, url: `https://www.youtube.com/channel/${r.channel}` }))];
 }
