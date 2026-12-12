@@ -46,9 +46,9 @@ const I = {
 
 type Item = { href: string; label: string; icon: string };
 const SECTION_ICON: Record<string, string> = {
-  "/": I.following,
+  "/": I.topics,
+  "/following": I.following,
   "/people": I.people,
-  "/topics": I.topics,
   "/talks": I.talks,
   "/predictions": I.predictions,
   "/saved": I.saved,

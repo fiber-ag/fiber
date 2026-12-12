@@ -26,9 +26,9 @@ test("Everyone works with nobody followed, and an old source link means Everyone
 
 test("links keep kind and sort across the scope switch; only Everyone keeps a source", () => {
   const all = view("scope=everyone&kind=opinion&sort=reported&source=live");
-  assert.equal(followingHref(all, { scope: "following" }), "/?kind=opinion&sort=reported");
-  assert.equal(followingHref(view("kind=opinion"), { scope: "everyone" }), "/?scope=everyone&kind=opinion");
-  assert.equal(followingHref(all, { source: null }), "/?scope=everyone&kind=opinion&sort=reported");
-  assert.equal(followingHref(all, { kind: null, sort: null }), "/?scope=everyone&source=live");
-  assert.equal(followingHref(view(""), {}), "/");
+  assert.equal(followingHref(all, { scope: "following" }), "/following?kind=opinion&sort=reported");
+  assert.equal(followingHref(view("kind=opinion"), { scope: "everyone" }), "/following?scope=everyone&kind=opinion");
+  assert.equal(followingHref(all, { source: null }), "/following?scope=everyone&kind=opinion&sort=reported");
+  assert.equal(followingHref(all, { kind: null, sort: null }), "/following?scope=everyone&source=live");
+  assert.equal(followingHref(view(""), {}), "/following");
 });

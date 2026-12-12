@@ -1,11 +1,11 @@
 /** A reader section in the sidebar; it is also current on the older pages it now holds (`holds`). */
 export type Section = { href: string; label: string; holds: string[] };
 
-/** The sidebar's primary sections, in order. Claims live under Following; Stories and Explore under Topics. */
+/** The sidebar's primary sections, in order. Topics is home and holds Stories and Companies; Claims live under Following. */
 export const SECTIONS: Section[] = [
-  { href: "/", label: "Following", holds: ["/claims"] },
+  { href: "/", label: "Topics", holds: ["/topics", "/stories", "/companies"] },
+  { href: "/following", label: "Following", holds: ["/claims"] },
   { href: "/people", label: "People", holds: [] },
-  { href: "/topics", label: "Topics", holds: ["/stories", "/companies"] },
   { href: "/talks", label: "Talks", holds: [] },
   { href: "/predictions", label: "Predictions", holds: [] },
   { href: "/saved", label: "Saved", holds: [] },

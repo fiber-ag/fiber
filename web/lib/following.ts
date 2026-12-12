@@ -15,7 +15,7 @@ export type FollowingView = {
 };
 
 /**
- * Reads the Following page's URL. A source filter means Everyone: the old Stories source links (/?source=) and the
+ * Reads the Following page's URL. A source filter means Everyone: the old Stories source links (/?source=, now forwarded here) and the
  * old All claims page (/claims?source=) land there.
  */
 export function followingView(p: URLSearchParams, people: string[]): FollowingView {
@@ -41,5 +41,5 @@ export function followingHref(v: FollowingView, change: Partial<Pick<FollowingVi
   if (next.kind) p.set("kind", next.kind);
   if (next.sort) p.set("sort", next.sort);
   const s = p.toString();
-  return s ? `/?${s}` : "/";
+  return s ? `/following?${s}` : "/following";
 }

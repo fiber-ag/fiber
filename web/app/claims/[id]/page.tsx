@@ -11,7 +11,7 @@ export default async function ClaimPage({ params }: { params: Promise<{ id: stri
   if (!found) notFound();
   return (
     <div className="mx-auto max-w-2xl py-8">
-      <Link href="/" className="text-[13px] text-ink-faint hover:text-ink">← Feed</Link>
+      <Link href="/following" className="text-[13px] text-ink-faint hover:text-ink">← Feed</Link>
       {found.claim.status === "retracted" && (
         <p role="status" className="mt-6 rounded-xl border border-warn/40 bg-warn/10 px-4 py-3 text-[13px] text-warn">
           Retracted. Fiber re-read the source and no longer files this claim; it is kept here as history.

@@ -5,5 +5,5 @@ import { filterParams, parseFilter } from "@/lib/filters";
 export default async function ClaimsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const filter = parseFilter(await searchParams);
   if (filter.q) redirect(`/search?${filterParams(filter)}`);
-  redirect(filter.source ? `/?scope=everyone&source=${filter.source}` : "/?scope=everyone");
+  redirect(filter.source ? `/following?scope=everyone&source=${filter.source}` : "/following?scope=everyone");
 }
