@@ -9,6 +9,7 @@ import { buildMatcher, withPublisher, type Matcher } from './triage.ts';
 import { growCrowd, markDormant } from './x/crowd.ts';
 import { pollX } from './x/read.ts';
 import { searchTopicsOnce } from './x/topic-search.ts';
+import { checkApifyUsage } from './x/usage.ts';
 
 export async function insertItem(
   client: pg.PoolClient,
@@ -241,6 +242,14 @@ function startPollX(db: Db, now: () => number, env: NodeJS.ProcessEnv = process.
       }
     } catch (err) {
       console.log(`x crowd dormant: failed: ${(err as Error).message}`);
+    }
+    try {
+      const usage = await checkApifyUsage(db, { now, env });
+      if (usage && !usage.warning) {
+        console.log(`x usage: actual $${usage.actual.toFixed(4)} vs estimated $${usage.estimated.toFixed(4)}`);
+      }
+    } catch (err) {
+      console.log(`x usage: failed: ${(err as Error).message}`);
     }
   })().finally(() => {
     if (xInFlight === task) xInFlight = null;

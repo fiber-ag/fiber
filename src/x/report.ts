@@ -2,8 +2,6 @@ import type { Db } from '../db/pool.ts';
 import { DEFAULT_X_DAILY_MAX, xBudget } from './budget.ts';
 import { normHandle } from './posts.ts';
 
-export const DEFAULT_X_USD_PER_ITEM = 0.00014;
-
 const DAY_MS = 86_400_000;
 const HOUR_MS = 3_600_000;
 
@@ -24,10 +22,19 @@ export type XPersonRow = {
   newest_at: Date | null;
 };
 
+export type XUsageCheck = {
+  checked_at: Date;
+  cycle_start: Date | null;
+  actual_usd: number;
+  estimated_usd: number;
+  warning: string | null;
+};
+
 export type XReport = {
   per_day: XDayRow[];
   per_person: XPersonRow[];
   capped_days: string[];
+  usage_check: XUsageCheck | null;
 };
 
 export type XSamplePerson = {
@@ -48,14 +55,6 @@ function envInt(env: NodeJS.ProcessEnv, key: string, fallback: number, min: numb
   return n;
 }
 
-function envNumber(env: NodeJS.ProcessEnv, key: string, fallback: number, min: number): number {
-  const raw = env[key]?.trim();
-  if (!raw) return fallback;
-  const n = Number(raw);
-  if (!Number.isFinite(n) || n < min) throw new Error(`${key} must be a number >= ${min}, got ${env[key]}`);
-  return n;
-}
-
 export async function xReport(
   db: Db,
   days = 7,
@@ -65,8 +64,9 @@ export async function xReport(
   const now = opts?.now ?? Date.now;
   const env = opts?.env ?? process.env;
   envInt(env, 'FIBER_X_DAILY_MAX', DEFAULT_X_DAILY_MAX, 0);
-  const dailyMax = xBudget(env).dailyItems;
-  const usdPerItem = envNumber(env, 'FIBER_X_USD_PER_ITEM', DEFAULT_X_USD_PER_ITEM, 0);
+  const budget = xBudget(env);
+  const dailyMax = budget.dailyItems;
+  const usdPerItem = budget.usdPer1k / 1000;
   const since = new Date(now() - days * DAY_MS);
 
   const dayRows = (await db.query(
@@ -123,7 +123,19 @@ export async function xReport(
     newest_at: r.newest_at,
   }));
 
-  return { per_day, per_person, capped_days };
+  const usageRows = (await db.query(
+    `select checked_at,
+            cycle_start,
+            coalesce(actual_usd, 0)::float8 as actual_usd,
+            coalesce(estimated_usd, 0)::float8 as estimated_usd,
+            warning
+     from x_usage_checks
+     order by checked_at desc
+     limit 1`,
+  )).rows as XUsageCheck[];
+  const usage_check = usageRows[0] ?? null;
+
+  return { per_day, per_person, capped_days, usage_check };
 }
 
 export async function sampleRecentPosts(
@@ -225,6 +237,16 @@ export function formatXReport(report: XReport, sample: XSamplePerson[], days = 7
   }
 
   lines.push(`  capped days: ${report.capped_days.length ? report.capped_days.join(', ') : 'none'}`);
+
+  if (report.usage_check) {
+    const u = report.usage_check;
+    const warn = u.warning ? ` — WARNING: ${u.warning}` : '';
+    lines.push(
+      `  apify usage: $${u.actual_usd.toFixed(4)} actual vs $${u.estimated_usd.toFixed(4)} estimated (checked ${u.checked_at.toISOString()})${warn}`,
+    );
+  } else {
+    lines.push('  apify usage: not checked yet');
+  }
 
   lines.push(`sample (${sample.length} random followed, last 24h):`);
   if (sample.length === 0) {

@@ -104,18 +104,17 @@ test('xReport estimates cost when all runs on a day have null cost, counts error
   const rep = await xReport(db, 7, { now, env: {} });
 
   assert.deepEqual(rep.per_day, [
-    { day: '2026-12-12', runs: 3, errors: 1, items: 100, cost_usd: 0.014, estimated: true },
+    { day: '2026-12-12', runs: 3, errors: 1, items: 100, cost_usd: 0.016, estimated: true },
     { day: '2026-12-11', runs: 2, errors: 1, items: 30, cost_usd: 0.05, estimated: false },
   ]);
 
-  const custom = await xReport(db, 7, { now, env: { FIBER_X_USD_PER_ITEM: '0.0002' } });
+  const custom = await xReport(db, 7, { now, env: { FIBER_X_USD_PER_1K: '0.2' } });
   assert.equal(custom.per_day[0].cost_usd, 0.02);
   assert.equal(custom.per_day[0].estimated, true);
 
-  await assert.rejects(
-    () => xReport(db, 7, { now, env: { FIBER_X_USD_PER_ITEM: '-1' } }),
-    /FIBER_X_USD_PER_ITEM/,
-  );
+  // Invalid FIBER_X_USD_PER_1K falls back to default rate from xBudget; legacy FIBER_X_USD_PER_ITEM is ignored.
+  const fallback = await xReport(db, 7, { now, env: { FIBER_X_USD_PER_1K: '-1', FIBER_X_USD_PER_ITEM: '0.0005' } });
+  assert.equal(fallback.per_day[0].cost_usd, 0.016);
 }));
 
 test('xReport detects capped_days from FIBER_X_DAILY_MAX', () => withSchema('x_report_cap', async (db) => {
@@ -186,7 +185,32 @@ test('sampleRecentPosts returns up to 5 random followed people with last-24h X U
   assert.match(text, /x report, last 7 d/);
   assert.match(text, /coverage: 7 followed/);
   assert.match(text, /capped days: none/);
+  assert.match(text, /apify usage: not checked yet/);
   assert.match(text, /sample \(5 random followed, last 24h\)/);
+}));
+
+test('xReport returns the latest x_usage_checks row and formatXReport prints warning when set', () => withSchema('x_report_usage_check', async (db) => {
+  await db.query(
+    `insert into x_usage_checks (checked_at, cycle_start, actual_usd, estimated_usd, warning) values
+       ('2026-12-11T08:00:00Z', '2026-12-01T00:00:00Z', 0.40, 0.50, null),
+       ('2026-12-12T08:00:00Z', '2026-12-01T00:00:00Z', 1.30, 1.00, 'apify usage $1.3000 is more than 20% above estimate $1.0000; raise FIBER_X_USD_PER_1K')`,
+  );
+
+  const now = () => Date.parse('2026-12-12T12:00:00Z');
+  const rep = await xReport(db, 7, { now, env: {} });
+  assert.deepEqual(rep.usage_check, {
+    checked_at: new Date('2026-12-12T08:00:00.000Z'),
+    cycle_start: new Date('2026-12-01T00:00:00.000Z'),
+    actual_usd: 1.3,
+    estimated_usd: 1.0,
+    warning: 'apify usage $1.3000 is more than 20% above estimate $1.0000; raise FIBER_X_USD_PER_1K',
+  });
+
+  const out = formatXReport(rep, [], 7);
+  assert.match(
+    out,
+    /apify usage: \$1\.3000 actual vs \$1\.0000 estimated \(checked 2026-12-12T08:00:00\.000Z\) — WARNING: apify usage \$1\.3000 is more than 20% above estimate \$1\.0000; raise FIBER_X_USD_PER_1K/,
+  );
 }));
 
 test('formatXReport prints per-day table, estimated/capped tags, coverage, and sample URLs', () => {
@@ -201,6 +225,13 @@ test('formatXReport prints per-day table, estimated/capped tags, coverage, and s
         { entity_id: 'p:bob', handle: 'bob', name: 'Bob Ross', stored: 0, newest_at: null },
       ],
       capped_days: ['2026-12-12'],
+      usage_check: {
+        checked_at: new Date('2026-12-12T09:00:00.000Z'),
+        cycle_start: new Date('2026-12-01T00:00:00.000Z'),
+        actual_usd: 0.5,
+        estimated_usd: 0.48,
+        warning: null,
+      },
     },
     [
       { entity_id: 'p:ann', handle: 'ann', urls: ['https://x.com/ann/status/1'] },
@@ -214,6 +245,8 @@ test('formatXReport prints per-day table, estimated/capped tags, coverage, and s
   assert.match(out, /coverage: 2 followed, 1 with cursor, 1 with posts \(3 stored, 1 with 0\)/);
   assert.match(out, /no cursor \(1\): @bob/);
   assert.match(out, /capped days: 2026-12-12/);
+  assert.match(out, /apify usage: \$0\.5000 actual vs \$0\.4800 estimated \(checked 2026-12-12T09:00:00\.000Z\)$(?<!WARNING)/m);
+  assert.ok(!out.includes('WARNING:'));
   assert.match(out, /@ann \(https:\/\/x\.com\/ann\) — 1 post\n    https:\/\/x\.com\/ann\/status\/1/);
   assert.match(out, /@bob \(https:\/\/x\.com\/bob\) — 0 posts/);
 });
@@ -246,10 +279,11 @@ test('cli usage lists x report and runs x report end-to-end', () => withSchema('
 
   const reportOut = execFileSync(process.execPath, ['src/cli.ts', 'x', 'report', '--days', '7'], {
     encoding: 'utf8',
-    env: { ...process.env, DATABASE_URL: url.href, FIBER_X_USD_PER_ITEM: '', FIBER_X_DAILY_MAX: '' },
+    env: { ...process.env, DATABASE_URL: url.href, FIBER_X_USD_PER_1K: '', FIBER_X_DAILY_MAX: '' },
   });
   assert.match(reportOut, /x report, last 7 d/);
-  assert.match(reportOut, /\$  0\.0014  \(est\)/);
+  assert.match(reportOut, /\$  0\.0016  \(est\)/);
+  assert.match(reportOut, /apify usage: not checked yet/);
   assert.match(reportOut, /coverage: 1 followed, 0 with cursor, 1 with posts \(1 stored, 0 with 0\)/);
   assert.match(reportOut, /@ann \(https:\/\/x\.com\/ann\) — 1 post/);
   assert.match(reportOut, /https:\/\/x\.com\/ann\/status\/99/);

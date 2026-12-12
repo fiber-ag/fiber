@@ -1494,7 +1494,18 @@ test('pollOnce runs and awaits X when awaitX is true and swallows errors', () =>
   const origEvery = process.env.FIBER_X_EVERY_MS;
   let hits = 0;
 
-  globalThis.fetch = (async () => {
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    if (String(input).endsWith('/usage/monthly')) {
+      return new Response(
+        JSON.stringify({
+          data: {
+            usageCycle: { startAt: '2026-12-01T00:00:00.000Z', endAt: '2027-01-01T00:00:00.000Z' },
+            totalUsageCreditsUsdAfterVolumeDiscount: 0.01,
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }
     hits++;
     if (hits === 1) {
       return new Response(
@@ -1796,8 +1807,21 @@ test('pollOnce with awaitX runs topic search and growth once per UTC day', () =>
 
   let latestCalls = 0;
   let topCalls = 0;
+  let usageCalls = 0;
 
-  globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    if (String(input).endsWith('/usage/monthly')) {
+      usageCalls++;
+      return new Response(
+        JSON.stringify({
+          data: {
+            usageCycle: { startAt: new Date(day1 - 10 * DAY_MS).toISOString(), endAt: new Date(day2 + 20 * DAY_MS).toISOString() },
+            totalUsageCreditsUsdAfterVolumeDiscount: 0.0001,
+          },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }
     const body = JSON.parse(String(init?.body ?? '{}')) as { queryType?: string };
     if (body.queryType === 'Latest') {
       latestCalls++;
@@ -1838,10 +1862,11 @@ test('pollOnce with awaitX runs topic search and growth once per UTC day', () =>
     process.env.APIFY_TOKEN = 'test_token_for_daily_passes';
     delete process.env.FIBER_X_EVERY_MS;
 
-    // Day 1, 18:00Z: pollX + searchTopicsOnce + growCrowd + markDormant all run.
+    // Day 1, 18:00Z: pollX + searchTopicsOnce + growCrowd + markDormant + checkApifyUsage all run.
     await pollOnce(db, () => day1, { awaitX: true });
     assert.equal(latestCalls, 1);
     assert.equal(topCalls, 1);
+    assert.equal(usageCalls, 1);
 
     const accountsAfter1 = (
       await db.query(`select handle, origin, status from x_accounts order by handle`)
@@ -1851,10 +1876,11 @@ test('pollOnce with awaitX runs topic search and growth once per UTC day', () =>
       { handle: 'day1voice', origin: 'auto', status: 'active' },
     ]);
 
-    // Same UTC day, +1 hour: pollX runs again, topic search is skipped (already ran today).
+    // Same UTC day, +1 hour: pollX runs again, topic search and usage check are skipped (already ran today).
     await pollOnce(db, () => day1 + 3_600_000, { awaitX: true });
     assert.equal(latestCalls, 2);
     assert.equal(topCalls, 1);
+    assert.equal(usageCalls, 1);
 
     // Next UTC day: pollX succeeds with zero posts (advancing staleuser.newest_at), and staleuser still goes dormant.
     await db.query(
@@ -1865,6 +1891,8 @@ test('pollOnce with awaitX runs topic search and growth once per UTC day', () =>
     await pollOnce(db, () => day2, { awaitX: true });
     assert.equal(latestCalls, 3);
     assert.equal(topCalls, 2);
+    assert.equal(usageCalls, 2);
+    assert.equal((await db.query(`select count(*)::int as n from x_usage_checks`)).rows[0].n, 2);
 
     const staleRow = (
       await db.query(`select status, newest_at from x_accounts where handle = 'staleuser'`)
