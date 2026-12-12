@@ -1796,13 +1796,11 @@ test('pollOnce with awaitX runs topic search and growth once per UTC day', () =>
 
   let latestCalls = 0;
   let topCalls = 0;
-  let failLatest = false;
 
   globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body ?? '{}')) as { queryType?: string };
     if (body.queryType === 'Latest') {
       latestCalls++;
-      if (failLatest) return new Response('upstream failure', { status: 502 });
       return new Response('[]', { status: 201, headers: { 'content-type': 'application/json' } });
     }
     if (body.queryType === 'Top') {
@@ -1858,16 +1856,21 @@ test('pollOnce with awaitX runs topic search and growth once per UTC day', () =>
     assert.equal(latestCalls, 2);
     assert.equal(topCalls, 1);
 
-    // Next UTC day: even if pollX fails (502), searchTopicsOnce, growCrowd, and markDormant still run.
+    // Next UTC day: pollX succeeds with zero posts (advancing staleuser.newest_at), and staleuser still goes dormant.
     await db.query(
       `insert into x_accounts (handle, name, entity_id, origin, status, added_at, newest_at) values
-         ('staleuser', 'Stale User', null, 'auto', 'active', $1, $1)`,
-      [new Date(day2 - 45 * DAY_MS)],
+         ('staleuser', 'Stale User', null, 'auto', 'active', $1, $2)`,
+      [new Date(day2 - 45 * DAY_MS), new Date(day2 - 3_600_000)],
     );
-    failLatest = true;
     await pollOnce(db, () => day2, { awaitX: true });
     assert.equal(latestCalls, 3);
     assert.equal(topCalls, 2);
+
+    const staleRow = (
+      await db.query(`select status, newest_at from x_accounts where handle = 'staleuser'`)
+    ).rows[0];
+    assert.equal(staleRow.status, 'dormant');
+    assert.deepEqual(staleRow.newest_at, new Date(day2 - 900_000));
 
     const accountsAfterDay2 = (
       await db.query(`select handle, origin, status from x_accounts order by handle`)

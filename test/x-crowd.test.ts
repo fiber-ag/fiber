@@ -435,11 +435,12 @@ test('removed accounts are never re-added by growth', async () => {
 
 test('markDormant after 30 days', async () => {
   await withSchema('x_crowd_dormant', async (db) => {
+    await seedXSource(db);
     await db.query(
       `insert into x_accounts (handle, origin, status, added_at, newest_at) values
-         ('old_post', 'auto', 'active', $1, $2),
-         ('recent_post', 'auto', 'active', $1, $3),
-         ('no_post_old', 'seed', 'active', $2, null),
+         ('old_post', 'auto', 'active', $1, $4),
+         ('recent_post', 'auto', 'active', $1, $2),
+         ('no_post_old', 'seed', 'active', $2, $4),
          ('no_post_new', 'seed', 'active', $3, null),
          ('already_dormant', 'auto', 'dormant', $1, $2),
          ('already_removed', 'auto', 'removed', $1, $2)`,
@@ -447,7 +448,14 @@ test('markDormant after 30 days', async () => {
         new Date(NOW_MS - 60 * DAY_MS),
         new Date(NOW_MS - 31 * DAY_MS),
         new Date(NOW_MS - 10 * DAY_MS),
+        new Date(NOW_MS - 900_000),
       ],
+    );
+    await db.query(
+      `insert into items (id, source_id, url, title, body, published_at, ingested_at, triage, x_handle) values
+         ('it-old', 'x', 'https://x.com/old_post/status/1', 'Old on X', 'old post', $1, $1, 'out', 'old_post'),
+         ('it-rec', 'x', 'https://x.com/recent_post/status/1', 'Rec on X', 'recent post', $2, $2, 'out', 'recent_post')`,
+      [new Date(NOW_MS - 31 * DAY_MS), new Date(NOW_MS - 10 * DAY_MS)],
     );
 
     const n = await markDormant(db, NOW_MS);

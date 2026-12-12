@@ -240,7 +240,7 @@ function startPollX(db: Db, now: () => number, env: NodeJS.ProcessEnv = process.
         console.log(`x crowd: marked ${dormant} dormant`);
       }
     } catch (err) {
-      console.log(`x crowd: failed: ${(err as Error).message}`);
+      console.log(`x crowd dormant: failed: ${(err as Error).message}`);
     }
   })().finally(() => {
     if (xInFlight === task) xInFlight = null;

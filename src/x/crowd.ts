@@ -263,10 +263,16 @@ export async function growCrowd(
 export async function markDormant(db: QueryClient, now: number = Date.now()): Promise<number> {
   const cutoff = new Date(now - DORMANT_DAYS * DAY_MS);
   const res = await db.query(
-    `update x_accounts
+    `update x_accounts a
      set status = 'dormant'
-     where status = 'active'
-       and coalesce(newest_at, added_at) < $1`,
+     where a.status = 'active'
+       and coalesce(
+         (select max(coalesce(i.published_at, i.ingested_at))
+          from items i
+          where i.source_id = 'x'
+            and i.x_handle = a.handle),
+         a.added_at
+       ) < $1`,
     [cutoff],
   );
   return res.rowCount ?? 0;
