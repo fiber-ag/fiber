@@ -184,8 +184,9 @@ const CLAIM_COLS = `c.id, c.statement, c.stance, c.stance_entity_id, c.certainty
 const GROUP_SQL: Record<SourceGroup, string> = {
   live: "s.kind = 'stream'",
   treasury: "s.kind = 'treasury'",
+  videos: "s.kind = 'video'",
   macro: "s.kind = 'rss' and s.about is not null",
-  crypto: "s.kind not in ('stream', 'treasury') and not (s.kind = 'rss' and s.about is not null)",
+  crypto: "s.kind not in ('stream', 'treasury', 'video') and not (s.kind = 'rss' and s.about is not null)",
 };
 
 /** Live claims, newest first. The cursor is "<iso>|<id>" of the last claim on the previous page. */

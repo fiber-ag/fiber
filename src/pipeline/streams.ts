@@ -37,7 +37,9 @@ const sourceName = (id: string) => id.split('-').map((p) => p[0].toUpperCase() +
 export async function buildStreamEpisodes(db: Db): Promise<{ episodes: number; spans: number }> {
   const match = buildMatcher(await loadAliases(db));
   const sessions = (await db.query(
-    `select s.id, s.source_id, s.video_id, s.started_at, ${FINAL_SQL} as final
+    `select s.id, s.source_id, s.video_id, s.started_at, ${FINAL_SQL} as final,
+            -- a video run is titled with its video; a live session with its source and start
+            (select v.title from videos v where v.session_id = s.id and s.kind = 'video' limit 1) as video_title
      from stream_sessions s
      where s.started_at is not null
        -- a GPU-box video session is spanned once its upload is fetched, so a failed attempt never becomes an episode
@@ -65,7 +67,7 @@ export async function buildStreamEpisodes(db: Db): Promise<{ episodes: number; s
            values ($1, 'stream', $2, $3, $4, $5)
            on conflict (stream_session_id) where kind = 'stream' do nothing returning id`,
           [s.source_id, `https://www.youtube.com/watch?v=${s.video_id}`,
-           `${sourceName(s.source_id)} ${s.started_at.toISOString().slice(0, 16).replace('T', ' ')} UTC`, s.started_at, s.id]);
+           s.video_title ?? `${sourceName(s.source_id)} ${s.started_at.toISOString().slice(0, 16).replace('T', ' ')} UTC`, s.started_at, s.id]);
         const episodeId = ins.rows[0]?.id
           ?? (await tx.query(`select id from episodes where kind = 'stream' and stream_session_id = $1`, [s.id])).rows[0].id;
         await tx.query(

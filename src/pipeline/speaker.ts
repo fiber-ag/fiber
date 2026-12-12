@@ -30,13 +30,13 @@ export async function speakerEntity(db: Db, name: string, session: string, evide
 // voice its person, with the confidence of the link and the words that named the voice. How the voice was named and
 // how sure the box is of the name (method, confidence) stay as the box sent them. A voice renamed later moves its turns.
 // A name heard in the transcript is spelt as the recogniser heard it, so it links only to a person already known and
-// never makes a new one: that takes a name read off a caption, or a human.
+// never makes a new one: that takes a name read off a caption or a video's description (both spelt by the publisher), or a human.
 export async function assignSpeakers(db: Db): Promise<{ linked: number; assigned: number }> {
   const unlinked = (await db.query(
     `select session_id, label, name, evidence, method from stream_speakers where entity_id is null and retracted_at is null and not promo and name like '% %'`)).rows;
   let linked = 0;
   for (const u of unlinked) {
-    const e = await speakerEntity(db, u.name, u.session_id, u.evidence, u.method === 'caption' || u.method === 'human');
+    const e = await speakerEntity(db, u.name, u.session_id, u.evidence, ['caption', 'description', 'human'].includes(u.method));
     if (!e) continue;
     await db.query(`update stream_speakers set entity_id = $3, link_confidence = $4, method = coalesce(method, 'transcript') where session_id = $1 and label = $2`,
       [u.session_id, u.label, e.id, e.confidence]);

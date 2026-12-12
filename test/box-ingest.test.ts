@@ -159,6 +159,7 @@ test('loadPlan orders by priority and reports the switch', async () => {
       slots: 2,
       // 'c' has the operator's speech switch off, so the box must not run it.
       sources: [{ id: 'b', url: 'ub', priority: 2, enabled: false }, { id: 'a', url: 'ua', priority: 3, enabled: true }, { id: 'c', url: 'uc', priority: 4, enabled: false }],
+      videos: [],
     });
     await db.query(`insert into box_settings values ('monash', 1)`);
     assert.equal((await loadPlan(db)).slots, 1);
@@ -315,5 +316,116 @@ test('a voice the box marks as a promo voice keeps its name but not its person o
     await applyBatch(db as unknown as Pool, batch({ speakers: [named] }));
     assert.deepEqual(await assignSpeakers(db), { linked: 1, assigned: 0 });
     assert.deepEqual(await storeVoiceprints(db), { stored: 1 });
+  });
+});
+
+// Video runs: links an operator queued, run by the box as sessions of kind 'video'.
+const VID = 'abc123DEF_-';
+const media = { title: 'Fed chair interview', channel: 'Bloomberg Television', channel_id: 'UCx', description: '00:10 - Jay Powell, Fed', published_at: '2026-11-20T15:00:00Z', duration_s: 1800 };
+const vsession = (over: Record<string, unknown> = {}) => session({ source_id: 'youtube-links', video_id: VID, kind: 'video', media, ...over } as any);
+const queue = (db: { query: (t: string) => Promise<unknown> }, extra = '') => db.query(
+  `insert into videos (video_id, source_id, title, origin, requested_at${extra ? ', status, attempts' : ''}) values ('${VID}', 'youtube-links', 'https://www.youtube.com/watch?v=${VID}', 'link', '2026-12-02T00:00:00Z'${extra})`);
+const video = async (db: { query: (t: string) => Promise<{ rows: any[] }> }) => (await db.query(`select * from videos where video_id = '${VID}'`)).rows[0];
+
+test('loadPlan offers waiting link runs, oldest request first, and never a listed upload', async () => {
+  await withSchema('box_plan_videos', async (db) => {
+    await db.query(`insert into sources (id, kind, url, tier) values ('chan', 'rss', 'https://example.com/c', 2)`);
+    await db.query(`insert into videos (video_id, source_id, title, status, attempts, origin, images, requested_at) values
+      ('second', 'youtube-links', 'B', 'pending', 0, 'link', true, '2026-12-02T00:00:00Z'),
+      ('first', 'chan', 'A', 'error', 2, 'link', false, '2026-12-01T00:00:00Z'),
+      ('spent', 'youtube-links', 'S', 'error', 3, 'link', false, '2026-11-01T00:00:00Z'),
+      ('gone', 'youtube-links', 'G', 'cancelled', 0, 'link', false, '2026-11-01T00:00:00Z'),
+      ('done', 'youtube-links', 'D', 'fetched', 0, 'link', false, '2026-11-01T00:00:00Z'),
+      ('listed', 'chan', 'L', 'pending', 0, 'listed', false, null)`);
+    assert.deepEqual((await loadPlan(db)).videos, [
+      { video_id: 'first', source_id: 'chan', url: 'https://www.youtube.com/watch?v=first', images: false, requested_at: '2026-12-01T00:00:00.000Z' },
+      { video_id: 'second', source_id: 'youtube-links', url: 'https://www.youtube.com/watch?v=second', images: true, requested_at: '2026-12-02T00:00:00.000Z' },
+    ]);
+  });
+});
+
+test('parseBatch reads a video session and refuses an unknown kind', () => {
+  const ok = parseBatch({ box_id: 'monash', sessions: [vsession({ complete: true, error_kind: null })] });
+  assert.ok(ok.ok);
+  assert.deepEqual([ok.batch.sessions[0].kind, ok.batch.sessions[0].complete, ok.batch.sessions[0].media?.title], ['video', true, 'Fed chair interview']);
+  const old = parseBatch({ box_id: 'monash', sessions: [session()] });
+  assert.ok(old.ok);
+  assert.deepEqual([old.batch.sessions[0].kind, old.batch.sessions[0].complete, old.batch.sessions[0].media], ['live', false, null]);
+  const bad = parseBatch({ box_id: 'monash', sessions: [vsession({ kind: 'film' })] });
+  assert.ok(!bad.ok && bad.status === 400 && /sessions\[0\]\.kind/.test(bad.error));
+  assert.ok(!parseBatch({ box_id: 'monash', sessions: [vsession({ error_kind: 'odd' })] }).ok);
+  assert.ok(!parseBatch({ box_id: 'monash', sessions: [vsession({ media: { ...media, published_at: 'soon' } })] }).ok);
+  assert.ok(!parseBatch({ box_id: 'monash', sessions: [vsession({ media: 'x' })] }).ok);
+  assert.ok(parseBatch({ box_id: 'monash', speakers: [speaker({ name: 'A B', name_source: 'description' as any })] }).ok);
+});
+
+test('a video session must belong to a queued video, and takes the upload time as its clock', async () => {
+  await withSchema('box_video_live', async (db) => {
+    await assert.rejects(() => applyBatch(db as unknown as Pool, batch({ sessions: [vsession()] })), BatchRejected);
+    await queue(db);
+    await assert.rejects(() => applyBatch(db as unknown as Pool, batch({ sessions: [vsession({ video_id: 'other000000' })] })), BatchRejected);
+    await applyBatch(db as unknown as Pool, batch({ sessions: [vsession()] }));
+    const s = (await db.query('select kind, status, started_at from stream_sessions')).rows[0];
+    assert.deepEqual([s.kind, s.status, s.started_at.toISOString()], ['video', 'live', '2026-11-20T15:00:00.000Z']);
+    assert.equal((await video(db)).status, 'pending');
+  });
+});
+
+test('a video with no upload time is clocked from when it was requested', async () => {
+  await withSchema('box_video_nodate', async (db) => {
+    await queue(db);
+    await applyBatch(db as unknown as Pool, batch({ sessions: [vsession({ media: { ...media, published_at: null } })] }));
+    assert.equal((await db.query('select started_at from stream_sessions')).rows[0].started_at.toISOString(), '2026-12-02T00:00:00.000Z');
+  });
+});
+
+test('a complete video run is fetched: its turns are stored for episodes, and the video takes what the box learned', async () => {
+  await withSchema('box_video_done', async (db) => {
+    await queue(db);
+    await applyBatch(db as unknown as Pool, batch({ sessions: [vsession()] }));
+    const done = batch({ sessions: [vsession({ status: 'stopped', ended_at: '2026-12-02T00:20:00Z', complete: true })], turns: [turn(1), turn(2)],
+      speakers: [speaker({ name: 'Jay Powell', role: 'Fed', name_source: 'description' as any, confidence: 0.8, evidence: '00:10 - Jay Powell, Fed' })] });
+    await applyBatch(db as unknown as Pool, done);
+    const v = await video(db);
+    assert.deepEqual([v.status, v.session_id, v.title, v.channel, v.description, v.duration_s, v.published_at.toISOString(), v.attempts],
+      ['fetched', SID, 'Fed chair interview', 'Bloomberg Television', '00:10 - Jay Powell, Fed', 1800, '2026-11-20T15:00:00.000Z', 0]);
+    assert.deepEqual((await db.query('select windowed from stream_segments order by seq')).rows.map((r: any) => r.windowed), [true, true]);
+    assert.equal((await db.query('select method from stream_speakers')).rows[0].method, 'description');
+    await applyBatch(db as unknown as Pool, done);
+    assert.deepEqual([(await video(db)).status, await count(db, 'stream_segments')], ['fetched', 2]);
+  });
+});
+
+test('a failed video run counts one attempt, once; a stopped or refused one counts none', async () => {
+  await withSchema('box_video_fail', async (db) => {
+    await queue(db);
+    const end = (id: string, over: Record<string, unknown>) => batch({ sessions: [vsession({ id, status: 'error', error: 'boom', ended_at: '2026-12-02T00:20:00Z', ...over })] });
+    const id = (n: number) => SID.slice(0, -1) + n;
+    await applyBatch(db as unknown as Pool, end(id(1), { error_kind: 'failed' }));
+    await applyBatch(db as unknown as Pool, end(id(1), { error_kind: 'failed' }));
+    let v = await video(db);
+    assert.deepEqual([v.status, v.attempts, v.error, v.session_id], ['error', 1, 'boom', null]);
+    await applyBatch(db as unknown as Pool, end(id(2), { error_kind: 'stopped', error: 'stopped by the plan' }));
+    await applyBatch(db as unknown as Pool, end(id(3), { error_kind: 'blocked', error: 'Sign in to confirm' }));
+    v = await video(db);
+    assert.deepEqual([v.status, v.attempts], ['error', 1]);
+    // A clean stop that never finished its speaker pass is a failed attempt, not a transcript.
+    await applyBatch(db as unknown as Pool, batch({ sessions: [vsession({ id: id(4), status: 'stopped', ended_at: '2026-12-02T00:20:00Z' })], turns: [] }));
+    v = await video(db);
+    assert.deepEqual([v.status, v.attempts, v.session_id], ['error', 2, null]);
+  });
+});
+
+test('a first-try stop or refusal leaves the video waiting, and a cancelled video stays cancelled', async () => {
+  await withSchema('box_video_stop', async (db) => {
+    await queue(db);
+    await applyBatch(db as unknown as Pool, batch({ sessions: [vsession({ status: 'error', error: 'stopped by the plan', error_kind: 'stopped', ended_at: '2026-12-02T00:20:00Z' })] }));
+    assert.deepEqual([(await video(db)).status, (await video(db)).attempts], ['pending', 0]);
+    await db.query(`update videos set status = 'cancelled'`);
+    const other = SID.slice(0, -1) + '5';
+    await applyBatch(db as unknown as Pool, batch({ sessions: [vsession({ id: other, status: 'stopped', complete: true, ended_at: '2026-12-02T00:20:00Z' })], turns: [turn(1, 'x', other)] }));
+    await applyBatch(db as unknown as Pool, batch({ sessions: [vsession({ id: SID.slice(0, -1) + '6', status: 'error', error: 'boom', error_kind: 'failed' })] }));
+    const v = await video(db);
+    assert.deepEqual([v.status, v.attempts, v.session_id], ['cancelled', 0, null]);
   });
 });

@@ -66,7 +66,7 @@ export type Scope = { entity?: string | null; speaker?: string | null; voice?: s
 /** Source ids per feed group, grouped by `sourceGroup` over the sources table so the mapping lives in one place. */
 async function groupSources(): Promise<Record<SourceGroup, string[]>> {
   const { rows } = await pool.query<{ id: string; kind: SourceKind; about: string | null }>(`select id, kind, about from sources`);
-  const out: Record<SourceGroup, string[]> = { crypto: [], macro: [], live: [], treasury: [] };
+  const out: Record<SourceGroup, string[]> = { crypto: [], macro: [], live: [], treasury: [], videos: [] };
   for (const r of rows) out[sourceGroup(r)].push(r.id);
   return out;
 }
