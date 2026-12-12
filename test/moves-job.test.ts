@@ -220,3 +220,57 @@ test('a claim about a company org gets the move of its xStock, as a claim about 
     { statement: 'org', target: 'coin:nvidia-xstock', window: '1h', pct_move: 120, benchmark: 'bitcoin', benchmark_pct: 10, via: null },
   ]);
 }));
+
+test('a recently created claim with an old first_said_at still gets its elapsed moves measured', () => withSchema('moves_backfilled_x', async (db) => {
+  await db.query(`
+    insert into sources (id, kind, url, tier) values ('x', 'x', 'https://x.com', 2);
+    insert into entities (id, type, name, meta) values ('cg:solana', 'asset', 'Solana', '{"coingecko_id":"solana","symbol":"SOL"}');
+    insert into episodes (id, source_id, kind, url, title, published_at) values
+      (1, 'x', 'article', 'https://x.com/ann/status/1', 'Ann on X', '2025-01-02T10:00:00Z');
+    insert into spans (id, episode_id, ord, text, char_start, char_end, said_at) values
+      (1, 1, 0, 'SOL to the moon', 0, 15, '2025-01-02T10:00:00Z');
+    insert into claims (id, statement, certainty, first_said_at, created_at) values
+      (1, 'backfilled', 'likely', '2025-01-02T10:00:00Z', '2025-01-22T11:00:00Z'),
+      (2, 'stale', 'likely', '2025-01-02T10:00:00Z', '2025-01-02T10:00:00Z');
+    insert into edges (src_kind, src_id, rel, dst_kind, dst_id) values
+      ('claim', '1', 'about', 'entity', 'cg:solana'), ('claim', '2', 'about', 'entity', 'cg:solana'),
+      ('claim', '1', 'evidenced_by', 'span', '1'), ('claim', '2', 'evidenced_by', 'span', '1');
+  `);
+
+  const now = Date.parse('2025-01-22T12:00:00Z');
+  const dayMs = 86_400_000;
+  const hourMs = 3_600_000;
+  const start = Date.parse('2025-01-02T10:00:00Z');
+  const end24h = start + dayMs;
+  const end7d = start + 7 * dayMs;
+
+  const cacheDay = async (coin: string, at: number, price: number) => {
+    const day = Math.floor(at / dayMs) * dayMs;
+    const from = Math.floor((day - hourMs) / 1000);
+    const to = Math.floor((day + dayMs) / 1000);
+    await db.query(
+      `insert into coingecko_cache (cache_key, payload, fetched_at) values ($1, $2, $3)`,
+      [`/coins/${coin}/market_chart/range?vs_currency=usd&from=${from}&to=${to}`, JSON.stringify({ prices: [[at, price]] }), new Date(now)],
+    );
+  };
+  await cacheDay('solana', start, 100);
+  await cacheDay('solana', end24h, 110);
+  await cacheDay('solana', end7d, 150);
+  await cacheDay('bitcoin', start, 50000);
+  await cacheDay('bitcoin', end24h, 52500);
+  await cacheDay('bitcoin', end7d, 55000);
+  await db.query(
+    `insert into coingecko_cache (cache_key, payload, fetched_at) values ($1, '[]', $2)`,
+    [`/coins/categories:${Math.floor(now / (15 * 60_000)) * (15 * 60_000)}`, new Date(now)],
+  );
+
+  assert.deepEqual(await computeMoves(db, now), { claims: 1, saved: 2 });
+  const moves = (await db.query(
+    `select c.statement, m.target, m."window", m.pct_move, m.benchmark, m.benchmark_pct
+     from claim_moves m join claims c on c.id = m.claim_id order by m."window"`,
+  )).rows;
+  assert.deepEqual(moves, [
+    { statement: 'backfilled', target: 'coin:solana', window: '24h', pct_move: 10, benchmark: 'bitcoin', benchmark_pct: 5 },
+    { statement: 'backfilled', target: 'coin:solana', window: '7d', pct_move: 50, benchmark: 'bitcoin', benchmark_pct: 10 },
+  ]);
+}));
