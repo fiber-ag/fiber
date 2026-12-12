@@ -29,6 +29,8 @@ import { seedArgumentsSet, STAGE_EVALS } from './pipeline/evals.ts';
 import { importPhotos, setProfile } from './profile.ts';
 import { addLesson, listLessons, mineLessons, parseScope, scopeLabel, setLessonStatus, type Lesson } from './pipeline/memory.ts';
 import { allTools, coingeckoProTools, coingeckoTools, serveMcpStdio, webTools, wikiTools } from './tools/index.ts';
+import { shadowsSettled } from './agent.ts';
+import { costReport, type CostRow } from './cost-report.ts';
 
 const C: Record<string, string> = {
   reset: '\x1b[0m', dim: '\x1b[2m', bold: '\x1b[1m', asset: '\x1b[33m', person: '\x1b[35m', org: '\x1b[36m',
@@ -271,39 +273,37 @@ function report(s: Summary) {
   console.log(`  screened: ${s.repeats} repeat stories skipped, gate ${s.gate.yes} yes / ${s.gate.no} no (${s.gate.errors} errors), gate cost_usd ${s.gate.cost_usd.toFixed(4)}`);
 }
 
-async function cost(db: Db, hours: number) {
-  const rows = (await db.query(
-    `select step, model, count(*)::int as calls, count(error)::int as errors,
-            coalesce(sum((usage->>'cost_usd')::float8), 0) as cost,
-            coalesce(sum((usage->>'input_tokens')::int), 0)::int as fresh,
-            coalesce(sum((usage->>'cache_creation_input_tokens')::int), 0)::int as cache_write,
-            coalesce(sum((usage->>'cache_read_input_tokens')::int), 0)::int as cache_read,
-            coalesce(sum((usage->>'output_tokens')::int), 0)::int as output
-     from llm_calls where created_at > now() - make_interval(hours => $1) group by 1, 2 order by 1, 2`,
-    [hours],
-  )).rows;
+async function cost(db: Db, from: Date, to: Date) {
+  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) throw new Error('usage: fiber cost [--hours N | --from ISO [--to ISO]]');
+  const r = await costReport(db, { from, to });
   const [x] = (await db.query(
-    `with t as (select now() - make_interval(hours => $1) as since)
-     select (select count(*) from signals, t where status = 'ok' and created_at > since)::int as ok,
-            (select count(*) from signals, t where status = 'ok' and major and created_at > since)::int as major,
-            (select count(*) from llm_calls, t where step = 'gate' and created_at > since and output->>'extract' = 'true')::int as gate_yes,
-            (select count(*) from llm_calls, t where step = 'gate' and created_at > since and output->>'extract' = 'false')::int as gate_no,
-            (select count(*) from items, t where story_of is not null and ingested_at > since)::int as repeats,
-            (select count(*) from items, t where triage = 'in' and ingested_at > since)::int as triaged_in`,
-    [hours],
+    `select (select count(*) from signals where status = 'ok' and created_at >= $1 and created_at < $2)::int as ok,
+            (select count(*) from signals where status = 'ok' and major and created_at >= $1 and created_at < $2)::int as major,
+            (select count(*) from llm_calls where step = 'gate' and created_at >= $1 and created_at < $2 and output->>'extract' = 'true')::int as gate_yes,
+            (select count(*) from llm_calls where step = 'gate' and created_at >= $1 and created_at < $2 and output->>'extract' = 'false')::int as gate_no,
+            (select count(*) from items where story_of is not null and ingested_at >= $1 and ingested_at < $2)::int as repeats,
+            (select count(*) from items where triage = 'in' and ingested_at >= $1 and ingested_at < $2)::int as triaged_in`,
+    [from, to],
   )).rows;
-  const total = rows.reduce((a, r) => a + r.cost, 0);
-  console.log(`${C.bold}llm cost, last ${hours} h${C.reset}`);
+  console.log(`${C.bold}llm cost, ${from.toISOString().slice(0, 16)}Z to ${to.toISOString().slice(0, 16)}Z${C.reset}`);
   // Cache reads bill at a tenth of fresh input and cache writes at 1.25x, so they are shown apart.
   const cols = ['fresh', 'cache_write', 'cache_read', 'output'] as const;
-  console.log(`  step      model                 calls  errors       cost  ${['fresh in', 'cache write', 'cache read', 'output'].map((h) => h.padStart(11)).join(' ')}  per call in/out`);
-  for (const r of rows) {
-    const perCall = `${Math.round((r.fresh + r.cache_write + r.cache_read) / r.calls)}/${Math.round(r.output / r.calls)}`;
-    console.log(`  ${r.step.padEnd(9)} ${r.model.padEnd(21)} ${String(r.calls).padStart(5)}  ${String(r.errors).padStart(6)}  $${r.cost.toFixed(3).padStart(8)}  ${cols.map((c) => String(r[c]).padStart(11)).join(' ')}  ${perCall}`);
+  const table = (rows: CostRow[]) => {
+    console.log(`  step         model                 calls  errors       cost  ${['fresh in', 'cache write', 'cache read', 'output'].map((h) => h.padStart(11)).join(' ')}  per call in/out`);
+    for (const r of rows) {
+      const perCall = `${Math.round((r.fresh + r.cache_write + r.cache_read) / r.calls)}/${Math.round(r.output / r.calls)}`;
+      console.log(`  ${r.step.padEnd(12)} ${r.model.padEnd(21)} ${String(r.calls).padStart(5)}  ${String(r.errors).padStart(6)}  $${r.cost.toFixed(3).padStart(8)}  ${cols.map((c) => String(r[c]).padStart(11)).join(' ')}  ${perCall}`);
+    }
+  };
+  table(r.rows);
+  const fmt = (v: number | null, d: number) => (v === null ? '-' : v.toFixed(d));
+  console.log(`  total $${r.total.toFixed(3)} | items ${r.items} | claims ${r.claims} | $/item ${fmt(r.per_item, 4)} | $/claim ${fmt(r.per_claim, 4)} | calls/claim ${fmt(r.calls_per_claim, 2)}`);
+  if (r.shadow.length) {
+    console.log(`${C.bold}shadow calls (model trials, not in the total)${C.reset}`);
+    table(r.shadow);
   }
-  console.log(`  total     ${''.padEnd(21)} ${String(rows.reduce((a, r) => a + r.calls, 0)).padStart(5)}          $${total.toFixed(3).padStart(8)}`);
   console.log(`  ${x.triaged_in} items triaged in, ${x.repeats} repeat stories skipped, gate ${x.gate_yes} yes / ${x.gate_no} no`);
-  console.log(`  ${x.ok} ok signals (${x.major} major), ${x.ok ? `$${(total / x.ok).toFixed(4)}` : '-'} per ok signal`);
+  console.log(`  ${x.ok} ok signals (${x.major} major), ${x.ok ? `$${(r.total / x.ok).toFixed(4)}` : '-'} per ok signal`);
 }
 
 function flag(args: string[], name: string): string | undefined {
@@ -603,7 +603,12 @@ try {
       await stats(db);
       break;
     case 'cost':
-      await cost(db, flag(args, '--hours') ? Number(flag(args, '--hours')) : 24);
+      if (flag(args, '--from')) {
+        await cost(db, new Date(flag(args, '--from')!), flag(args, '--to') ? new Date(flag(args, '--to')!) : new Date());
+      } else {
+        const to = new Date();
+        await cost(db, new Date(to.getTime() - (flag(args, '--hours') ? Number(flag(args, '--hours')) : 24) * 3_600_000), to);
+      }
       break;
     case 'speakers':
       await speakers(db, args);
@@ -798,9 +803,10 @@ try {
       break;
     }
     default:
-      console.log('usage: fiber <migrate | seed | avatars [ID...] [--limit N] [--concurrency N] [--force] [--dry-run] | images [--limit N] | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | stories [--since YYYY-MM-DD] [--limit N] [--once] | pipeline [--once] [--streams] [--limit N] [--max-age-days N] [--concurrency N] [--gate-concurrency N] [--prompt vN] [--context | --no-context] | unmerge CALL_ID | lessons <list [--agent A] [--status S] | add --agent A --scope SCOPE --body TEXT | retire ID --reason TEXT | promote ID --to TEXT | mine> | review [--windows] [--limit N] [--prompt vN] | review-set arguments [--n N] | review-eval <arguments | review> --prompt vN [--judge vN] [--context] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N] | speakers [SESSION] | speakers backfill | alias <add FROM TO --reason TEXT [--name NAME] | retract FROM --reason TEXT | list> | speaker retract SESSION LABEL --reason TEXT [--to PERSON] | clean [--limit N] [--prompt vN] | clean pending | clean <approve | reject> ID --reason TEXT | edit <merge CLAIM CLAIM | retract-edge EDGE | rename ENTITY NAME | span-speaker SPAN PERSON|none | noise SPAN LABEL | reextract CLAIM> --reason TEXT | revisions [--limit N] [--actor A] | undo REVISION --reason TEXT | photos import [DIR] | profile set ENTITY [--image URL|PATH] [--headline TEXT] [--url URL] | identity | stream <stop ID | status> | speech <serve | on SOURCE | off SOURCE | list> | treasury backfill [ID...] | verdicts [--limit N] | mcp [all | coingecko | wiki | web] [--pro] | eval <set | v2 | report> [--n N]>');
+      console.log('usage: fiber <migrate | seed | avatars [ID...] [--limit N] [--concurrency N] [--force] [--dry-run] | images [--limit N] | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | stories [--since YYYY-MM-DD] [--limit N] [--once] | pipeline [--once] [--streams] [--limit N] [--max-age-days N] [--concurrency N] [--gate-concurrency N] [--prompt vN] [--context | --no-context] | unmerge CALL_ID | lessons <list [--agent A] [--status S] | add --agent A --scope SCOPE --body TEXT | retire ID --reason TEXT | promote ID --to TEXT | mine> | review [--windows] [--limit N] [--prompt vN] | review-set arguments [--n N] | review-eval <arguments | review> --prompt vN [--judge vN] [--context] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N | --from ISO [--to ISO]] | speakers [SESSION] | speakers backfill | alias <add FROM TO --reason TEXT [--name NAME] | retract FROM --reason TEXT | list> | speaker retract SESSION LABEL --reason TEXT [--to PERSON] | clean [--limit N] [--prompt vN] | clean pending | clean <approve | reject> ID --reason TEXT | edit <merge CLAIM CLAIM | retract-edge EDGE | rename ENTITY NAME | span-speaker SPAN PERSON|none | noise SPAN LABEL | reextract CLAIM> --reason TEXT | revisions [--limit N] [--actor A] | undo REVISION --reason TEXT | photos import [DIR] | profile set ENTITY [--image URL|PATH] [--headline TEXT] [--url URL] | identity | stream <stop ID | status> | speech <serve | on SOURCE | off SOURCE | list> | treasury backfill [ID...] | verdicts [--limit N] | mcp [all | coingecko | wiki | web] [--pro] | eval <set | v2 | report> [--n N]>');
       process.exitCode = cmd ? 1 : 0;
   }
 } finally {
+  await shadowsSettled();
   await db.end();
 }
