@@ -52,7 +52,8 @@ const ID = /^\d{1,18}$/;
 
 /**
  * Per story, over its live claims: totals, and the heat inputs for the last 24h and the 24h before it. A claim with no
- * evidence still counts as a claim; it just adds no source.
+ * evidence still counts as a claim; it just adds no source. A source is an outlet, as `sourceName` names it: the
+ * CoinGecko news feed carries many, told apart by host. A span relaying an earlier report adds no source.
  */
 const ROWS = `
   with member as (
@@ -60,10 +61,12 @@ const ROWS = `
     from edges e join claims c on c.id::text = e.src_id
     where e.rel = 'in_story' and e.src_kind = 'claim' and e.dst_kind = 'story' and e.retracted_at is null and c.status = 'live'
   ), pair as (
-    select m.story_id, m.claim_id, m.first_said_at, ep.source_id
+    select m.story_id, m.claim_id, m.first_said_at,
+      case when ep.source_id = 'coingecko-news' then substring(ep.url from '://(?:www\\.)?([^/:]+)') else ep.source_id end as source_id
     from member m
     left join edges ev on ev.rel = 'evidenced_by' and ev.src_kind = 'claim' and ev.src_id = m.claim_id::text and ev.retracted_at is null
     left join spans sp on sp.id::text = ev.dst_id
+      and not exists (select 1 from edges r where r.rel = 're_report_of' and r.src_kind = 'span' and r.src_id = sp.id::text and r.retracted_at is null)
     left join episodes ep on ep.id = sp.episode_id
   ), agg as (
     select story_id,
