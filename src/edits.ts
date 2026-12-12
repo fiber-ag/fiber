@@ -244,6 +244,50 @@ export async function undoRevision(db: Db, id: string, a: Actor): Promise<Done> 
         }
         break;
       }
+      case 'remove_x_account':
+        await tx.query(
+          `update x_accounts set status = $2 where handle = $1 and status = $3`,
+          [rev.target_id, before.status, after?.status ?? 'removed'],
+        );
+        break;
+      case 'add_x_account':
+        if (!before) {
+          const row = (
+            await tx.query<{ entity_id: string | null }>(
+              `select entity_id from x_accounts where handle = $1 for update`,
+              [rev.target_id],
+            )
+          ).rows[0];
+          if (row) {
+            const hasItems = (
+              await tx.query<{ has: boolean }>(
+                `select exists(select 1 from items where x_handle = $1) as has`,
+                [rev.target_id],
+              )
+            ).rows[0].has;
+            if (row.entity_id === null && !hasItems) {
+              await tx.query(`delete from x_accounts where handle = $1`, [rev.target_id]);
+            } else {
+              await tx.query(`update x_accounts set status = 'removed' where handle = $1`, [rev.target_id]);
+            }
+          }
+        } else {
+          await tx.query(
+            `update x_accounts
+             set status = $2,
+                 origin = $3,
+                 added_reason = case when $4::boolean then $5 else added_reason end
+             where handle = $1`,
+            [
+              rev.target_id,
+              before.status,
+              before.origin,
+              'added_reason' in before,
+              before.added_reason ?? null,
+            ],
+          );
+        }
+        break;
       default:
         throw new Error(`undo: no undo for edit ${rev.edit}`);
     }

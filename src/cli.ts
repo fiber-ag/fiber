@@ -414,6 +414,7 @@ async function revisions(db: Db, args: string[]) {
 const ALIAS_USAGE = 'usage: fiber alias <add FROM TO --reason TEXT [--name NAME] | retract FROM --reason TEXT | list>';
 const SPEAKER_USAGE = 'usage: fiber speaker retract SESSION LABEL --reason TEXT [--to PERSON]';
 const TOPICS_USAGE = 'usage: fiber topics <discover | list | retract ID --reason TEXT>';
+const X_USAGE = 'usage: fiber x <report [--days N] | crowd <list | add @HANDLE --reason TEXT | remove @HANDLE --reason TEXT>>';
 
 const [cmd, ...args] = process.argv.slice(2);
 const db = makePool();
@@ -786,15 +787,38 @@ try {
       break;
     }
     case 'x': {
-      const [sub] = positional(args);
-      if (sub !== 'report') throw new Error('usage: fiber x report [--days N]');
-      const daysFlag = flag(args, '--days');
-      if (args.includes('--days') && daysFlag === undefined) throw new Error('usage: fiber x report [--days N]');
-      const days = daysFlag === undefined ? 7 : Number(daysFlag);
-      if (!Number.isInteger(days) || days < 1) throw new Error('usage: fiber x report [--days N]');
-      const { xReport, sampleRecentPosts, formatXReport } = await import('./x/report.ts');
-      const [r, sample] = await Promise.all([xReport(db, days), sampleRecentPosts(db, 5, 24)]);
-      console.log(formatXReport(r, sample, days));
+      const [sub, action, rawHandle] = positional(args);
+      if (sub === 'report') {
+        const daysFlag = flag(args, '--days');
+        if (args.includes('--days') && daysFlag === undefined) throw new Error('usage: fiber x report [--days N]');
+        const days = daysFlag === undefined ? 7 : Number(daysFlag);
+        if (!Number.isInteger(days) || days < 1) throw new Error('usage: fiber x report [--days N]');
+        const { xReport, sampleRecentPosts, formatXReport } = await import('./x/report.ts');
+        const [r, sample] = await Promise.all([xReport(db, days), sampleRecentPosts(db, 5, 24)]);
+        console.log(formatXReport(r, sample, days));
+      } else if (sub === 'crowd') {
+        const { addAccount, listCrowd, removeAccount } = await import('./x/crowd.ts');
+        if (action === 'list') {
+          const rows = await listCrowd(db);
+          for (const r of rows) {
+            const added = r.added_at.toISOString().slice(0, 10);
+            const reason = r.added_reason ? `  ${r.added_reason}` : '';
+            const line = `${('@' + r.handle).padEnd(18)} ${r.origin.padEnd(6)} ${r.status.padEnd(8)} ${added}${reason}`;
+            console.log(r.status === 'removed' ? `${C.dim}${line}${C.reset}` : line);
+          }
+          console.log(`${rows.length} accounts`);
+        } else if (action === 'add' && rawHandle) {
+          const r = await addAccount(db, rawHandle, human(args));
+          console.log(`added @${r.handle}: revision ${r.revisionId}`);
+        } else if (action === 'remove' && rawHandle) {
+          const r = await removeAccount(db, rawHandle, human(args));
+          console.log(`removed @${r.handle}: revision ${r.revisionId}`);
+        } else {
+          throw new Error(X_USAGE);
+        }
+      } else {
+        throw new Error(X_USAGE);
+      }
       break;
     }
     case 'topics': {
@@ -846,7 +870,7 @@ try {
       break;
     }
     default:
-      console.log('usage: fiber <migrate | seed | avatars [ID...] [--limit N] [--concurrency N] [--force] [--dry-run] | images [--limit N] | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | stories [--since YYYY-MM-DD] [--limit N] [--once] | pipeline [--once] [--streams] [--limit N] [--max-age-days N] [--concurrency N] [--gate-concurrency N] [--prompt vN] [--context | --no-context] | unmerge CALL_ID | lessons <list [--agent A] [--status S] | add --agent A --scope SCOPE --body TEXT | retire ID --reason TEXT | promote ID --to TEXT | mine> | review [--windows] [--limit N] [--prompt vN] | review-set arguments [--n N] | review-eval <arguments | review> --prompt vN [--judge vN] [--context] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N | --from ISO [--to ISO]] | speakers [SESSION] | speakers backfill | alias <add FROM TO --reason TEXT [--name NAME] | retract FROM --reason TEXT | list> | speaker retract SESSION LABEL --reason TEXT [--to PERSON] | clean [--limit N] [--prompt vN] | clean pending | clean <approve | reject> ID --reason TEXT | edit <merge CLAIM CLAIM | retract-edge EDGE | rename ENTITY NAME | span-speaker SPAN PERSON|none | noise SPAN LABEL | reextract CLAIM> --reason TEXT | revisions [--limit N] [--actor A] | undo REVISION --reason TEXT | photos import [DIR] | profile set ENTITY [--image URL|PATH] [--headline TEXT] [--url URL] | identity | stream <stop ID | status> | speech <serve | on SOURCE | off SOURCE | list> | treasury backfill [ID...] | verdicts [--limit N] | x report [--days N] | topics <discover | list | retract ID --reason TEXT> | mcp [all | coingecko | wiki | web] [--pro] | eval <set | v2 | report> [--n N]>');
+      console.log('usage: fiber <migrate | seed | avatars [ID...] [--limit N] [--concurrency N] [--force] [--dry-run] | images [--limit N] | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | stories [--since YYYY-MM-DD] [--limit N] [--once] | pipeline [--once] [--streams] [--limit N] [--max-age-days N] [--concurrency N] [--gate-concurrency N] [--prompt vN] [--context | --no-context] | unmerge CALL_ID | lessons <list [--agent A] [--status S] | add --agent A --scope SCOPE --body TEXT | retire ID --reason TEXT | promote ID --to TEXT | mine> | review [--windows] [--limit N] [--prompt vN] | review-set arguments [--n N] | review-eval <arguments | review> --prompt vN [--judge vN] [--context] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N | --from ISO [--to ISO]] | speakers [SESSION] | speakers backfill | alias <add FROM TO --reason TEXT [--name NAME] | retract FROM --reason TEXT | list> | speaker retract SESSION LABEL --reason TEXT [--to PERSON] | clean [--limit N] [--prompt vN] | clean pending | clean <approve | reject> ID --reason TEXT | edit <merge CLAIM CLAIM | retract-edge EDGE | rename ENTITY NAME | span-speaker SPAN PERSON|none | noise SPAN LABEL | reextract CLAIM> --reason TEXT | revisions [--limit N] [--actor A] | undo REVISION --reason TEXT | photos import [DIR] | profile set ENTITY [--image URL|PATH] [--headline TEXT] [--url URL] | identity | stream <stop ID | status> | speech <serve | on SOURCE | off SOURCE | list> | treasury backfill [ID...] | verdicts [--limit N] | x report [--days N] | x crowd <list | add @HANDLE --reason TEXT | remove @HANDLE --reason TEXT> | topics <discover | list | retract ID --reason TEXT> | mcp [all | coingecko | wiki | web] [--pro] | eval <set | v2 | report> [--n N]>');
       process.exitCode = cmd ? 1 : 0;
   }
 } finally {
