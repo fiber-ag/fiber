@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Page, PageTabs, PageTitle } from "@/components/Page";
+import { Empty, Page, PageTabs, PageTitle } from "@/components/Page";
 import { TalkCard } from "@/components/TalkCard";
 import { listClaims } from "@/lib/claims";
 import { groupTalks } from "@/lib/posts";
@@ -26,17 +26,17 @@ export default async function TalksPage({ searchParams }: { searchParams: Promis
         ]}
       />
       {following && !prefs.people.length ? (
-        <p className="rounded-[16px] border border-line bg-bg px-6 py-14 text-center text-[16px] text-ink-soft">
+        <Empty className="max-w-[960px]">
           You don’t follow anyone yet. <Link href="/people" className="font-medium text-accent hover:underline">Find people to follow</Link>
-        </p>
+        </Empty>
       ) : talks.length ? (
-        <div className="max-w-[820px] space-y-6">
+        <div className="max-w-[960px] space-y-4">
           {talks.map((t) => (
             <TalkCard key={t.id} talk={t} showSpeaker />
           ))}
         </div>
       ) : (
-        <p className="rounded-[16px] border border-line bg-bg px-6 py-14 text-center text-[16px] text-ink-soft">No talk quotes on record yet.</p>
+        <Empty className="max-w-[960px]">No talk quotes on record yet.</Empty>
       )}
     </Page>
   );

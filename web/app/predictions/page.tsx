@@ -1,4 +1,4 @@
-import { Box, Label, Page, PageTabs, PageTitle } from "@/components/Page";
+import { Box, Empty, Label, Page, PageTabs, PageTitle, SPLIT } from "@/components/Page";
 import { PredictionItem } from "@/components/PredictionList";
 import { hitRates, listPredictions, MIN_SETTLED, type PredictionTab } from "@/lib/predictions";
 
@@ -25,11 +25,11 @@ export default async function PredictionsPage({ searchParams }: { searchParams: 
   return (
     <Page>
       <PageTitle>Predictions</PageTitle>
-      <p className="mt-3 max-w-[640px] text-[17px] leading-relaxed text-ink-soft">
+      <p className="mt-2 max-w-[640px] text-[15px] leading-relaxed text-ink-soft">
         Hear the original prediction, check its deadline and see what happened.
       </p>
       <PageTabs label="Prediction status" tabs={tabs} />
-      <div className="grid gap-[26px] lg:grid-cols-[minmax(0,1fr)_316px]">
+      <div className={SPLIT}>
         <div className="min-w-0">
           {rows.length ? (
             <Box>
@@ -40,13 +40,13 @@ export default async function PredictionsPage({ searchParams }: { searchParams: 
               </ul>
             </Box>
           ) : (
-            <p className="rounded-[16px] border border-line bg-bg px-6 py-14 text-center text-[16px] text-ink-soft">{EMPTY[tab]}</p>
+            <Empty>{EMPTY[tab]}</Empty>
           )}
         </div>
         <aside>
-          <Box className="p-[25px]">
+          <Box className="p-5">
             <Label>How records are kept</Label>
-            <ul className="mt-3 space-y-3 text-[15px] leading-snug text-ink-soft">
+            <ul className="mt-3 space-y-2.5 text-[14px] leading-snug text-ink-soft">
               <li>Only predictions with a verified speaker count toward their record.</li>
               <li>Accuracy appears after {MIN_SETTLED} confirmed or disproved predictions. Inconclusive results never count.</li>
               <li>

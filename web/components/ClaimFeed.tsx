@@ -51,7 +51,7 @@ export function ClaimFeed({ initial, cursor, query, post = false, empty, shown =
   return (
     <div>
       {post ? (
-        <div className="divide-y divide-line rounded-[16px] border border-line bg-bg empty:hidden">
+        <div className="divide-y divide-line rounded-xl border border-line bg-bg empty:hidden">
           {remaining.map((c) => (
             <PersonPost key={c.id} claim={c} about={about} />
           ))}

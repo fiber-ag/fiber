@@ -3,7 +3,7 @@ import { SOURCE_GROUP_LABEL } from "@/lib/sources";
 import Link from "next/link";
 import { Avatar } from "@/components/Avatar";
 import { ClaimFeed } from "@/components/ClaimFeed";
-import { Box, Page, PageTitle } from "@/components/Page";
+import { Box, Empty, Page, PageTitle, SPLIT, SubTitle } from "@/components/Page";
 import { FollowButton, TrackButton } from "@/components/Prefs";
 import { ENTITY_TYPE_LABEL } from "@/lib/format";
 import { listClaims, listVoices } from "@/lib/claims";
@@ -19,7 +19,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
     return (
       <Page>
         <PageTitle>Search</PageTitle>
-        <p className="mt-3 text-[17px] text-ink-soft">Search people, topics or exact words from the bar above (⌘ K).</p>
+        <p className="mt-2 text-[15px] text-ink-soft">Search people, topics or exact words from the bar above (⌘ K).</p>
       </Page>
     );
   }
@@ -31,53 +31,53 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
   return (
     <Page q={q}>
       <PageTitle>Results for “{q}”</PageTitle>
-      <div className="mt-7 grid gap-[26px] lg:grid-cols-[minmax(0,1fr)_316px]">
+      <div className={`mt-5 ${SPLIT}`}>
         <div className="min-w-0">
-          <h2 className="mb-4 text-[21px] font-semibold tracking-[-0.03em] text-ink">Said{source && ` · ${SOURCE_GROUP_LABEL[source]}`}</h2>
+          <SubTitle className="mb-3">Said{source && ` · ${SOURCE_GROUP_LABEL[source]}`}</SubTitle>
           <ClaimFeed
             key={query}
             initial={feed.claims}
             cursor={feed.next_cursor}
             query={query}
             post
-            empty={<p className="rounded-[16px] border border-line bg-bg px-6 py-14 text-center text-[16px] text-ink-soft">No claim says “{q}”.</p>}
+            empty={<Empty>No claim says “{q}”.</Empty>}
           />
         </div>
-        <aside className="space-y-5">
-          <Box className="px-[25px] pt-[25px] pb-5">
-            <h2 className="text-[21px] font-semibold tracking-[-0.03em] text-ink">People</h2>
+        <aside className="space-y-4">
+          <Box className="px-5 pt-4 pb-4">
+            <SubTitle>People</SubTitle>
             {people.length ? (
               <ul className="mt-1 divide-y divide-line">
                 {people.map((p) => (
-                  <li key={p.id} className="flex items-center gap-3 py-3.5 last:pb-0">
+                  <li key={p.id} className="flex items-center gap-3 py-2.5 last:pb-0">
                     <Link href={`/people/${encodeURIComponent(p.id)}`} className="group flex min-w-0 flex-1 items-center gap-3">
-                      <Avatar name={p.name} image={p.image} className="size-9 text-[12px]" />
-                      <span className="truncate text-[16px] font-semibold text-ink group-hover:underline">{p.name}</span>
+                      <Avatar name={p.name} image={p.image} className="size-7 text-[10px]" />
+                      <span className="truncate text-[14.5px] font-medium text-ink group-hover:underline">{p.name}</span>
                     </Link>
                     <FollowButton id={p.id} name={p.name} size="sm" />
                   </li>
                 ))}
               </ul>
             ) : (
-              <p className="mt-3 text-[15px] text-ink-soft">No one by that name.</p>
+              <p className="mt-3 text-[14px] text-ink-soft">No one by that name.</p>
             )}
           </Box>
-          <Box className="px-[25px] pt-[25px] pb-5">
-            <h2 className="text-[21px] font-semibold tracking-[-0.03em] text-ink">Topics</h2>
+          <Box className="px-5 pt-4 pb-4">
+            <SubTitle>Topics</SubTitle>
             {topics.length ? (
               <ul className="mt-1 divide-y divide-line">
                 {topics.map((t) => (
-                  <li key={t.id} className="flex items-center gap-3 py-3.5 last:pb-0">
+                  <li key={t.id} className="flex items-center gap-3 py-2.5 last:pb-0">
                     <Link href={`/topics/${encodeURIComponent(t.id)}`} className="group min-w-0 flex-1">
-                      <p className="truncate text-[16px] font-semibold text-ink group-hover:underline">{t.name}</p>
-                      <p className="text-[14px] text-ink-soft">{ENTITY_TYPE_LABEL[t.type as EntityType] ?? t.type} · {t.people} people</p>
+                      <p className="truncate text-[14.5px] font-medium text-ink group-hover:underline">{t.name}</p>
+                      <p className="text-[13px] text-ink-soft">{ENTITY_TYPE_LABEL[t.type as EntityType] ?? t.type} · {t.people} people</p>
                     </Link>
                     <TrackButton id={t.id} name={t.name} />
                   </li>
                 ))}
               </ul>
             ) : (
-              <p className="mt-3 text-[15px] text-ink-soft">No topic by that name.</p>
+              <p className="mt-3 text-[14px] text-ink-soft">No topic by that name.</p>
             )}
           </Box>
         </aside>

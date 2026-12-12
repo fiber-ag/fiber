@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { Avatar } from "@/components/Avatar";
 import { ClaimFeed } from "@/components/ClaimFeed";
 import { EntityAbout, hasAbout } from "@/components/EntityHeader";
-import { Box, Label, Page, PageTabs } from "@/components/Page";
+import { Box, Empty, Label, Page, PageTabs, PageTitle, SPLIT, SubTitle } from "@/components/Page";
 import { PersonPost } from "@/components/PersonPost";
 import { PredictionItem } from "@/components/PredictionList";
 import { FollowButton } from "@/components/Prefs";
@@ -34,16 +34,16 @@ const monthYear = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateSt
 function Rail({ name, talk, revisit }: { name: string; talk: Talk | null; revisit: ClaimView | null }) {
   const topics = talk ? talkTopics(talk).slice(0, 5) : [];
   return (
-    <aside className="space-y-5">
+    <aside className="space-y-4">
       {topics.length > 0 && (
-        <Box className="px-[25px] pt-[25px] pb-5">
-          <h2 className="text-[21px] font-semibold tracking-[-0.03em] text-ink">Topics in this talk</h2>
+        <Box className="px-5 pt-4 pb-4">
+          <SubTitle>Topics in this talk</SubTitle>
           <ul className="mt-1 divide-y divide-line">
             {topics.map((t) => (
-              <li key={t.id} className="py-4 last:pb-0">
+              <li key={t.id} className="py-3 last:pb-0">
                 <Link href={`/topics/${encodeURIComponent(t.id)}`} className="group block">
-                  <p className="text-[17px] text-ink group-hover:underline">{t.name}</p>
-                  <p className="mt-1 line-clamp-2 text-[15px] leading-snug text-ink-soft">{t.quote}</p>
+                  <p className="text-[14.5px] font-medium text-ink group-hover:underline">{t.name}</p>
+                  <p className="mt-0.5 line-clamp-2 text-[13.5px] leading-snug text-ink-soft">{t.quote}</p>
                 </Link>
               </li>
             ))}
@@ -51,19 +51,19 @@ function Rail({ name, talk, revisit }: { name: string; talk: Talk | null; revisi
         </Box>
       )}
       {revisit?.target_time && (
-        <Box className="p-[25px]">
+        <Box className="p-5">
           <Label>Prediction to revisit</Label>
-          <h2 className="mt-4 mb-2 text-[21px] font-semibold tracking-[-0.03em] text-ink">{monthYear(revisit.target_time)}</h2>
-          <Link href={`/claims/${revisit.id}`} className="block text-[16px] leading-[1.55] text-ink-soft hover:text-ink">
+          <h2 className="mt-3 mb-1.5 text-[17px] font-medium tracking-[-0.01em] text-ink">{monthYear(revisit.target_time)}</h2>
+          <Link href={`/claims/${revisit.id}`} className="block text-[14.5px] leading-[1.55] text-ink-soft hover:text-ink">
             {revisit.statement}
           </Link>
           <a
             href={reminderHref(revisit.target_time, `Revisit ${name}'s prediction`, revisit.statement)}
             download={`fiber-reminder-${revisit.id}.ics`}
-            className="mt-4 inline-flex items-center gap-2 rounded-[7px] bg-accent-chip px-[11px] py-[6px] text-[14px] font-semibold text-accent hover:bg-sunk"
+            className="mt-3 inline-flex h-7 items-center gap-1.5 rounded-lg bg-accent-chip px-2.5 text-[13px] font-medium text-accent hover:bg-sunk"
           >
             Set reminder
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" className="size-[14px]" aria-hidden>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" className="size-[13px]" aria-hidden>
               <path d="M12 5v14M5 12h14" />
             </svg>
           </a>
@@ -112,32 +112,32 @@ export default async function PersonPage({ params, searchParams }: Props) {
 
   return (
     <Page>
-      <header className="flex flex-wrap items-center gap-x-6 gap-y-4">
-        <Avatar name={entity.name} image={entity.image} className="size-[72px] text-[22px] sm:size-[92px] sm:text-[26px]" />
+      <header className="flex flex-wrap items-center gap-x-4 gap-y-3">
+        <Avatar name={entity.name} image={entity.image} className="size-14 text-[18px] sm:size-16 sm:text-[20px]" />
         <div className="min-w-[200px] flex-1">
-          <h1 className="text-[30px] leading-tight font-semibold tracking-[-0.045em] text-ink sm:text-[36px]">{entity.name}</h1>
-          {role && <p className="mt-1.5 text-[17px] leading-snug text-ink-soft sm:text-[19px]">{role}</p>}
+          <PageTitle>{entity.name}</PageTitle>
+          {role && <p className="mt-1 text-[15px] leading-snug text-ink-soft">{role}</p>}
         </div>
         <FollowButton id={id} name={entity.name} />
       </header>
       <PageTabs tabs={tabs} label={`${entity.name} sections`} />
-      <div className={`grid gap-[26px] ${hasRail ? "lg:grid-cols-[minmax(0,1fr)_316px]" : ""}`}>
-        <div className="min-w-0 space-y-6">
+      <div className={hasRail ? SPLIT : "grid max-w-[960px] gap-6"}>
+        <div className="min-w-0 space-y-4">
           {tab === "said" && talks.map((t) => <TalkCard key={t.id} talk={t} />)}
 
           {tab === "about" && hasAbout(entity) && (
-            <Box className="p-[25px] [&_h2]:text-[12.5px] [&_p]:text-[16px] [&_a]:text-[15px]">
+            <Box className="p-5 [&_h2]:text-[11.5px] [&_p]:text-[15px] [&_a]:text-[14px]">
               <EntityAbout entity={entity} />
             </Box>
           )}
 
           {tab === "predictions" && rate && (
-            <Box className="p-[25px]">
+            <Box className="p-5">
               <Label>Track record from talks</Label>
-              <p className="mt-3 text-[19px] text-ink">{hitRateLine(rate)}</p>
-              <p className="mt-1 text-[14px] text-ink-soft">Video predictions only; a rate shows from {MIN_SETTLED} settled.</p>
+              <p className="mt-2 text-[16px] text-ink">{hitRateLine(rate)}</p>
+              <p className="mt-1 text-[13px] text-ink-soft">Video predictions only; a rate shows from {MIN_SETTLED} settled.</p>
               {videoPredictions.length > 0 && (
-                <ul className="mt-4 divide-y divide-line overflow-hidden rounded-[10px] border border-line">
+                <ul className="mt-3 divide-y divide-line overflow-hidden rounded-lg border border-line">
                   {videoPredictions.map((p) => (
                     <PredictionItem key={p.claim_id} p={p} showSpeaker={false} />
                   ))}
@@ -154,21 +154,19 @@ export default async function PersonPage({ params, searchParams }: Props) {
               cursor={feed.next_cursor}
               query={query.toString()}
               post
-              empty={<p className="rounded-[16px] border border-line bg-bg px-6 py-14 text-center text-[16px] text-ink-soft">Nothing on record here yet.</p>}
+              empty={<Empty>Nothing on record here yet.</Empty>}
             />
           )}
 
           {tab === "saved" &&
             (clips.length ? (
-              <div className="divide-y divide-line rounded-[16px] border border-line bg-bg">
+              <div className="divide-y divide-line rounded-xl border border-line bg-bg">
                 {clips.map((c) => (
                   <PersonPost key={c.id} claim={c} about={[id]} />
                 ))}
               </div>
             ) : (
-              <p className="rounded-[16px] border border-line bg-bg px-6 py-14 text-center text-[16px] text-ink-soft">
-                Save a quote or claim from {first} with the bookmark and it shows here.
-              </p>
+              <Empty>Save a quote or claim from {first} with the bookmark and it shows here.</Empty>
             ))}
         </div>
         {hasRail && <Rail name={entity.name} talk={talks[0] ?? null} revisit={revisit} />}

@@ -68,18 +68,18 @@ const DEV: Item[] = [
 const fade = (hidden: boolean) =>
   `whitespace-nowrap transition-opacity duration-200 motion-reduce:transition-none ${hidden ? "pointer-events-none opacity-0" : "opacity-100"}`;
 
-/** A main section in the mock's larger type: the current one sits on the accent chip. */
+/** A main section: compact 14px rows, the current one on a faint grey chip. */
 function MainRow({ item, active, mini }: { item: Item; active: boolean; mini: boolean }) {
   return (
     <Link
       href={item.href}
       aria-current={active ? "page" : undefined}
       title={mini ? item.label : undefined}
-      className={`flex items-center gap-3.5 overflow-hidden rounded-[10px] px-[11px] py-[11px] text-[16.5px] transition-colors ${
-        active ? "bg-accent-chip font-semibold text-accent" : "text-ink-soft hover:bg-surface hover:text-ink"
+      className={`flex items-center gap-2.5 overflow-hidden rounded-md px-3 py-[7px] text-[14px] transition-colors max-lg:py-2.5 ${
+        active ? "bg-surface font-medium text-ink" : "text-ink-soft hover:bg-surface hover:text-ink"
       }`}
     >
-      {icon(item.icon, "size-[20px]")}
+      {icon(item.icon)}
       <span className={fade(mini)}>{item.label}</span>
     </Link>
   );
@@ -100,10 +100,10 @@ function Row({
       href={item.href}
       aria-current={active ? "page" : undefined}
       title={mini ? item.label : undefined}
-      className={`flex items-center gap-2.5 overflow-hidden rounded-md px-3 py-[6px] text-[14.5px] transition-colors ${
+      className={`flex items-center gap-2.5 overflow-hidden rounded-md px-3 py-[6px] text-[14px] transition-colors ${
         active
-          ? "bg-bg text-ink"
-          : "text-ink-soft hover:bg-bg/60 hover:text-ink"
+          ? "bg-surface font-medium text-ink"
+          : "text-ink-soft hover:bg-surface hover:text-ink"
       }`}
     >
       {icon(item.icon)}
@@ -139,36 +139,36 @@ export function Sidebar({ following: knownPeople, topics: knownTopics }: { follo
   const [devOpen, setDevOpen] = useState(() => DEV.some((i) => isUnder(path, i.href)));
 
   const body = (m: boolean) => (
-    <div className="flex min-h-full flex-col gap-6 px-3 py-6">
+    <div className="flex min-h-full flex-col gap-5 px-3 pt-3 pb-4">
       <Link
         href="/"
-        className="flex items-center gap-3"
+        className="flex h-8 items-center gap-2.5 px-1.5"
         aria-label="Fiber home"
       >
         <Image
           src="/fiber-logo.png"
           alt=""
-          width={40}
-          height={40}
+          width={28}
+          height={28}
           priority
           className="shrink-0"
         />
         <span
-          className={`text-[32px] leading-none font-light tracking-tight text-ink ${fade(m)}`}
+          className={`text-[24px] leading-none font-light tracking-tight text-ink ${fade(m)}`}
         >
           Fiber
         </span>
       </Link>
 
-      <nav className="space-y-1" aria-label="Sections">
+      <nav className="space-y-px" aria-label="Sections">
         {MAIN.map((item) => (
           <MainRow key={item.href} item={item} active={item.href === section} mini={m} />
         ))}
       </nav>
 
-      <nav className="border-t border-line pt-6" aria-label="People you follow">
-        <p className={`mb-2 px-[11px] font-mono text-[12.5px] tracking-[0.06em] text-ink-soft uppercase ${fade(m)}`}>People you follow</p>
-        <div className="space-y-0.5">
+      <nav className="border-t border-line pt-4" aria-label="People you follow">
+        <p className={`mb-1.5 px-3 text-[11.5px] font-medium tracking-wide text-ink-faint uppercase ${fade(m)}`}>People you follow</p>
+        <div className="space-y-px">
           {following.map((p) => {
             const href = `/people/${encodeURIComponent(p.id)}`;
             const on = path === href || decodeURIComponent(path) === `/people/${p.id}`;
@@ -178,11 +178,11 @@ export function Sidebar({ following: knownPeople, topics: knownTopics }: { follo
                 href={href}
                 aria-current={on ? "page" : undefined}
                 title={m ? p.name : undefined}
-                className={`flex items-center gap-3 overflow-hidden rounded-[10px] px-[6px] py-[7px] text-[16px] transition-colors ${
-                  on ? "bg-accent-chip font-semibold text-ink" : "text-ink hover:bg-surface"
+                className={`flex items-center gap-2 overflow-hidden rounded-md px-[10px] py-[5px] text-[14px] transition-colors max-lg:py-2 ${
+                  on ? "bg-surface font-medium text-ink" : "text-ink-soft hover:bg-surface hover:text-ink"
                 }`}
               >
-                <Avatar name={p.name} image={p.image ?? null} className="size-[30px] text-[11px]" />
+                <Avatar name={p.name} image={p.image ?? null} className="size-[19px] text-[8px]" />
                 <span className={`truncate ${fade(m)}`}>{p.name}</span>
               </Link>
             );
@@ -190,17 +190,17 @@ export function Sidebar({ following: knownPeople, topics: knownTopics }: { follo
           <Link
             href="/people"
             title={m ? "Add person" : undefined}
-            className="flex items-center gap-3.5 overflow-hidden rounded-[10px] px-[11px] py-[9px] text-[16px] text-ink-soft hover:bg-surface hover:text-ink"
+            className="flex items-center gap-2.5 overflow-hidden rounded-md px-3 py-[6px] text-[14px] text-ink-faint hover:bg-surface hover:text-ink"
           >
-            {icon("M12 5v14M5 12h14", "size-[20px]")}
+            {icon("M12 5v14M5 12h14")}
             <span className={fade(m)}>{following.length ? "Add person" : "Follow people"}</span>
           </Link>
         </div>
       </nav>
 
-      <nav className="border-t border-line pt-6" aria-label="Topics you track">
-        <p className={`mb-2 px-[11px] font-mono text-[12.5px] tracking-[0.06em] text-ink-soft uppercase ${fade(m)}`}>Topics you track</p>
-        <div className="space-y-0.5">
+      <nav className="border-t border-line pt-4" aria-label="Topics you track">
+        <p className={`mb-1.5 px-3 text-[11.5px] font-medium tracking-wide text-ink-faint uppercase ${fade(m)}`}>Topics you track</p>
+        <div className="space-y-px">
           {topics.map((t) => {
             const href = `/topics/${encodeURIComponent(t.id)}`;
             const on = path === href || decodeURIComponent(path) === `/topics/${t.id}`;
@@ -210,11 +210,11 @@ export function Sidebar({ following: knownPeople, topics: knownTopics }: { follo
                 href={href}
                 aria-current={on ? "page" : undefined}
                 title={m ? t.name : undefined}
-                className={`flex items-center gap-3.5 overflow-hidden rounded-[10px] px-[11px] py-[8px] text-[16px] transition-colors ${
-                  on ? "bg-accent-chip font-semibold text-ink" : "text-ink hover:bg-surface"
+                className={`flex items-center gap-2.5 overflow-hidden rounded-md px-3 py-[6px] text-[14px] transition-colors max-lg:py-2 ${
+                  on ? "bg-surface font-medium text-ink" : "text-ink-soft hover:bg-surface hover:text-ink"
                 }`}
               >
-                <span aria-hidden className="w-[20px] shrink-0 text-center font-mono text-[17px] text-ink-soft">#</span>
+                <span aria-hidden className="w-[15px] shrink-0 text-center font-mono text-[14px] text-ink-faint">#</span>
                 <span className={`truncate ${fade(m)}`}>{t.name}</span>
               </Link>
             );
@@ -222,9 +222,9 @@ export function Sidebar({ following: knownPeople, topics: knownTopics }: { follo
           <Link
             href="/topics"
             title={m ? "Track topic" : undefined}
-            className="flex items-center gap-3.5 overflow-hidden rounded-[10px] px-[11px] py-[9px] text-[16px] text-ink-soft hover:bg-surface hover:text-ink"
+            className="flex items-center gap-2.5 overflow-hidden rounded-md px-3 py-[6px] text-[14px] text-ink-faint hover:bg-surface hover:text-ink"
           >
-            {icon("M12 5v14M5 12h14", "size-[20px]")}
+            {icon("M12 5v14M5 12h14")}
             <span className={fade(m)}>Track topic</span>
           </Link>
         </div>
@@ -236,7 +236,7 @@ export function Sidebar({ following: knownPeople, topics: knownTopics }: { follo
           onClick={() => setDevOpen((o) => !o)}
           aria-expanded={m || devOpen}
           disabled={m}
-          className={`flex w-full items-center justify-between rounded-md px-3 py-[5px] text-[12px] font-medium tracking-wide text-ink-faint uppercase hover:text-ink ${fade(m)}`}
+          className={`flex w-full items-center justify-between rounded-md px-3 py-[5px] text-[11.5px] font-medium tracking-wide text-ink-faint uppercase hover:text-ink ${fade(m)}`}
         >
           Developer
           <svg
@@ -273,7 +273,7 @@ export function Sidebar({ following: knownPeople, topics: knownTopics }: { follo
           onClick={toggle}
           aria-label={m ? "Expand sidebar" : "Collapse sidebar"}
           title={m ? "Expand sidebar" : undefined}
-          className="mt-3 hidden w-full items-center gap-2.5 rounded-md px-3 py-[6px] text-[14.5px] text-ink-faint hover:bg-bg/60 hover:text-ink lg:flex"
+          className="mt-2 hidden w-full items-center gap-2.5 rounded-md px-3 py-[6px] text-[14px] text-ink-faint hover:bg-surface hover:text-ink lg:flex"
         >
           <svg
             viewBox="0 0 24 24"
@@ -323,7 +323,7 @@ export function Sidebar({ following: knownPeople, topics: knownTopics }: { follo
         </div>
       )}
       <aside
-        className={`sticky top-0 hidden h-dvh shrink-0 overflow-x-hidden overflow-y-auto border-r border-line bg-bg lg:block ${ready ? "transition-[width] duration-300 ease-out motion-reduce:transition-none" : ""} ${mini ? "w-[64px]" : "w-[260px]"}`}
+        className={`sticky top-0 hidden h-dvh shrink-0 overflow-x-hidden overflow-y-auto border-r border-line bg-bg lg:block ${ready ? "transition-[width] duration-300 ease-out motion-reduce:transition-none" : ""} ${mini ? "w-[64px]" : "w-[212px]"}`}
       >
         {body(mini)}
       </aside>

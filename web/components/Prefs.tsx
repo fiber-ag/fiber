@@ -64,12 +64,12 @@ export function useFollowed(key: "people" | "topics", known: Ref[]): Ref[] {
 }
 
 const check = (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="size-[16px]" aria-hidden>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className="size-[14px]" aria-hidden>
     <path d="M5 12.5l4.5 4.5L19 7.5" />
   </svg>
 );
 const plus = (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" className="size-[16px]" aria-hidden>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" className="size-[14px]" aria-hidden>
     <path d="M12 5v14M5 12h14" />
   </svg>
 );
@@ -78,7 +78,7 @@ const plus = (
 export function FollowButton({ id, name, size = "md" }: { id: string; name: string; size?: "sm" | "md" }) {
   const [prefs, toggle] = usePrefs();
   const on = prefs.people.includes(id);
-  const pad = size === "sm" ? "h-8 px-3 text-[13.5px]" : "h-10 px-4 text-[15.5px]";
+  const pad = size === "sm" ? "h-7 px-2.5 text-[13px]" : "h-8 px-3 text-[14px]";
   return (
     <button
       type="button"
@@ -88,7 +88,7 @@ export function FollowButton({ id, name, size = "md" }: { id: string; name: stri
       }}
       aria-pressed={on}
       aria-label={on ? `Unfollow ${name}` : `Follow ${name}`}
-      className={`group inline-flex shrink-0 items-center gap-2 rounded-[9px] font-medium transition-colors ${pad} ${
+      className={`group inline-flex shrink-0 items-center gap-1.5 rounded-lg font-medium transition-colors ${pad} ${
         on ? "bg-accent text-white hover:bg-ink" : "border border-accent/30 bg-bg text-accent hover:border-accent hover:bg-accent-chip"
       }`}
     >
@@ -118,7 +118,7 @@ export function TrackButton({ id, name }: { id: string; name: string }) {
       }}
       aria-pressed={on}
       aria-label={on ? `Stop tracking ${name}` : `Track ${name}`}
-      className={`group inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[7px] px-3 text-[14px] font-semibold transition-colors ${
+      className={`group inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium transition-colors ${
         on ? "bg-accent-chip text-accent hover:bg-sunk" : "border border-line bg-bg text-ink-soft hover:border-accent hover:text-accent"
       }`}
     >
@@ -149,9 +149,9 @@ export function SaveButton({ id }: { id: string }) {
       aria-pressed={on}
       aria-label={on ? "Remove from saved" : "Save"}
       title={on ? "Saved" : "Save"}
-      className={`grid size-9 shrink-0 place-items-center rounded-full transition-colors hover:bg-canvas ${on ? "text-accent" : "text-ink"}`}
+      className={`grid size-8 shrink-0 place-items-center rounded-full transition-colors hover:bg-canvas ${on ? "text-accent" : "text-ink"}`}
     >
-      <svg viewBox="0 0 24 24" fill={on ? "currentColor" : "none"} stroke="currentColor" strokeWidth={1.7} strokeLinejoin="round" className="size-[20px]" aria-hidden>
+      <svg viewBox="0 0 24 24" fill={on ? "currentColor" : "none"} stroke="currentColor" strokeWidth={1.7} strokeLinejoin="round" className="size-[17px]" aria-hidden>
         <path d="M6 3.5h12v17l-6-4.3-6 4.3z" />
       </svg>
     </button>

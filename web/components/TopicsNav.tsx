@@ -17,11 +17,11 @@ export function TopicsNav({ on }: { on: (typeof TABS)[number]["id"] }) {
   );
 }
 
-/** The market rail beside Trending and Stories on wide screens: prices, movers, how claims lean, what is heating up. */
+/** The market rail beside Trending and Stories from xl (narrower windows keep the feed whole): prices, movers, how claims lean, what is heating up. */
 export function TopicsRail() {
   return (
     <aside className="hidden lg:block">
-      <div className="sticky top-[108px] flex max-h-[calc(100dvh-132px)] flex-col overflow-hidden rounded-[16px] border border-line bg-bg">
+      <div className="xl:sticky xl:top-20 flex xl:max-h-[calc(100dvh-104px)] flex-col overflow-hidden rounded-xl border border-line bg-bg">
         <PageRail search={false} />
       </div>
     </aside>

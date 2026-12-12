@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Page, PageTitle } from "@/components/Page";
+import { Empty, Page, PageTitle } from "@/components/Page";
 import { PersonPost } from "@/components/PersonPost";
 import { claimsByIds } from "@/lib/claims";
 import { readPrefs } from "@/lib/prefs-server";
@@ -13,20 +13,20 @@ export default async function SavedPage() {
   return (
     <Page>
       <PageTitle>Saved</PageTitle>
-      <p className="mt-3 mb-7 text-[17px] text-ink-soft">
+      <p className="mt-2 mb-5 text-[15px] text-ink-soft">
         {saved.length ? `${saved.length} saved, kept in this browser.` : "Bookmarks are kept in this browser."}
       </p>
       {saved.length ? (
-        <div className="max-w-[820px] divide-y divide-line rounded-[16px] border border-line bg-bg">
+        <div className="max-w-[960px] divide-y divide-line rounded-xl border border-line bg-bg">
           {saved.map((c) => (
             <PersonPost key={c.id} claim={c} />
           ))}
         </div>
       ) : (
-        <p className="max-w-[820px] rounded-[16px] border border-line bg-bg px-6 py-14 text-center text-[16px] text-ink-soft">
+        <Empty className="max-w-[960px]">
           Nothing saved yet. Tap the bookmark on a post or a talk quote to keep it here.{" "}
           <Link href="/talks" className="font-medium text-accent hover:underline">Browse talks</Link>
-        </p>
+        </Empty>
       )}
     </Page>
   );

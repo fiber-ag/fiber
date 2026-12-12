@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Avatar } from "@/components/Avatar";
 import { ClaimItem } from "@/components/ClaimItem";
 import { Panel, Tabs } from "@/components/Column";
-import { Page } from "@/components/Page";
+import { Page, SPLIT } from "@/components/Page";
 import { TopicsNav, TopicsRail } from "@/components/TopicsNav";
 import { Events, Markets, TREND_TOPIC, TodaysNews, tag } from "@/components/Rail";
 import { marketBoard, type Ticker } from "@/lib/coingecko";
@@ -19,7 +19,7 @@ const usd = (n: number) => n.toLocaleString("en-US", { style: "currency", curren
 const claims = (n: number) => `${n} claim${n === 1 ? "" : "s"}`;
 
 function Heading({ children }: { children: React.ReactNode }) {
-  return <h2 className="px-1 pt-6 pb-3 text-[17px] font-semibold tracking-tight text-ink">{children}</h2>;
+  return <h2 className="px-1 pt-6 pb-3 text-[16px] font-medium tracking-[-0.01em] text-ink">{children}</h2>;
 }
 
 /** X's numbered trend line: rank and topic, the name, then the count and what it trends with. */
@@ -27,7 +27,7 @@ function TrendRow({ trend: t, rank }: { trend: Trend; rank: number }) {
   return (
     <li>
       <Link href={entityHref(t.entity)} className="flex items-center gap-4 px-4 py-3 transition-colors hover:bg-surface">
-        <span className="w-6 shrink-0 text-center text-[20px] font-semibold text-ink-faint tabular-nums">{rank}</span>
+        <span className="w-6 shrink-0 text-center text-[17px] font-medium text-ink-faint tabular-nums">{rank}</span>
         <Avatar name={t.entity.name} image={t.entity.image} person={t.entity.type === "person"} className="size-10 text-[13px]" />
         <div className="min-w-0 flex-1">
           <p className="text-[12px] text-ink-faint">{TREND_TOPIC[t.entity.type]} · Trending</p>
@@ -86,7 +86,7 @@ function TalkRow({ trend: t, ticker }: { trend: Trend; ticker?: Ticker }) {
 }
 
 function Empty() {
-  return <p className="py-16 text-center text-ink-soft">Nothing talked about in the last 24 hours.</p>;
+  return <p className="py-10 text-center text-[15px] text-ink-soft">Nothing talked about in the last 24 hours.</p>;
 }
 
 /**
@@ -157,7 +157,7 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
   return (
     <Page>
       <TopicsNav on="trending" />
-      <div className="grid gap-[26px] lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div className={SPLIT}>
         <div className="min-w-0">
           <Tabs tabs={tabs} label="Trending" />
           {body}

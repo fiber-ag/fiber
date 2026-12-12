@@ -21,20 +21,20 @@ function VoiceRow({ person: e, tab }: { person: Voice; tab: TabId }) {
   const n = TABS[tab].rank(e);
   const href = `/people/${encodeURIComponent(e.id)}`;
   return (
-    <li className="flex gap-4 px-5 py-5 transition-colors hover:bg-surface sm:px-[26px]">
+    <li className="flex gap-3 px-4 py-4 transition-colors hover:bg-surface sm:px-5">
       <Link href={href} className="shrink-0">
-        <Avatar name={e.name} image={e.image} className="size-[49px] text-[15px]" />
+        <Avatar name={e.name} image={e.image} className="size-9 text-[12px]" />
       </Link>
       <div className="min-w-0 flex-1">
-        <div className="flex items-start gap-3">
+        <div className="flex items-start gap-2">
           <Link href={href} className="group min-w-0 flex-1">
-            <p className="truncate text-[18px] leading-6 font-semibold text-ink group-hover:underline">{e.name}</p>
-            {subtitle && <p className="truncate text-[15px] text-ink-soft">{subtitle}</p>}
+            <p className="truncate text-[15px] leading-5 font-semibold text-ink group-hover:underline">{e.name}</p>
+            {subtitle && <p className="truncate text-[13.5px] text-ink-soft">{subtitle}</p>}
           </Link>
           <FollowButton id={e.id} name={e.name} size="sm" />
         </div>
-        <Link href={href} className="mt-2 line-clamp-2 block text-[16px] leading-[1.48] text-ink">{e.latest}</Link>
-        <p className="mt-1.5 text-[14px] text-ink-soft" suppressHydrationWarning>
+        <Link href={href} className="mt-1.5 line-clamp-2 block text-[15px] leading-[1.5] text-ink">{e.latest}</Link>
+        <p className="mt-1 text-[13px] text-ink-soft" suppressHydrationWarning>
           {n} claim{n === 1 ? "" : "s"} {tab === "speaking" ? "made" : "about them"} · {formatAgo(e.lastAt, Date.now())}
         </p>
       </div>
@@ -59,16 +59,16 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
 
   return (
     <Page>
-      <div className="flex flex-wrap items-center gap-4">
+      <div className="flex flex-wrap items-center gap-3">
         <PageTitle>People</PageTitle>
         {editable() && (
-          <Link href="/profiles" className="text-[14px] font-medium text-accent hover:underline">
+          <Link href="/profiles" className="text-[13px] font-medium text-accent hover:underline">
             Edit profiles
           </Link>
         )}
-        <form action="/people" role="search" className="relative ml-auto w-full sm:w-[340px]">
+        <form action="/people" role="search" className="relative ml-auto w-full sm:w-[300px]">
           {tab === "news" && <input type="hidden" name="tab" value="news" />}
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" className="pointer-events-none absolute top-1/2 left-4 size-[18px] -translate-y-1/2 text-ink-soft" aria-hidden>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" className="pointer-events-none absolute top-1/2 left-3 size-[15px] -translate-y-1/2 text-ink-soft" aria-hidden>
             <path d="M21 21l-5-5M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0" />
           </svg>
           <input
@@ -77,14 +77,14 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
             defaultValue={q ?? ""}
             placeholder="Find a person"
             aria-label="Find a person"
-            className="h-11 w-full rounded-[10px] border border-line bg-bg pr-4 pl-11 text-[16px] text-ink placeholder:text-ink-soft focus:border-ink-faint focus:outline-none"
+            className="h-9 w-full rounded-lg border border-line bg-bg pr-3 pl-9 text-[16px] text-ink sm:text-[14px] placeholder:text-ink-soft focus:border-ink-faint focus:outline-none"
           />
         </form>
       </div>
       <PageTabs tabs={tabs} label="People" />
-      <Box className="max-w-[860px]">
+      <Box className="max-w-[920px]">
         {shown.length === 0 ? (
-          <p className="py-16 text-center text-[16px] text-ink-soft">{q ? `No one named “${q}” here.` : "No one here yet."}</p>
+          <p className="py-10 text-center text-[15px] text-ink-soft">{q ? `No one named “${q}” here.` : "No one here yet."}</p>
         ) : (
           <ul className="divide-y divide-line">
             {shown.map((e) => (

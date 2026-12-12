@@ -30,64 +30,64 @@ export function PersonPost({ claim: c, about = [] }: { claim: ClaimView; about?:
   const person = speaker?.entity_id ? entityHref({ id: speaker.entity_id, type: idType(speaker.entity_id) }) : null;
 
   return (
-    <article className="flex gap-4 px-5 py-6 sm:px-[26px]">
+    <article className="flex gap-3 px-4 py-4 sm:px-5">
       {person ? (
         <Link href={person} className="shrink-0">
-          <Avatar name={speaker!.name} image={speaker!.image} className="size-[49px] text-[15px]" />
+          <Avatar name={speaker!.name} image={speaker!.image} className="size-9 text-[12px]" />
         </Link>
       ) : (
-        <Avatar name={speaker?.name ?? outlets[0]?.name ?? "?"} image={speaker?.image ?? null} className="size-[49px] text-[15px]" />
+        <Avatar name={speaker?.name ?? outlets[0]?.name ?? "?"} image={speaker?.image ?? null} className="size-9 text-[12px]" />
       )}
       <div className="min-w-0 flex-1">
-        <div className="flex items-start gap-3">
+        <div className="flex items-start gap-2">
           <div className="min-w-0 flex-1">
-            <p className="flex flex-wrap items-baseline gap-x-2.5 text-[18px] leading-6">
+            <p className="flex flex-wrap items-baseline gap-x-2 text-[15px] leading-5">
               {person ? (
                 <Link href={person} className="font-semibold text-ink hover:underline">{speaker!.name}</Link>
               ) : (
                 <span className="font-semibold text-ink">{speaker?.name ?? outlets[0]?.name ?? "Unnamed speaker"}</span>
               )}
-              <span className="text-[15px] text-ink-soft">·</span>
-              <Link href={`/claims/${c.id}`} className="text-[15px] text-ink-soft hover:underline">
+              <span className="text-[13.5px] text-ink-faint">·</span>
+              <Link href={`/claims/${c.id}`} className="text-[13.5px] text-ink-soft hover:underline">
                 <time dateTime={c.first_said_at} title={new Date(c.first_said_at).toUTCString()} suppressHydrationWarning>
                   {formatAgo(c.first_said_at, Date.now())}
                 </time>
               </Link>
             </p>
-            <p className="mt-0.5 text-[15px] leading-6 text-ink-soft">
+            <p className="mt-0.5 text-[13.5px] leading-5 text-ink-soft">
               {kindLabel(c)}
-              {carried && <span className="before:mx-2.5 before:content-['·']">{carried}</span>}
+              {carried && <span className="before:mx-2 before:content-['·']">{carried}</span>}
             </p>
           </div>
           <SaveButton id={c.id} />
         </div>
-        <Link href={`/claims/${c.id}`} className="mt-2.5 mb-4 block text-[17px] leading-[1.48] text-ink hover:text-accent sm:text-[19px]">
+        <Link href={`/claims/${c.id}`} className="mt-2 mb-3 block text-[15px] leading-[1.55] text-ink hover:text-accent sm:text-[16px]">
           {c.statement}
         </Link>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
           {topics.map((t) => (
-            <Link key={t.id} href={`/topics/${encodeURIComponent(t.id)}`} className="rounded-[7px] bg-canvas px-[11px] py-[6px] text-[14px] text-ink-soft hover:bg-accent-chip hover:text-accent">
+            <Link key={t.id} href={`/topics/${encodeURIComponent(t.id)}`} className="rounded-md bg-canvas px-2 py-[3px] text-[12.5px] text-ink-soft hover:bg-accent-chip hover:text-accent">
               {t.name}
             </Link>
           ))}
           <span className="ml-auto flex items-center gap-3">
             {talk ? (
-              <a href={talk.t0 === null ? talk.episode.url : withStart(talk.episode.url, talk.t0)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 text-[15px] font-medium text-accent hover:underline">
+              <a href={talk.t0 === null ? talk.episode.url : withStart(talk.episode.url, talk.t0)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-[13.5px] font-medium text-accent hover:underline">
                 {talk.t0 === null ? "Watch" : `Watch at ${formatClock(talk.t0)}`} {arrow}
               </a>
             ) : outlets.length > 1 ? (
               <>
-                <a href={outlets[0].url} target="_blank" rel="noreferrer" className="text-[15px] font-medium text-accent hover:underline">
+                <a href={outlets[0].url} target="_blank" rel="noreferrer" className="text-[13.5px] font-medium text-accent hover:underline">
                   {outlets[0].name}
                 </a>
                 <details className="relative">
-                  <summary className="flex cursor-pointer list-none items-center gap-2 text-[15px] font-medium text-accent hover:underline [&::-webkit-details-marker]:hidden">
+                  <summary className="flex cursor-pointer list-none items-center gap-1.5 text-[13.5px] font-medium text-accent hover:underline [&::-webkit-details-marker]:hidden">
                     + {outlets.length - 1} report{outlets.length === 2 ? "" : "s"} {arrow}
                   </summary>
-                  <ul className="absolute right-0 z-10 mt-2 min-w-[200px] overflow-hidden rounded-[10px] border border-line bg-bg py-1">
+                  <ul className="absolute right-0 z-10 mt-1.5 min-w-[200px] overflow-hidden rounded-lg border border-line bg-bg py-1">
                     {outlets.slice(1).map((o) => (
                       <li key={o.name}>
-                        <a href={o.url} target="_blank" rel="noreferrer" className="flex items-center justify-between gap-3 px-4 py-2 text-[14.5px] text-ink hover:bg-surface">
+                        <a href={o.url} target="_blank" rel="noreferrer" className="flex items-center justify-between gap-3 px-3 py-1.5 text-[14px] text-ink hover:bg-surface">
                           {o.name} {arrow}
                         </a>
                       </li>
@@ -96,7 +96,7 @@ export function PersonPost({ claim: c, about = [] }: { claim: ClaimView; about?:
                 </details>
               </>
             ) : outlets[0] ? (
-              <a href={outlets[0].url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 text-[15px] font-medium text-accent hover:underline">
+              <a href={outlets[0].url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-[13.5px] font-medium text-accent hover:underline">
                 Read report {arrow}
               </a>
             ) : null}

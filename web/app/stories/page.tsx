@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Tabs } from "@/components/Column";
 import { ClaimFeed } from "@/components/ClaimFeed";
-import { Page } from "@/components/Page";
+import { Empty, Page, SPLIT } from "@/components/Page";
 import { TopicsNav, TopicsRail } from "@/components/TopicsNav";
 import { filterParams, parseFilter } from "@/lib/filters";
 import { StoryRow } from "@/components/StoryRow";
@@ -28,11 +28,11 @@ export default async function StoriesPage({ searchParams }: { searchParams: Prom
   return (
     <Page q={filter.q}>
       <TopicsNav on="stories" />
-      <div className="grid gap-[26px] lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div className={SPLIT}>
         <div className="min-w-0 space-y-4">
           <Tabs tabs={tabs} label="Story feeds" />
           {filter.q && (
-            <p className="flex items-center gap-2 text-[14px] text-ink-soft">
+            <p className="flex items-center gap-2 text-[13.5px] text-ink-soft">
               Results for <span className="font-semibold text-ink">“{filter.q}”</span>
               <Link href={filter.source ? `/stories?source=${filter.source}` : "/stories"} className="ml-auto text-accent hover:underline">
                 Clear
@@ -48,7 +48,7 @@ export default async function StoriesPage({ searchParams }: { searchParams: Prom
               ))}
             </div>
           ) : (
-            <p className="rounded-[16px] border border-line bg-bg px-6 py-14 text-center text-[16px] text-ink-soft">No stories yet.</p>
+            <Empty>No stories yet.</Empty>
           )}
         </div>
         <TopicsRail />

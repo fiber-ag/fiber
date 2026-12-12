@@ -23,21 +23,21 @@ export function Menu({ items, label }: { items: TabLink[]; label: string }) {
     >
       <summary
         aria-label={`${label}: ${current.label}`}
-        className="flex cursor-pointer list-none items-center gap-2 py-2 text-[16px] text-ink-soft hover:text-ink [&::-webkit-details-marker]:hidden"
+        className="flex min-h-8 cursor-pointer list-none items-center gap-1.5 text-[14px] text-ink-soft hover:text-ink [&::-webkit-details-marker]:hidden"
       >
         {current.label}
-        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} className="size-[12px]" aria-hidden>
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} className="size-[11px]" aria-hidden>
           <path d="M4 6l4 4 4-4" />
         </svg>
       </summary>
-      <div className="absolute right-0 z-20 mt-1 min-w-[180px] overflow-hidden rounded-[10px] border border-line bg-bg py-1">
+      <div className="absolute right-0 z-20 mt-1 min-w-[168px] overflow-hidden rounded-lg border border-line bg-bg py-1">
         {items.map((i) => (
           <Link
             key={i.href}
             href={i.href}
             scroll={false}
             aria-current={i.on ? "true" : undefined}
-            className={`block px-4 py-2 text-[14.5px] hover:bg-surface ${i.on ? "font-semibold text-accent" : "text-ink"}`}
+            className={`block px-3 py-1.5 text-[14px] hover:bg-surface max-sm:py-2.5 ${i.on ? "font-medium text-accent" : "text-ink"}`}
           >
             {i.label}
           </Link>
