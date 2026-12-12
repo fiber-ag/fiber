@@ -288,16 +288,16 @@ export async function seed(db: Db): Promise<{ entities: number; aliases: number 
   return { entities: n, aliases: a };
 }
 
-/**
- * Claims linked to another wrapper of a company that has an xStock move to the xStock: the old about edge is retracted,
- * a new one added, the stance follows, and the wrapper's price moves are dropped for the moves job to redo on the xStock.
- * Safe to rerun: a second pass finds no active edge to move.
- */
 // A source missing from registry/sources.json stops being polled; its items and claims stay.
 export async function retireMissingSources(db: Db | pg.PoolClient, ids: string[]): Promise<void> {
   await db.query('update sources set retired_at = case when id = any($1) then null else coalesce(retired_at, now()) end', [ids]);
 }
 
+/**
+ * Claims linked to another wrapper of a company that has an xStock move to the xStock: the old about edge is retracted,
+ * a new one added, the stance follows, and the wrapper's price moves are dropped for the moves job to redo on the xStock.
+ * Safe to rerun: a second pass finds no active edge to move.
+ */
 export async function relinkToXStocks(db: Db | pg.PoolClient, assets: Entity[]): Promise<number> {
   const xstock = new Map(assets.filter((e) => XSTOCK_ID.test(String(e.meta.coingecko_id))).map((e) => [underlying(e), e]));
   let moved = 0;

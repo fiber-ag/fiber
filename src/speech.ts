@@ -168,17 +168,17 @@ export async function applySync(db: Db, req: SyncRequest): Promise<SyncResponse>
     if (r.fetched) await linkTitleSpeaker(db, s.video_id, r.fetched.title, r.fetched.id);
   }
   const streams: { source_id: string; url: string }[] =
-    (await db.query(`select id as source_id, url from sources where kind = 'stream' and speech order by tier, id`)).rows;
+    (await db.query(`select id as source_id, url from sources where kind = 'stream' and speech and retired_at is null order by tier, id`)).rows;
   const videos: SyncVideo[] = (await db.query(
     `select v.video_id, v.source_id, 'https://www.youtube.com/watch?v=' || v.video_id as url, v.published_at
      from videos v join sources s on s.id = v.source_id
-     where s.speech and (v.status = 'pending' or (v.status = 'error' and v.attempts < $1)) and v.published_at >= $3
+     where s.speech and s.retired_at is null and (v.status = 'pending' or (v.status = 'error' and v.attempts < $1)) and v.published_at >= $3
      order by v.published_at desc, v.video_id limit $2`, [MAX_ATTEMPTS, VIDEOS_PER_SYNC, VIDEOS_SINCE],
   )).rows.map((v) => ({ ...v, published_at: v.published_at?.toISOString() ?? null }));
-  // A live session of a source switched off is stopped the same way `fiber stream stop` stops one.
+  // A live session of a source switched off or retired is stopped the same way `fiber stream stop` stops one.
   const stop = (await db.query(
     `select s.remote_id from stream_sessions s join sources src on src.id = s.source_id
-     where s.remote_id is not null and s.status in ('starting', 'live') and (s.stop_requested or (s.kind = 'live' and not src.speech))
+     where s.remote_id is not null and s.status in ('starting', 'live') and (s.stop_requested or (s.kind = 'live' and (not src.speech or src.retired_at is not null)))
      order by s.created_at`,
   )).rows.map((r) => r.remote_id);
   return { acked, streams, videos, stop };

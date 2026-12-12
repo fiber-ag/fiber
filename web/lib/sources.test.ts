@@ -15,9 +15,8 @@ test("every registry source falls in its feed group", () => {
   for (const g of Object.values(groups)) g.sort();
   assert.deepEqual(groups, {
     crypto: [
-      "bankless-yt", "blockworks-yt", "bloomberg-economics", "bloomberg-markets", "businesswire", "coindesk", "coindesk-yt",
-      "coingecko-news", "cointelegraph", "decrypt", "esma", "goldman-sachs-yt", "helius", "jupiter-yt", "lightspeed-yt",
-      "marketwatch", "nikkei-asia", "prnewswire", "sec-8k", "sec-form4", "solana-foundation-yt", "theblock", "watcherguru", "wsj-markets", "x",
+      "bankless-yt", "blockworks-yt", "coindesk-yt", "coingecko-news", "esma", "goldman-sachs-yt", "jupiter-yt", "lightspeed-yt",
+      "solana-foundation-yt", "x",
     ],
     macro: ["bea", "bls-cpi", "bls-eci", "bls-empsit", "bls-jolts", "bls-ppi", "boe", "boj", "ecb-press", "fed-press", "fed-speeches", "sec-press"],
     live: [

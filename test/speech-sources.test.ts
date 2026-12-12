@@ -164,3 +164,13 @@ test('seeding keeps an operator toggle and switches new streams on', async () =>
     }
   });
 });
+
+test('speech sync drops a retired stream and channel, and stops the retired stream if it is on air', () => withSchema('speech_retired', async (db) => {
+  await db.query(`insert into sources (id, kind, url, tier, speech, retired_at) values
+    ('live-gone', 'stream', 'https://www.youtube.com/@gone/live', 2, true, now()),
+    ('chan-gone', 'rss', '${CHANNEL}UCgone', 2, true, now())`);
+  await db.query(`insert into videos (video_id, source_id, title, published_at) values ('old1', 'chan-gone', 'Talk', '2026-11-01')`);
+  await db.query(`insert into stream_sessions (source_id, video_id, kind, status, remote_id) values ('live-gone', 'v', 'live', 'live', 'r-gone')`);
+  const r = await applySync(db, sync());
+  assert.deepEqual([r.streams, r.videos, r.stop], [[], [], ['r-gone']]);
+}));
