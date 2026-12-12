@@ -7,15 +7,23 @@ import { fetchImages } from './images.ts';
 import { fetchFeed, HttpError, itemId, type FeedItem } from './rss.ts';
 import { fetchChannel } from './telegram.ts';
 import { buildMatcher, withPublisher, type Matcher } from './triage.ts';
+import { pollX } from './x/read.ts';
 
 export async function insertItem(
-  client: pg.PoolClient, sourceId: string, id: string, item: FeedItem, match: Matcher, sessionId: string | null = null,
+  client: pg.PoolClient,
+  sourceId: string,
+  id: string,
+  item: FeedItem,
+  match: Matcher,
+  sessionId: string | null = null,
+  authorId: string | null = null,
 ) {
-  const mentions = match(`${item.title}\n${item.body}`);
+  // An authored post's title is the author label ("Name on X"); triage inspects the body alone.
+  const mentions = match(authorId ? item.body : `${item.title}\n${item.body}`);
   const res = await client.query(
-    `insert into items (id, source_id, url, title, body, published_at, triage, stream_session_id)
-     values ($1, $2, $3, $4, $5, $6, $7, $8) on conflict (id) do nothing`,
-    [id, sourceId, item.url, item.title, item.body, item.published_at, mentions.length ? 'in' : 'out', sessionId],
+    `insert into items (id, source_id, url, title, body, published_at, triage, stream_session_id, author_id)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9) on conflict (id) do nothing`,
+    [id, sourceId, item.url, item.title, item.body, item.published_at, mentions.length ? 'in' : 'out', sessionId, authorId],
   );
   if (res.rowCount) {
     await client.query(
@@ -129,7 +137,7 @@ export async function windowStreams(db: Db, match: Matcher, spanS = windowSpan()
 const FETCHERS: Record<string, (url: string) => Promise<FeedItem[]>> = { rss: fetchFeed, coingecko: fetchNews, telegram: fetchChannel };
 
 // Each fetch outcome is kept on the source row so the web status page can show when a feed last answered.
-async function markPolled(db: Db, sourceId: string, error: string | null) {
+export async function markPolled(db: Db, sourceId: string, error: string | null) {
   await db.query('update sources set polled_at = now(), poll_error = $2 where id = $1', [sourceId, error])
     .catch((err) => console.log(`${sourceId}: could not record the poll: ${(err as Error).message}`));
 }
@@ -188,7 +196,32 @@ async function pollTreasury(db: Db) {
   }
 }
 
-export async function pollOnce(db: Db, now: () => number = Date.now) {
+const DEFAULT_X_EVERY_MS = 900_000;
+let xAt = 0;
+let xInFlight = false;
+
+function startPollX(db: Db, now: () => number, env: NodeJS.ProcessEnv = process.env): Promise<void> | null {
+  if (!env.APIFY_TOKEN?.trim() || xInFlight) return null;
+  const rawEvery = env.FIBER_X_EVERY_MS?.trim();
+  const parsedEvery = rawEvery ? Number(rawEvery) : DEFAULT_X_EVERY_MS;
+  const everyMs = Number.isFinite(parsedEvery) && parsedEvery >= 0 ? parsedEvery : DEFAULT_X_EVERY_MS;
+  const current = now();
+  if (current - xAt < everyMs) return null;
+  xAt = current;
+  xInFlight = true;
+  return pollX(db, { now, env })
+    .then((r) => {
+      console.log(`x: ${r.runs} runs, stored ${r.stored}, dropped ${r.dropped}${r.capped ? ' (daily cap reached)' : ''}`);
+    })
+    .catch((err) => {
+      console.log(`x: failed: ${(err as Error).message}`);
+    })
+    .finally(() => {
+      xInFlight = false;
+    });
+}
+
+export async function pollOnce(db: Db, now: () => number = Date.now, opts?: { awaitX?: boolean }) {
   const match = buildMatcher(await loadAliases(db));
   const sources: { id: string; kind: string; url: string; about: string | null }[] = (
     await db.query('select id, kind, url, about from sources where kind = any($1) order by id', [Object.keys(FETCHERS)])
@@ -217,6 +250,8 @@ export async function pollOnce(db: Db, now: () => number = Date.now) {
     }),
   );
   await pollTreasury(db);
+  const xTask = startPollX(db, now);
+  if (opts?.awaitX && xTask) await xTask;
   try {
     await windowStreams(db, match);
   } catch (err) {

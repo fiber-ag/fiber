@@ -456,7 +456,7 @@ try {
       break;
     }
     case 'poll':
-      await (args.includes('--once') ? pollOnce(db) : pollForever(db));
+      await (args.includes('--once') ? pollOnce(db, Date.now, { awaitX: true }) : pollForever(db));
       break;
     case 'extract': {
       const limit = flag(args, '--limit') ? Number(flag(args, '--limit')) : null;
