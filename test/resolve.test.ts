@@ -34,7 +34,7 @@ const T0 = Date.parse('2026-12-01T10:00:00Z');
 const at = (days: number) => new Date(T0 + days * DAY).toISOString();
 
 // One arguments call, one episode per claim unless shared; evidence span carries `spanText`.
-async function seedClaim(db: Db, o: { id: number; statement: string; day: number; call: number; about?: string[]; spanText?: string; source?: string; stance?: Stance; voice?: string }) {
+async function seedClaim(db: Db, o: { id: number; statement: string; day: number; call: number; about?: string[]; spanText?: string; source?: string; stance?: Stance; voice?: string; attribution?: 'primary' | 'reported'; speakerId?: string | null }) {
   await db.query(
     `insert into llm_calls (id, step, prompt_version, model, input, subject_kind, subject_id) values ($1::bigint, 'arguments', 'v1', 'test', '', 'episode', $1::text)
      on conflict (id) do nothing`, [o.call]);
@@ -53,7 +53,7 @@ async function seedClaim(db: Db, o: { id: number; statement: string; day: number
   }
   await db.query(
     `insert into edges (src_kind, src_id, rel, dst_kind, dst_id, meta, call_id) values ('claim', $1, 'evidenced_by', 'span', $2, $3, $4)`,
-    [String(o.id), String(span), JSON.stringify({ quote: text.slice(0, 40), attribution: 'reported', speaker_name: o.voice ?? null }), o.call]);
+    [String(o.id), String(span), JSON.stringify({ quote: text.slice(0, 40), attribution: o.attribution ?? 'reported', speaker_name: o.voice ?? null, ...(o.speakerId !== undefined ? { speaker_id: o.speakerId } : {}) }), o.call]);
   if (o.voice) await db.query(`insert into edges (src_kind, src_id, rel, dst_kind, dst_id, call_id) values ('entity', $1, 'voices', 'claim', $2, $3)`, [o.voice, String(o.id), o.call]);
   return String(span);
 }
@@ -119,6 +119,27 @@ test('checkPair drops merges that break the same-claim rule', () => {
   assert.deepEqual(reasons({ condition: 'if the Fed cuts' }), ['pair 1:2: only one has a condition']);
   assert.deepEqual(reasons({ condition: 'if the Fed cuts' }, { condition: 'if the ETF is approved' }), ['pair 1:2: condition differs']);
   assert.deepEqual(reasons({ condition: 'If the Fed cuts.' }, { condition: 'if the fed cuts' }), [], 'case and punctuation are not a difference');
+});
+
+test('checkPair refuses a merge across speakers', () => {
+  const ev = (speaker_id: string | null, attribution: 'primary' | 'reported' = 'primary') => ({
+    span_id: '1', source_id: 's-a', title: 't', said_at: new Date(T0), quote: 'q', speaker_id, speaker_name: null, attribution,
+  });
+  const same = { verdict: 'same' as const, reason: 'r' };
+  const reReport = { verdict: 're_report' as const, reason: 'r' };
+  const diff = { verdict: 'different' as const, reason: 'r' };
+  const ann = card({ id: '1', evidence: [ev('p:ann')] });
+  const bob = card({ id: '2', evidence: [ev('p:bob')] });
+
+  assert.deepEqual(checkPair(same, ann, bob), ['pair 1:2: speakers differ']);
+  assert.deepEqual(checkPair(reReport, ann, bob), ['pair 1:2: speakers differ']);
+  assert.deepEqual(checkPair(diff, ann, bob), []);
+  assert.deepEqual(checkPair(same, ann, card({ id: '2', evidence: [ev('p:ann')] })), []);
+  assert.deepEqual(checkPair(same, ann, card({ id: '2', evidence: [ev('p:bob', 'reported')] })), [], 'reported side has no primary speaker');
+  assert.deepEqual(checkPair(same, ann, card({ id: '2', evidence: [ev(null)] })), [], 'null speaker_id has no primary speaker');
+  assert.deepEqual(checkPair(same, ann, card({ id: '2', evidence: [] })), [], 'empty evidence has no primary speaker');
+  assert.deepEqual(checkPair(same, card({ id: '1', evidence: [ev('p:ann'), ev('p:carol')] }), card({ id: '2', evidence: [ev('p:carol'), ev('p:bob')] })), [], 'shared primary speaker allows merge');
+  assert.deepEqual(checkPair(same, card({ id: '1', evidence: [ev('p:ann'), ev('p:bob', 'reported')] }), bob), ['pair 1:2: speakers differ'], 'reported evidence does not bridge disjoint primary speakers');
 });
 
 // The fake resolve agent: a claim B from outlet B is a re-report, any other pair is the same claim.
@@ -349,5 +370,27 @@ test('claim merge keeps one story', async () => {
     const stories = async (id: string) => (await db.query(`select dst_id from edges where rel = 'in_story' and src_id = $1 and retracted_at is null`, [id])).rows.map((r) => r.dst_id);
     assert.deepEqual(await stories('1'), [s1]);
     assert.deepEqual(await stories('3'), [s2], 'the survivor gains the loser story when it has none');
+  });
+});
+
+test('loadCard reads speaker_id and resolveOnce keeps distinct primary speakers separate', async () => {
+  await withDb('resolve_speakers', async (db) => {
+    const log = console.log;
+    console.log = () => {};
+    try {
+      await seedClaim(db, { id: 1, call: 701, day: 0, source: 's-a', attribution: 'primary', speakerId: 'p:musk', statement: 'Bitcoin will hit $200,000 before December' });
+      await seedClaim(db, { id: 2, call: 702, day: 1, source: 's-c', attribution: 'primary', speakerId: 'p:x', statement: 'Bitcoin will hit $200,000 before December' });
+      const c1 = await loadCard(db, '1');
+      assert.equal(c1?.evidence[0].speaker_id, 'p:musk');
+
+      const sum = await resolveOnce(db, { run: fake });
+      assert.equal(sum.merged, 0);
+      assert.deepEqual((await db.query(`select id::text, status from claims order by id`)).rows,
+        [{ id: '1', status: 'live' }, { id: '2', status: 'live' }]);
+      assert.deepEqual((await db.query(`select dropped from llm_calls where step = 'resolve' and subject_id = '1:2'`)).rows[0].dropped,
+        ['pair 1:2: speakers differ']);
+    } finally {
+      console.log = log;
+    }
   });
 });

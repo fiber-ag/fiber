@@ -68,7 +68,7 @@ export type ClaimCard = {
   first_said_at: Date;
   status: string;
   entities: string[];
-  evidence: { span_id: string; source_id: string; title: string; said_at: Date; quote: string; speaker_name: string | null; attribution: string; merged_from?: string | null }[];
+  evidence: { span_id: string; source_id: string; title: string; said_at: Date; quote: string; speaker_id: string | null; speaker_name: string | null; attribution: string; merged_from?: string | null }[];
 };
 
 export type Verdict = { verdict: 'same' | 're_report' | 'different'; reason: string };
@@ -90,7 +90,7 @@ export async function loadCard(db: Db | pg.PoolClient, id: string): Promise<Clai
     entities: entities.rows.map((r) => r.name),
     evidence: evidence.rows.map((r) => ({
       span_id: r.span_id, source_id: r.source_id, title: r.title, said_at: r.said_at,
-      quote: r.meta?.quote ?? '', speaker_name: r.meta?.speaker_name ?? null, attribution: r.meta?.attribution ?? '',
+      quote: r.meta?.quote ?? '', speaker_id: r.meta?.speaker_id ?? null, speaker_name: r.meta?.speaker_name ?? null, attribution: r.meta?.attribution ?? '',
       merged_from: r.meta?.merged_from ?? null,
     })),
   };
@@ -115,6 +115,9 @@ export function checkPair(v: Verdict, a: ClaimCard, b: ClaimCard): string[] {
   const norm = (c: string) => c.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   if (!a.condition !== !b.condition) out.push('only one has a condition');
   else if (a.condition && b.condition && norm(a.condition) !== norm(b.condition)) out.push('condition differs');
+  const speakers = (c: ClaimCard) => new Set(c.evidence.filter((e) => e.attribution === 'primary' && e.speaker_id).map((e) => e.speaker_id!));
+  const sa = speakers(a), sb = speakers(b);
+  if (sa.size && sb.size && ![...sa].some((s) => sb.has(s))) out.push('speakers differ');
   return out.map((r) => `pair ${a.id}:${b.id}: ${r}`);
 }
 
