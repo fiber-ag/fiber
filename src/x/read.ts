@@ -11,6 +11,8 @@ export const DEFAULT_X_MONTHLY_MAX = 28000;
 export const DEFAULT_X_BACKFILL_DAILY_MAX = 1000;
 export const DEFAULT_X_BACKFILL_DAYS = 30;
 export const DEFAULT_X_RUN_MAX = 50;
+// Apify's Free plan caps every run at 50 items; clamping keeps a 50-item page treated as full so paging still runs.
+export const MAX_X_RUN_MAX = 50;
 export const DEFAULT_X_WINDOW_DAYS = 7;
 
 const MAX_BATCH_HANDLES = 15;
@@ -146,6 +148,22 @@ function budgetStatus(ctx: PollContext, pass: ReadPass): { left: number; capReas
   return { left: Math.max(0, Math.min(monthlyLeft, backfillCapLeft, reserveLeft)), capReason: null };
 }
 
+function isTimeoutOrAbort(err: unknown, depth = 0): boolean {
+  if (!err || typeof err !== 'object' || depth > 5) return false;
+  const e = err as { name?: unknown; code?: unknown; cause?: unknown };
+  if (e.name === 'TimeoutError' || e.name === 'AbortError') return true;
+  if (
+    e.code === 'ABORT_ERR' ||
+    e.code === 'ETIMEDOUT' ||
+    e.code === 'UND_ERR_HEADERS_TIMEOUT' ||
+    e.code === 'UND_ERR_BODY_TIMEOUT' ||
+    e.code === 'UND_ERR_CONNECT_TIMEOUT'
+  ) {
+    return true;
+  }
+  return e.cause ? isTimeoutOrAbort(e.cause, depth + 1) : false;
+}
+
 function stalledBatchKey(pass: ReadPass, handles: string[]): string {
   return `${pass}:${[...new Set(handles)].sort().join(',')}`;
 }
@@ -221,10 +239,14 @@ async function readWindow(
       result = await ctx.read(handles, windowSince, n, until);
     } catch (err) {
       const msg = (err as Error).message || String(err);
+      const charged = isTimeoutOrAbort(err) ? n : 0;
       ctx.state.runs++;
+      ctx.state.usedToday += charged;
+      ctx.state.usedThisMonth += charged;
+      if (pass === 'backfill') ctx.state.backfillUsedToday += charged;
       ctx.state.errors.push(msg);
       console.log(`x: failed: ${msg}`);
-      await recordRun(ctx.db, startedAt, ctx.actor, handles, windowSince, 0, null, msg, pass);
+      await recordRun(ctx.db, startedAt, ctx.actor, handles, windowSince, charged, null, msg, pass);
       return { status: 'error', maxStoredByEntity };
     }
 
@@ -440,7 +462,7 @@ export async function pollX(
   const monthlyMax = envInt(env, 'FIBER_X_MONTHLY_MAX', DEFAULT_X_MONTHLY_MAX, 0);
   const backfillDailyMax = envInt(env, 'FIBER_X_BACKFILL_DAILY_MAX', DEFAULT_X_BACKFILL_DAILY_MAX, 0);
   const backfillHorizonMs = envInt(env, 'FIBER_X_BACKFILL_DAYS', DEFAULT_X_BACKFILL_DAYS, 0) * DAY_MS;
-  const runMax = envInt(env, 'FIBER_X_RUN_MAX', DEFAULT_X_RUN_MAX, 1);
+  const runMax = Math.min(envInt(env, 'FIBER_X_RUN_MAX', DEFAULT_X_RUN_MAX, 1), MAX_X_RUN_MAX);
   const windowMs = envInt(env, 'FIBER_X_WINDOW_DAYS', DEFAULT_X_WINDOW_DAYS, 1) * DAY_MS;
 
   const nowMs = now();

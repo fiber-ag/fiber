@@ -783,6 +783,104 @@ test('backfill daily share enforces FIBER_X_BACKFILL_DAILY_MAX and holds back 30
   assert.equal(day2Poll2Bf, 0);
 }));
 
+test('a timed-out or aborted run records items = n and counts n toward usedToday, while other errors record 0', () => withSchema('x_read_timeout_spend', async (db) => {
+  await seedXSource(db);
+  // 16 people -> 2 fresh batches of 15 and 1.
+  for (let i = 1; i <= 16; i++) {
+    const id = `p:t${String(i).padStart(2, '0')}`;
+    const handle = `to${String(i).padStart(2, '0')}`;
+    await db.query(
+      `insert into entities (id, type, name, meta) values ($1, 'person', $2, $3::jsonb)`,
+      [id, `TO ${i}`, JSON.stringify({ follow: true, x_handle: handle })],
+    );
+    await db.query(`insert into x_cursors (entity_id, newest_at) values ($1, '2026-12-11T00:00:00Z')`, [id]);
+  }
+
+  const now = () => Date.parse('2026-12-11T12:00:00Z');
+
+  // Batch 1 throws a regular HTTP error -> items = 0, usedToday stays 0, batch 2 still runs and throws AbortError -> items = 10, usedToday = 10.
+  let calls = 0;
+  await pollX(db, {
+    read: async () => {
+      calls++;
+      if (calls === 1) throw new Error('Apify HTTP 502: bad gateway');
+      throw new DOMException('The operation was aborted', 'AbortError');
+    },
+    now,
+    env: { FIBER_X_RUN_MAX: '10', FIBER_X_DAILY_MAX: '10' },
+  });
+  assert.equal(calls, 2);
+  const runs1 = (await db.query(`select items, error, pass from x_runs order by id`)).rows;
+  assert.deepEqual(runs1, [
+    { items: 0, error: 'Apify HTTP 502: bad gateway', pass: 'fresh' },
+    { items: 10, error: 'The operation was aborted', pass: 'fresh' },
+  ]);
+
+  // Next poll the same UTC day sees usedToday == 10 == dailyMax and makes 0 calls.
+  let sameDayCalls = 0;
+  const capped = await pollX(db, {
+    read: async () => { sameDayCalls++; return { raw: [], cost_usd: null }; },
+    now: () => Date.parse('2026-12-11T13:00:00Z'),
+    env: { FIBER_X_RUN_MAX: '10', FIBER_X_DAILY_MAX: '10' },
+  });
+  assert.equal(sameDayCalls, 0);
+  assert.equal(capped.capped, true);
+
+  // Next UTC day: TimeoutError on batch 1 charges n=10 into usedToday so batch 2 is skipped within the same pollX!
+  let day2Calls = 0;
+  const day2 = await pollX(db, {
+    read: async () => {
+      day2Calls++;
+      throw new DOMException('The operation timed out', 'TimeoutError');
+    },
+    now: () => Date.parse('2026-12-12T12:00:00Z'),
+    env: { FIBER_X_RUN_MAX: '10', FIBER_X_DAILY_MAX: '10' },
+  });
+  assert.equal(day2Calls, 1);
+  assert.equal(day2.capped, true);
+  const day2Runs = (await db.query(`select items, error from x_runs where started_at >= '2026-12-12T00:00:00Z'`)).rows;
+  assert.deepEqual(day2Runs, [{ items: 10, error: 'The operation timed out' }]);
+}));
+
+test('FIBER_X_RUN_MAX is clamped to 50 so a 50-item Free-plan page still pages backwards', () => withSchema('x_read_run_max_clamp', async (db) => {
+  await seedXSource(db);
+  await db.query(`insert into entities (id, type, name, meta) values ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb)`);
+  await db.query(`insert into x_cursors (entity_id, newest_at) values ('p:ann', '2026-12-11T00:00:00Z')`);
+
+  const maxItemsSeen: number[] = [];
+  const untilsSeen: (Date | undefined)[] = [];
+  const read: Reader = async (_handles, _since, maxItems, until) => {
+    maxItemsSeen.push(maxItems);
+    untilsSeen.push(until);
+    if (maxItemsSeen.length === 1) {
+      return {
+        raw: Array.from({ length: 50 }, (_, i) => rawRow({
+          id: `c1-${i}`,
+          handle: 'ann',
+          text: `post ${i}`,
+          createdAt: new Date(Date.parse('2026-12-11T11:50:00Z') - i * 60_000).toUTCString(),
+        })),
+        cost_usd: null,
+      };
+    }
+    return {
+      raw: [rawRow({ id: 'c2-0', handle: 'ann', text: 'older post', createdAt: 'Fri Dec 11 10:00:00 +0000 2026' })],
+      cost_usd: null,
+    };
+  };
+
+  const res = await pollX(db, {
+    read,
+    now: () => Date.parse('2026-12-11T12:00:00Z'),
+    env: { FIBER_X_RUN_MAX: '200', FIBER_X_DAILY_MAX: '500' },
+  });
+
+  assert.deepEqual(maxItemsSeen, [50, 50]);
+  assert.equal(untilsSeen[0], undefined);
+  assert.ok(untilsSeen[1] instanceof Date);
+  assert.deepEqual(res, { runs: 2, stored: 51, dropped: 0, capped: false });
+}));
+
 test('paging fetches older windows until fewer than FIBER_X_RUN_MAX rows return', () => withSchema('x_read_paging', async (db) => {
   await seedXSource(db);
   await db.query(`insert into entities (id, type, name, meta) values ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb)`);
