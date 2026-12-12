@@ -4,6 +4,7 @@ import { loadAliases } from '../registry.ts';
 import { itemId } from '../rss.ts';
 import { buildMatcher } from '../triage.ts';
 import { estimateCost, topicPassRanToday, utcMidnight, xBudget } from './budget.ts';
+import { syncSeeds, upsertAuthor } from './crowd.ts';
 import { normHandle, parsePosts, postItem, VALID_HANDLE, type XPost } from './posts.ts';
 
 export { DEFAULT_X_DAILY_MAX } from './budget.ts';
@@ -90,12 +91,15 @@ function utcMonthStart(ms: number): Date {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
 }
 
-type FollowedPerson = {
-  id: string;
-  name: string;
+export type CrowdAccount = {
   handle: string;
+  name: string;
+  entity_id: string | null;
+  origin: 'seed' | 'auto' | 'owner';
+  status: 'active' | 'dormant';
   newest_at: Date | null;
   backfilled_to: Date | null;
+  read_at: Date | null;
 };
 
 type CapReason = 'monthly' | 'daily' | null;
@@ -127,7 +131,8 @@ type PollContext = {
   runMax: number;
   windowMs: number;
   match: ReturnType<typeof buildMatcher>;
-  followedByHandle: Map<string, FollowedPerson>;
+  accountsByHandle: Map<string, CrowdAccount>;
+  authorNameByHandle: Map<string, string>;
   stalledToday: Set<string>;
   loggedSkips: Set<string>;
   state: PollState;
@@ -209,20 +214,21 @@ async function readWindow(
   windowSince: Date,
   windowEndMs: number,
   initialUntil: Date | undefined,
-): Promise<{ status: WindowStatus; maxStoredByEntity: Map<string, Date>; oldestReached: Date | null }> {
-  const maxStoredByEntity = new Map<string, Date>();
+): Promise<{ status: WindowStatus; maxStoredByHandle: Map<string, Date>; oldestReached: Date | null; didRead: boolean }> {
+  const maxStoredByHandle = new Map<string, Date>();
   const batchKey = stalledBatchKey(pass, handles);
   if (ctx.stalledToday.has(batchKey)) {
     if (!ctx.loggedSkips.has(batchKey)) {
       ctx.loggedSkips.add(batchKey);
       console.log(`x: skipping stalled ${pass} batch handles=${handles.join(',')}`);
     }
-    return { status: 'stalled', maxStoredByEntity, oldestReached: null };
+    return { status: 'stalled', maxStoredByHandle, oldestReached: null, didRead: false };
   }
 
   let until = initialUntil;
   let prevOldestMs: number | null = null;
   let oldestReachedMs: number | null = null;
+  let didRead = false;
 
   for (;;) {
     const budget = budgetStatus(ctx, pass);
@@ -230,8 +236,9 @@ async function readWindow(
       if (budget.capReason) ctx.state.capReason = budget.capReason;
       return {
         status: 'capped',
-        maxStoredByEntity,
+        maxStoredByHandle,
         oldestReached: oldestReachedMs !== null ? new Date(oldestReachedMs) : null,
+        didRead,
       };
     }
     const n = Math.min(ctx.runMax, budget.left);
@@ -250,7 +257,7 @@ async function readWindow(
       ctx.state.errors.push(msg);
       console.log(`x: failed: ${msg}`);
       await recordRun(ctx.db, startedAt, ctx.actor, handles, windowSince, charged, null, msg, pass, ctx.usdPer1k);
-      return { status: 'error', maxStoredByEntity, oldestReached: null };
+      return { status: 'error', maxStoredByHandle, oldestReached: null, didRead: false };
     }
 
     ctx.state.runs++;
@@ -259,12 +266,12 @@ async function readWindow(
     if (pass === 'backfill') ctx.state.backfillUsedToday += result.raw.length;
 
     const { posts, skipped } = parsePosts(result.raw);
-    const toStore: { post: XPost; author: FollowedPerson }[] = [];
+    const toStore: { post: XPost; account: CrowdAccount }[] = [];
     let pageDropped = skipped.length;
     for (const post of posts) {
-      const author = ctx.followedByHandle.get(normHandle(post.handle));
-      if ((post.kind === 'post' || post.kind === 'quote') && author) {
-        toStore.push({ post, author });
+      const account = ctx.accountsByHandle.get(normHandle(post.handle));
+      if ((post.kind === 'post' || post.kind === 'quote') && account) {
+        toStore.push({ post, account });
       } else {
         pageDropped++;
       }
@@ -272,15 +279,44 @@ async function readWindow(
 
     let pageStored = 0;
     const pageMax = new Map<string, Date>();
+    const activated = new Set<string>();
+    const seenAuthorNames = new Map<string, string>();
     try {
       if (toStore.length > 0) {
         await transaction(ctx.db, async (client) => {
-          for (const { post, author } of toStore) {
-            const item = postItem(post, author.name);
-            const r = await insertItem(client, 'x', itemId(item.url), item, ctx.match, null, author.id);
-            if (r.inserted) pageStored++;
-            const prev = pageMax.get(author.id);
-            if (!prev || post.created_at.getTime() > prev.getTime()) pageMax.set(author.id, post.created_at);
+          for (const { post, account } of toStore) {
+            const authorName =
+              account.name ||
+              post.author.name ||
+              seenAuthorNames.get(account.handle) ||
+              ctx.authorNameByHandle.get(account.handle) ||
+              account.handle;
+            const item = postItem(post, authorName);
+            const r = await insertItem(
+              client,
+              'x',
+              itemId(item.url),
+              item,
+              ctx.match,
+              null,
+              account.entity_id,
+              account.handle,
+              post.likes,
+            );
+            if (r.inserted) {
+              pageStored++;
+              await upsertAuthor(client, post);
+              if (post.author.name) seenAuthorNames.set(account.handle, post.author.name);
+              if (account.status === 'dormant' && !activated.has(account.handle)) {
+                await client.query(
+                  `update x_accounts set status = 'active' where handle = $1 and status = 'dormant'`,
+                  [account.handle],
+                );
+                activated.add(account.handle);
+              }
+            }
+            const prev = pageMax.get(account.handle);
+            if (!prev || post.created_at.getTime() > prev.getTime()) pageMax.set(account.handle, post.created_at);
           }
         });
       }
@@ -289,7 +325,16 @@ async function readWindow(
       ctx.state.errors.push(msg);
       console.log(`x: failed: ${msg}`);
       await recordRun(ctx.db, startedAt, ctx.actor, handles, windowSince, result.raw.length, result.cost_usd, msg, pass, ctx.usdPer1k);
-      return { status: 'error', maxStoredByEntity, oldestReached: null };
+      return { status: 'error', maxStoredByHandle, oldestReached: null, didRead: false };
+    }
+
+    didRead = true;
+    for (const handle of activated) {
+      const account = ctx.accountsByHandle.get(handle);
+      if (account) account.status = 'active';
+    }
+    for (const [handle, name] of seenAuthorNames) {
+      ctx.authorNameByHandle.set(handle, name);
     }
 
     const pageOldestMs = posts.length > 0 ? Math.min(...posts.map((p) => p.created_at.getTime())) : null;
@@ -316,17 +361,18 @@ async function readWindow(
     await recordRun(ctx.db, startedAt, ctx.actor, handles, windowSince, result.raw.length, result.cost_usd, runError, pass, ctx.usdPer1k);
     ctx.state.stored += pageStored;
     ctx.state.dropped += pageDropped;
-    for (const [entityId, createdAt] of pageMax) {
-      const prev = maxStoredByEntity.get(entityId);
-      if (!prev || createdAt.getTime() > prev.getTime()) maxStoredByEntity.set(entityId, createdAt);
+    for (const [handle, createdAt] of pageMax) {
+      const prev = maxStoredByHandle.get(handle);
+      if (!prev || createdAt.getTime() > prev.getTime()) maxStoredByHandle.set(handle, createdAt);
     }
 
     if (outcome !== null) {
       if (outcome === 'stalled') ctx.stalledToday.add(batchKey);
       return {
         status: outcome,
-        maxStoredByEntity,
+        maxStoredByHandle,
         oldestReached: outcome === 'capped' && oldestReachedMs !== null ? new Date(oldestReachedMs) : null,
+        didRead,
       };
     }
 
@@ -335,8 +381,14 @@ async function readWindow(
   }
 }
 
-async function runFreshPass(ctx: PollContext, followed: FollowedPerson[]): Promise<void> {
-  const batches = chunkBatches(followed);
+async function touchReadAt(ctx: PollContext, batch: CrowdAccount[], handles: string[]): Promise<void> {
+  const readAt = new Date(ctx.now());
+  await ctx.db.query(`update x_accounts set read_at = $2 where handle = any($1::text[])`, [handles, readAt]);
+  for (const account of batch) account.read_at = readAt;
+}
+
+async function runFreshPass(ctx: PollContext, accounts: CrowdAccount[]): Promise<void> {
+  const batches = chunkBatches(accounts);
   for (const batch of batches) {
     const batchBudget = budgetStatus(ctx, 'fresh');
     if (batchBudget.left <= 0) {
@@ -346,8 +398,8 @@ async function runFreshPass(ctx: PollContext, followed: FollowedPerson[]): Promi
 
     const readStart = ctx.now();
     const defaultSince = readStart - SEVEN_DAYS_MS;
-    const handles = batch.map((p) => p.handle);
-    let batchSinceMs = Math.min(...batch.map((p) => (p.newest_at ? p.newest_at.getTime() : defaultSince)));
+    const handles = batch.map((a) => a.handle);
+    let batchSinceMs = Math.min(...batch.map((a) => (a.newest_at ? a.newest_at.getTime() : defaultSince)));
 
     for (;;) {
       const windowBudget = budgetStatus(ctx, 'fresh');
@@ -361,37 +413,44 @@ async function runFreshPass(ctx: PollContext, followed: FollowedPerson[]): Promi
       const isFinalWindow = windowEndMs >= readStart;
       const initialUntil = windowEndMs < readStart ? new Date(windowEndMs) : undefined;
 
-      const { status, maxStoredByEntity } = await readWindow(ctx, 'fresh', handles, batchSince, windowEndMs, initialUntil);
-      if (status !== 'complete') break;
+      const { status, maxStoredByHandle, didRead } = await readWindow(ctx, 'fresh', handles, batchSince, windowEndMs, initialUntil);
+      if (status !== 'complete') {
+        if (didRead && (status === 'capped' || status === 'stalled')) {
+          await touchReadAt(ctx, batch, handles);
+        }
+        break;
+      }
 
       const windowFloorMs = Math.min(windowEndMs, readStart - CURSOR_LAG_MS);
       const readAt = new Date(ctx.now());
-      const nextCursors = batch.map((person) => new Date(Math.max(
+      const nextCursors = batch.map((account) => new Date(Math.max(
         windowFloorMs,
-        person.newest_at?.getTime() ?? -Infinity,
-        maxStoredByEntity.get(person.id)?.getTime() ?? -Infinity,
+        account.newest_at?.getTime() ?? -Infinity,
+        maxStoredByHandle.get(account.handle)?.getTime() ?? -Infinity,
       )));
-      const wasNew = batch.map((person) => person.newest_at === null);
+      const wasNew = batch.map((account) => account.newest_at === null);
 
       await transaction(ctx.db, async (client) => {
         for (let i = 0; i < batch.length; i++) {
+          const initialBackfill = wasNew[i] && batch[i].origin === 'seed' ? batchSince : null;
           await client.query(
-            `insert into x_cursors (entity_id, newest_at, read_at, backfilled_to)
-             values ($1, $2, $3, $4)
-             on conflict (entity_id) do update
-               set newest_at = greatest(x_cursors.newest_at, excluded.newest_at),
-                   read_at = excluded.read_at`,
-            [batch[i].id, nextCursors[i], readAt, wasNew[i] ? batchSince : null],
+            `update x_accounts
+                set newest_at = greatest(coalesce(newest_at, $2), $2),
+                    read_at = $3,
+                    backfilled_to = case when newest_at is null and backfilled_to is null then $4 else backfilled_to end
+              where handle = $1`,
+            [batch[i].handle, nextCursors[i], readAt, initialBackfill],
           );
         }
       });
       for (let i = 0; i < batch.length; i++) {
         batch[i].newest_at = nextCursors[i];
-        if (wasNew[i]) batch[i].backfilled_to = batchSince;
+        batch[i].read_at = readAt;
+        if (wasNew[i] && batch[i].origin === 'seed') batch[i].backfilled_to = batchSince;
       }
 
       if (isFinalWindow) break;
-      const nextSinceMs = Math.min(...batch.map((p) => p.newest_at!.getTime()));
+      const nextSinceMs = Math.min(...batch.map((a) => a.newest_at!.getTime()));
       if (nextSinceMs <= batchSinceMs) break;
       batchSinceMs = nextSinceMs;
     }
@@ -400,15 +459,15 @@ async function runFreshPass(ctx: PollContext, followed: FollowedPerson[]): Promi
   }
 }
 
-async function runBackfillPass(ctx: PollContext, followed: FollowedPerson[]): Promise<void> {
+async function runBackfillPass(ctx: PollContext, accounts: CrowdAccount[]): Promise<void> {
   if (ctx.state.capReason) return;
 
   const horizonMs = ctx.now() - ctx.backfillHorizonMs;
-  const candidates = followed
-    .filter((p): p is FollowedPerson & { backfilled_to: Date } =>
-      p.backfilled_to !== null && p.backfilled_to.getTime() > horizonMs,
+  const candidates = accounts
+    .filter((a): a is CrowdAccount & { backfilled_to: Date } =>
+      a.origin === 'seed' && a.backfilled_to !== null && a.backfilled_to.getTime() > horizonMs,
     )
-    .sort((a, b) => b.backfilled_to.getTime() - a.backfilled_to.getTime() || a.id.localeCompare(b.id));
+    .sort((a, b) => b.backfilled_to.getTime() - a.backfilled_to.getTime() || a.handle.localeCompare(b.handle));
 
   const batches = chunkBatches(candidates);
   for (const batch of batches) {
@@ -418,8 +477,8 @@ async function runBackfillPass(ctx: PollContext, followed: FollowedPerson[]): Pr
       break;
     }
 
-    const handles = batch.map((p) => p.handle);
-    let floorMs = Math.max(...batch.map((p) => p.backfilled_to.getTime()));
+    const handles = batch.map((a) => a.handle);
+    let floorMs = Math.max(...batch.map((a) => a.backfilled_to.getTime()));
 
     while (floorMs > horizonMs) {
       const windowBudget = budgetStatus(ctx, 'backfill');
@@ -430,34 +489,40 @@ async function runBackfillPass(ctx: PollContext, followed: FollowedPerson[]): Pr
 
       const windowStartMs = Math.max(horizonMs, floorMs - ctx.windowMs);
       const windowStart = new Date(windowStartMs);
-      const { status, oldestReached } = await readWindow(ctx, 'backfill', handles, windowStart, floorMs, new Date(floorMs));
+      const { status, oldestReached, didRead } = await readWindow(ctx, 'backfill', handles, windowStart, floorMs, new Date(floorMs));
       const newFloor =
         status === 'complete'
           ? windowStart
           : status === 'capped' && oldestReached !== null
             ? new Date(Math.max(windowStartMs, oldestReached.getTime()))
             : null;
-      if (newFloor === null) break;
+      if (newFloor === null) {
+        if (didRead && (status === 'capped' || status === 'stalled')) {
+          await touchReadAt(ctx, batch, handles);
+        }
+        break;
+      }
 
       const readAt = new Date(ctx.now());
       await transaction(ctx.db, async (client) => {
-        for (const person of batch) {
+        for (const account of batch) {
           await client.query(
-            `update x_cursors
+            `update x_accounts
                 set backfilled_to = least(backfilled_to, $2),
                     read_at = $3
-              where entity_id = $1
+              where handle = $1
                 and backfilled_to is not null`,
-            [person.id, newFloor, readAt],
+            [account.handle, newFloor, readAt],
           );
         }
       });
-      for (const person of batch) {
-        person.backfilled_to = new Date(Math.min(person.backfilled_to.getTime(), newFloor.getTime()));
+      for (const account of batch) {
+        account.backfilled_to = new Date(Math.min(account.backfilled_to.getTime(), newFloor.getTime()));
+        account.read_at = readAt;
       }
 
       if (status !== 'complete') break;
-      const nextFloorMs = Math.max(...batch.map((p) => p.backfilled_to.getTime()));
+      const nextFloorMs = Math.max(...batch.map((a) => a.backfilled_to.getTime()));
       if (nextFloorMs >= floorMs) break;
       floorMs = nextFloorMs;
     }
@@ -504,33 +569,51 @@ export async function pollX(
     return { runs: 0, stored: 0, dropped: 0, capped: true };
   }
 
-  const followedRows: { id: string; name: string; handle: string; newest_at: Date | null; backfilled_to: Date | null }[] = (await db.query(
-    `select e.id, e.name, e.meta->>'x_handle' as handle, c.newest_at, c.backfilled_to
-     from entities e
-     left join x_cursors c on c.entity_id = e.id
-     where e.type = 'person'
-       and e.meta->>'follow' = 'true'
-       and nullif(btrim(e.meta->>'x_handle'), '') is not null
-     order by c.newest_at asc nulls first, e.id asc`,
+  await syncSeeds(db);
+
+  const accountRows: {
+    handle: string;
+    name: string | null;
+    entity_id: string | null;
+    origin: 'seed' | 'auto' | 'owner';
+    status: 'active' | 'dormant';
+    newest_at: Date | null;
+    backfilled_to: Date | null;
+    read_at: Date | null;
+    author_name: string | null;
+  }[] = (await db.query(
+    `select a.handle, a.name, a.entity_id, a.origin, a.status, a.newest_at, a.backfilled_to, a.read_at,
+            xa.name as author_name
+     from x_accounts a
+     left join x_authors xa on xa.handle = a.handle
+     where a.status = 'active'
+        or (a.status = 'dormant' and (a.read_at is null or a.read_at < $1))
+     order by a.newest_at asc nulls first, a.handle asc`,
+    [todayStart],
   )).rows;
 
-  const followed: FollowedPerson[] = [];
-  for (const row of followedRows) {
+  const accounts: CrowdAccount[] = [];
+  const authorNameByHandle = new Map<string, string>();
+  for (const row of accountRows) {
     const handle = normHandle(row.handle);
     if (!VALID_HANDLE.test(handle)) {
-      console.log(`x: skipping invalid handle for ${row.id}: ${JSON.stringify(row.handle)}`);
+      console.log(`x: skipping invalid handle for ${row.entity_id ?? row.handle}: ${JSON.stringify(row.handle)}`);
       continue;
     }
-    followed.push({
-      id: row.id,
-      name: row.name,
+    if (row.author_name?.trim()) authorNameByHandle.set(handle, row.author_name.trim());
+    accounts.push({
       handle,
+      name: row.name?.trim() ?? '',
+      entity_id: row.entity_id,
+      origin: row.origin,
+      status: row.status,
       newest_at: row.newest_at,
       backfilled_to: row.backfilled_to,
+      read_at: row.read_at,
     });
   }
 
-  if (followed.length === 0) {
+  if (accounts.length === 0) {
     await markPolled(db, 'x', null);
     return { runs: 0, stored: 0, dropped: 0, capped: false };
   }
@@ -554,7 +637,8 @@ export async function pollX(
     runMax,
     windowMs,
     match: buildMatcher(await loadAliases(db)),
-    followedByHandle: new Map(followed.map((p) => [p.handle, p])),
+    accountsByHandle: new Map(accounts.map((a) => [a.handle, a])),
+    authorNameByHandle,
     stalledToday: new Set(stalledRows.map((r) => stalledBatchKey(r.pass, r.handles))),
     loggedSkips: new Set(),
     state: {
@@ -569,8 +653,8 @@ export async function pollX(
     },
   };
 
-  await runFreshPass(ctx, followed);
-  await runBackfillPass(ctx, followed);
+  await runFreshPass(ctx, accounts);
+  await runBackfillPass(ctx, accounts);
 
   const capError =
     ctx.state.capReason === 'monthly'

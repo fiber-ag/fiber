@@ -17,8 +17,9 @@ export type XDayRow = {
 };
 
 export type XPersonRow = {
-  entity_id: string;
+  entity_id: string | null;
   handle: string;
+  name: string;
   stored: number;
   newest_at: Date | null;
 };
@@ -30,7 +31,7 @@ export type XReport = {
 };
 
 export type XSamplePerson = {
-  entity_id: string;
+  entity_id: string | null;
   handle: string;
   urls: string[];
 };
@@ -98,27 +99,26 @@ export async function xReport(
   const capped_days = per_day.filter((d) => d.items >= dailyMax).map((d) => d.day);
 
   const personRows = (await db.query(
-    `select e.id as entity_id,
-            e.meta->>'x_handle' as handle,
+    `select a.entity_id,
+            a.handle,
+            coalesce(nullif(btrim(a.name), ''), a.handle) as name,
             count(i.id)::int as stored,
-            c.newest_at
-     from entities e
-     left join x_cursors c on c.entity_id = e.id
+            a.newest_at
+     from x_accounts a
      left join items i
-       on i.author_id = e.id
-       and i.source_id = 'x'
-       and coalesce(i.published_at, i.ingested_at) >= $1
-     where e.type = 'person'
-       and e.meta->>'follow' = 'true'
-       and nullif(btrim(e.meta->>'x_handle'), '') is not null
-     group by e.id, c.newest_at
-     order by stored desc, e.id asc`,
+       on i.source_id = 'x'
+      and (i.x_handle = a.handle or (i.x_handle is null and a.entity_id is not null and i.author_id = a.entity_id))
+      and coalesce(i.published_at, i.ingested_at) >= $1
+     where a.status in ('active', 'dormant')
+     group by a.handle, a.entity_id, a.name, a.newest_at
+     order by stored desc, a.handle asc`,
     [since],
-  )).rows as { entity_id: string; handle: string; stored: number; newest_at: Date | null }[];
+  )).rows as { entity_id: string | null; handle: string; name: string; stored: number; newest_at: Date | null }[];
 
   const per_person: XPersonRow[] = personRows.map((r) => ({
     entity_id: r.entity_id,
     handle: normHandle(r.handle),
+    name: r.name,
     stored: r.stored,
     newest_at: r.newest_at,
   }));
@@ -135,13 +135,11 @@ export async function sampleRecentPosts(
   const now = opts?.now ?? Date.now;
   const random = opts?.random ?? Math.random;
   const people = (await db.query(
-    `select e.id as entity_id, e.meta->>'x_handle' as handle
-     from entities e
-     where e.type = 'person'
-       and e.meta->>'follow' = 'true'
-       and nullif(btrim(e.meta->>'x_handle'), '') is not null
-     order by e.id asc`,
-  )).rows as { entity_id: string; handle: string }[];
+    `select a.entity_id, a.handle
+     from x_accounts a
+     where a.status in ('active', 'dormant')
+     order by a.handle asc`,
+  )).rows as { entity_id: string | null; handle: string }[];
 
   if (people.length === 0 || count <= 0) return [];
 
@@ -155,21 +153,23 @@ export async function sampleRecentPosts(
 
   const since = new Date(now() - hours * HOUR_MS);
   const urlRows = (await db.query(
-    `select author_id, url
-     from items
-     where source_id = 'x'
-       and author_id = any($1::text[])
-       and coalesce(published_at, ingested_at) >= $2
-     order by coalesce(published_at, ingested_at) desc, id desc`,
-    [picked.map((p) => p.entity_id), since],
-  )).rows as { author_id: string; url: string }[];
+    `select a.handle, i.url
+     from x_accounts a
+     join items i
+       on i.source_id = 'x'
+      and (i.x_handle = a.handle or (i.x_handle is null and a.entity_id is not null and i.author_id = a.entity_id))
+      and coalesce(i.published_at, i.ingested_at) >= $2
+     where a.handle = any($1::text[])
+     order by coalesce(i.published_at, i.ingested_at) desc, i.id desc`,
+    [picked.map((p) => p.handle), since],
+  )).rows as { handle: string; url: string }[];
 
-  const byAuthor = new Map<string, string[]>();
+  const byHandle = new Map<string, string[]>();
   for (const r of urlRows) {
-    let list = byAuthor.get(r.author_id);
+    let list = byHandle.get(r.handle);
     if (!list) {
       list = [];
-      byAuthor.set(r.author_id, list);
+      byHandle.set(r.handle, list);
     }
     list.push(r.url);
   }
@@ -177,7 +177,7 @@ export async function sampleRecentPosts(
   return picked.map((p) => ({
     entity_id: p.entity_id,
     handle: normHandle(p.handle),
-    urls: byAuthor.get(p.entity_id) ?? [],
+    urls: byHandle.get(p.handle) ?? [],
   }));
 }
 

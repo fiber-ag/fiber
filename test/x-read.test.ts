@@ -14,6 +14,11 @@ type RawRowOpts = {
   isReply?: boolean;
   isQuote?: boolean;
   quotedUrl?: string | null;
+  likeCount?: number;
+  authorName?: string;
+  authorFollowers?: number;
+  authorAutomated?: boolean;
+  authorCreatedAt?: string;
 };
 
 function rawRow(o: RawRowOpts) {
@@ -28,7 +33,14 @@ function rawRow(o: RawRowOpts) {
     isQuote: o.isQuote ?? false,
     retweeted_tweet: o.isRetweet ? { id: 'rt-src' } : null,
     quoted_tweet: o.isQuote && o.quotedUrl ? { url: o.quotedUrl, text: 'quoted text that must not appear' } : null,
-    author: { userName: o.handle },
+    likeCount: o.likeCount,
+    author: {
+      userName: o.handle,
+      name: o.authorName,
+      followers: o.authorFollowers,
+      isAutomated: o.authorAutomated,
+      createdAt: o.authorCreatedAt,
+    },
   };
 }
 
@@ -43,7 +55,10 @@ test("a followed person's post becomes an item with its author", () => withSchem
       ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "@Ann"}'::jsonb),
       ('cg:bitcoin', 'asset', 'Bitcoin', '{}'::jsonb)`,
   );
-  await db.query(`insert into x_cursors (entity_id, newest_at) values ('p:ann', '2026-12-11T00:00:00Z')`);
+  await db.query(
+    `insert into x_accounts (handle, name, entity_id, origin, newest_at)
+     values ('ann', 'Ann Lee', 'p:ann', 'seed', '2026-12-11T00:00:00Z')`,
+  );
   await db.query(
     `insert into entity_aliases (entity_id, alias, mode) values
       ('p:ann', 'Ann Lee', 'word_ci'),
@@ -101,7 +116,7 @@ test("a followed person's post becomes an item with its author", () => withSchem
 test('retweets and replies store nothing', () => withSchema('x_read_drop', async (db) => {
   await seedXSource(db);
   await db.query(`insert into entities (id, type, name, meta) values ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb)`);
-  await db.query(`insert into x_cursors (entity_id, newest_at) values ('p:ann', '2026-12-11T00:00:00Z')`);
+  await db.query(`insert into x_accounts (handle, name, entity_id, origin, newest_at) values ('ann', 'Ann Lee', 'p:ann', 'seed', '2026-12-11T00:00:00Z')`);
 
   const read: Reader = async () => ({
     raw: [
@@ -122,7 +137,7 @@ test("a new person's first read is the last 7 days", () => withSchema('x_read_fi
 
   const calls: { since: Date; until: Date | undefined; cursorBefore: Date | null; backfilledBefore: Date | null }[] = [];
   const read: Reader = async (_handles, since, _maxItems, until) => {
-    const row = (await db.query(`select newest_at, backfilled_to from x_cursors where entity_id = 'p:ann'`)).rows[0];
+    const row = (await db.query(`select newest_at, backfilled_to from x_accounts where handle = 'ann'`)).rows[0];
     calls.push({ since, until, cursorBefore: row?.newest_at ?? null, backfilledBefore: row?.backfilled_to ?? null });
     return { raw: [], cost_usd: null };
   };
@@ -155,7 +170,8 @@ test('fresh reads come before backfill', () => withSchema('x_read_fresh_before_b
     `insert into entities (id, type, name, meta) values ('p:old', 'person', 'Old User', '{"follow": true, "x_handle": "olduser"}'::jsonb)`,
   );
   await db.query(
-    `insert into x_cursors (entity_id, newest_at, backfilled_to) values ('p:old', '2026-12-11T10:00:00Z', '2026-12-04T12:00:00Z')`,
+    `insert into x_accounts (handle, name, entity_id, origin, newest_at, backfilled_to)
+     values ('olduser', 'Old User', 'p:old', 'seed', '2026-12-11T10:00:00Z', '2026-12-04T12:00:00Z')`,
   );
 
   // Budget = 2: batch 1 fresh consumes 1 (completes, making those 15 eligible for backfill),
@@ -194,7 +210,7 @@ test('backfill walks backwards', () => withSchema('x_read_backfill_backwards', a
 
   const calls: { since: Date; until: Date | undefined; backfilledBefore: Date | null }[] = [];
   const read: Reader = async (_handles, since, _maxItems, until) => {
-    const backfilledBefore = (await db.query(`select backfilled_to from x_cursors where entity_id = 'p:ann'`)).rows[0]?.backfilled_to ?? null;
+    const backfilledBefore = (await db.query(`select backfilled_to from x_accounts where handle = 'ann'`)).rows[0]?.backfilled_to ?? null;
     calls.push({ since, until, backfilledBefore });
     return { raw: [], cost_usd: null };
   };
@@ -220,7 +236,7 @@ test('backfill walks backwards', () => withSchema('x_read_backfill_backwards', a
   assert.deepEqual(calls.at(-1)!.since, new Date('2026-11-11T00:00:00Z'));
   assert.deepEqual(calls.at(-1)!.until, new Date('2026-11-13T00:00:00Z'));
 
-  const finalRow = (await db.query(`select newest_at, backfilled_to from x_cursors where entity_id = 'p:ann'`)).rows[0];
+  const finalRow = (await db.query(`select newest_at, backfilled_to from x_accounts where handle = 'ann'`)).rows[0];
   assert.deepEqual(finalRow.newest_at, new Date('2026-12-10T23:45:00Z'));
   assert.deepEqual(finalRow.backfilled_to, new Date('2026-11-11T00:00:00Z'));
 }));
@@ -230,8 +246,8 @@ test('backfill stops at 30 days by default and honors FIBER_X_BACKFILL_DAYS', ()
   await db.query(`insert into entities (id, type, name, meta) values ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb)`);
   // now = 2026-12-11T00:00:00Z -> default 30d horizon = 2026-11-11T00:00:00Z; backfilled_to = now - 28d = 2026-11-13T00:00:00Z.
   await db.query(
-    `insert into x_cursors (entity_id, newest_at, backfilled_to)
-     values ('p:ann', '2026-12-10T23:45:00Z', '2026-11-13T00:00:00Z')`,
+    `insert into x_accounts (handle, name, entity_id, origin, newest_at, backfilled_to)
+     values ('ann', 'Ann Lee', 'p:ann', 'seed', '2026-12-10T23:45:00Z', '2026-11-13T00:00:00Z')`,
   );
 
   const calls: { since: Date; until: Date | undefined }[] = [];
@@ -250,7 +266,7 @@ test('backfill stops at 30 days by default and honors FIBER_X_BACKFILL_DAYS', ()
   assert.deepEqual(calls[1].since, new Date('2026-11-11T00:00:00Z'));
   assert.deepEqual(calls[1].until, new Date('2026-11-13T00:00:00Z'));
 
-  const afterFirst = (await db.query(`select backfilled_to from x_cursors where entity_id = 'p:ann'`)).rows[0].backfilled_to;
+  const afterFirst = (await db.query(`select backfilled_to from x_accounts where handle = 'ann'`)).rows[0].backfilled_to;
   assert.deepEqual(afterFirst, new Date('2026-11-11T00:00:00Z'));
 
   // Subsequent poll at same now does fresh only, zero backfill calls.
@@ -265,7 +281,7 @@ test('backfill stops at 30 days by default and honors FIBER_X_BACKFILL_DAYS', ()
   assert.equal(calls.length, 2);
   assert.deepEqual(calls[1].since, new Date('2026-11-06T00:00:00Z'));
   assert.deepEqual(calls[1].until, new Date('2026-11-11T00:00:00Z'));
-  const afterExtended = (await db.query(`select backfilled_to from x_cursors where entity_id = 'p:ann'`)).rows[0].backfilled_to;
+  const afterExtended = (await db.query(`select backfilled_to from x_accounts where handle = 'ann'`)).rows[0].backfilled_to;
   assert.deepEqual(afterExtended, new Date('2026-11-06T00:00:00Z'));
 }));
 
@@ -274,8 +290,8 @@ test('backfill never moves newest_at', () => withSchema('x_read_backfill_newest_
   await db.query(`insert into entities (id, type, name, meta) values ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb)`);
   const initialNewest = new Date('2026-12-11T11:50:00Z');
   await db.query(
-    `insert into x_cursors (entity_id, newest_at, backfilled_to)
-     values ('p:ann', $1, '2026-11-13T12:00:00Z')`,
+    `insert into x_accounts (handle, name, entity_id, origin, newest_at, backfilled_to)
+     values ('ann', 'Ann Lee', 'p:ann', 'seed', $1, '2026-11-13T12:00:00Z')`,
     [initialNewest],
   );
 
@@ -294,7 +310,7 @@ test('backfill never moves newest_at', () => withSchema('x_read_backfill_newest_
 
   await pollX(db, { read, now: () => Date.parse('2026-12-11T12:00:00Z'), env: {} });
 
-  const row = (await db.query(`select newest_at, backfilled_to from x_cursors where entity_id = 'p:ann'`)).rows[0];
+  const row = (await db.query(`select newest_at, backfilled_to from x_accounts where handle = 'ann'`)).rows[0];
   assert.deepEqual(row.newest_at, initialNewest);
   assert.deepEqual(row.backfilled_to, new Date('2026-11-11T12:00:00Z'));
   assert.equal((await db.query(`select count(*)::int as n from items`)).rows[0].n, 2);
@@ -309,10 +325,10 @@ test('a capped backfill window saves progress to the oldest post reached and res
       ('p:carol', 'person', 'Carol Null', '{"follow": true, "x_handle": "carol"}'::jsonb)`,
   );
   await db.query(
-    `insert into x_cursors (entity_id, newest_at, backfilled_to) values
-      ('p:ann', '2026-12-11T11:30:00Z', '2026-12-04T12:00:00Z'),
-      ('p:bob', '2026-12-11T11:30:00Z', '2026-11-20T12:00:00Z'),
-      ('p:carol', '2026-12-11T11:30:00Z', null)`,
+    `insert into x_accounts (handle, name, entity_id, origin, newest_at, backfilled_to) values
+      ('ann', 'Ann Lee', 'p:ann', 'seed', '2026-12-11T11:30:00Z', '2026-12-04T12:00:00Z'),
+      ('bob', 'Bob Ray', 'p:bob', 'seed', '2026-12-11T11:30:00Z', '2026-11-20T12:00:00Z'),
+      ('carol', 'Carol Null', 'p:carol', 'seed', '2026-12-11T11:30:00Z', null)`,
   );
 
   // Day 1: backfill share = 2, RUN_MAX = 2 -> single full page of 2 posts hits the backfill share.
@@ -337,7 +353,7 @@ test('a capped backfill window saves progress to the oldest post reached and res
   assert.equal(day1BfCalls, 1);
 
   const floorsDay1 = Object.fromEntries(
-    (await db.query(`select entity_id, backfilled_to from x_cursors`)).rows.map((r) => [r.entity_id, r.backfilled_to]),
+    (await db.query(`select entity_id, backfilled_to from x_accounts`)).rows.map((r) => [r.entity_id, r.backfilled_to]),
   );
   assert.deepEqual(floorsDay1['p:ann'], new Date('2026-12-02T10:00:00Z'));
   assert.deepEqual(floorsDay1['p:bob'], new Date('2026-11-20T12:00:00Z'));
@@ -366,12 +382,12 @@ test('errored and stalled backfill windows leave backfilled_to unchanged', () =>
   await db.query(`insert into entities (id, type, name, meta) values ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb)`);
   const initialFloor = new Date('2026-12-04T12:00:00Z');
   await db.query(
-    `insert into x_cursors (entity_id, newest_at, backfilled_to)
-     values ('p:ann', '2026-12-11T11:30:00Z', $1)`,
+    `insert into x_accounts (handle, name, entity_id, origin, newest_at, backfilled_to)
+     values ('ann', 'Ann Lee', 'p:ann', 'seed', '2026-12-11T11:30:00Z', $1)`,
     [initialFloor],
   );
   const now = () => Date.parse('2026-12-11T12:00:00Z');
-  const getFloor = async () => (await db.query(`select backfilled_to from x_cursors where entity_id = 'p:ann'`)).rows[0].backfilled_to;
+  const getFloor = async () => (await db.query(`select backfilled_to from x_accounts where handle = 'ann'`)).rows[0].backfilled_to;
 
   // (a) Reader throws during backfill (even after an earlier page succeeded) -> backfilled_to stays unchanged and x_runs.error is written.
   let errCalls = 0;
@@ -416,7 +432,7 @@ test('errored and stalled backfill windows leave backfilled_to unchanged', () =>
 test('pre-existing cursors with null backfilled_to are skipped by backfill', () => withSchema('x_read_legacy_cursor', async (db) => {
   await seedXSource(db);
   await db.query(`insert into entities (id, type, name, meta) values ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb)`);
-  await db.query(`insert into x_cursors (entity_id, newest_at) values ('p:ann', '2026-12-11T00:00:00Z')`);
+  await db.query(`insert into x_accounts (handle, name, entity_id, origin, newest_at) values ('ann', 'Ann Lee', 'p:ann', 'seed', '2026-12-11T00:00:00Z')`);
 
   const calls: { since: Date; until: Date | undefined }[] = [];
   const read: Reader = async (_handles, since, _maxItems, until) => {
@@ -428,7 +444,7 @@ test('pre-existing cursors with null backfilled_to are skipped by backfill', () 
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0].since, new Date('2026-12-11T00:00:00Z'));
   assert.equal(calls[0].until, undefined);
-  const row = (await db.query(`select newest_at, backfilled_to from x_cursors where entity_id = 'p:ann'`)).rows[0];
+  const row = (await db.query(`select newest_at, backfilled_to from x_accounts where handle = 'ann'`)).rows[0];
   assert.deepEqual(row.newest_at, new Date('2026-12-11T11:45:00Z'));
   assert.equal(row.backfilled_to, null);
 }));
@@ -442,15 +458,15 @@ test('backfill batches by backfilled_to descending and uses the largest floor in
       ('p:bob', 'person', 'Bob', '{"follow": true, "x_handle": "bob"}'::jsonb)`,
   );
   await db.query(
-    `insert into x_cursors (entity_id, newest_at, backfilled_to) values
-      ('p:ann', '2026-12-11T11:00:00Z', '2026-12-04T12:00:00Z'),
-      ('p:bob', '2026-12-11T11:00:00Z', '2026-11-20T12:00:00Z')`,
+    `insert into x_accounts (handle, name, entity_id, origin, newest_at, backfilled_to) values
+      ('ann', 'Ann', 'p:ann', 'seed', '2026-12-11T11:00:00Z', '2026-12-04T12:00:00Z'),
+      ('bob', 'Bob', 'p:bob', 'seed', '2026-12-11T11:00:00Z', '2026-11-20T12:00:00Z')`,
   );
 
   const bfCalls: { handles: string[]; since: Date; until: Date | undefined; floors: Record<string, Date | null> }[] = [];
   const read: Reader = async (handles, since, _maxItems, until) => {
     if (!until) return { raw: [], cost_usd: null };
-    const rows = (await db.query(`select entity_id, backfilled_to from x_cursors`)).rows;
+    const rows = (await db.query(`select entity_id, backfilled_to from x_accounts`)).rows;
     const floors = Object.fromEntries(rows.map((r) => [r.entity_id, r.backfilled_to]));
     bfCalls.push({ handles, since, until, floors });
     return { raw: [], cost_usd: null };
@@ -486,8 +502,8 @@ test('backfill splits >15 people into batches sorted by backfilled_to descending
     );
     // Give b01 the oldest floor (now - 29d) and b16 the newest floor (now - 14d) so descending order reverses id order.
     await db.query(
-      `insert into x_cursors (entity_id, newest_at, backfilled_to) values ($1, $2, $3)`,
-      [id, new Date(nowMs - 3_600_000), new Date(nowMs - (30 - i) * dayMs)],
+      `insert into x_accounts (handle, name, entity_id, origin, newest_at, backfilled_to) values ($1, $2, $3, 'seed', $4, $5)`,
+      [handle, `BF ${i}`, id, new Date(nowMs - 3_600_000), new Date(nowMs - (30 - i) * dayMs)],
     );
   }
 
@@ -534,7 +550,7 @@ test('daily cap across multiple UTC days keeps advancing backfill backwards with
     return { raw: rows, cost_usd: null };
   };
 
-  const getCursorRow = async () => (await db.query(`select newest_at, backfilled_to from x_cursors where entity_id = 'p:ann'`)).rows[0] ?? null;
+  const getCursorRow = async () => (await db.query(`select newest_at, backfilled_to from x_accounts where handle = 'ann'`)).rows[0] ?? null;
 
   // Day 1: dailyMax = 303 leaves 3 - usedFresh = 2 for backfill after fresh [Dec 4, Dec 11] (1 item -> backfilled_to = Dec 4):
   // backfill [Nov 27, Dec 4] (1 item -> backfilled_to = Nov 27);
@@ -577,7 +593,7 @@ test('the cursor moves only forward and only after storing', () => withSchema('x
   await db.query(`insert into entities (id, type, name, meta) values ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb)`);
 
   const tNow = Date.parse('2026-12-11T12:00:00Z');
-  const getCursor = async () => (await db.query(`select newest_at from x_cursors where entity_id = 'p:ann'`)).rows[0]?.newest_at ?? null;
+  const getCursor = async () => (await db.query(`select newest_at from x_accounts where handle = 'ann'`)).rows[0]?.newest_at ?? null;
 
   // (i) A run that throws leaves the cursor unchanged (still absent) and logs x_runs.error.
   const failingRead: Reader = async () => { throw new Error('apify down'); };
@@ -606,7 +622,7 @@ test('the cursor moves only forward and only after storing', () => withSchema('x
 
   // (iv) An existing cursor later than all candidate values (now - 15m and post time) never moves back.
   const futureCursor = new Date('2026-12-11T15:00:00Z');
-  await db.query(`update x_cursors set newest_at = $1 where entity_id = 'p:ann'`, [futureCursor]);
+  await db.query(`update x_accounts set newest_at = $1 where handle = 'ann'`, [futureCursor]);
   await pollX(db, { read: postRead, now: () => tNow, env: {} });
   assert.deepEqual(await getCursor(), futureCursor);
 }));
@@ -614,7 +630,7 @@ test('the cursor moves only forward and only after storing', () => withSchema('x
 test('an overlapping run stores a post once even if handle casing changes', () => withSchema('x_read_overlap', async (db) => {
   await seedXSource(db);
   await db.query(`insert into entities (id, type, name, meta) values ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb)`);
-  await db.query(`insert into x_cursors (entity_id, newest_at) values ('p:ann', '2026-12-11T00:00:00Z')`);
+  await db.query(`insert into x_accounts (handle, name, entity_id, origin, newest_at) values ('ann', 'Ann Lee', 'p:ann', 'seed', '2026-12-11T00:00:00Z')`);
 
   const now = () => Date.parse('2026-12-11T12:00:00Z');
   const r1 = await pollX(db, {
@@ -655,7 +671,7 @@ test('the daily cap stops the reader', () => withSchema('x_read_cap', async (db)
 test('the monthly cap stops the reader, sets poll_error, and clears it on the next successful run', () => withSchema('x_read_monthly_cap', async (db) => {
   await seedXSource(db);
   await db.query(`insert into entities (id, type, name, meta) values ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb)`);
-  await db.query(`insert into x_cursors (entity_id, newest_at) values ('p:ann', '2026-12-11T00:00:00Z')`);
+  await db.query(`insert into x_accounts (handle, name, entity_id, origin, newest_at) values ('ann', 'Ann Lee', 'p:ann', 'seed', '2026-12-11T00:00:00Z')`);
   // Previous month's spend does not count toward December; earlier December runs sum to 10.
   await db.query(
     `insert into x_runs (started_at, actor, handles, since, items, cost_usd, error, pass) values
@@ -681,7 +697,7 @@ test('the monthly cap stops the reader, sets poll_error, and clears it on the ne
   assert.equal((await db.query(`select poll_error from sources where id = 'x'`)).rows[0].poll_error, null);
 
   // Hitting monthly cap mid-paging stops cleanly, leaves cursor unchanged, and sets poll_error.
-  const cursorBefore = (await db.query(`select newest_at from x_cursors where entity_id = 'p:ann'`)).rows[0].newest_at;
+  const cursorBefore = (await db.query(`select newest_at from x_accounts where handle = 'ann'`)).rows[0].newest_at;
   const maxItemsSeen: number[] = [];
   let seq = 0;
   const pagingRead: Reader = async (_handles, _since, maxItems) => {
@@ -704,7 +720,7 @@ test('the monthly cap stops the reader, sets poll_error, and clears it on the ne
   });
   assert.equal(midCap.capped, true);
   assert.deepEqual(maxItemsSeen, [4, 2]);
-  assert.deepEqual((await db.query(`select newest_at from x_cursors where entity_id = 'p:ann'`)).rows[0].newest_at, cursorBefore);
+  assert.deepEqual((await db.query(`select newest_at from x_accounts where handle = 'ann'`)).rows[0].newest_at, cursorBefore);
   assert.equal((await db.query(`select poll_error from sources where id = 'x'`)).rows[0].poll_error, 'monthly cap reached');
 }));
 
@@ -712,8 +728,8 @@ test('backfill daily share enforces FIBER_X_BACKFILL_DAILY_MAX and holds back 30
   await seedXSource(db);
   await db.query(`insert into entities (id, type, name, meta) values ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb)`);
   await db.query(
-    `insert into x_cursors (entity_id, newest_at, backfilled_to)
-     values ('p:ann', '2026-12-11T10:00:00Z', '2026-12-04T12:00:00Z')`,
+    `insert into x_accounts (handle, name, entity_id, origin, newest_at, backfilled_to)
+     values ('ann', 'Ann Lee', 'p:ann', 'seed', '2026-12-11T10:00:00Z', '2026-12-04T12:00:00Z')`,
   );
 
   // Case 1: dailyMax=350, backfillDailyMax=1000. Fresh uses 20 items -> backfill gets min(1000, 350 - 20 - 300) = 30.
@@ -843,7 +859,10 @@ test('a timed-out or aborted run records items = n and counts n toward usedToday
       `insert into entities (id, type, name, meta) values ($1, 'person', $2, $3::jsonb)`,
       [id, `TO ${i}`, JSON.stringify({ follow: true, x_handle: handle })],
     );
-    await db.query(`insert into x_cursors (entity_id, newest_at) values ($1, '2026-12-11T00:00:00Z')`, [id]);
+    await db.query(
+      `insert into x_accounts (handle, name, entity_id, origin, newest_at) values ($1, $2, $3, 'seed', '2026-12-11T00:00:00Z')`,
+      [handle, `TO ${i}`, id],
+    );
   }
 
   const now = () => Date.parse('2026-12-11T12:00:00Z');
@@ -895,7 +914,7 @@ test('a timed-out or aborted run records items = n and counts n toward usedToday
 test('FIBER_X_RUN_MAX is clamped to 50 so a 50-item Free-plan page still pages backwards', () => withSchema('x_read_run_max_clamp', async (db) => {
   await seedXSource(db);
   await db.query(`insert into entities (id, type, name, meta) values ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb)`);
-  await db.query(`insert into x_cursors (entity_id, newest_at) values ('p:ann', '2026-12-11T00:00:00Z')`);
+  await db.query(`insert into x_accounts (handle, name, entity_id, origin, newest_at) values ('ann', 'Ann Lee', 'p:ann', 'seed', '2026-12-11T00:00:00Z')`);
 
   const maxItemsSeen: number[] = [];
   const untilsSeen: (Date | undefined)[] = [];
@@ -934,7 +953,7 @@ test('FIBER_X_RUN_MAX is clamped to 50 so a 50-item Free-plan page still pages b
 test('paging fetches older windows until fewer than FIBER_X_RUN_MAX rows return', () => withSchema('x_read_paging', async (db) => {
   await seedXSource(db);
   await db.query(`insert into entities (id, type, name, meta) values ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb)`);
-  await db.query(`insert into x_cursors (entity_id, newest_at) values ('p:ann', '2026-12-11T00:00:00Z')`);
+  await db.query(`insert into x_accounts (handle, name, entity_id, origin, newest_at) values ('ann', 'Ann Lee', 'p:ann', 'seed', '2026-12-11T00:00:00Z')`);
 
   const pages = [
     [
@@ -971,7 +990,7 @@ test('paging fetches older windows until fewer than FIBER_X_RUN_MAX rows return'
   assert.ok(calls[2].until!.getTime() < calls[1].until!.getTime());
   assert.equal((await db.query(`select count(*)::int as n from items`)).rows[0].n, 5);
   assert.equal((await db.query(`select count(*)::int as n from x_runs`)).rows[0].n, 3);
-  const cursor = (await db.query(`select newest_at from x_cursors where entity_id = 'p:ann'`)).rows[0].newest_at;
+  const cursor = (await db.query(`select newest_at from x_accounts where handle = 'ann'`)).rows[0].newest_at;
   assert.deepEqual(cursor, new Date('2026-12-11T11:50:00Z'));
 }));
 
@@ -979,7 +998,7 @@ test('incomplete paging leaves cursor unchanged when daily cap runs out mid-pagi
   await seedXSource(db);
   await db.query(`insert into entities (id, type, name, meta) values ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb)`);
   const initialCursor = new Date('2026-12-10T00:00:00Z');
-  await db.query(`insert into x_cursors (entity_id, newest_at) values ('p:ann', $1)`, [initialCursor]);
+  await db.query(`insert into x_accounts (handle, name, entity_id, origin, newest_at) values ('ann', 'Ann Lee', 'p:ann', 'seed', $1)`, [initialCursor]);
 
   const pages = [
     [
@@ -1003,7 +1022,7 @@ test('incomplete paging leaves cursor unchanged when daily cap runs out mid-pagi
   assert.equal(res.capped, true);
   assert.equal(res.runs, 2);
   assert.equal(res.stored, 3);
-  const cursor = (await db.query(`select newest_at from x_cursors where entity_id = 'p:ann'`)).rows[0].newest_at;
+  const cursor = (await db.query(`select newest_at from x_accounts where handle = 'ann'`)).rows[0].newest_at;
   assert.deepEqual(cursor, initialCursor);
   assert.equal((await db.query(`select poll_error from sources where id = 'x'`)).rows[0].poll_error, 'daily cap reached');
 }));
@@ -1012,7 +1031,7 @@ test('non-decreasing oldest timestamp stops paging as incomplete and leaves curs
   await seedXSource(db);
   await db.query(`insert into entities (id, type, name, meta) values ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb)`);
   const initialCursor = new Date('2026-12-10T00:00:00Z');
-  await db.query(`insert into x_cursors (entity_id, newest_at) values ('p:ann', $1)`, [initialCursor]);
+  await db.query(`insert into x_accounts (handle, name, entity_id, origin, newest_at) values ('ann', 'Ann Lee', 'p:ann', 'seed', $1)`, [initialCursor]);
 
   let calls = 0;
   const read: Reader = async () => {
@@ -1034,7 +1053,7 @@ test('non-decreasing oldest timestamp stops paging as incomplete and leaves curs
 
   assert.equal(calls, 2);
   assert.equal(res.capped, false);
-  const cursor = (await db.query(`select newest_at from x_cursors where entity_id = 'p:ann'`)).rows[0].newest_at;
+  const cursor = (await db.query(`select newest_at from x_accounts where handle = 'ann'`)).rows[0].newest_at;
   assert.deepEqual(cursor, initialCursor);
 }));
 
@@ -1043,8 +1062,8 @@ test('a stalled backfill window is skipped for the rest of the UTC day and retri
   await db.query(`insert into entities (id, type, name, meta) values ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb)`);
   const initialFloor = new Date('2026-12-04T12:00:00Z');
   await db.query(
-    `insert into x_cursors (entity_id, newest_at, backfilled_to)
-     values ('p:ann', '2026-12-11T11:30:00Z', $1)`,
+    `insert into x_accounts (handle, name, entity_id, origin, newest_at, backfilled_to)
+     values ('ann', 'Ann Lee', 'p:ann', 'seed', '2026-12-11T11:30:00Z', $1)`,
     [initialFloor],
   );
 
@@ -1092,7 +1111,7 @@ test('a stalled backfill window is skipped for the rest of the UTC day and retri
   }
   assert.equal(day1SecondBfCalls, 0);
   assert.equal(logs.filter((l) => l.includes('stalled')).length, 1);
-  const floorAfterSameDay = (await db.query(`select backfilled_to from x_cursors where entity_id = 'p:ann'`)).rows[0].backfilled_to;
+  const floorAfterSameDay = (await db.query(`select backfilled_to from x_accounts where handle = 'ann'`)).rows[0].backfilled_to;
   assert.deepEqual(floorAfterSameDay, initialFloor);
 
   // Poll 3 (next UTC day): backfill window is read again and completes.
@@ -1108,7 +1127,7 @@ test('a stalled backfill window is skipped for the rest of the UTC day and retri
     env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '600' },
   });
   assert.ok(day2BfCalls >= 1, `expected backfill to run on next UTC day, got ${day2BfCalls}`);
-  const floorAfterNextDay = (await db.query(`select backfilled_to from x_cursors where entity_id = 'p:ann'`)).rows[0].backfilled_to;
+  const floorAfterNextDay = (await db.query(`select backfilled_to from x_accounts where handle = 'ann'`)).rows[0].backfilled_to;
   assert.deepEqual(floorAfterNextDay, new Date('2026-11-12T00:05:00Z'));
 }));
 
@@ -1116,7 +1135,7 @@ test('a stalled fresh window is skipped for the rest of the UTC day and retried 
   await seedXSource(db);
   await db.query(`insert into entities (id, type, name, meta) values ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb)`);
   const initialCursor = new Date('2026-12-10T00:00:00Z');
-  await db.query(`insert into x_cursors (entity_id, newest_at) values ('p:ann', $1)`, [initialCursor]);
+  await db.query(`insert into x_accounts (handle, name, entity_id, origin, newest_at) values ('ann', 'Ann Lee', 'p:ann', 'seed', $1)`, [initialCursor]);
 
   // Poll 1: full page with no parseable rows stalls immediately and records error = 'stalled'.
   let poll1Calls = 0;
@@ -1148,7 +1167,7 @@ test('a stalled fresh window is skipped for the rest of the UTC day and retried 
   }
   assert.equal(poll2Calls, 0);
   assert.equal(logs.filter((l) => l.includes('stalled')).length, 1);
-  const cursorSameDay = (await db.query(`select newest_at from x_cursors where entity_id = 'p:ann'`)).rows[0].newest_at;
+  const cursorSameDay = (await db.query(`select newest_at from x_accounts where handle = 'ann'`)).rows[0].newest_at;
   assert.deepEqual(cursorSameDay, initialCursor);
 
   // Poll 3 (next UTC day): retried and advances cursor.
@@ -1159,7 +1178,7 @@ test('a stalled fresh window is skipped for the rest of the UTC day and retried 
     env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '50' },
   });
   assert.equal(poll3Calls, 1);
-  const cursorNextDay = (await db.query(`select newest_at from x_cursors where entity_id = 'p:ann'`)).rows[0].newest_at;
+  const cursorNextDay = (await db.query(`select newest_at from x_accounts where handle = 'ann'`)).rows[0].newest_at;
   assert.deepEqual(cursorNextDay, new Date('2026-12-11T23:50:00Z'));
 }));
 
@@ -1167,8 +1186,8 @@ test('a thrown run stays retryable on the next pollX the same day', () => withSc
   await seedXSource(db);
   await db.query(`insert into entities (id, type, name, meta) values ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb)`);
   await db.query(
-    `insert into x_cursors (entity_id, newest_at, backfilled_to)
-     values ('p:ann', '2026-12-11T00:00:00Z', '2026-11-13T12:00:00Z')`,
+    `insert into x_accounts (handle, name, entity_id, origin, newest_at, backfilled_to)
+     values ('ann', 'Ann Lee', 'p:ann', 'seed', '2026-12-11T00:00:00Z', '2026-11-13T12:00:00Z')`,
   );
 
   // Poll 1: both fresh and backfill throw.
@@ -1190,7 +1209,7 @@ test('a thrown run stays retryable on the next pollX the same day', () => withSc
     env: {},
   });
   assert.equal(poll2Calls, 2);
-  const row = (await db.query(`select newest_at, backfilled_to from x_cursors where entity_id = 'p:ann'`)).rows[0];
+  const row = (await db.query(`select newest_at, backfilled_to from x_accounts where handle = 'ann'`)).rows[0];
   assert.deepEqual(row.newest_at, new Date('2026-12-11T12:00:00Z'));
   assert.deepEqual(row.backfilled_to, new Date('2026-11-11T12:15:00Z'));
 }));
@@ -1234,7 +1253,7 @@ test('a cursor-less batch whose first fresh read stalls is skipped later the sam
   }
   assert.equal(poll2Calls, 0);
   assert.equal(logs.filter((l) => l.includes('stalled')).length, 1);
-  assert.equal((await db.query(`select count(*)::int as n from x_cursors`)).rows[0].n, 0);
+  assert.equal((await db.query(`select newest_at from x_accounts where handle = 'ann'`)).rows[0].newest_at, null);
 
   // Poll 3 (next UTC day): retried and initializes cursor.
   let poll3Calls = 0;
@@ -1244,7 +1263,7 @@ test('a cursor-less batch whose first fresh read stalls is skipped later the sam
     env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '50' },
   });
   assert.ok(poll3Calls >= 1);
-  const row = (await db.query(`select newest_at from x_cursors where entity_id = 'p:ann'`)).rows[0];
+  const row = (await db.query(`select newest_at from x_accounts where handle = 'ann'`)).rows[0];
   assert.deepEqual(row.newest_at, new Date('2026-12-11T23:50:00Z'));
 }));
 
@@ -1254,8 +1273,8 @@ test('a horizon-clamped backfill window that stalls is skipped later the same UT
   // backfilled_to = now - 28d so windowStart = horizon = now - 30d shifts with wall-clock now.
   const initialFloor = new Date('2026-11-13T12:00:00Z');
   await db.query(
-    `insert into x_cursors (entity_id, newest_at, backfilled_to)
-     values ('p:ann', '2026-12-11T11:30:00Z', $1)`,
+    `insert into x_accounts (handle, name, entity_id, origin, newest_at, backfilled_to)
+     values ('ann', 'Ann Lee', 'p:ann', 'seed', '2026-12-11T11:30:00Z', $1)`,
     [initialFloor],
   );
 
@@ -1301,7 +1320,7 @@ test('a horizon-clamped backfill window that stalls is skipped later the same UT
   assert.equal(poll2FreshCalls, 1);
   assert.equal(poll2BfCalls, 0);
   assert.equal(logs.filter((l) => l.includes('stalled')).length, 1);
-  const floorSameDay = (await db.query(`select backfilled_to from x_cursors where entity_id = 'p:ann'`)).rows[0].backfilled_to;
+  const floorSameDay = (await db.query(`select backfilled_to from x_accounts where handle = 'ann'`)).rows[0].backfilled_to;
   assert.deepEqual(floorSameDay, initialFloor);
 
   // Poll 3 (next UTC day): retried and completes to the new horizon.
@@ -1315,7 +1334,7 @@ test('a horizon-clamped backfill window that stalls is skipped later the same UT
     env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '600' },
   });
   assert.equal(poll3BfCalls, 1);
-  const floorNextDay = (await db.query(`select backfilled_to from x_cursors where entity_id = 'p:ann'`)).rows[0].backfilled_to;
+  const floorNextDay = (await db.query(`select backfilled_to from x_accounts where handle = 'ann'`)).rows[0].backfilled_to;
   assert.deepEqual(floorNextDay, new Date('2026-11-12T00:05:00Z'));
 }));
 
@@ -1334,7 +1353,11 @@ test('20 followed people produce 2 batches of at most 15 handles sorted by curso
   const c2 = new Date('2026-12-11T09:00:00Z');
   for (let i = 1; i <= 5; i++) {
     const id = `p:u${String(i).padStart(2, '0')}`;
-    await db.query(`insert into x_cursors (entity_id, newest_at) values ($1, $2)`, [id, i === 1 ? c1 : c2]);
+    const handle = `user${String(i).padStart(2, '0')}`;
+    await db.query(
+      `insert into x_accounts (handle, name, entity_id, origin, newest_at) values ($1, $2, $3, 'seed', $4)`,
+      [handle, `User ${i}`, id, i === 1 ? c1 : c2],
+    );
   }
 
   const calls: { handles: string[]; since: Date; until: Date | undefined }[] = [];
@@ -1388,7 +1411,10 @@ test('invalid followed handles are dropped, logged once per pollX, and left out 
       ('p:long', 'person', 'Too Long', '{"follow": true, "x_handle": "sixteen_chars_16"}'::jsonb),
       ('p:dash', 'person', 'Has Dash', '{"follow": true, "x_handle": "bad-handle"}'::jsonb)`,
   );
-  await db.query(`insert into x_cursors (entity_id, newest_at) values ('p:good', '2026-12-11T00:00:00Z')`);
+  await db.query(
+    `insert into x_accounts (handle, name, entity_id, origin, newest_at)
+     values ('good_user_1', 'Good User', 'p:good', 'seed', '2026-12-11T00:00:00Z')`,
+  );
 
   const logs: string[] = [];
   const prevLog = console.log;
@@ -1461,7 +1487,7 @@ test('apifyReader sends Bearer auth and never leaks the token in a thrown error'
 test('pollOnce runs and awaits X when awaitX is true and swallows errors', () => withSchema('x_poll_once', async (db) => {
   await seedXSource(db);
   await db.query(`insert into entities (id, type, name, meta) values ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb)`);
-  await db.query(`insert into x_cursors (entity_id, newest_at) values ('p:ann', '2026-12-11T00:00:00Z')`);
+  await db.query(`insert into x_accounts (handle, name, entity_id, origin, newest_at) values ('ann', 'Ann Lee', 'p:ann', 'seed', '2026-12-11T00:00:00Z')`);
 
   const origFetch = globalThis.fetch;
   const origToken = process.env.APIFY_TOKEN;
@@ -1528,4 +1554,218 @@ test('pollOnce runs and awaits X when awaitX is true and swallows errors', () =>
     if (origEvery === undefined) delete process.env.FIBER_X_EVERY_MS;
     else process.env.FIBER_X_EVERY_MS = origEvery;
   }
+}));
+
+test('the reader reads x_accounts, not entities', () => withSchema('x_read_crowd_accounts', async (db) => {
+  await seedXSource(db);
+  await db.query(`insert into entities (id, type, name, meta) values ('cg:bitcoin', 'asset', 'Bitcoin', '{}'::jsonb)`);
+  await db.query(`insert into entity_aliases (entity_id, alias, mode) values ('cg:bitcoin', 'Bitcoin', 'word_ci')`);
+  await db.query(
+    `insert into x_accounts (handle, name, entity_id, origin, status, newest_at) values
+      ('foo', 'Foo Bar', null, 'auto', 'active', '2026-12-11T00:00:00Z'),
+      ('bar', null, null, 'auto', 'active', '2026-12-11T00:00:00Z'),
+      ('baz', null, null, 'auto', 'active', '2026-12-11T00:00:00Z'),
+      ('cached', null, null, 'auto', 'active', '2026-12-11T00:00:00Z')`,
+  );
+  await db.query(`insert into x_authors (handle, name) values ('cached', 'Cached Author')`);
+
+  const now = () => Date.parse('2026-12-11T12:00:00Z');
+  const read: Reader = async () => ({
+    raw: [
+      rawRow({
+        id: '1001',
+        handle: 'Foo',
+        text: 'Bitcoin demand is accelerating.',
+        createdAt: 'Fri Dec 11 11:30:00 +0000 2026',
+        likeCount: 17,
+        authorName: 'Foo Ignored',
+        authorFollowers: 5000,
+        authorAutomated: false,
+        authorCreatedAt: 'Tue Mar 01 10:00:00 +0000 2016',
+      }),
+      rawRow({
+        id: '1002',
+        handle: 'bar',
+        text: 'Good morning coffee.',
+        createdAt: 'Fri Dec 11 11:20:00 +0000 2026',
+        likeCount: 42,
+        authorName: 'Bar Display',
+        authorFollowers: 2500,
+      }),
+      rawRow({
+        id: '1003',
+        handle: 'baz',
+        text: 'Just hanging out.',
+        createdAt: 'Fri Dec 11 11:10:00 +0000 2026',
+      }),
+      rawRow({
+        id: '1004',
+        handle: 'cached',
+        text: 'Checking cached name.',
+        createdAt: 'Fri Dec 11 11:05:00 +0000 2026',
+        likeCount: 3,
+      }),
+    ],
+    cost_usd: null,
+  });
+
+  const res = await pollX(db, { read, now, env: {} });
+  assert.deepEqual(res, { runs: 1, stored: 4, dropped: 0, capped: false });
+
+  const items = (await db.query(
+    `select author_id, x_handle, likes, title, triage from items order by x_handle`,
+  )).rows;
+  assert.deepEqual(items, [
+    { author_id: null, x_handle: 'bar', likes: 42, title: 'Bar Display on X', triage: 'out' },
+    { author_id: null, x_handle: 'baz', likes: 0, title: 'baz on X', triage: 'out' },
+    { author_id: null, x_handle: 'cached', likes: 3, title: 'Cached Author on X', triage: 'out' },
+    { author_id: null, x_handle: 'foo', likes: 17, title: 'Foo Bar on X', triage: 'in' },
+  ]);
+
+  const authors = (await db.query(
+    `select handle, name, followers, automated, created_at from x_authors order by handle`,
+  )).rows;
+  assert.deepEqual(authors, [
+    { handle: 'bar', name: 'Bar Display', followers: 2500, automated: false, created_at: null },
+    { handle: 'baz', name: null, followers: null, automated: false, created_at: null },
+    { handle: 'cached', name: 'Cached Author', followers: null, automated: false, created_at: null },
+    { handle: 'foo', name: 'Foo Ignored', followers: 5000, automated: false, created_at: new Date('2016-03-01T10:00:00Z') },
+  ]);
+
+  assert.equal((await db.query(`select count(*)::int as n from x_cursors`)).rows[0].n, 0);
+}));
+
+test('removed accounts are not read', () => withSchema('x_read_removed', async (db) => {
+  await seedXSource(db);
+  await db.query(
+    `insert into entities (id, type, name, meta) values
+      ('p:gone', 'person', 'Gone Seed', '{"follow": true, "x_handle": "gone"}'::jsonb)`,
+  );
+  await db.query(
+    `insert into x_accounts (handle, name, entity_id, origin, status, newest_at) values
+      ('gone', 'Gone Seed', 'p:gone', 'seed', 'removed', '2026-12-11T00:00:00Z'),
+      ('gone_auto', 'Gone Auto', null, 'auto', 'removed', '2026-12-11T00:00:00Z'),
+      ('kept', 'Kept Auto', null, 'auto', 'active', '2026-12-11T00:00:00Z')`,
+  );
+
+  const seenHandles: string[][] = [];
+  const read: Reader = async (handles) => {
+    seenHandles.push(handles);
+    return { raw: [], cost_usd: null };
+  };
+
+  await pollX(db, { read, now: () => Date.parse('2026-12-11T12:00:00Z'), env: {} });
+  assert.deepEqual(seenHandles, [['kept']]);
+}));
+
+test('dormant accounts are read once per UTC day', () => withSchema('x_read_dormant_daily', async (db) => {
+  await seedXSource(db);
+  await db.query(
+    `insert into x_accounts (handle, name, entity_id, origin, status, newest_at, read_at) values
+      ('active1', 'Active One', null, 'auto', 'active', '2026-12-11T00:00:00Z', null),
+      ('sleepy', 'Sleepy User', null, 'auto', 'dormant', '2026-12-11T00:00:00Z', null)`,
+  );
+
+  // An error does not update read_at, so the dormant account stays eligible later the same UTC day.
+  await pollX(db, {
+    read: async () => { throw new Error('apify transient'); },
+    now: () => Date.parse('2026-12-11T09:00:00Z'),
+    env: {},
+  });
+  assert.equal((await db.query(`select read_at from x_accounts where handle = 'sleepy'`)).rows[0].read_at, null);
+
+  const call1: string[][] = [];
+  await pollX(db, {
+    read: async (handles) => { call1.push(handles); return { raw: [], cost_usd: null }; },
+    now: () => Date.parse('2026-12-11T10:00:00Z'),
+    env: {},
+  });
+  assert.deepEqual(call1, [['active1', 'sleepy']]);
+
+  const call2: string[][] = [];
+  await pollX(db, {
+    read: async (handles) => { call2.push(handles); return { raw: [], cost_usd: null }; },
+    now: () => Date.parse('2026-12-11T11:00:00Z'),
+    env: {},
+  });
+  assert.deepEqual(call2, [['active1']]);
+
+  const call3: string[][] = [];
+  await pollX(db, {
+    read: async (handles) => { call3.push(handles); return { raw: [], cost_usd: null }; },
+    now: () => Date.parse('2026-12-12T00:05:00Z'),
+    env: {},
+  });
+  // sleepy has an older newest_at than active1 (since active1 was polled again at 11:00Z), so sleepy sorts first.
+  assert.deepEqual(call3, [['sleepy', 'active1']]);
+
+  // Next UTC day: a capped read still updates read_at for every account in the batch.
+  const t3 = Date.parse('2026-12-13T08:00:00Z');
+  const capped = await pollX(db, {
+    read: async () => ({
+      raw: [rawRow({ id: 'cap-1', handle: 'active1', text: 'busy', createdAt: 'Sun Dec 13 07:30:00 +0000 2026' })],
+      cost_usd: null,
+    }),
+    now: () => t3,
+    env: { FIBER_X_DAILY_MAX: '2', FIBER_X_RUN_MAX: '1' },
+  });
+  assert.equal(capped.capped, true);
+  assert.deepEqual(
+    (await db.query(`select read_at from x_accounts where handle = 'sleepy'`)).rows[0].read_at,
+    new Date(t3),
+  );
+}));
+
+test('a stored post makes a dormant account active', () => withSchema('x_read_dormant_revive', async (db) => {
+  await seedXSource(db);
+  await db.query(
+    `insert into x_accounts (handle, name, entity_id, origin, status, newest_at, read_at) values
+      ('sleepy', 'Sleepy User', null, 'auto', 'dormant', '2026-12-11T00:00:00Z', null)`,
+  );
+
+  await pollX(db, {
+    read: async () => ({
+      raw: [rawRow({ id: '2001', handle: 'sleepy', text: 'Back online!', createdAt: 'Fri Dec 11 09:30:00 +0000 2026', likeCount: 5 })],
+      cost_usd: null,
+    }),
+    now: () => Date.parse('2026-12-11T10:00:00Z'),
+    env: {},
+  });
+
+  const status = (await db.query(`select status from x_accounts where handle = 'sleepy'`)).rows[0].status;
+  assert.equal(status, 'active');
+
+  // Now active, so a second poll on the same UTC day reads it again.
+  const call2: string[][] = [];
+  await pollX(db, {
+    read: async (handles) => { call2.push(handles); return { raw: [], cost_usd: null }; },
+    now: () => Date.parse('2026-12-11T11:00:00Z'),
+    env: {},
+  });
+  assert.deepEqual(call2, [['sleepy']]);
+}));
+
+test('backfill only reads seed accounts', () => withSchema('x_read_backfill_seeds_only', async (db) => {
+  await seedXSource(db);
+  await db.query(
+    `insert into x_accounts (handle, name, entity_id, origin, status, newest_at, backfilled_to) values
+      ('seeduser', 'Seed User', null, 'seed', 'active', null, null),
+      ('autonew', 'Auto New', null, 'auto', 'active', null, null),
+      ('autofloor', 'Auto Floor', null, 'auto', 'active', '2026-12-11T10:00:00Z', '2026-12-04T12:00:00Z')`,
+  );
+
+  const read: Reader = async () => ({ raw: [], cost_usd: null });
+  await pollX(db, { read, now: () => Date.parse('2026-12-11T12:00:00Z'), env: {} });
+
+  const bfRuns = (await db.query(`select handles from x_runs where pass = 'backfill'`)).rows as { handles: string[] }[];
+  assert.ok(bfRuns.length >= 1, 'expected seeduser to be backfilled');
+  for (const r of bfRuns) {
+    assert.deepEqual(r.handles, ['seeduser']);
+  }
+
+  const freshRuns = (await db.query(`select handles from x_runs where pass = 'fresh'`)).rows as { handles: string[] }[];
+  const freshHandles = new Set(freshRuns.flatMap((r) => r.handles));
+  assert.ok(freshHandles.has('seeduser'));
+  assert.ok(freshHandles.has('autonew'));
+  assert.ok(freshHandles.has('autofloor'));
 }));

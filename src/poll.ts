@@ -16,13 +16,15 @@ export async function insertItem(
   match: Matcher,
   sessionId: string | null = null,
   authorId: string | null = null,
+  xHandle: string | null = null,
+  likes: number | null = null,
 ) {
   // An authored post's title is the author label ("Name on X"); triage inspects the body alone.
-  const mentions = match(authorId ? item.body : `${item.title}\n${item.body}`);
+  const mentions = match(authorId || xHandle ? item.body : `${item.title}\n${item.body}`);
   const res = await client.query(
-    `insert into items (id, source_id, url, title, body, published_at, triage, stream_session_id, author_id)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9) on conflict (id) do nothing`,
-    [id, sourceId, item.url, item.title, item.body, item.published_at, mentions.length ? 'in' : 'out', sessionId, authorId],
+    `insert into items (id, source_id, url, title, body, published_at, triage, stream_session_id, author_id, x_handle, likes)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) on conflict (id) do nothing`,
+    [id, sourceId, item.url, item.title, item.body, item.published_at, mentions.length ? 'in' : 'out', sessionId, authorId, xHandle, likes],
   );
   if (res.rowCount) {
     await client.query(

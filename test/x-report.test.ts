@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
+import { syncSeeds } from '../src/x/crowd.ts';
 import { formatXReport, sampleRecentPosts, xReport } from '../src/x/report.ts';
 import { withSchema } from './schema.ts';
 
@@ -24,9 +25,10 @@ test('xReport sums runs per day and posts per person', () => withSchema('x_repor
   );
 
   await db.query(
-    `insert into x_cursors (entity_id, newest_at) values
-      ('p:ann', '2026-12-11T18:00:00Z'),
-      ('p:bob', '2026-12-10T09:00:00Z')`,
+    `insert into x_accounts (handle, name, entity_id, origin, newest_at) values
+      ('ann', 'Ann Lee', 'p:ann', 'seed', '2026-12-11T18:00:00Z'),
+      ('bob', 'Bob Ross', 'p:bob', 'seed', '2026-12-10T09:00:00Z'),
+      ('cara', 'Cara Mia', 'p:cara', 'seed', null)`,
   );
 
   await db.query(
@@ -59,9 +61,31 @@ test('xReport sums runs per day and posts per person', () => withSchema('x_repor
   assert.deepEqual(rep.capped_days, []);
 
   assert.deepEqual(rep.per_person, [
-    { entity_id: 'p:ann', handle: 'ann', stored: 2, newest_at: new Date('2026-12-11T18:00:00Z') },
-    { entity_id: 'p:bob', handle: 'bob', stored: 0, newest_at: new Date('2026-12-10T09:00:00Z') },
-    { entity_id: 'p:cara', handle: 'cara', stored: 0, newest_at: null },
+    { entity_id: 'p:ann', handle: 'ann', name: 'Ann Lee', stored: 2, newest_at: new Date('2026-12-11T18:00:00Z') },
+    { entity_id: 'p:bob', handle: 'bob', name: 'Bob Ross', stored: 0, newest_at: new Date('2026-12-10T09:00:00Z') },
+    { entity_id: 'p:cara', handle: 'cara', name: 'Cara Mia', stored: 0, newest_at: null },
+  ]);
+}));
+
+test('xReport includes auto accounts with handle fallback and excludes removed accounts', () => withSchema('x_report_crowd', async (db) => {
+  await seedSources(db);
+  await db.query(
+    `insert into x_accounts (handle, name, entity_id, origin, status, newest_at) values
+      ('auto_named', 'Auto Named', null, 'auto', 'active', '2026-12-11T12:00:00Z'),
+      ('auto_bare', null, null, 'auto', 'dormant', null),
+      ('gone', 'Gone User', null, 'auto', 'removed', '2026-12-11T12:00:00Z')`,
+  );
+  await db.query(
+    `insert into items (id, source_id, url, title, body, published_at, triage, x_handle) values
+      ('x-a1', 'x', 'https://x.com/auto_named/status/1', 'Auto Named on X', 'post 1', '2026-12-11T11:00:00Z', 'in', 'auto_named'),
+      ('x-g1', 'x', 'https://x.com/gone/status/1', 'Gone User on X', 'post 1', '2026-12-11T11:00:00Z', 'in', 'gone')`,
+  );
+
+  const now = () => Date.parse('2026-12-12T12:00:00Z');
+  const rep = await xReport(db, 7, { now, env: {} });
+  assert.deepEqual(rep.per_person, [
+    { entity_id: null, handle: 'auto_named', name: 'Auto Named', stored: 1, newest_at: new Date('2026-12-11T12:00:00Z') },
+    { entity_id: null, handle: 'auto_bare', name: 'auto_bare', stored: 0, newest_at: null },
   ]);
 }));
 
@@ -128,6 +152,7 @@ test('sampleRecentPosts returns up to 5 random followed people with last-24h X U
     `insert into entities (id, type, name, meta) values
       ('p:unfollowed', 'person', 'Not Followed', '{"follow": false, "x_handle": "nope"}'::jsonb)`,
   );
+  await syncSeeds(db);
 
   await db.query(
     `insert into items (id, source_id, url, title, body, published_at, triage, author_id) values
@@ -172,8 +197,8 @@ test('formatXReport prints per-day table, estimated/capped tags, coverage, and s
         { day: '2026-12-11', runs: 2, errors: 0, items: 5, cost_usd: 0.03, estimated: false },
       ],
       per_person: [
-        { entity_id: 'p:ann', handle: 'ann', stored: 3, newest_at: new Date('2026-12-12T10:00:00Z') },
-        { entity_id: 'p:bob', handle: 'bob', stored: 0, newest_at: null },
+        { entity_id: 'p:ann', handle: 'ann', name: 'Ann Lee', stored: 3, newest_at: new Date('2026-12-12T10:00:00Z') },
+        { entity_id: 'p:bob', handle: 'bob', name: 'Bob Ross', stored: 0, newest_at: null },
       ],
       capped_days: ['2026-12-12'],
     },
@@ -205,6 +230,7 @@ test('cli usage lists x report and runs x report end-to-end', () => withSchema('
     `insert into entities (id, type, name, meta) values
       ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb)`,
   );
+  await syncSeeds(db);
   await db.query(
     `insert into x_runs (started_at, actor, handles, since, items, cost_usd, error) values
       (now(), 'actor-a', array['ann'], now() - interval '1 hour', 10, null, null)`,

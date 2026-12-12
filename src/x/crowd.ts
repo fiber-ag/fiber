@@ -36,7 +36,11 @@ export async function syncSeeds(db: QueryClient): Promise<number> {
   const seen = new Set<string>();
   for (const row of rows) {
     const handle = normHandle(row.handle);
-    if (!VALID_HANDLE.test(handle) || seen.has(handle)) continue;
+    if (!VALID_HANDLE.test(handle)) {
+      console.log(`x: skipping invalid handle for ${row.id}: ${JSON.stringify(row.handle)}`);
+      continue;
+    }
+    if (seen.has(handle)) continue;
     seen.add(handle);
     handles.push(handle);
     names.push(row.name);

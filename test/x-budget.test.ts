@@ -26,7 +26,10 @@ const seedX = async (db: Parameters<Parameters<typeof withSchema>[1]>[0]) => {
     `insert into entities (id, type, name, meta)
      values ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb)`,
   );
-  await db.query(`insert into x_cursors (entity_id, newest_at) values ('p:ann', '2026-12-11T00:00:00Z')`);
+  await db.query(
+    `insert into x_accounts (handle, name, entity_id, origin, newest_at)
+     values ('ann', 'Ann Lee', 'p:ann', 'seed', '2026-12-11T00:00:00Z')`,
+  );
 };
 
 test('defaults give 3437 items a day', () => {
