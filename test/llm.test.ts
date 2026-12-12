@@ -98,6 +98,8 @@ test('buildCliArgs stays unchanged without tools and wires inline MCP config wit
   const withoutTools = buildCliArgs({ system: 'sys', schema, user: 'hi' });
   assert.equal(withoutTools.includes('--mcp-config'), false);
   assert.equal(withoutTools.includes('--allowedTools'), false);
+  assert.equal(withoutTools.includes('hi'), false);
+  assert.equal(withoutTools.at(-2), '--json-schema');
 
   const saved = { ...process.env };
   try {
@@ -132,6 +134,7 @@ test('buildCliArgs enables WebSearch only when asked', async () => {
   const off = buildCliArgs({ system: 'sys', schema, user: 'hi' });
   assert.equal(off[off.indexOf('--tools') + 1], '');
   assert.equal(off.includes('--allowedTools'), false);
+  assert.equal(off.includes('hi'), false);
   const on = buildCliArgs({ system: 'sys', schema, user: 'hi', webSearch: true });
   assert.equal(on[on.indexOf('--tools') + 1], 'WebSearch');
   assert.equal(on[on.indexOf('--allowedTools') + 1], 'WebSearch');
@@ -141,6 +144,15 @@ test('buildCliArgs enables WebSearch only when asked', async () => {
   assert.equal((buildRequest({ system: 'sys', schema, user: 'hi' }) as any).tools, undefined);
   assert.deepEqual((buildRequest({ system: 'sys', schema, user: 'hi', webSearch: true, tools: [tool] }) as any).tools.map((t: any) => t.name), ['fetch_article_text', 'web_search']);
   assert.deepEqual((buildRequest({ system: 'sys', schema, user: 'hi', webSearch: true }) as any).tools, [{ type: 'web_search_20250305', name: 'web_search', max_uses: 5 }]);
+});
+
+test('buildCliArgs never places a 300 KB user message in argv', async () => {
+  const { buildCliArgs } = await import('../src/llm.ts');
+  const schema = { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] };
+  const huge = 'x'.repeat(300_000);
+  const args = buildCliArgs({ system: 'sys', schema, user: huge });
+  assert.equal(args.includes(huge), false);
+  assert.ok(args.every((a) => !a.includes(huge) && a.length < 10_000));
 });
 
 test('runApi resumes a paused web search turn and reads the answer after the search results', async () => {

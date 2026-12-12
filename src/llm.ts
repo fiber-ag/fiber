@@ -46,11 +46,13 @@ export function childEnv(env: NodeJS.ProcessEnv = process.env, thinking?: boolea
   return thinking === false ? { ...rest, MAX_THINKING_TOKENS: '0' } : rest;
 }
 
-function exec(args: string[], thinking?: boolean): Promise<string> {
+function exec(args: string[], input: string, thinking?: boolean): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn('claude', args, { env: childEnv(process.env, thinking), stdio: ['ignore', 'pipe', 'pipe'] });
+    const child = spawn('claude', args, { env: childEnv(process.env, thinking), stdio: ['pipe', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
+    child.stdin.on('error', () => {});
+    child.stdin.end(input);
     child.stdout.on('data', (d) => (stdout += d));
     child.stderr.on('data', (d) => (stderr += d));
     const timer = setTimeout(() => child.kill('SIGKILL'), TIMEOUT_MS);
@@ -67,7 +69,7 @@ function exec(args: string[], thinking?: boolean): Promise<string> {
   });
 }
 
-export function buildCliArgs({ system, schema, user, model = MODEL, tools, webSearch }: ClaudeRequest): string[] {
+export function buildCliArgs({ system, schema, model = MODEL, tools, webSearch }: ClaudeRequest): string[] {
   const mcpArgs: string[] = [];
   const allowed: string[] = [];
   if (tools?.length) {
@@ -94,13 +96,13 @@ export function buildCliArgs({ system, schema, user, model = MODEL, tools, webSe
   return [
     '-p', '--model', model, '--output-format', 'json', '--no-session-persistence', '--tools', webSearch ? 'WebSearch' : '',
     '--setting-sources', '', '--strict-mcp-config', ...mcpArgs,
-    '--system-prompt', system, '--json-schema', JSON.stringify(schema), user,
+    '--system-prompt', system, '--json-schema', JSON.stringify(schema),
   ];
 }
 
 async function runOnce(req: ClaudeRequest): Promise<ClaudeResult> {
   const model = req.model ?? MODEL;
-  const res = JSON.parse(await exec(buildCliArgs(req), req.thinking));
+  const res = JSON.parse(await exec(buildCliArgs(req), req.user, req.thinking));
   const u = res.usage ?? {};
   const meta: ClaudeMeta = {
     // modelUsage also lists a small auxiliary model; the one that wrote the answer has the most output tokens.
