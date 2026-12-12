@@ -113,3 +113,85 @@ test('the quote and t0 come from the same evidence edge as the speaker', async (
     assert.deepEqual(row, { speaker_id: 'p:ann', counts: true, quote: 'ann words', t0: 20 });
   });
 });
+
+async function nonVideoClaim(
+  db: import('../src/db/pool.ts').Db,
+  opts: { sourceId: string; sourceKind: 'x' | 'rss'; episodeKind: 'post' | 'article'; verdict?: 'true' | 'false' | 'unresolved' | null },
+  addEdges: (claimId: string, span1: string, span2: string) => Promise<void>,
+) {
+  await db.query(`insert into sources (id, kind, url, tier) values ($1, $2, 'https://example.com/s', 1) on conflict do nothing`, [opts.sourceId, opts.sourceKind]);
+  await db.query(`insert into entities (id, type, name) values ('p:ann', 'person', 'Ann Lee'), ('p:greg', 'person', 'Greg Osuri') on conflict do nothing`);
+  const ep = (await db.query(`insert into episodes (source_id, kind, url, title) values ($1, $2, 'https://example.com/p', 'Post') returning id`, [opts.sourceId, opts.episodeKind])).rows[0].id;
+  const span = async (ord: number) => String((await db.query(
+    `insert into spans (episode_id, ord, text, char_start, char_end, said_at) values ($1, $2, 'x', 0, 1, now()) returning id`, [ep, ord])).rows[0].id);
+  const s1 = await span(0);
+  const s2 = await span(1);
+  const id = String((await db.query(
+    `insert into claims (statement, certainty, prediction, first_said_at, kind, draft_key)
+     values ('S', 'likely', $1, now(), 'prediction', 'S') returning id`,
+    [JSON.stringify({ type: 'event', resolves_if: 'it happens', threshold: null, target_time: null })])).rows[0].id);
+  await addEdges(id, s1, s2);
+  if (opts.verdict) {
+    await db.query(`insert into claim_verdicts (claim_id, verdict, method, reason) values ($1, $2, 'human', 'r')`, [id, opts.verdict]);
+  }
+  return id;
+}
+
+test('an X prediction counts for its author', async () => {
+  await withSchema('hit_rates_x_author', async (db) => {
+    const id = await nonVideoClaim(db, { sourceId: 'x', sourceKind: 'x', episodeKind: 'article', verdict: 'true' }, async (c, s1) => {
+      await ev(db, c, s1, { quote: 'ann post', attribution: 'primary', speaker_id: 'p:ann', speaker_source: 'author' });
+      await voices(db, 'p:ann', c);
+    });
+    const row = (await db.query(`select source_kind, video_id, speaker_id, speaker_name, counts, quote from speaker_predictions where claim_id = $1`, [id])).rows[0];
+    assert.deepEqual(row, { source_kind: 'x', video_id: null, speaker_id: 'p:ann', speaker_name: 'Ann Lee', counts: true, quote: 'ann post' });
+    const { rows } = await db.query(`select speaker_id, settled, hits, unresolved, open from speaker_hit_rates where speaker_id = 'p:ann'`);
+    assert.deepEqual(rows, [{ speaker_id: 'p:ann', settled: 1, hits: 1, unresolved: 0, open: 0 }]);
+  });
+});
+
+test('a reported article claim does not count', async () => {
+  await withSchema('hit_rates_reported_article', async (db) => {
+    const id = await nonVideoClaim(db, { sourceId: 'news', sourceKind: 'rss', episodeKind: 'article', verdict: 'true' }, async (c, s1) => {
+      await ev(db, c, s1, { quote: 'outlet says ann said', attribution: 'reported', speaker_id: 'p:ann', speaker_source: null });
+      await voices(db, 'p:ann', c);
+    });
+    const row = (await db.query(`select source_kind, video_id, speaker_id, counts from speaker_predictions where claim_id = $1`, [id])).rows[0];
+    assert.deepEqual(row, { source_kind: 'article', video_id: null, speaker_id: null, counts: false });
+    const { rows } = await db.query(`select speaker_id, settled, hits from speaker_hit_rates`);
+    assert.deepEqual(rows, []);
+  });
+});
+
+test('a merged-in claim does not count for the merged speaker', async () => {
+  await withSchema('hit_rates_merged_non_video', async (db) => {
+    const id = await nonVideoClaim(db, { sourceId: 'x', sourceKind: 'x', episodeKind: 'article', verdict: 'true' }, async (c, s1, s2) => {
+      await ev(db, c, s1, { quote: 'own words', attribution: 'primary', speaker_id: null, speaker_source: null });
+      await ev(db, c, s2, { merged_from: '999', quote: 'greg post', attribution: 'primary', speaker_id: 'p:greg', speaker_source: 'author' });
+      await voices(db, 'p:greg', c, { merged_from: '999' });
+    });
+    const row = (await db.query(`select source_kind, speaker_id, counts, quote from speaker_predictions where claim_id = $1`, [id])).rows[0];
+    assert.deepEqual(row, { source_kind: 'article', speaker_id: null, counts: false, quote: 'own words' });
+    assert.equal((await db.query(`select count(*)::int as n from speaker_hit_rates`)).rows[0].n, 0);
+  });
+});
+
+test('a primary article prediction counts and a video claim classifies once as video', async () => {
+  await withSchema('hit_rates_article_and_video', async (db) => {
+    const vid = await oneVideoClaim(db, async (c, s1) => {
+      await ev(db, c, s1, { quote: 'video words', attribution: 'primary', speaker_id: 'p:ann', speaker_source: 'title' });
+      await voices(db, 'p:ann', c);
+      await db.query(`insert into claim_verdicts (claim_id, verdict, method, reason) values ($1, 'true', 'human', 'r')`, [c]);
+    });
+    const aid = await nonVideoClaim(db, { sourceId: 'news', sourceKind: 'rss', episodeKind: 'article', verdict: 'false' }, async (c, s1) => {
+      await ev(db, c, s1, { quote: 'article words', attribution: 'primary', speaker_id: 'p:ann', speaker_source: null });
+      await voices(db, 'p:ann', c);
+    });
+    const vrows = (await db.query(`select source_kind, video_id, speaker_id, counts from speaker_predictions where claim_id = $1`, [vid])).rows;
+    assert.deepEqual(vrows, [{ source_kind: 'video', video_id: 'v1', speaker_id: 'p:ann', counts: true }]);
+    const arows = (await db.query(`select source_kind, video_id, speaker_id, counts from speaker_predictions where claim_id = $1`, [aid])).rows;
+    assert.deepEqual(arows, [{ source_kind: 'article', video_id: null, speaker_id: 'p:ann', counts: true }]);
+    const { rows } = await db.query(`select speaker_id, settled, hits, unresolved, open from speaker_hit_rates where speaker_id = 'p:ann'`);
+    assert.deepEqual(rows, [{ speaker_id: 'p:ann', settled: 2, hits: 1, unresolved: 0, open: 0 }]);
+  });
+});

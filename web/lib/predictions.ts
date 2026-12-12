@@ -7,7 +7,7 @@ export type PredictionRow = {
   claim_id: string;
   statement: string;
   quote: string | null;
-  video_id: string;
+  video_id: string | null;
   video_title: string | null;
   t0: number | null;
   /** The day it was said (UTC), YYYY-MM-DD. */
@@ -29,7 +29,7 @@ export type PredictionTab = "open" | "resolved" | "inconclusive";
 /** A percentage is shown only from this many settled predictions. */
 export const MIN_SETTLED = 5;
 
-const FROM = `from video_predictions p join claims c on c.id = p.claim_id left join videos v on v.video_id = p.video_id
+const FROM = `from speaker_predictions p join claims c on c.id = p.claim_id left join videos v on v.video_id = p.video_id
   left join entity_images ei on ei.entity_id = p.speaker_id`;
 /** The row's columns; `counted` keeps the speaker only on a row that counts toward a hit rate. */
 const columns = (counted: boolean) => {

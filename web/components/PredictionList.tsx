@@ -52,10 +52,12 @@ export function PredictionItem({ p, rate, showSpeaker = true }: { p: PredictionR
       )}
       <p className="mt-2.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[13.5px] text-ink-soft">
         <span>Said {day(p.said_on)}</span>
-        <a href={videoLink(p.video_id, p.t0)} target="_blank" rel="noreferrer" className="min-w-0 font-medium text-accent hover:underline">
-          {p.t0 === null ? "Watch" : `Watch at ${formatClock(p.t0)}`}
-          {p.video_title ? ` · ${p.video_title}` : ""} ↗
-        </a>
+        {p.video_id && (
+          <a href={videoLink(p.video_id, p.t0)} target="_blank" rel="noreferrer" className="min-w-0 font-medium text-accent hover:underline">
+            {p.t0 === null ? "Watch" : `Watch at ${formatClock(p.t0)}`}
+            {p.video_title ? ` · ${p.video_title}` : ""} ↗
+          </a>
+        )}
       </p>
       <dl className="mt-3 grid gap-3 rounded-lg bg-surface px-3.5 py-3 text-[14px] sm:grid-cols-2">
         <div>
