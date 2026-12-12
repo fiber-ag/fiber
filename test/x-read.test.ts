@@ -300,7 +300,68 @@ test('backfill never moves newest_at', () => withSchema('x_read_backfill_newest_
   assert.equal((await db.query(`select count(*)::int as n from items`)).rows[0].n, 2);
 }));
 
-test('incomplete backfill leaves backfilled_to unchanged', () => withSchema('x_read_backfill_incomplete', async (db) => {
+test('a capped backfill window saves progress to the oldest post reached and resumes there next day', () => withSchema('x_read_backfill_partial', async (db) => {
+  await seedXSource(db);
+  await db.query(
+    `insert into entities (id, type, name, meta) values
+      ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb),
+      ('p:bob', 'person', 'Bob Ray', '{"follow": true, "x_handle": "bob"}'::jsonb),
+      ('p:carol', 'person', 'Carol Null', '{"follow": true, "x_handle": "carol"}'::jsonb)`,
+  );
+  await db.query(
+    `insert into x_cursors (entity_id, newest_at, backfilled_to) values
+      ('p:ann', '2026-12-11T11:30:00Z', '2026-12-04T12:00:00Z'),
+      ('p:bob', '2026-12-11T11:30:00Z', '2026-11-20T12:00:00Z'),
+      ('p:carol', '2026-12-11T11:30:00Z', null)`,
+  );
+
+  // Day 1: backfill share = 2, RUN_MAX = 2 -> single full page of 2 posts hits the backfill share.
+  // backfilled_to for ann moves to oldest post reached (2026-12-02T10:00:00Z); bob keeps older floor (Nov 20); carol stays null.
+  let day1BfCalls = 0;
+  const day1Read: Reader = async (_handles, _since, _maxItems, until) => {
+    if (!until) return { raw: [], cost_usd: null };
+    day1BfCalls++;
+    return {
+      raw: [
+        rawRow({ id: 'bp-1', handle: 'ann', text: 'p1', createdAt: 'Thu Dec 03 12:00:00 +0000 2026' }),
+        rawRow({ id: 'bp-2', handle: 'ann', text: 'p2', createdAt: 'Wed Dec 02 10:00:00 +0000 2026' }),
+      ],
+      cost_usd: null,
+    };
+  };
+  await pollX(db, {
+    read: day1Read,
+    now: () => Date.parse('2026-12-11T12:00:00Z'),
+    env: { FIBER_X_DAILY_MAX: '2000', FIBER_X_BACKFILL_DAILY_MAX: '2', FIBER_X_RUN_MAX: '2' },
+  });
+  assert.equal(day1BfCalls, 1);
+
+  const floorsDay1 = Object.fromEntries(
+    (await db.query(`select entity_id, backfilled_to from x_cursors`)).rows.map((r) => [r.entity_id, r.backfilled_to]),
+  );
+  assert.deepEqual(floorsDay1['p:ann'], new Date('2026-12-02T10:00:00Z'));
+  assert.deepEqual(floorsDay1['p:bob'], new Date('2026-11-20T12:00:00Z'));
+  assert.equal(floorsDay1['p:carol'], null);
+
+  // Day 2 (next UTC day): backfill starts its until right at 2026-12-02T10:00:00Z.
+  const day2BfUntils: (Date | undefined)[] = [];
+  const day2Read: Reader = async (_handles, _since, _maxItems, until) => {
+    if (!until) return { raw: [], cost_usd: null };
+    day2BfUntils.push(until);
+    return {
+      raw: [rawRow({ id: 'bp-3', handle: 'ann', text: 'p3', createdAt: 'Tue Dec 01 08:00:00 +0000 2026' })],
+      cost_usd: null,
+    };
+  };
+  await pollX(db, {
+    read: day2Read,
+    now: () => Date.parse('2026-12-12T12:00:00Z'),
+    env: { FIBER_X_DAILY_MAX: '2000', FIBER_X_BACKFILL_DAILY_MAX: '2', FIBER_X_RUN_MAX: '2' },
+  });
+  assert.deepEqual(day2BfUntils[0], new Date('2026-12-02T10:00:00Z'));
+}));
+
+test('errored and stalled backfill windows leave backfilled_to unchanged', () => withSchema('x_read_backfill_incomplete', async (db) => {
   await seedXSource(db);
   await db.query(`insert into entities (id, type, name, meta) values ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb)`);
   const initialFloor = new Date('2026-12-04T12:00:00Z');
@@ -312,40 +373,29 @@ test('incomplete backfill leaves backfilled_to unchanged', () => withSchema('x_r
   const now = () => Date.parse('2026-12-11T12:00:00Z');
   const getFloor = async () => (await db.query(`select backfilled_to from x_cursors where entity_id = 'p:ann'`)).rows[0].backfilled_to;
 
-  // (a) Backfill budget runs out mid-backfill paging -> backfilled_to stays unchanged.
-  let bfCalls = 0;
-  const capReader: Reader = async (_handles, _since, _maxItems, until) => {
+  // (a) Reader throws during backfill (even after an earlier page succeeded) -> backfilled_to stays unchanged and x_runs.error is written.
+  let errCalls = 0;
+  const failReader: Reader = async (_handles, _since, _maxItems, until) => {
     if (!until) return { raw: [], cost_usd: null };
-    bfCalls++;
-    if (bfCalls === 1) {
+    errCalls++;
+    if (errCalls === 1) {
       return {
         raw: [
-          rawRow({ id: 'bi-1', handle: 'ann', text: 'p1', createdAt: 'Thu Dec 03 12:00:00 +0000 2026' }),
-          rawRow({ id: 'bi-2', handle: 'ann', text: 'p2', createdAt: 'Wed Dec 02 12:00:00 +0000 2026' }),
+          rawRow({ id: 'be-1', handle: 'ann', text: 'p1', createdAt: 'Thu Dec 03 12:00:00 +0000 2026' }),
+          rawRow({ id: 'be-2', handle: 'ann', text: 'p2', createdAt: 'Wed Dec 02 12:00:00 +0000 2026' }),
         ],
         cost_usd: null,
       };
     }
-    return {
-      raw: [rawRow({ id: 'bi-3', handle: 'ann', text: 'p3', createdAt: 'Tue Dec 01 12:00:00 +0000 2026' })],
-      cost_usd: null,
-    };
-  };
-  await pollX(db, { read: capReader, now, env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '303' } });
-  assert.equal(bfCalls, 2);
-  assert.deepEqual(await getFloor(), initialFloor);
-
-  // (b) Reader throws during backfill -> backfilled_to stays unchanged and x_runs.error is written.
-  const failReader: Reader = async (_handles, _since, _maxItems, until) => {
-    if (!until) return { raw: [], cost_usd: null };
     throw new Error('backfill apify error');
   };
-  await pollX(db, { read: failReader, now, env: { FIBER_X_DAILY_MAX: '400' } });
+  await pollX(db, { read: failReader, now, env: { FIBER_X_RUN_MAX: '2', FIBER_X_DAILY_MAX: '400' } });
+  assert.equal(errCalls, 2);
   assert.deepEqual(await getFloor(), initialFloor);
   const errs = (await db.query(`select error from x_runs where error is not null`)).rows;
   assert.deepEqual(errs, [{ error: 'backfill apify error' }]);
 
-  // (c) Non-decreasing oldest timestamp during backfill paging -> stops as incomplete, backfilled_to unchanged.
+  // (b) Non-decreasing oldest timestamp during backfill paging -> stops as stalled, backfilled_to unchanged.
   let stallCalls = 0;
   const stallReader: Reader = async (_handles, _since, _maxItems, until) => {
     if (!until) return { raw: [], cost_usd: null };
@@ -488,7 +538,7 @@ test('daily cap across multiple UTC days keeps advancing backfill backwards with
 
   // Day 1: dailyMax = 303 leaves 3 - usedFresh = 2 for backfill after fresh [Dec 4, Dec 11] (1 item -> backfilled_to = Dec 4):
   // backfill [Nov 27, Dec 4] (1 item -> backfilled_to = Nov 27);
-  // backfill [Nov 20, Nov 27] asks for n=1 and gets 1 item -> incomplete at backfill share, backfilled_to stays Nov 27.
+  // backfill [Nov 20, Nov 27] asks for n=1 and gets 1 item (d2 at Nov 24) -> capped, saves partial progress to Nov 24.
   const day1Calls: { since: Date; until: Date | undefined }[] = [];
   const day1 = await pollX(db, {
     read: makeReader(day1Calls),
@@ -499,10 +549,10 @@ test('daily cap across multiple UTC days keeps advancing backfill backwards with
   assert.equal(day1.stored, 3);
   const afterDay1 = await getCursorRow();
   assert.deepEqual(afterDay1.newest_at, new Date('2026-12-11T11:45:00Z'));
-  assert.deepEqual(afterDay1.backfilled_to, new Date('2026-11-27T12:00:00Z'));
+  assert.deepEqual(afterDay1.backfilled_to, new Date('2026-11-24T12:00:00Z'));
 
   // Day 2 (next UTC day): cap resets; fresh runs first [Dec 11 11:45, undefined] (0 items -> moves newest_at),
-  // then backfill resumes right at Nov 27 going backwards to Nov 13 (stops on [Nov 6, Nov 13]).
+  // then backfill resumes right at Nov 24 going backwards to the 45d horizon (storing d3 and d4).
   const day2Calls: { since: Date; until: Date | undefined }[] = [];
   const day2 = await pollX(db, {
     read: makeReader(day2Calls),
@@ -512,13 +562,13 @@ test('daily cap across multiple UTC days keeps advancing backfill backwards with
   assert.equal(day2.capped, false);
   assert.deepEqual(day2Calls[0].since, new Date('2026-12-11T11:45:00Z'));
   assert.equal(day2Calls[0].until, undefined);
-  assert.deepEqual(day2Calls[1].since, new Date('2026-11-20T12:00:00Z'));
-  assert.deepEqual(day2Calls[1].until, new Date('2026-11-27T12:00:00Z'));
+  assert.deepEqual(day2Calls[1].since, new Date('2026-11-17T12:00:00Z'));
+  assert.deepEqual(day2Calls[1].until, new Date('2026-11-24T12:00:00Z'));
   const afterDay2 = await getCursorRow();
   assert.deepEqual(afterDay2.newest_at, new Date('2026-12-12T11:45:00Z'));
-  assert.deepEqual(afterDay2.backfilled_to, new Date('2026-11-13T12:00:00Z'));
+  assert.deepEqual(afterDay2.backfilled_to, new Date('2026-10-28T12:00:00Z'));
   assert.ok(afterDay2.backfilled_to.getTime() < afterDay1.backfilled_to.getTime());
-  // d2 was deduplicated on re-read; d0..d4 are each stored once.
+  // d0..d4 are each stored once.
   assert.equal((await db.query(`select count(*)::int as n from items`)).rows[0].n, 5);
 }));
 

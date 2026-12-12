@@ -211,7 +211,7 @@ async function readWindow(
   windowSince: Date,
   windowEndMs: number,
   initialUntil: Date | undefined,
-): Promise<{ status: WindowStatus; maxStoredByEntity: Map<string, Date> }> {
+): Promise<{ status: WindowStatus; maxStoredByEntity: Map<string, Date>; oldestReached: Date | null }> {
   const maxStoredByEntity = new Map<string, Date>();
   const batchKey = stalledBatchKey(pass, handles);
   if (ctx.stalledToday.has(batchKey)) {
@@ -219,17 +219,22 @@ async function readWindow(
       ctx.loggedSkips.add(batchKey);
       console.log(`x: skipping stalled ${pass} batch handles=${handles.join(',')}`);
     }
-    return { status: 'stalled', maxStoredByEntity };
+    return { status: 'stalled', maxStoredByEntity, oldestReached: null };
   }
 
   let until = initialUntil;
   let prevOldestMs: number | null = null;
+  let oldestReachedMs: number | null = null;
 
   for (;;) {
     const budget = budgetStatus(ctx, pass);
     if (budget.left <= 0) {
       if (budget.capReason) ctx.state.capReason = budget.capReason;
-      return { status: 'capped', maxStoredByEntity };
+      return {
+        status: 'capped',
+        maxStoredByEntity,
+        oldestReached: oldestReachedMs !== null ? new Date(oldestReachedMs) : null,
+      };
     }
     const n = Math.min(ctx.runMax, budget.left);
     const startedAt = new Date(ctx.now());
@@ -247,7 +252,7 @@ async function readWindow(
       ctx.state.errors.push(msg);
       console.log(`x: failed: ${msg}`);
       await recordRun(ctx.db, startedAt, ctx.actor, handles, windowSince, charged, null, msg, pass);
-      return { status: 'error', maxStoredByEntity };
+      return { status: 'error', maxStoredByEntity, oldestReached: null };
     }
 
     ctx.state.runs++;
@@ -286,11 +291,15 @@ async function readWindow(
       ctx.state.errors.push(msg);
       console.log(`x: failed: ${msg}`);
       await recordRun(ctx.db, startedAt, ctx.actor, handles, windowSince, result.raw.length, result.cost_usd, msg, pass);
-      return { status: 'error', maxStoredByEntity };
+      return { status: 'error', maxStoredByEntity, oldestReached: null };
+    }
+
+    const pageOldestMs = posts.length > 0 ? Math.min(...posts.map((p) => p.created_at.getTime())) : null;
+    if (pageOldestMs !== null) {
+      oldestReachedMs = oldestReachedMs === null ? pageOldestMs : Math.min(oldestReachedMs, pageOldestMs);
     }
 
     let outcome: WindowStatus | null = null;
-    let oldestMs: number | null = null;
     if (result.raw.length < n) {
       outcome = 'complete';
     } else {
@@ -298,13 +307,10 @@ async function readWindow(
       if (nextBudget.left <= 0) {
         if (nextBudget.capReason) ctx.state.capReason = nextBudget.capReason;
         outcome = 'capped';
-      } else if (posts.length === 0) {
+      } else if (pageOldestMs === null) {
         outcome = 'stalled';
-      } else {
-        oldestMs = Math.min(...posts.map((p) => p.created_at.getTime()));
-        if (prevOldestMs !== null && oldestMs >= prevOldestMs) {
-          outcome = 'stalled';
-        }
+      } else if (prevOldestMs !== null && pageOldestMs >= prevOldestMs) {
+        outcome = 'stalled';
       }
     }
 
@@ -319,11 +325,15 @@ async function readWindow(
 
     if (outcome !== null) {
       if (outcome === 'stalled') ctx.stalledToday.add(batchKey);
-      return { status: outcome, maxStoredByEntity };
+      return {
+        status: outcome,
+        maxStoredByEntity,
+        oldestReached: outcome === 'capped' && oldestReachedMs !== null ? new Date(oldestReachedMs) : null,
+      };
     }
 
-    prevOldestMs = oldestMs!;
-    until = new Date(Math.min(windowEndMs, oldestMs! + 1000));
+    prevOldestMs = pageOldestMs!;
+    until = new Date(Math.min(windowEndMs, pageOldestMs! + 1000));
   }
 }
 
@@ -422,8 +432,14 @@ async function runBackfillPass(ctx: PollContext, followed: FollowedPerson[]): Pr
 
       const windowStartMs = Math.max(horizonMs, floorMs - ctx.windowMs);
       const windowStart = new Date(windowStartMs);
-      const { status } = await readWindow(ctx, 'backfill', handles, windowStart, floorMs, new Date(floorMs));
-      if (status !== 'complete') break;
+      const { status, oldestReached } = await readWindow(ctx, 'backfill', handles, windowStart, floorMs, new Date(floorMs));
+      const newFloor =
+        status === 'complete'
+          ? windowStart
+          : status === 'capped' && oldestReached !== null
+            ? new Date(Math.max(windowStartMs, oldestReached.getTime()))
+            : null;
+      if (newFloor === null) break;
 
       const readAt = new Date(ctx.now());
       await transaction(ctx.db, async (client) => {
@@ -434,14 +450,15 @@ async function runBackfillPass(ctx: PollContext, followed: FollowedPerson[]): Pr
                     read_at = $3
               where entity_id = $1
                 and backfilled_to is not null`,
-            [person.id, windowStart, readAt],
+            [person.id, newFloor, readAt],
           );
         }
       });
       for (const person of batch) {
-        person.backfilled_to = new Date(Math.min(person.backfilled_to.getTime(), windowStartMs));
+        person.backfilled_to = new Date(Math.min(person.backfilled_to.getTime(), newFloor.getTime()));
       }
 
+      if (status !== 'complete') break;
       const nextFloorMs = Math.max(...batch.map((p) => p.backfilled_to.getTime()));
       if (nextFloorMs >= floorMs) break;
       floorMs = nextFloorMs;
