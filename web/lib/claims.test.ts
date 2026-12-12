@@ -58,7 +58,7 @@ test("listClaims shapes claims with evidence, speakers and links; getClaim follo
     assert.deepEqual((await listClaims({ db, entity: "cg:solana" })).claims.map((c) => c.id), ["1"]);
     assert.deepEqual((await listVoices(["person"], db)).map((v) => [v.id, v.said, v.about]), [["p:powell", 1, 0]]);
     await db.query(`insert into memories (agent_id, scope_kind, scope_id, body, origin) values ('arguments', 'entity', 'cg:solana', 'name the chain', 'review')`);
-    const graph = await memoryGraph(db);
+    const graph = await memoryGraph(db, null);
     assert.deepEqual(["c:1", "c:3"].map((id) => graph.nodes.find((n) => n.id === id)!.detail), ["bullish on cg:solana · likely", "no stance · possible"]);
     assert.deepEqual(graph.nodes.map((n) => n.id).sort(), ["c:1", "c:3", "e:cg:solana", "e:p:powell", "l:1", "v:1"], "live claims, linked entities, events and lessons; no merged claim");
     assert.deepEqual(
@@ -66,6 +66,12 @@ test("listClaims shapes claims with evidence, speakers and links; getClaim follo
       ["c:1 about e:cg:solana", "c:1 refers_to v:1", "c:1 supports c:3", "c:3 attacks c:1", "e:p:powell voices c:1", "l:1 lesson e:cg:solana"],
       "retracted edges and edges from merged claims are left out",
     );
+    await db.query(`update claims set first_said_at = now() - interval '3 days' where id = 1`);
+    const recent = await memoryGraph(db, 14);
+    assert.deepEqual(recent.nodes.map((n) => n.id).sort(), ["c:1", "e:cg:solana", "e:p:powell", "l:1", "v:1"], "claim 3 is older than the window");
+    assert.deepEqual(recent.links.map((l) => `${l.source} ${l.rel} ${l.target}`).sort(), ["c:1 about e:cg:solana", "c:1 refers_to v:1", "e:p:powell voices c:1", "l:1 lesson e:cg:solana"]);
+    await db.query(`update claims set first_said_at = '2025-01-02T10:00:00Z' where id = 1`);
+    assert.deepEqual(await memoryGraph(db, 14), { nodes: [], links: [] }, "a lesson on an entity no recent claim names stays out");
     assert.equal(page.claims[0].evidence[0].episode.url, "https://example.com/a1");
     assert.equal(page.claims[0].evidence[0].quote, "Solana is going up");
     assert.deepEqual(page.claims[0].evidence.map((e) => [e.span_id, e.re_report_of]), [["1", null], ["2", "1"]], "a re-report points at the span it relays");
