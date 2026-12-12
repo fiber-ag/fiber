@@ -96,7 +96,7 @@ export async function xLive(
   const warning = r.usage_warning?.trim() || null;
 
   const readBase = `${r.runs_today} runs · ${r.items_today} posts · ${usd(r.cost_today)} of ${usd(cap)} · last ${ago(r.last_run_at, now)}`;
-  const readWarn = r.last_run_error_today !== null || warning !== null;
+  const readWarn = (r.last_run_error_today !== null && r.last_run_error_today !== "stalled") || warning !== null;
   const readTone: LiveTone = readWarn ? "warn" : r.runs_today > 0 ? "live" : "idle";
 
   return {

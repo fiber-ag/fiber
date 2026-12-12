@@ -187,3 +187,19 @@ test("xLive read line excludes pass='topic' from runs/posts while keeping shared
     assert.equal(live.search.tone, "live");
   });
 });
+
+test("xLive read line does not warn when latest run error is 'stalled'", async () => {
+  await withTestDb("stalled_ok", async (db) => {
+    const now = Date.UTC(2026, 11, 13, 12, 0, 0);
+    const t1 = new Date(now - 5 * 60_000);
+
+    await db.query(
+      `insert into x_runs (started_at, actor, handles, since, items, cost_usd, error, pass) values
+         ($1, 'apify/x', array['alice'], $1, 50, 0.0080, 'stalled', 'fresh')`,
+      [t1],
+    );
+
+    const live = await xLive(db, { now });
+    assert.equal(live.read.tone, "live");
+  });
+});
