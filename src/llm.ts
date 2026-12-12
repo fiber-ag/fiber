@@ -51,6 +51,8 @@ function exec(args: string[], input: string, thinking?: boolean): Promise<string
     const child = spawn('claude', args, { env: childEnv(process.env, thinking), stdio: ['pipe', 'pipe', 'pipe'] });
     let stdout = '';
     let stderr = '';
+    child.stdout.setEncoding('utf8');
+    child.stderr.setEncoding('utf8');
     child.stdin.on('error', () => {});
     child.stdin.end(input);
     child.stdout.on('data', (d) => (stdout += d));
