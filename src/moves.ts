@@ -84,16 +84,35 @@ const COIN_SQL = `(case when e.type = 'asset' and ${ON_SOLANA_SQL} then e.meta->
 type Origin = { linked: boolean; tags: string[]; macro: string[] };
 
 /** Each move target and what put it there: a linked asset, a direct tag, or macro tags it proxies for. */
-function origins({ linked, tags }: { linked: string[]; tags: string[] }): Map<string, Origin> {
+function origins(
+  { linked, tags }: { linked: string[]; tags: string[] },
+  extra?: ReadonlyMap<string, readonly string[]>,
+): Map<string, Origin> {
   const out = new Map<string, Origin>();
   const at = (target: string) => out.get(target) ?? out.set(target, { linked: false, tags: [], macro: [] }).get(target)!;
   for (const target of moveTargets(linked)) at(target).linked = true;
   for (const tag of tags) {
-    for (const target of moveTargets([tag])) {
+    for (const target of moveTargets([tag], extra)) {
       const o = at(target);
       o.tags.push(tag);
       if (target !== tag) o.macro.push(tag);
     }
+  }
+  return out;
+}
+
+async function loadDiscoveredTargets(db: Db): Promise<Map<string, string[]>> {
+  const { rows } = await db.query<{ market: string; targets: unknown }>(
+    `select meta->>'market' as market, meta->'targets' as targets
+     from entities
+     where type = 'topic' and meta ? 'discovered' and meta->>'status' = 'live'
+       and meta->>'market' is not null`,
+  );
+  const out = new Map<string, string[]>();
+  for (const row of rows) {
+    if (!Array.isArray(row.targets)) continue;
+    const targets = row.targets.filter((t): t is string => typeof t === 'string');
+    if (targets.length) out.set(row.market, targets);
   }
   return out;
 }
@@ -113,6 +132,7 @@ async function loadClaims(db: Db, now: number, backfill: boolean) {
               from edges a join entities e on e.id = a.dst_id
               where a.src_kind = 'claim' and a.src_id = c.id::text and a.rel = 'about' and a.dst_kind = 'entity'
                 and a.retracted_at is null and e.type = 'topic' and e.meta->>'market' is not null
+                and coalesce(e.meta->>'status', 'live') = 'live'
             ) as tags,
             coalesce((select jsonb_agg(jsonb_build_object('target', m.target, 'window', m."window"))
                       from claim_moves m where m.claim_id = c.id), '[]') as saved
@@ -138,7 +158,8 @@ export async function computeMoves(db: Db, now = Date.now(), backfill = false) {
   // ponytail: windows close within 7 days, so older responses are only refetch savings; drop them to bound the table.
   await db.query(`delete from coingecko_cache where fetched_at < $1::timestamptz - interval '1 day' * ${RETENTION_DAYS}`, [new Date(now)]);
   const assets = await loadPriceAssets(db);
-  const claims = (await loadClaims(db, now, backfill)).map((claim) => ({ ...claim, origins: origins(claim) }));
+  const discovered = await loadDiscoveredTargets(db);
+  const claims = (await loadClaims(db, now, backfill)).map((claim) => ({ ...claim, origins: origins(claim, discovered) }));
   // Snapshot sectors on every pass, claim or not, so a later claim has a "before" to measure from.
   await captureCategories(db, now).catch((error) => console.error(`moves: categories: ${(error as Error).message}`));
 
@@ -174,7 +195,7 @@ export async function computeMoves(db: Db, now = Date.now(), backfill = false) {
              where a.src_kind = 'claim' and a.src_id = $1::bigint::text and a.rel = 'about' and a.dst_kind = 'entity'
                and a.retracted_at is null and (
                  'coin:' || ${COIN_SQL} = $2
-                 or (e.type = 'topic' and e.meta->>'market' = any($11::text[]))))
+                 or (e.type = 'topic' and coalesce(e.meta->>'status', 'live') = 'live' and e.meta->>'market' = any($11::text[]))))
            on conflict (claim_id, target, "window") do nothing`,
           [claim.id, target, name, move.startPrice, move.endPrice, move.pct, benchmarkId, benchmark.pct,
             source.dataSource, direct ? null : origin.macro.join(', '), origin.tags],

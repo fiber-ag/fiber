@@ -39,6 +39,21 @@ test('new topics map to their reviewed targets', () => {
   assert.deepEqual(moveTargets(['ai-policy']), ['cat:artificial-intelligence']);
 });
 
+test('discovered markets map through extra', () => {
+  const extra = new Map([
+    ['yen-carry-trade', ['coin:bitcoin', 'rates']],
+    ['rates', ['coin:ethereum']],
+  ]);
+  assert.deepEqual(
+    moveTargets(['yen-carry-trade'], extra),
+    [...new Set(['coin:bitcoin', ...moveTargets(['rates'])])],
+  );
+  // Fixed macro proxies take precedence over extra.
+  assert.deepEqual(moveTargets(['rates'], extra), moveTargets(['rates']));
+  assert.deepEqual(moveTargets(['yen-carry-trade']), []);
+  assert.deepEqual(moveTargets(['custom'], new Map([['custom', ['bad', 'coin:solana']]])), ['coin:solana']);
+});
+
 test('move math uses distinct bounded observations, excluding future prices', () => {
   const start = +time;
   const end = start + 15 * minute;

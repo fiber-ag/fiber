@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Db } from '../src/db/pool.ts';
 import type { ClaudeRequest, RunClaude } from '../src/llm.ts';
+import { computeMoves } from '../src/moves.ts';
 import { seed } from '../src/registry.ts';
 import { discoverOnce, loadDiscoveryInput, TOPICS_PROMPT } from '../src/topics/discover.ts';
 import { buildXEpisodes } from '../src/x/episodes.ts';
@@ -657,4 +658,82 @@ test('a concurrent id collision refuses that topic with id taken without abortin
     ).rows[0];
     assert.equal(call.error, null);
     assert.deepEqual(call.dropped, ['Yen carry trade: id taken']);
+  }));
+
+test('a claim about a discovered topic gets moves on its targets', () =>
+  withSchema('topics_discover_moves', async (db) => {
+    await db.query(`
+      insert into sources (id, kind, url, tier) values ('x', 'x', 'https://x.com', 2);
+      insert into entities (id, type, name, meta) values
+        ('t:yen-carry-trade', 'topic', 'Yen carry trade',
+         '{"market":"yen-carry-trade","targets":["coin:bitcoin","rates"],"discovered":{"at":"2025-01-01T00:00:00Z","call_id":"1","authors":["p:alice","p:bob"],"posts":["x-1","x-2"]},"status":"live"}'::jsonb),
+        ('t:dead-theme', 'topic', 'Dead theme',
+         '{"market":"dead-theme","targets":["coin:bitcoin"],"discovered":{"at":"2025-01-01T00:00:00Z","call_id":"1","authors":["p:alice","p:bob"],"posts":["x-1","x-2"]},"status":"retracted"}'::jsonb);
+      insert into episodes (id, source_id, kind, url, title, published_at) values
+        (1, 'x', 'article', 'https://x.com/alice/status/1', 'Alice on X', '2025-01-02T10:00:00Z');
+      insert into spans (id, episode_id, ord, text, char_start, char_end, said_at) values
+        (1, 1, 0, 'yen carry trade unwinding', 0, 25, '2025-01-02T10:00:00Z');
+      insert into claims (id, statement, certainty, first_said_at) values
+        (1, 'live discovered', 'likely', '2025-01-02T10:00:00Z'),
+        (2, 'retracted discovered', 'likely', '2025-01-02T10:00:00Z');
+      insert into edges (src_kind, src_id, rel, dst_kind, dst_id) values
+        ('claim', '1', 'about', 'entity', 't:yen-carry-trade'),
+        ('claim', '2', 'about', 'entity', 't:dead-theme'),
+        ('claim', '1', 'evidenced_by', 'span', '1'),
+        ('claim', '2', 'evidenced_by', 'span', '1');
+    `);
+
+    const start = Date.parse('2025-01-02T10:00:00Z');
+    const end = Date.parse('2025-01-02T11:00:00Z');
+    const now = Date.parse('2025-01-02T11:15:00Z');
+    const cached = async (key: string, payload: unknown, at = new Date()) => {
+      await db.query(
+        'insert into coingecko_cache (cache_key, payload, fetched_at) values ($1, $2, $3)',
+        [key, JSON.stringify(payload), at],
+      );
+    };
+    const recentFrom = now / 1000 - 86_400 + 600;
+    for (const [coin, price] of [['bitcoin', 100], ['solana', 50], ['ethereum', 200]] as const) {
+      const path = `/coins/${coin}/market_chart/range?vs_currency=usd&from=${recentFrom}&to=${now / 1000}`;
+      await cached(path, { prices: [[start, price], [end, 110]] });
+    }
+    for (const [at, cap] of [[start, 1000], [end, 1200]] as const) {
+      await cached(
+        '/coins/categories:' + at,
+        [{ id: 'solana-ecosystem', market_cap: cap, updated_at: new Date(at) }],
+        new Date(at),
+      );
+    }
+    await cached('/coins/categories:' + now, [], new Date(now));
+
+    const result = await computeMoves(db, now);
+    assert.deepEqual(result, { claims: 1, saved: 3 });
+
+    const moves = (
+      await db.query(
+        `select c.statement, m.target, m."window", m.via
+         from claim_moves m join claims c on c.id = m.claim_id
+         order by m.target`,
+      )
+    ).rows;
+    assert.deepEqual(moves, [
+      { statement: 'live discovered', target: 'cat:solana-ecosystem', window: '1h', via: 'yen-carry-trade' },
+      { statement: 'live discovered', target: 'coin:bitcoin', window: '1h', via: 'yen-carry-trade' },
+      { statement: 'live discovered', target: 'coin:solana', window: '1h', via: 'yen-carry-trade' },
+    ]);
+
+    // Retracting a topic while prices load prevents claim_moves from being inserted.
+    await db.query(`delete from claim_moves where claim_id = 1`);
+    const retractingTopic = {
+      query: async (sql: string, params?: unknown[]) => {
+        if (sql.includes('insert into claim_moves')) {
+          await db.query(
+            `update entities set meta = jsonb_set(meta, '{status}', '"retracted"') where id = 't:yen-carry-trade'`,
+          );
+        }
+        return db.query(sql, params);
+      },
+    } as unknown as typeof db;
+    assert.equal((await computeMoves(retractingTopic, now)).saved, 0, 'topic retracted while prices loaded');
+    assert.equal((await db.query(`select 1 from claim_moves where claim_id = 1`)).rowCount, 0);
   }));

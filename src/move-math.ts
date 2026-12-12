@@ -49,10 +49,15 @@ const macroProxies = new Map<string, readonly string[]>([
   ['ai-policy', ['cat:artificial-intelligence']],
 ]);
 
-export function moveTargets(targets: string[]): string[] {
-  return [...new Set(targets.flatMap((target) =>
-    macroProxies.get(target) ?? (/^(coin|cat):[a-z0-9_-]+$/.test(target) ? [target] : []),
-  ))];
+const validTarget = /^(coin|cat):[a-z0-9_-]+$/;
+const fixedTargets = (target: string): readonly string[] =>
+  macroProxies.get(target) ?? (validTarget.test(target) ? [target] : []);
+
+export function moveTargets(targets: string[], extra?: ReadonlyMap<string, readonly string[]>): string[] {
+  return [...new Set(targets.flatMap((target) => {
+    const fixed = fixedTargets(target);
+    return fixed.length ? fixed : (extra?.get(target)?.flatMap(fixedTargets) ?? []);
+  }))];
 }
 
 function priceAt(points: Point[], time: number, tolerance: number): Point | undefined {
