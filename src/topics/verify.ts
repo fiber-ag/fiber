@@ -131,11 +131,21 @@ export function verifyProposals(
     const match = buildMatcher(phrases.map((alias) => ({ entity_id: id, alias, mode: 'word_ci' as const })));
     const authorSet = new Set<string>();
     const itemSet = new Set<string>();
+    let matchedPosts = 0;
     for (const post of ctx.posts) {
       if (match(post.text).length > 0) {
+        matchedPosts++;
         authorSet.add(post.author_id);
         itemSet.add(post.item_id);
       }
+    }
+
+    if (ctx.posts.length > 0 && matchedPosts / ctx.posts.length > ctx.floodShare * 2) {
+      refused.push({
+        name: proposal.name,
+        reason: `combined phrases match ${matchedPosts}/${ctx.posts.length} posts (max ${Math.round(ctx.floodShare * 2 * 100)}%)`,
+      });
+      continue;
     }
 
     const authors = [...authorSet];

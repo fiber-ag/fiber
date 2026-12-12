@@ -447,3 +447,47 @@ test('a proposal with 2 clean phrases plus one containing a person or org alias 
   assert.equal(result.kept.length, 1);
   assert.deepEqual(result.kept[0].phrases, ['blob fee market', 'rollup sequencing']);
 });
+
+test('a topic whose surviving phrases together match more than 2x floodShare is refused', () => {
+  const posts = [
+    post(1, 'p:alice', 'alpha wave signal'),
+    post(2, 'p:bob', 'alpha wave signal'),
+    post(3, 'p:carol', 'alpha wave signal'),
+    post(4, 'p:dave', 'beta wave signal'),
+    post(5, 'p:erin', 'beta wave signal'),
+    post(6, 'p:frank', 'beta wave signal'),
+    post(7, 'p:grace', 'gamma wave signal'),
+    ...Array.from({ length: 13 }, (_, i) => post(i + 8, `p:other-${i}`, `quiet day ${i}`)),
+  ];
+  // 20 posts total, floodShare 0.15: each phrase is <= 15%, combined 7/20 = 35% > 30% -> refused.
+  const tooBroad = verifyProposals(
+    [
+      {
+        name: 'Broad wave',
+        phrases: ['alpha wave', 'beta wave', 'gamma wave'],
+        posts: [1, 2, 3, 4, 5, 6, 7],
+        targets: ['rates'],
+      },
+    ],
+    makeCtx({ posts, floodShare: 0.15 }),
+  );
+  assert.equal(tooBroad.kept.length, 0);
+  assert.equal(tooBroad.refused.length, 1);
+  assert.equal(tooBroad.refused[0].name, 'Broad wave');
+  assert.match(tooBroad.refused[0].reason, /30%|combined|flood/i);
+
+  // At the exact 2x floodShare boundary (6/20 = 30% <= 30%), the topic is kept.
+  const atBoundary = verifyProposals(
+    [
+      {
+        name: 'Boundary wave',
+        phrases: ['alpha wave', 'beta wave'],
+        posts: [1, 2, 3, 4, 5, 6],
+        targets: ['rates'],
+      },
+    ],
+    makeCtx({ posts, floodShare: 0.15 }),
+  );
+  assert.equal(atBoundary.refused.length, 0);
+  assert.equal(atBoundary.kept.length, 1);
+});
