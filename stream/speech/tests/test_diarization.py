@@ -40,8 +40,10 @@ def test_first_window_is_short_and_starts_at_zero():
     d = Diarization(SessionConfig(), fake, now=ticking())
     events = feed(d, 10.0)
     assert fake.calls == [10.0]
-    new, turns = events
+    new, turns, voices = events
     assert new == SpeakerNew(speaker_id="S1", first_seen_t=1.0)
+    # A new voice's voiceprint goes out with the window that first heard it.
+    assert [(v.speaker_id, v.n) for v in voices.voices] == [("S1", 1)]
     assert isinstance(turns, DiarTurns)
     assert (turns.window.t0, turns.window.t1) == (0.0, 10.0)
     assert [(t.t0, t.t1, t.speaker_id) for t in turns.turns] == [(1.0, 6.0, "S1")]
@@ -55,7 +57,7 @@ def test_window_is_capped_and_turns_are_absolute():
     d = Diarization(SessionConfig(), fake)
     events = feed(d, 70.0)
     assert fake.calls[-1] == 60.0
-    turns = events[-1]
+    turns = events[-2]
     assert (turns.window.t0, turns.window.t1) == (10.0, 70.0)
     assert [(t.t0, t.t1) for t in turns.turns] == [(10.5, 12.0)]
 
@@ -96,8 +98,10 @@ def test_merge_runs_on_its_own_schedule():
     b = LocalSpeaker("SPEAKER_01", emb(1, 0.3), [(5.0, 9.0)])  # 0.958: a new speaker at 0.99, merged at 0.9
     fake = FakeDiarizer([[a, b], []])
     events = feed(Diarization(config, fake), 20.0)
-    assert [type(e).__name__ for e in events] == ["SpeakerNew", "SpeakerNew", "DiarTurns", "DiarTurns", "SpeakerMerged"]
-    assert events[-1] == SpeakerMerged(speaker_id="S2", into="S1", score=0.958)
+    assert [type(e).__name__ for e in events] == ["SpeakerNew", "SpeakerNew", "DiarTurns", "SpeakerVoices", "DiarTurns", "SpeakerMerged", "SpeakerVoices"]
+    assert events[-2] == SpeakerMerged(speaker_id="S2", into="S1", score=0.958)
+    # Only the voiceprints that changed are sent again: here the one survivor, averaged over both windows.
+    assert [(v.speaker_id, v.n, len(v.embedding)) for v in events[-1].voices] == [("S1", 2, 2)]
 
 
 def test_finish_runs_a_last_window_over_the_tail_then_merges():
@@ -109,9 +113,9 @@ def test_finish_runs_a_last_window_over_the_tail_then_merges():
     feed(d, 13.0)
     events = d.finish(13.0)
     assert fake.calls == [10.0, 13.0]
-    assert [type(e).__name__ for e in events] == ["SpeakerNew", "SpeakerNew", "DiarTurns", "SpeakerMerged"]
+    assert [type(e).__name__ for e in events] == ["SpeakerNew", "SpeakerNew", "DiarTurns", "SpeakerMerged", "SpeakerVoices"]
     assert (events[2].window.t0, events[2].window.t1) == (0.0, 13.0)
-    assert events[-1] == SpeakerMerged(speaker_id="S2", into="S1", score=0.958)
+    assert events[-2] == SpeakerMerged(speaker_id="S2", into="S1", score=0.958)
 
 
 def test_finish_on_a_window_boundary_only_merges():

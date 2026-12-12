@@ -82,3 +82,33 @@ def test_a_replay_from_a_later_start_skips_the_crops_before_it(tmp_path):
         (tmp_path / "frames" / f"{t:.3f}.jpg").write_bytes(b"jpeg")
     (tmp_path / "frames.jsonl").write_text("".join(json.dumps({"t": t, "file": f"{t:.3f}.jpg", "ocr_text": "X"}) + "\n" for t in (1.0, 5.0)))
     assert [f.t for f in ReplayCaptionFeed(tmp_path, start_s=3.0).take(1e9)] == [5.0]
+
+def test_a_feed_given_whole_pictures_reads_the_region_and_sends_the_whole_picture_too():
+    import base64
+
+    from speech.captions import LiveCaptionFeed, cut
+    from speech.source import VideoSpec
+
+    seen: list[tuple[int, int]] = []
+
+    class Reader:
+        def read(self, rgb):
+            seen.append(rgb.shape[:2])
+            return "BROOKE ROACH"
+
+    region = Region()
+    spec = VideoSpec.for_region(1.0, region)
+    picture = np.zeros((720, 1280, 3), dtype=np.uint8)
+    picture[396:630] = 200  # the default caption band
+    assert cut(picture, region).shape[:2] == (spec.height, spec.width) and int(cut(picture, region).min()) == 200
+    feed = LiveCaptionFeed(CaptionGate(Reader(), 0.5), region, [], whole=True)
+    feed.push(0.0, picture)
+    feed.finish(timeout=5)
+    feed.close()
+    [frame] = feed.take(1e9)
+    assert seen == [(spec.height, spec.width)]
+    from PIL import Image
+    import io
+
+    assert Image.open(io.BytesIO(base64.b64decode(frame.jpeg_b64))).size == (spec.width, spec.height)
+    assert Image.open(io.BytesIO(base64.b64decode(frame.frame_b64))).size == (1280, 720)

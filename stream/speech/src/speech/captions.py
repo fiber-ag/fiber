@@ -96,6 +96,19 @@ def mask(rgb: np.ndarray, region: Region, masks: list[Region]) -> np.ndarray:
     return out
 
 
+def cut(frame: np.ndarray, region: Region) -> np.ndarray:
+    """The region of a whole frame, at the pixels VideoSpec.for_region gives the same region."""
+    h, w = frame.shape[:2]
+    even = lambda v: max(2, int(round(v / 2)) * 2)  # noqa: E731
+    cw, ch = min(w, even(w * (region.x1 - region.x0))), min(h, even(h * (region.y1 - region.y0)))
+    x, y = min(int(round(w * region.x0)), w - cw), min(int(round(h * region.y0)), h - ch)
+    return frame[y : y + ch, x : x + cw]
+
+
+# The whole frame is kept as proof of who a caption named, not read by anything: smaller is fine.
+WHOLE_QUALITY = 70
+
+
 def encode_jpeg(rgb: np.ndarray, quality: int = 80) -> bytes:
     # Imported here: the server imports this module, and an env without Pillow must still start (captions off).
     from PIL import Image
@@ -134,8 +147,9 @@ class CaptionFeed(Protocol):
         ...
 
 
-def _frame(t: float, text: str, jpeg: bytes) -> CaptionFrame:
-    return CaptionFrame(t=t, ocr_text=text, jpeg_b64=base64.b64encode(jpeg).decode("ascii"))
+def _frame(t: float, text: str, jpeg: bytes, whole: bytes | None = None) -> CaptionFrame:
+    b64 = lambda data: base64.b64encode(data).decode("ascii")  # noqa: E731
+    return CaptionFrame(t=t, ocr_text=text, jpeg_b64=b64(jpeg), frame_b64=None if whole is None else b64(whole))
 
 
 # Crops in a row that fail to read before the feed gives up.
@@ -156,12 +170,16 @@ class LiveCaptionFeed:
     Every crop is read, in order: a caption shows for a few seconds, so dropping crops while catching up would drop
     captions. When reading falls behind, push() blocks, which slows the video download, never the audio. A crop that
     looks the same as the last one read is not read again. The loop takes a frame once the audio clock has reached it.
+
+    With `whole`, what comes in is the whole picture: the region is cut from it here, and a frame that is sent carries
+    the whole picture too.
     """
 
-    def __init__(self, gate: CaptionGate, region: Region, masks: list[Region], backlog: int = 64) -> None:
+    def __init__(self, gate: CaptionGate, region: Region, masks: list[Region], backlog: int = 64, whole: bool = False) -> None:
         self._gate = gate
         self._region = region
         self._masks = masks
+        self._whole = whole
         self._backlog = backlog
         self._lock = threading.Condition()
         self._queue: list[tuple[float, np.ndarray]] = []
@@ -199,6 +217,9 @@ class LiveCaptionFeed:
             self._lock.notify_all()
 
     def _read(self, t: float, rgb: np.ndarray) -> None:
+        picture = rgb if self._whole else None
+        if picture is not None:
+            rgb = cut(picture, self._region)
         crop = mask(rgb, self._region, self._masks) if self._masks else rgb
         thumb = _thumb(crop)
         if self._last_thumb is not None and float(np.abs(thumb - self._last_thumb).mean()) / 255 < SAME_PIXELS:
@@ -207,7 +228,7 @@ class LiveCaptionFeed:
         sent = self._gate.offer(t, crop)
         if sent is not None:
             with self._lock:
-                self._ready.append(_frame(*sent))
+                self._ready.append(_frame(*sent, whole=None if picture is None else encode_jpeg(picture, WHOLE_QUALITY)))
 
     def _run(self) -> None:
         while True:

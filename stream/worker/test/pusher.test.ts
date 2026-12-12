@@ -4,6 +4,7 @@ import { closePool } from "../src/db";
 import type { FiberClient, IngestBatch, IngestResult } from "../src/push/fiber-client";
 import { createPusher, type Heartbeat } from "../src/push/pusher";
 import * as calls from "../src/repositories/calls";
+import * as captions from "../src/repositories/captions";
 import * as outbox from "../src/repositories/outbox";
 import * as segments from "../src/repositories/segments";
 import * as sessions from "../src/repositories/sessions";
@@ -20,7 +21,7 @@ const make = (tx: Tx, sourceId: string | null = "src", url: string | null = "htt
   sessions.create(tx, { sourceUrl: url, sourceFile: url ? null : "x.wav", config: {}, sourceId });
 const beat = async (): Promise<Heartbeat> => ({
   at: new Date().toISOString(), slots_used: 0, max_slots: 3, outbox_depth: 0, gpu_mem_used_mb: null, gpu_mem_total_mb: null,
-  version: "test", running: [], waiting: [],
+  version: "test", running: [], waiting: [], blocked: [],
 });
 
 /** Records every batch; `answers` is consumed one per call, then everything succeeds. */
@@ -29,6 +30,7 @@ function fake(answers: (IngestResult | ((b: IngestBatch) => IngestResult))[] = [
   const delivered: IngestBatch[] = [];
   const fiber: FiberClient = {
     plan: async () => ({ slots: 2, sources: [] }),
+    voices: async () => [],
     async ingest(batch) {
       batches.push(batch);
       const next = answers.shift();
@@ -270,6 +272,7 @@ test("a second start after stop does not create a second chain of passes", async
   let calls = 0;
   const fiber: FiberClient = {
     plan: async () => ({ slots: 1, sources: [] }),
+    voices: async () => [],
     async ingest() {
       calls++;
       await new Promise((r) => setTimeout(r, 500));
@@ -387,6 +390,7 @@ test("passes never overlap", async () => {
   let calls = 0;
   const fiber: FiberClient = {
     plan: async () => ({ slots: 1, sources: [] }),
+    voices: async () => [],
     async ingest() {
       calls++;
       inflight++;
@@ -590,6 +594,7 @@ test("stop resolves once the pass in flight has finished", async () => {
   const gate = new Promise<void>((r) => (release = r));
   const fiber: FiberClient = {
     plan: async () => ({ slots: 1, sources: [] }),
+    voices: async () => [],
     ingest: async () => {
       await gate;
       return { ok: true, turns: 0 };
@@ -700,5 +705,41 @@ test("a session still finishing is not finalised; once finishing ends, the next 
     const last = f.batches.filter((b) => b.sessions.some((x) => x.id === s.id)).at(-1)!;
     expect(last.speakers).toContainEqual(expect.objectContaining({ speaker_id: "S1", name: "Ada" }));
     expect(await final()).not.toBeNull();
+  });
+});
+
+test("a voiceprint is pushed once, and again only after it has grown", async () => {
+  await inRollback(async (tx) => {
+    const s = await make(tx);
+    await speakers.upsert(tx, s.id, { speakerId: "S1", firstSeenT: 0, lastSeenT: 5 });
+    await speakers.setVoices(tx, s.id, [{ speaker_id: "S1", n: 3, embedding: [0.5, 0.25] }]);
+    const f = fake();
+    const pusher = pusherFor(tx, f.fiber);
+    await pusher.pushOnce();
+    await pusher.pushOnce();
+    await speakers.setVoices(tx, s.id, [{ speaker_id: "S1", n: 4, embedding: [0.5, 0.5] }]);
+    await pusher.pushOnce();
+    const sent = f.batches.filter((b) => b.sessions.some((x) => x.id === s.id)).map((b) => b.voices);
+    expect(sent).toEqual([
+      [{ session_id: s.id, speaker_id: "S1", n: 3, embedding: [0.5, 0.25] }],
+      [],
+      [{ session_id: s.id, speaker_id: "S1", n: 4, embedding: [0.5, 0.5] }],
+    ]);
+  });
+});
+
+test("the caption crop that named a speaker is pushed once, as base64 JPEG", async () => {
+  await inRollback(async (tx) => {
+    const s = await make(tx);
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+    const frame = await captions.insertFrame(tx, s.id, { t: 1, ocrText: "JANE DOE", image: jpeg });
+    await speakers.upsert(tx, s.id, { speakerId: "S1", firstSeenT: 0, lastSeenT: 5 });
+    await speakers.setCaptionName(tx, s.id, "S1", { name: "Jane Doe", role: "Asset Manager, JP Morgan", share: 0.9, text: "JANE DOE", frameId: frame.id });
+    const f = fake();
+    const pusher = pusherFor(tx, f.fiber);
+    await pusher.pushOnce();
+    await pusher.pushOnce();
+    const sent = f.batches.filter((b) => b.sessions.some((x) => x.id === s.id)).map((b) => b.captions);
+    expect(sent).toEqual([[{ session_id: s.id, speaker_id: "S1", frame_id: frame.id, jpeg_b64: jpeg.toString("base64") }], []]);
   });
 });

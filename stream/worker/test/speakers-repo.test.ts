@@ -19,7 +19,7 @@ test("upsert creates a speaker, then widens its seen range and keeps talk time u
     const s = await newSession(tx);
     expect(await speakers.upsert(tx, s.id, { speakerId: "S1", firstSeenT: 5, lastSeenT: 5 })).toEqual({
       speaker_id: "S1", first_seen_t: 5, last_seen_t: 5, talk_s: 0, merged_into: null,
-      name: null, role: null, name_confidence: null, name_quote: null, name_call_id: null, name_source: null, name_frame_id: null,
+      name: null, role: null, name_confidence: null, name_quote: null, name_call_id: null, name_source: null, name_frame_id: null, promo: false,
     });
     await speakers.upsert(tx, s.id, { speakerId: "S1", firstSeenT: 8, lastSeenT: 20, talkS: 12.5 });
     const again = await speakers.upsert(tx, s.id, { speakerId: "S1", firstSeenT: 3, lastSeenT: 10 });
@@ -165,5 +165,36 @@ test("inheritName moves a caption name onto a survivor holding a transcript name
     expect(await speakers.inheritName(tx, s.id, "S2", "S1")).toMatchObject({
       speaker_id: "S1", name: "Cathie Wood", name_confidence: 0.7, name_call_id: null, name_source: "caption", name_frame_id: f1.id,
     });
+  });
+});
+
+test("setVoices stores each speaker's voiceprint; voices leaves out a speaker merged away or never heard long enough", async () => {
+  await inRollback(async (tx) => {
+    const s = await newSession(tx);
+    for (const [id, t] of [["S1", 1], ["S2", 2], ["S3", 3]] as const) await speakers.upsert(tx, s.id, { speakerId: id, firstSeenT: t, lastSeenT: t });
+    await speakers.setVoices(tx, s.id, [{ speaker_id: "S1", n: 4, embedding: [0.5, -0.5] }, { speaker_id: "S2", n: 1, embedding: [1, 0] }]);
+    await speakers.setVoices(tx, s.id, [{ speaker_id: "S1", n: 5, embedding: [0.25, -0.75] }]);
+    await speakers.markMerged(tx, s.id, "S2", "S1");
+    expect(await speakers.voices(tx, s.id)).toEqual([{ speaker_id: "S1", n: 5, embedding: [0.25, -0.75] }]);
+  });
+});
+
+test("a caption with no title keeps the role held for the same name, and fillRole completes a caption name that has none", async () => {
+  await inRollback(async (tx) => {
+    const s = await newSession(tx);
+    const frameId = (await captions.insertFrame(tx, s.id, { t: 1, ocrText: "x", image: Buffer.from("jpeg") })).id;
+    const call = await calls.insert(tx, s.id, {
+      step: "name", promptVersion: "v1", model: "sonnet", windowT0: 0, windowT1: 10, attempt: 1, input: "x", output: null, parsed: null,
+      inputTokens: null, outputTokens: null, costUsd: null, latencyMs: 1, error: null,
+    });
+    await speakers.upsert(tx, s.id, { speakerId: "S1", firstSeenT: 0, lastSeenT: 5 });
+    await speakers.setName(tx, s.id, "S1", { name: "Jane Doe", role: "Asset Manager, JP Morgan", confidence: 0.9, quote: "Jane Doe of JP Morgan", callId: call.id });
+    const named = await speakers.setCaptionName(tx, s.id, "S1", { name: "JANE DOE", role: null, share: 0.8, text: "JANE DOE", frameId });
+    expect(named).toMatchObject({ name: "JANE DOE", role: "Asset Manager, JP Morgan", name_source: "caption" });
+
+    await speakers.upsert(tx, s.id, { speakerId: "S2", firstSeenT: 6, lastSeenT: 9 });
+    await speakers.setCaptionName(tx, s.id, "S2", { name: "Arif Husain", role: null, share: 0.9, text: "ARIF HUSAIN", frameId });
+    expect(await speakers.fillRole(tx, s.id, "S2", "T. Rowe Price CIO")).toMatchObject({ name: "Arif Husain", role: "T. Rowe Price CIO" });
+    expect(await speakers.fillRole(tx, s.id, "S2", "Another title")).toBeNull();
   });
 });

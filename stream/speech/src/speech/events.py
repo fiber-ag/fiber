@@ -159,6 +159,19 @@ class SpeakerMerged(BaseModel):
     score: float
 
 
+class Voice(BaseModel):
+    speaker_id: str
+    n: int
+    embedding: list[float]
+
+
+class SpeakerVoices(BaseModel):
+    """Every current speaker's voiceprint, after each merge pass: what lets Fiber know a voice in a later session."""
+
+    type: Literal["speaker.voices"] = "speaker.voices"
+    voices: list[Voice]
+
+
 class Health(BaseModel):
     type: Literal["health"] = "health"
     t: float
@@ -170,12 +183,16 @@ class Health(BaseModel):
 
 
 class CaptionFrame(BaseModel):
-    """A crop of the caption region whose text changed; jpeg_b64 is the crop as base64 JPEG."""
+    """
+    A crop of the caption region whose text changed; jpeg_b64 is the crop as base64 JPEG, and frame_b64 the whole
+    picture it was cut from, when the read kept it (a live read does, a replay does not).
+    """
 
     type: Literal["caption.frame"] = "caption.frame"
     t: float
     ocr_text: str
     jpeg_b64: str
+    frame_b64: str | None = None
 
 
 class SessionEnded(BaseModel):
@@ -185,7 +202,7 @@ class SessionEnded(BaseModel):
 
 
 Event = Annotated[
-    Union[SessionStarted, AsrSegment, DiarTurns, SpeakerNew, SpeakerMerged, Health, CaptionFrame, SessionEnded],
+    Union[SessionStarted, AsrSegment, DiarTurns, SpeakerNew, SpeakerMerged, SpeakerVoices, Health, CaptionFrame, SessionEnded],
     Field(discriminator="type"),
 ]
 

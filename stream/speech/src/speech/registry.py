@@ -72,6 +72,10 @@ class Registry:
     def ids(self) -> list[str]:
         return list(self._entries)
 
+    def voices(self) -> list[tuple[str, int, list[float]]]:
+        """Each speaker's id, how many windows its voiceprint averages, and the voiceprint itself."""
+        return [(e.speaker_id, e.n, [round(float(x), 5) for x in e.centroid]) for e in self._entries.values()]
+
     def match(self, locals_: list[tuple[np.ndarray, float, float]]) -> list[Assignment]:
         existing = list(self._entries.values())
         scores = [{e.speaker_id: round(_cos(emb, e.centroid), 3) for e in existing} for emb, _, _ in locals_]

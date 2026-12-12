@@ -101,3 +101,26 @@ test("a crop that fails to store while an earlier read is still running is logge
     await expect(captioner.finish()).resolves.toBeUndefined();
   });
 });
+
+test("the whole picture is kept for a crop that shows a person's name, and is the proof of the name", async () => {
+  await inRollback(async (tx) => {
+    const s = await sessions.create(tx, { sourceUrl: "https://www.youtube.com/watch?v=QB5BNdBFujE", sourceFile: null, config: {} });
+    await speakers.upsert(tx, s.id, { speakerId: "S3", firstSeenT: 5, lastSeenT: 40 });
+    const captioner = createCaptioner({ db: tx, hub: createHub(100), sessionId: s.id, llm: fakeLlm(arif).client, config: CaptionConfig.parse({}) });
+    const whole = Buffer.from("the whole picture");
+    await diarization.insertWindow(tx, s.id, { t0: 0, t1: 60, gpuMs: 1, matches: [], turns: [{ t0: 5, t1: 40, speaker_id: "S3" }] });
+    captioner.onFrame({ ...frame(10, "ARIF HUSAIN T.ROWE PRICE CIO"), frame_b64: whole.toString("base64") });
+    captioner.onFrame({ ...frame(30, ""), frame_b64: whole.toString("base64") });
+    await diarization.insertWindow(tx, s.id, { t0: 40, t1: 100, gpuMs: 1, matches: [], turns: [] });
+    captioner.onWindow();
+    await captioner.finish();
+
+    const named = (await speakers.get(tx, s.id, "S3"))!;
+    expect(named.name_frame_id).not.toBeNull();
+    expect(await captions.proofImage(tx, s.id, named.name_frame_id!)).toEqual(whole);
+    expect(await captions.frameImage(tx, s.id, named.name_frame_id!)).toEqual(Buffer.from("jpeg"));
+    // The empty crop names nobody, so its whole picture is not kept.
+    const { rows } = await tx.query<{ kept: boolean }>(`select frame is not null as kept from caption_frames where session_id = $1 order by t`, [s.id]);
+    expect(rows.map((r) => r.kept)).toEqual([true, false]);
+  });
+});

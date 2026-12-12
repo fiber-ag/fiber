@@ -39,6 +39,9 @@ export type Match = z.infer<typeof Match>;
 export const DiarWindow = z.object({ t0: z.number(), t1: z.number() });
 export type DiarWindow = z.infer<typeof DiarWindow>;
 
+export const Voice = z.object({ speaker_id: z.string(), n: z.number().int().positive(), embedding: z.array(z.number()).min(1) });
+export type Voice = z.infer<typeof Voice>;
+
 export const SpeechEvent = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("session.started"),
@@ -61,8 +64,11 @@ export const SpeechEvent = z.discriminatedUnion("type", [
   z.object({ type: z.literal("diar.turns"), window: DiarWindow, turns: z.array(Turn), matches: z.array(Match), gpu_ms: z.number() }),
   z.object({ type: z.literal("speaker.new"), speaker_id: z.string(), first_seen_t: z.number() }),
   z.object({ type: z.literal("speaker.merged"), speaker_id: z.string(), into: z.string(), score: z.number() }),
+  // Every current speaker's voiceprint, after each merge pass; n is how many windows it averages.
+  z.object({ type: z.literal("speaker.voices"), voices: z.array(Voice) }),
   // A caption crop the speech service saw change; ocr_text is its local OCR, empty when the strip holds no text.
-  z.object({ type: z.literal("caption.frame"), t: z.number(), ocr_text: z.string(), jpeg_b64: z.string() }),
+  // frame_b64 is the whole picture the crop was cut from, when the read kept it.
+  z.object({ type: z.literal("caption.frame"), t: z.number(), ocr_text: z.string(), jpeg_b64: z.string(), frame_b64: z.string().nullish() }),
   z.object({ type: z.literal("session.ended"), reason: z.enum(["stopped", "source_ended", "error"]), message: z.string().default("") }),
 ]);
 export type SpeechEvent = z.infer<typeof SpeechEvent>;
@@ -133,8 +139,9 @@ export const Speaker = z.object({
   name_confidence: z.number().nullable(),
   name_quote: z.string().nullable(),
   name_call_id: z.number().nullable(),
-  name_source: z.enum(["transcript", "caption"]).nullable(),
+  name_source: z.enum(["transcript", "caption", "voiceprint"]).nullable(),
   name_frame_id: z.number().nullable(),
+  promo: z.boolean(),
 });
 export type Speaker = z.infer<typeof Speaker>;
 
@@ -268,7 +275,10 @@ export type NameConfig = z.infer<typeof NameConfig>;
 
 // Turn settling, read out of session.config like NameConfig. Unknown keys are ignored.
 export const SettleConfig = z.object({
-  settle_s: z.number().nonnegative().default(180), // speaker labels keep changing this long after a word arrives
+  // Speaker labels keep changing this long after a turn ends: diarization re-reads the last 60 s every 10 s, so after
+  // about 70 s a word's speaker is final. Merges (every 120 s) can still come later; Fiber applies those through
+  // stream_speakers.merged_into, so they need not hold a turn back.
+  settle_s: z.number().nonnegative().default(90),
   settle_interval_s: z.number().min(1).default(15),
 });
 export type SettleConfig = z.infer<typeof SettleConfig>;

@@ -25,6 +25,7 @@ const icon = (d: string, size = "size-[15px]") => (
 );
 
 const I = {
+  live: "M12 12h.01M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8",
   following: "M3 5h18M3 12h13M3 19h16",
   people: "M3 21v-2a6 6 0 0 1 12 0v2M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M17 4q6 4 0 8M18 15q4 1 3 6",
   topics: "M10 3 6 21M18 3l-4 18M3 9h18M2 15h18",
@@ -35,6 +36,7 @@ const I = {
     "M6 6a2 2 0 1 0 0 .01M18 6a2 2 0 1 0 0 .01M12 18a2 2 0 1 0 0 .01M7.5 7.5l3.5 9M16.5 7.5l-3.5 9M8 6h8",
   monitor: "M4 5h16v11H4zM8 20h8M12 16v4",
   status: "M3 12h4l3-8 4 16 3-8h4",
+  pipeline: "M6 5a2 2 0 1 0 0 .01M18 12a2 2 0 1 0 0 .01M6 19a2 2 0 1 0 0 .01M8 5h4a4 4 0 0 1 4 4v1M8 19h4a4 4 0 0 0 4-4v-1",
   profiles:
     "M4 5h16v14H4zM9 10a2 2 0 1 0 0 .01M7 16c.5-2 3.5-2 4 0M14 10h4M14 14h3",
   database:
@@ -57,6 +59,8 @@ const SECTION_ICON: Record<string, string> = {
 const MAIN: Item[] = SECTIONS.map((s) => ({ href: s.href, label: s.label, icon: SECTION_ICON[s.href] }));
 const DEV: Item[] = [
   { href: "/monitor", label: "Monitor", icon: I.monitor },
+  { href: "/streams", label: "Streams", icon: I.live },
+  { href: "/pipeline", label: "Pipeline", icon: I.pipeline },
   { href: "/agents", label: "Agents", icon: I.agents },
   { href: "/status", label: "Status", icon: I.status },
   { href: "/logs", label: "Logs", icon: I.logs },

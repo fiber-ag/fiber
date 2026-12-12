@@ -1,0 +1,33 @@
+import Link from "next/link";
+import { PipelineDiagram } from "@/components/PipelineDiagram";
+import { PIPELINES, pickPipeline } from "@/lib/pipelines";
+
+/** How data moves through one of Fiber's pipelines, as a diagram: each process and the data it hands on. */
+export default async function PipelinePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const raw = (await searchParams).section;
+  const pipeline = pickPipeline(typeof raw === "string" ? raw : undefined);
+
+  return (
+    <div data-full data-fill className="flex h-full min-h-[600px] flex-col gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-[26px] leading-tight font-light tracking-[-0.02em] text-ink sm:text-[28px]">Pipeline</h1>
+          <p className="mt-1 max-w-[680px] text-[13.5px] leading-relaxed text-ink-soft">{pipeline.summary}</p>
+        </div>
+        <nav className="flex gap-1 border-b border-line" aria-label="Pipelines">
+          {PIPELINES.map((p) => (
+            <Link
+              key={p.id}
+              href={`/pipeline?section=${p.id}`}
+              aria-current={p.id === pipeline.id ? "page" : undefined}
+              className={`-mb-px border-b-2 px-3 py-2 text-[13px] font-medium ${p.id === pipeline.id ? "border-accent text-ink" : "border-transparent text-ink-soft hover:text-ink"}`}
+            >
+              {p.label}
+            </Link>
+          ))}
+        </nav>
+      </div>
+      <PipelineDiagram key={pipeline.id} pipeline={pipeline} />
+    </div>
+  );
+}
