@@ -12,6 +12,13 @@ const DAY = 86_400_000;
 const NOW = new Date('2026-12-12T12:00:00Z');
 const daysAgo = (days: number) => new Date(NOW.getTime() - days * DAY);
 
+const DEFAULT_HANDLES: Record<string, string> = {
+  'p:alice': 'alicechen',
+  'p:bob': 'bobray',
+  'p:outsider': 'outsider',
+  'p:unmarked': 'unmarked',
+};
+
 async function seedBase(db: Db) {
   await db.query(`
     insert into sources (id, kind, url, tier) values ('x', 'x', 'https://x.com', 2);
@@ -20,6 +27,9 @@ async function seedBase(db: Db) {
       ('p:bob', 'person', 'Bob Ray', '{"follow": true, "x_handle": "@bobray"}'::jsonb),
       ('cg:bitcoin', 'asset', 'Bitcoin', '{"coingecko_id": "bitcoin"}'::jsonb),
       ('t:rates', 'topic', 'Interest rates', '{"market": "rates"}'::jsonb);
+    insert into x_accounts (handle, name, entity_id, origin) values
+      ('alicechen', 'Alice Chen', 'p:alice', 'seed'),
+      ('bobray', 'Bob Ray', 'p:bob', 'seed');
     insert into entity_aliases (entity_id, alias, mode) values
       ('cg:bitcoin', 'Bitcoin', 'word_ci'),
       ('t:rates', 'rate cut', 'word_ci');
@@ -28,18 +38,30 @@ async function seedBase(db: Db) {
 
 async function addPost(
   db: Db,
-  o: { id: string; authorId: string; body: string; daysAgo: number; triage?: 'in' | 'out' },
+  o: {
+    id: string;
+    authorId?: string | null;
+    handle?: string;
+    body: string;
+    daysAgo: number;
+    triage?: 'in' | 'out';
+    likes?: number | null;
+  },
 ) {
+  const handle =
+    o.handle ?? (o.authorId ? (DEFAULT_HANDLES[o.authorId] ?? o.authorId.replace(/^p:/, '')) : null);
   await db.query(
-    `insert into items (id, source_id, url, title, body, published_at, triage, author_id)
-     values ($1, 'x', $2, 'Author on X', $3, $4, $5, $6)`,
+    `insert into items (id, source_id, url, title, body, published_at, triage, author_id, x_handle, likes)
+     values ($1, 'x', $2, 'Author on X', $3, $4, $5, $6, $7, $8)`,
     [
       o.id,
-      `https://x.com/u/status/${o.id}`,
+      `https://x.com/${handle ?? 'u'}/status/${o.id}`,
       o.body,
       daysAgo(o.daysAgo),
       o.triage ?? 'out',
-      o.authorId,
+      o.authorId ?? null,
+      handle,
+      o.likes ?? null,
     ],
   );
 }
@@ -521,6 +543,7 @@ test('discovery input caps post lines at 300,000 chars, keeping the most recent 
     const bodies: string[] = [];
     const times: Date[] = [];
     const authors: string[] = [];
+    const handles: string[] = [];
     const pad = 'a'.repeat(260);
     for (let i = 1; i <= total; i++) {
       const id = `p-${String(i).padStart(4, '0')}`;
@@ -530,18 +553,24 @@ test('discovery input caps post lines at 300,000 chars, keeping the most recent 
       // Strictly increasing timestamps within the last 5 days so p-0001 is oldest and p-1200 is newest.
       times.push(new Date(NOW.getTime() - (total - i) * 60_000));
       authors.push(i % 2 === 0 ? 'p:alice' : 'p:bob');
+      handles.push(i % 2 === 0 ? 'alicechen' : 'bobray');
     }
     await db.query(
-      `insert into items (id, source_id, url, title, body, published_at, triage, author_id)
-       select id, 'x', url, 'Author on X', body, ts, 'out', author
-       from unnest($1::text[], $2::text[], $3::text[], $4::timestamptz[], $5::text[]) as u(id, url, body, ts, author)`,
-      [ids, urls, bodies, times, authors],
+      `insert into items (id, source_id, url, title, body, published_at, triage, author_id, x_handle)
+       select id, 'x', url, 'Author on X', body, ts, 'out', author, handle
+       from unnest($1::text[], $2::text[], $3::text[], $4::timestamptz[], $5::text[], $6::text[]) as u(id, url, body, ts, author, handle)`,
+      [ids, urls, bodies, times, authors, handles],
     );
 
     const logs: string[] = [];
+    const origLog = console.log;
     console.log = (line: string) => logs.push(line);
-
-    const input = await loadDiscoveryInput(db, NOW);
+    let input: Awaited<ReturnType<typeof loadDiscoveryInput>>;
+    try {
+      input = await loadDiscoveryInput(db, NOW);
+    } finally {
+      console.log = origLog;
+    }
     assert.ok(input.posts.length < total, `expected truncation below ${total}, got ${input.posts.length}`);
     assert.ok(input.posts.length > 900, `expected >900 kept posts, got ${input.posts.length}`);
     assert.equal(input.posts[0].n, 1, 'posts are numbered starting at 1 after truncation');
@@ -557,9 +586,10 @@ test('discovery input caps post lines at 300,000 chars, keeping the most recent 
       .map((p) => `[${p.n}] @${input.handles.get(p.author_id)}: ${p.text}`)
       .join('\n');
     assert.ok(rendered.length <= 300_000, `rendered post lines ${rendered.length} exceeds 300,000`);
+    const leftOut = total - input.posts.length;
     assert.ok(
-      logs.includes(`topics: input truncated to ${input.posts.length} of ${total} posts`),
-      `expected truncation log, got: ${JSON.stringify(logs)}`,
+      logs.includes(`topics: input ${input.posts.length} posts, ${leftOut} left out by the cap`),
+      `expected cap log, got: ${JSON.stringify(logs)}`,
     );
   }));
 
@@ -890,4 +920,249 @@ test('fewer distinct authors than minAuthors returns early with no call', () =>
     assert.deepEqual(res, { proposed: 0, created: [], refused: [], reread: 0, cost_usd: 0 });
     const callCount = (await db.query(`select count(*)::int as n from llm_calls where step = 'topics'`)).rows[0].n;
     assert.equal(callCount, 0);
+  }));
+
+test('discovery input includes auto crowd posts with no entity', () =>
+  withSchema('topics_discover_auto_crowd', async (db) => {
+    await seedBase(db);
+    await db.query(`
+      insert into x_accounts (handle, name, entity_id, origin, status) values
+        ('stranger', 'Crowd Stranger', null, 'auto', 'active'),
+        ('sleepy', 'Dormant Member', null, 'auto', 'dormant'),
+        ('dropped', 'Removed Member', null, 'auto', 'removed');
+    `);
+    await addPost(db, {
+      id: 'x-alice-1',
+      authorId: 'p:alice',
+      body: 'The yen carry trade unwinding is pressuring global liquidity.',
+      daysAgo: 3,
+      triage: 'out',
+    });
+    await addPost(db, {
+      id: 'x-stranger-1',
+      authorId: null,
+      handle: 'stranger',
+      body: 'Watching yen carry trade unwinding spread across funding desks.',
+      daysAgo: 2,
+      triage: 'out',
+    });
+    await addPost(db, {
+      id: 'x-sleepy-1',
+      authorId: null,
+      handle: 'sleepy',
+      body: 'Dormant crowd member comment about market structure.',
+      daysAgo: 1,
+      triage: 'out',
+    });
+    await addPost(db, {
+      id: 'x-dropped-1',
+      authorId: null,
+      handle: 'dropped',
+      body: 'Removed account post must stay out of discovery.',
+      daysAgo: 1,
+      triage: 'out',
+    });
+
+    const input = await loadDiscoveryInput(db, NOW);
+    assert.deepEqual(
+      input.posts.map((p) => ({ id: p.item_id, author_id: p.author_id, handle: input.handles.get(p.author_id) })),
+      [
+        { id: 'x-alice-1', author_id: 'p:alice', handle: 'alicechen' },
+        { id: 'x-stranger-1', author_id: 'x:stranger', handle: 'stranger' },
+        { id: 'x-sleepy-1', author_id: 'x:sleepy', handle: 'sleepy' },
+      ],
+    );
+
+    await addFillerPosts(db);
+    let promptUser = '';
+    const run: RunClaude = async (req) => {
+      promptUser = req.user;
+      return {
+        output: {
+          topics: [
+            {
+              name: 'Yen carry trade',
+              phrases: ['yen carry trade', 'carry trade unwinding'],
+              posts: [1, 2],
+              targets: ['rates'],
+            },
+          ],
+        },
+        meta: meta(0.01),
+      };
+    };
+
+    const res = await discoverOnce(db, { run, now: NOW });
+    assert.deepEqual(res.created, ['t:yen-carry-trade']);
+    assert.match(promptUser, /@stranger:/);
+    assert.ok(!promptUser.includes('@dropped:'));
+    const entity = (
+      await db.query(`select meta from entities where id = 't:yen-carry-trade'`)
+    ).rows[0];
+    assert.deepEqual([...entity.meta.discovered.authors].sort(), ['p:alice', 'x:stranger']);
+  }));
+
+test('the char cap keeps the most-liked posts', () =>
+  withSchema('topics_discover_likes_cap', async (db) => {
+    await seedBase(db);
+    // compactText cuts each post to 280 chars (~300 chars per rendered line), so 1,200 posts
+    // exceed the 300,000-char cap and leave ~200 out. Give the oldest posts the highest likes
+    // and the newest posts the lowest/null likes so likes-first beats recency.
+    const total = 1200;
+    const ids: string[] = [];
+    const urls: string[] = [];
+    const bodies: string[] = [];
+    const times: Date[] = [];
+    const authors: (string | null)[] = [];
+    const handles: string[] = [];
+    const likes: (number | null)[] = [];
+    const pad = 'a'.repeat(260);
+
+    for (let i = 1; i <= total; i++) {
+      const id = `p-${String(i).padStart(4, '0')}`;
+      ids.push(id);
+      urls.push(`https://x.com/alicechen/status/${id}`);
+      bodies.push(`post ${id} ${pad}`);
+      // Strictly increasing timestamps: p-0001 is oldest, p-1200 is newest.
+      times.push(new Date(NOW.getTime() - (total - i) * 60_000));
+      authors.push(i % 2 === 0 ? 'p:alice' : 'p:bob');
+      handles.push(i % 2 === 0 ? 'alicechen' : 'bobray');
+      if (i === 1) likes.push(500);
+      else if (i === 2) likes.push(50);
+      else if (i === total - 1) likes.push(1);
+      else if (i === total) likes.push(null);
+      else likes.push(10);
+    }
+
+    await db.query(
+      `insert into items (id, source_id, url, title, body, published_at, triage, author_id, x_handle, likes)
+       select id, 'x', url, 'Author on X', body, ts, 'out', author, handle, likes
+       from unnest($1::text[], $2::text[], $3::text[], $4::timestamptz[], $5::text[], $6::text[], $7::int[])
+         as u(id, url, body, ts, author, handle, likes)`,
+      [ids, urls, bodies, times, authors, handles, likes],
+    );
+
+    const logs: string[] = [];
+    const origLog = console.log;
+    console.log = (line: string) => logs.push(line);
+    let input: Awaited<ReturnType<typeof loadDiscoveryInput>>;
+    try {
+      input = await loadDiscoveryInput(db, NOW);
+    } finally {
+      console.log = origLog;
+    }
+
+    assert.ok(input.posts.length < total, `expected cap below ${total}, got ${input.posts.length}`);
+    assert.ok(input.posts.some((p) => p.item_id === 'p-0001'), 'highest-liked oldest post is kept');
+    assert.ok(input.posts.some((p) => p.item_id === 'p-0002'), '50-like old post is kept');
+    assert.equal(input.posts.some((p) => p.item_id === `p-${total - 1}`), false, '1-like newest post is dropped');
+    assert.equal(input.posts.some((p) => p.item_id === `p-${total}`), false, 'null-like newest post is dropped');
+
+    // Kept posts are sorted back to time ascending and numbered 1..N.
+    assert.equal(input.posts[0].item_id, 'p-0001');
+    assert.equal(input.posts[0].n, 1);
+    assert.equal(input.posts[1].item_id, 'p-0002');
+    assert.equal(input.posts[1].n, 2);
+    assert.equal(input.posts.at(-1)!.n, input.posts.length);
+
+    const rendered = input.posts
+      .map((p) => `[${p.n}] @${input.handles.get(p.author_id)}: ${p.text}`)
+      .join('\n');
+    assert.ok(rendered.length <= 300_000, `rendered length ${rendered.length} exceeds 300,000`);
+
+    const leftOut = total - input.posts.length;
+    assert.ok(
+      logs.includes(`topics: input ${input.posts.length} posts, ${leftOut} left out by the cap`),
+      `expected cap log, got: ${JSON.stringify(logs)}`,
+    );
+  }));
+
+test('author bar counts accounts that posted, not crowd size', () =>
+  withSchema('topics_discover_author_bar', async (db) => {
+    await db.query(`insert into sources (id, kind, url, tier) values ('x', 'x', 'https://x.com', 2)`);
+
+    // 600 crowd accounts (also seeded as followed people so counting crowd or followed entities would give 10).
+    const handles: string[] = [];
+    const ids: string[] = [];
+    for (let i = 1; i <= 600; i++) {
+      handles.push(`member${i}`);
+      ids.push(`p:member${i}`);
+    }
+    await db.query(
+      `insert into entities (id, type, name, meta)
+       select id, 'person', h, jsonb_build_object('follow', true, 'x_handle', h)
+       from unnest($1::text[], $2::text[]) as u(id, h)`,
+      [ids, handles],
+    );
+    await db.query(
+      `insert into x_accounts (handle, name, entity_id, origin, status)
+       select h, h, id, 'seed', 'active'
+       from unnest($1::text[], $2::text[]) as u(h, id)`,
+      [handles, ids],
+    );
+    await db.query(
+      `insert into x_accounts (handle, name, entity_id, origin, status)
+       values ('removedposter', 'Removed', null, 'auto', 'removed')`,
+    );
+
+    // Only 3 active accounts post in the 7-day window (plus 1 removed and 1 old post that must not count).
+    for (let i = 1; i <= 3; i++) {
+      await addPost(db, {
+        id: `p-active-${i}`,
+        authorId: `p:member${i}`,
+        handle: `member${i}`,
+        body: `Recent post from member ${i}`,
+        daysAgo: 1,
+      });
+    }
+    await addPost(db, {
+      id: 'p-removed',
+      authorId: null,
+      handle: 'removedposter',
+      body: 'Post from removed account',
+      daysAgo: 1,
+    });
+    await addPost(db, {
+      id: 'p-old',
+      authorId: 'p:member4',
+      handle: 'member4',
+      body: 'Post outside 7-day window',
+      daysAgo: 10,
+    });
+
+    const prevEnv = process.env.FIBER_TOPIC_MIN_AUTHORS;
+    delete process.env.FIBER_TOPIC_MIN_AUTHORS;
+    try {
+      const input = await loadDiscoveryInput(db, NOW);
+      assert.equal(input.posts.length, 3);
+      assert.equal(input.ctx.minAuthors, 2);
+
+      // Adding 177 more distinct posters brings window posters to 180 -> round(180/60) = 3.
+      const extraIds: string[] = [];
+      const extraUrls: string[] = [];
+      const extraBodies: string[] = [];
+      const extraAuthors: string[] = [];
+      const extraHandles: string[] = [];
+      for (let i = 4; i <= 180; i++) {
+        extraIds.push(`p-extra-${i}`);
+        extraUrls.push(`https://x.com/member${i}/status/p-extra-${i}`);
+        extraBodies.push(`Post from member ${i}`);
+        extraAuthors.push(`p:member${i}`);
+        extraHandles.push(`member${i}`);
+      }
+      await db.query(
+        `insert into items (id, source_id, url, title, body, published_at, triage, author_id, x_handle)
+         select id, 'x', url, 'Author on X', body, $6, 'out', author, handle
+         from unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[])
+           as u(id, url, body, author, handle)`,
+        [extraIds, extraUrls, extraBodies, extraAuthors, extraHandles, daysAgo(1)],
+      );
+
+      const grown = await loadDiscoveryInput(db, NOW);
+      assert.equal(grown.posts.length, 180);
+      assert.equal(grown.ctx.minAuthors, 3);
+    } finally {
+      if (prevEnv === undefined) delete process.env.FIBER_TOPIC_MIN_AUTHORS;
+      else process.env.FIBER_TOPIC_MIN_AUTHORS = prevEnv;
+    }
   }));

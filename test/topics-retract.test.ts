@@ -18,6 +18,11 @@ const DAY = 86_400_000;
 const NOW = new Date('2026-12-12T12:00:00Z');
 const actor = { actor: 'human:test', reason: 'off-topic noise' };
 
+const DEFAULT_HANDLES: Record<string, string> = {
+  'p:alice': 'alicechen',
+  'p:bob': 'bobray',
+};
+
 async function seedBase(db: Db) {
   await db.query(`
     insert into sources (id, kind, url, tier) values ('x', 'x', 'https://x.com', 2);
@@ -26,6 +31,9 @@ async function seedBase(db: Db) {
       ('p:bob', 'person', 'Bob Ray', '{"follow": true, "x_handle": "@bobray"}'::jsonb),
       ('cg:bitcoin', 'asset', 'Bitcoin', '{"coingecko_id": "bitcoin"}'::jsonb),
       ('t:rates', 'topic', 'Interest rates', '{"market": "rates"}'::jsonb);
+    insert into x_accounts (handle, name, entity_id, origin) values
+      ('alicechen', 'Alice Chen', 'p:alice', 'seed'),
+      ('bobray', 'Bob Ray', 'p:bob', 'seed');
     insert into entity_aliases (entity_id, alias, mode) values
       ('cg:bitcoin', 'Bitcoin', 'word_ci'),
       ('t:rates', 'rate cut', 'word_ci');
@@ -37,16 +45,18 @@ async function addPost(
   o: { id: string; authorId: string; body: string; daysAgo: number; triage?: 'in' | 'out'; now?: Date },
 ) {
   const base = o.now ?? NOW;
+  const handle = DEFAULT_HANDLES[o.authorId] ?? o.authorId.replace(/^p:/, '');
   await db.query(
-    `insert into items (id, source_id, url, title, body, published_at, triage, author_id)
-     values ($1, 'x', $2, 'Author on X', $3, $4, $5, $6)`,
+    `insert into items (id, source_id, url, title, body, published_at, triage, author_id, x_handle)
+     values ($1, 'x', $2, 'Author on X', $3, $4, $5, $6, $7)`,
     [
       o.id,
-      `https://x.com/u/status/${o.id}`,
+      `https://x.com/${handle}/status/${o.id}`,
       o.body,
       new Date(base.getTime() - o.daysAgo * DAY),
       o.triage ?? 'out',
       o.authorId,
+      handle,
     ],
   );
 }

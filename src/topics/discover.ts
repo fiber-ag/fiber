@@ -5,7 +5,6 @@ import type { Db } from '../db/pool.ts';
 import type { RunClaude } from '../llm.ts';
 import { loadAliases, type AliasRow } from '../registry.ts';
 import { buildMatcher } from '../triage.ts';
-import { normHandle } from '../x/posts.ts';
 import {
   minAuthors,
   topicSlug,
@@ -52,22 +51,22 @@ function compactText(body: string): string {
 export async function loadDiscoveryInput(db: Db, now: Date = new Date()): Promise<DiscoveryInput> {
   const since = new Date(now.getTime() - INPUT_WINDOW_DAYS * DAY_MS);
 
-  const [postRes, followedRes, topicRes, coinRes, aliases] = await Promise.all([
-    db.query<{ item_id: string; author_id: string; body: string; handle: string | null }>(
-      `select i.id as item_id, i.author_id, i.body, e.meta->>'x_handle' as handle
+  const [postRes, topicRes, coinRes, aliases] = await Promise.all([
+    db.query<{
+      item_id: string;
+      author_id: string | null;
+      x_handle: string;
+      body: string;
+      posted_at: Date;
+    }>(
+      `select i.id as item_id, i.author_id, i.x_handle, i.body, coalesce(i.published_at, i.ingested_at) as posted_at
        from items i
-       join entities e on e.id = i.author_id
+       join x_accounts a on a.handle = i.x_handle
        where i.source_id = 'x'
-         and e.type = 'person'
-         and e.meta->>'follow' = 'true'
+         and a.status <> 'removed'
          and coalesce(i.published_at, i.ingested_at) >= $1
-       order by coalesce(i.published_at, i.ingested_at) asc, i.id asc`,
+       order by i.likes desc nulls last, coalesce(i.published_at, i.ingested_at) desc, i.id desc`,
       [since],
-    ),
-    db.query<{ n: number }>(
-      `select count(*)::int as n
-       from entities
-       where type = 'person' and meta->>'follow' = 'true'`,
     ),
     db.query<{ id: string; name: string; meta: Record<string, unknown> | null }>(
       `select id, name, meta
@@ -85,16 +84,18 @@ export async function loadDiscoveryInput(db: Db, now: Date = new Date()): Promis
     loadAliases(db),
   ]);
 
+  const activeAuthors = new Set(postRes.rows.map((row) => row.x_handle)).size;
   const prepared = postRes.rows.map((row) => ({
     item_id: row.item_id,
-    author_id: row.author_id,
-    handle: row.handle?.trim() ? normHandle(row.handle) : row.author_id.replace(/^p:/, ''),
+    author_id: row.author_id ?? `x:${row.x_handle}`,
+    handle: row.x_handle,
     text: compactText(row.body),
+    posted_at: row.posted_at.getTime(),
   }));
 
   let keptCount = 0;
   let totalChars = 0;
-  for (let i = prepared.length - 1; i >= 0; i--) {
+  for (let i = 0; i < prepared.length; i++) {
     const p = prepared[i];
     const lineChars = `[${keptCount + 1}] @${p.handle}: ${p.text}`.length + (keptCount > 0 ? 1 : 0);
     if (keptCount > 0 && totalChars + lineChars > MAX_INPUT_CHARS) break;
@@ -102,11 +103,14 @@ export async function loadDiscoveryInput(db: Db, now: Date = new Date()): Promis
     keptCount++;
   }
 
-  if (keptCount < prepared.length) {
-    console.log(`topics: input truncated to ${keptCount} of ${prepared.length} posts`);
+  const leftOut = prepared.length - keptCount;
+  if (leftOut > 0) {
+    console.log(`topics: input ${keptCount} posts, ${leftOut} left out by the cap`);
   }
 
-  const keptRows = prepared.slice(prepared.length - keptCount);
+  const keptRows = prepared
+    .slice(0, keptCount)
+    .sort((a, b) => a.posted_at - b.posted_at || (a.item_id < b.item_id ? -1 : a.item_id > b.item_id ? 1 : 0));
   const handles = new Map<string, string>();
   const posts: InputPost[] = keptRows.map((row, idx) => {
     if (!handles.has(row.author_id)) handles.set(row.author_id, row.handle);
@@ -144,7 +148,6 @@ export async function loadDiscoveryInput(db: Db, now: Date = new Date()): Promis
     ...coinRes.rows.map((r) => `coin:${r.coingecko_id}`),
   ];
 
-  const followed = followedRes.rows[0]?.n ?? 0;
   const topicIds = new Set(topicRes.rows.map((r) => r.id));
   const entityAliases = aliases.filter((a) => !topicIds.has(a.entity_id));
   const ctx: VerifyContext = {
@@ -154,7 +157,7 @@ export async function loadDiscoveryInput(db: Db, now: Date = new Date()): Promis
     existingIds,
     blocked: { ids: blockedIds, phrases: blockedPhrases },
     priceable: new Set(priceable),
-    minAuthors: minAuthors(followed),
+    minAuthors: minAuthors(activeAuthors),
     floodShare: FLOOD_SHARE,
   };
 
@@ -269,7 +272,7 @@ export async function topicsAgent(
       `Existing topics: ${existingTopics.length ? existingTopics.join(', ') : '(none)'}`,
       `Priceable targets: ${priceable.length ? priceable.join(', ') : '(none)'}`,
       'Posts:',
-      ...posts.map((p) => `[${p.n}] @${handles.get(p.author_id) ?? p.author_id.replace(/^p:/, '')}: ${p.text}`),
+      ...posts.map((p) => `[${p.n}] @${handles.get(p.author_id) ?? p.author_id.replace(/^(?:p|x):/, '')}: ${p.text}`),
     ].join('\n'),
     trace: ({ posts, ctx }) => ({ posts: posts.length, min_authors: ctx.minAuthors }),
     parse: parseProposals,
