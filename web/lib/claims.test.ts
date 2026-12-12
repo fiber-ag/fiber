@@ -53,7 +53,7 @@ test("listClaims shapes claims with evidence, speakers and links; getClaim follo
     assert.deepEqual((await listClaims({ db, q: "powell" })).claims.map((c) => c.id), ["1"], "search matches a speaker's name");
     assert.deepEqual((await listClaims({ db, source: "crypto" })).claims.map((c) => c.id), ["1"], "only claims with evidence in the group");
     assert.deepEqual((await listClaims({ db, source: "live" })).claims, []);
-    assert.deepEqual((await listClaims({ db, speaker: "p:powell" })).claims.map((c) => c.id), ["1"], "claims a person voices");
+    assert.deepEqual((await listClaims({ db, speakers: ["p:powell"] })).claims.map((c) => c.id), ["1"], "claims a person voices");
     assert.deepEqual((await listClaims({ db, entity: "p:powell" })).claims, [], "a retracted about edge does not count");
     assert.deepEqual((await listClaims({ db, entity: "cg:solana" })).claims.map((c) => c.id), ["1"]);
     assert.deepEqual((await listVoices(["person"], db)).map((v) => [v.id, v.said, v.about]), [["p:powell", 1, 0]]);

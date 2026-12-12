@@ -4,8 +4,10 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { Avatar } from "./Avatar";
+import type { PersonRef } from "@/lib/people";
 
-const icon = (d: string) => (
+const icon = (d: string, size = "size-[15px]") => (
   <svg
     viewBox="0 0 24 24"
     fill="none"
@@ -13,7 +15,7 @@ const icon = (d: string) => (
     strokeWidth={1.6}
     strokeLinecap="round"
     strokeLinejoin="round"
-    className="size-[15px] shrink-0"
+    className={`${size} shrink-0`}
     aria-hidden
   >
     <path d={d} />
@@ -21,13 +23,13 @@ const icon = (d: string) => (
 );
 
 const I = {
-  home: "M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z",
-  news: "M5 4h11v16H6a1 1 0 0 1-1-1zM16 8h3v11a1 1 0 0 1-2 0M8 8h5M8 12h5M8 16h3",
-  macro: "M4 20h16M6 20V10M10 20V10M14 20V10M18 20V10M3 10l9-6 9 6z",
-  live: "M12 12h.01M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8",
-  treasury: "M4 7h16v12H4zM4 11h16M8 15h3",
+  following: "M3 5h18M3 12h13M3 19h16",
+  people: "M3 21v-2a6 6 0 0 1 12 0v2M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M17 4q6 4 0 8M18 15q4 1 3 6",
+  topics: "M10 3 6 21M18 3l-4 18M3 9h18M2 15h18",
+  talks: "M3 7h13v12H3zM16 11l6-4v12l-6-4",
+  saved: "M5 3h14v18l-7-5-7 5z",
+  stories: "M5 4h11v16H6a1 1 0 0 1-1-1zM16 8h3v11a1 1 0 0 1-2 0M8 8h5M8 12h5M8 16h3",
   claims: "M4 6h16M4 12h16M4 18h10",
-  voices: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-7 9a7 7 0 0 1 14 0",
   explore: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm9 16-4-4",
   memory:
     "M6 6a2 2 0 1 0 0 .01M18 6a2 2 0 1 0 0 .01M12 18a2 2 0 1 0 0 .01M7.5 7.5l3.5 9M16.5 7.5l-3.5 9M8 6h8",
@@ -43,12 +45,18 @@ const I = {
 };
 
 type Item = { href: string; label: string; icon: string };
-// ponytail: feed sources (News, Macro, Live, Treasury) live as tabs on Home, so the sidebar does not repeat them.
+/** The reader's own sections: the people they follow, topics, talks and what they saved. */
 const MAIN: Item[] = [
-  { href: "/", label: "Home", icon: I.home },
+  { href: "/", label: "Following", icon: I.following },
+  { href: "/people", label: "People", icon: I.people },
+  { href: "/topics", label: "Topics", icon: I.topics },
+  { href: "/talks", label: "Talks", icon: I.talks },
+  { href: "/saved", label: "Saved", icon: I.saved },
+];
+const MORE: Item[] = [
+  { href: "/stories", label: "Stories", icon: I.stories },
   { href: "/claims", label: "Claims", icon: I.claims },
   { href: "/predictions", label: "Predictions", icon: I.status },
-  { href: "/people", label: "People", icon: I.voices },
   { href: "/companies", label: "Explore", icon: I.explore },
 ];
 const DEV: Item[] = [
@@ -72,6 +80,23 @@ function useActive() {
 
 const fade = (hidden: boolean) =>
   `whitespace-nowrap transition-opacity duration-200 motion-reduce:transition-none ${hidden ? "pointer-events-none opacity-0" : "opacity-100"}`;
+
+/** A main section in the mock's larger type: the current one sits on the accent chip. */
+function MainRow({ item, active, mini }: { item: Item; active: boolean; mini: boolean }) {
+  return (
+    <Link
+      href={item.href}
+      aria-current={active ? "page" : undefined}
+      title={mini ? item.label : undefined}
+      className={`flex items-center gap-3.5 overflow-hidden rounded-[10px] px-[11px] py-[11px] text-[16.5px] transition-colors ${
+        active ? "bg-accent-chip font-semibold text-accent" : "text-ink-soft hover:bg-surface hover:text-ink"
+      }`}
+    >
+      {icon(item.icon, "size-[20px]")}
+      <span className={fade(mini)}>{item.label}</span>
+    </Link>
+  );
+}
 
 // Icons sit at the same x in both states (12px body + 12px row padding), so collapsing only clips and fades the labels.
 function Row({
@@ -101,7 +126,7 @@ function Row({
 }
 
 /** The left column: the brand, the main sections, then developer tools folded away at the foot. */
-export function Sidebar() {
+export function Sidebar({ following }: { following: PersonRef[] }) {
   const active = useActive();
   const path = usePathname();
   const [open, setOpen] = useState(false);
@@ -146,14 +171,47 @@ export function Sidebar() {
         </span>
       </Link>
 
-      <nav className="space-y-0.5" aria-label="Sections">
+      <nav className="space-y-1" aria-label="Sections">
         {MAIN.map((item) => (
-          <Row
-            key={item.href}
-            item={item}
-            active={active(item.href)}
-            mini={m}
-          />
+          <MainRow key={item.href} item={item} active={active(item.href)} mini={m} />
+        ))}
+      </nav>
+
+      <nav className="border-t border-line pt-6" aria-label="People you follow">
+        <p className={`mb-2 px-[11px] font-mono text-[12.5px] tracking-[0.06em] text-ink-soft uppercase ${fade(m)}`}>People you follow</p>
+        <div className="space-y-0.5">
+          {following.map((p) => {
+            const href = `/people/${encodeURIComponent(p.id)}`;
+            const on = path === href || decodeURIComponent(path) === `/people/${p.id}`;
+            return (
+              <Link
+                key={p.id}
+                href={href}
+                aria-current={on ? "page" : undefined}
+                title={m ? p.name : undefined}
+                className={`flex items-center gap-3 overflow-hidden rounded-[10px] px-[6px] py-[7px] text-[16px] transition-colors ${
+                  on ? "bg-accent-chip font-semibold text-ink" : "text-ink hover:bg-surface"
+                }`}
+              >
+                <Avatar name={p.name} image={p.image} className="size-[30px] text-[11px]" />
+                <span className={`truncate ${fade(m)}`}>{p.name}</span>
+              </Link>
+            );
+          })}
+          <Link
+            href="/people"
+            title={m ? "Add person" : undefined}
+            className="flex items-center gap-3.5 overflow-hidden rounded-[10px] px-[11px] py-[9px] text-[16px] text-ink-soft hover:bg-surface hover:text-ink"
+          >
+            {icon("M12 5v14M5 12h14", "size-[20px]")}
+            <span className={fade(m)}>{following.length ? "Add person" : "Follow people"}</span>
+          </Link>
+        </div>
+      </nav>
+
+      <nav className="space-y-0.5 border-t border-line pt-4" aria-label="More">
+        {MORE.map((item) => (
+          <Row key={item.href} item={item} active={active(item.href)} mini={m} />
         ))}
       </nav>
 
@@ -245,7 +303,7 @@ export function Sidebar() {
         </div>
       )}
       <aside
-        className={`sticky top-0 hidden h-dvh shrink-0 overflow-x-hidden overflow-y-auto border-r border-line lg:block ${ready ? "transition-[width] duration-300 ease-out motion-reduce:transition-none" : ""} ${mini ? "w-[64px]" : "w-[260px]"}`}
+        className={`sticky top-0 hidden h-dvh shrink-0 overflow-x-hidden overflow-y-auto border-r border-line bg-bg lg:block ${ready ? "transition-[width] duration-300 ease-out motion-reduce:transition-none" : ""} ${mini ? "w-[64px]" : "w-[260px]"}`}
       >
         {body(mini)}
       </aside>

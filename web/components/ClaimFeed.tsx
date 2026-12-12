@@ -1,15 +1,20 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ClaimCard } from "./ClaimCard";
+import { PersonPost } from "./PersonPost";
 import type { ClaimView } from "@/lib/claims";
 
-/** Resolved claims for `query`, newest first; the next page loads from /api/claims as the reader nears the end. */
-export function ClaimFeed({ initial, cursor, query }: { initial: ClaimView[]; cursor: string | null; query: string }) {
+/**
+ * Resolved claims for `query` in the order the query sorts them; the next page loads from /api/claims as the reader
+ * nears the end. `post` shows each as a person's post (the reader pages) rather than a claim card.
+ */
+export function ClaimFeed({ initial, cursor, query, post = false, empty, shown = [] }: { initial: ClaimView[]; cursor: string | null; query: string; post?: boolean; empty?: React.ReactNode; shown?: string[] }) {
   const [items, setItems] = useState(initial);
   const [next, setNext] = useState(cursor);
   const [loading, setLoading] = useState(false);
   const sentinel = useRef<HTMLDivElement>(null);
+  const about = useMemo(() => new URLSearchParams(query).getAll("speaker"), [query]);
 
   useEffect(() => {
     const el = sentinel.current;
@@ -38,15 +43,26 @@ export function ClaimFeed({ initial, cursor, query }: { initial: ClaimView[]; cu
     return () => io.disconnect();
   }, [next, loading, query]);
 
-  if (!items.length) return <p className="py-12 text-center text-ink-soft">Nothing matches these filters yet.</p>;
+  const displayed = new Set(shown);
+  const remaining = items.filter((item) => !displayed.has(item.id));
+  if (shown.length && !remaining.length && !next) return null;
+  if (!items.length) return empty ?? <p className="py-12 text-center text-ink-soft">Nothing matches these filters yet.</p>;
 
   return (
     <div>
-      <div className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-bg px-5">
-        {items.map((c) => (
-          <ClaimCard key={c.id} claim={c} />
-        ))}
-      </div>
+      {post ? (
+        <div className="divide-y divide-line rounded-[16px] border border-line bg-bg empty:hidden">
+          {remaining.map((c) => (
+            <PersonPost key={c.id} claim={c} about={about} />
+          ))}
+        </div>
+      ) : (
+        <div className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-bg px-5">
+          {remaining.map((c) => (
+            <ClaimCard key={c.id} claim={c} />
+          ))}
+        </div>
+      )}
       <div ref={sentinel} className="py-6 text-center text-[13px] text-ink-faint">
         {loading ? "Loading more claims…" : next ? "" : "You're all caught up."}
       </div>

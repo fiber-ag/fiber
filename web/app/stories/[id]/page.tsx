@@ -102,7 +102,7 @@ export default async function StoryPage({ params }: { params: Promise<{ id: stri
 
   return (
     <div className="mx-auto max-w-6xl py-8">
-      <Link href="/" className="text-[13px] text-ink-faint hover:text-ink">← Stories</Link>
+      <Link href="/stories" className="text-[13px] text-ink-faint hover:text-ink">← Stories</Link>
       <h1 className="mt-6 text-[26px] leading-tight font-semibold">{story.title}</h1>
       <p className="mt-2 flex flex-wrap gap-x-3 text-[13px] text-ink-faint tabular-nums">
         <StoryPulse story={story} />

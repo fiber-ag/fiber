@@ -1,12 +1,16 @@
 import type pg from "pg";
 import { pool } from "./db.ts";
-import type { SourceGroup } from "./sources.ts";
+import { parseSourceGroup, type SourceGroup } from "./sources.ts";
 
 export const SCHEMA_VERSION = 2;
+
+/** What a claim is: a dated or conditional call, a view, or a reported fact; null for claims extracted before kinds. */
+export type ClaimKind = "prediction" | "opinion" | "fact";
 
 export type ClaimView = {
   id: string;
   statement: string;
+  kind: ClaimKind | null;
   /** The lean, only ever on a tradable instrument (a coin or a US-listed stock) the claim is about. */
   stance: { value: "bullish" | "bearish" | "neutral"; entity_id: string } | null;
   certainty: string;
@@ -25,6 +29,9 @@ export type ClaimView = {
     quote: string;
     attribution: string;
     said_at: string;
+    /** Seconds into the recording, for a talk or stream. */
+    t0: number | null;
+    /** A recorded talk carries its video's own title, not the stream session's. */
     episode: { id: string; kind: string; source_id: string; title: string; url: string };
     /** The span this one relays, when the resolve stage found it to be a re-report. */
     re_report_of: string | null;
@@ -80,11 +87,12 @@ async function shape(db: pg.Pool, rows: Row[]): Promise<ClaimView[]> {
        where e.rel = 'about' and e.src_kind = 'claim' and e.dst_kind = 'entity' and e.src_id = any($1) and e.retracted_at is null
        order by e.id`, [ids]),
     db.query(
-      `select e.src_id as claim_id, e.meta, s.id as span_id, to_char(s.said_at at time zone 'UTC', ${ISO}) as said_at,
-              ep.id as episode_id, ep.kind, ep.source_id, ep.title, ep.url,
+      `select e.src_id as claim_id, e.meta, s.id as span_id, to_char(s.said_at at time zone 'UTC', ${ISO}) as said_at, s.t0,
+              ep.id as episode_id, ep.kind, ep.source_id, coalesce(v.title, ep.title) as title, ep.url,
               (select r.dst_id from edges r where r.rel = 're_report_of' and r.src_kind = 'span' and r.src_id = e.dst_id
                  and r.retracted_at is null order by r.id limit 1) as re_report_of
        from edges e join spans s on s.id::text = e.dst_id join episodes ep on ep.id = s.episode_id
+       left join videos v on v.session_id::text = ep.stream_session_id
        where e.rel = 'evidenced_by' and e.src_kind = 'claim' and e.dst_kind = 'span' and e.src_id = any($1) and e.retracted_at is null
        order by s.said_at, s.id`, [ids]),
     db.query(
@@ -129,6 +137,7 @@ async function shape(db: pg.Pool, rows: Row[]): Promise<ClaimView[]> {
       quote: String(e.meta?.quote ?? ""),
       attribution: String(e.meta?.attribution ?? ""),
       said_at: e.said_at as string,
+      t0: e.t0 ?? null,
       episode: { id: String(e.episode_id), kind: e.kind, source_id: e.source_id, title: e.title, url: e.url },
       re_report_of: (e.re_report_of as string | null) ?? null,
       speaker_name: e.meta?.speaker_name as string | undefined,
@@ -151,6 +160,7 @@ async function shape(db: pg.Pool, rows: Row[]): Promise<ClaimView[]> {
     return {
       id,
       statement: r.statement,
+      kind: r.kind ?? null,
       stance: stanceOn ? { value: r.stance, entity_id: r.stance_entity_id } : null,
       certainty: r.certainty,
       condition: r.condition,
@@ -177,7 +187,10 @@ async function shape(db: pg.Pool, rows: Row[]): Promise<ClaimView[]> {
   });
 }
 
-const CLAIM_COLS = `c.id, c.statement, c.stance, c.stance_entity_id, c.certainty, c."condition", c.target, c.prediction, c.target_time::text as target_time,
+/** A claim's kind; one filed before kinds counts as a prediction when it carries one. */
+const KIND_COL = "coalesce(c.kind, case when c.prediction is not null then 'prediction' end)";
+
+const CLAIM_COLS = `c.id, c.statement, ${KIND_COL} as kind, c.stance, c.stance_entity_id, c.certainty, c."condition", c.target, c.prediction, c.target_time::text as target_time,
   to_char(c.first_said_at at time zone 'UTC', ${ISO}) as first_said_at, c.status`;
 
 /** The SQL test for a claim having evidence in a source group, mirroring `sourceGroup` in sources.ts. */
@@ -188,64 +201,123 @@ const GROUP_SQL: Record<SourceGroup, string> = {
   crypto: "s.kind not in ('stream', 'treasury') and not (s.kind = 'rss' and s.about is not null)",
 };
 
-/** Live claims, newest first. The cursor is "<iso>|<id>" of the last claim on the previous page. */
-export async function listClaims(
-  q: {
-    cursor?: string | null;
-    limit?: number;
-    source?: SourceGroup | null;
-    q?: string | null;
-    /** Only claims this entity voices. */
-    speaker?: string | null;
-    /** Only claims about this entity. */
-    entity?: string | null;
-    db?: pg.Pool;
-  } = {},
-) {
+/** A feed tab: claims of one kind, or claims said in a recorded talk or stream. */
+export type FeedKind = "opinion" | "prediction" | "talk";
+export const FEED_KINDS: FeedKind[] = ["opinion", "prediction", "talk"];
+/** Newest first, or the claims the most reports carried first. */
+export type FeedSort = "newest" | "reported";
+
+const KIND_SQL: Record<FeedKind, string> = {
+  opinion: "c.kind = 'opinion'",
+  prediction: `${KIND_COL} = 'prediction'`,
+  talk: `exists (select 1 from edges ev join spans sp on sp.id::text = ev.dst_id join episodes ep on ep.id = sp.episode_id
+    where ev.rel = 'evidenced_by' and ev.src_kind = 'claim' and ev.src_id = c.id::text and ev.retracted_at is null and ep.kind = 'stream')`,
+};
+
+/** How many reports (articles, recordings) carry a claim's evidence. */
+const REPORTS_SQL = `(select count(distinct ep.id) from edges ev join spans sp on sp.id::text = ev.dst_id join episodes ep on ep.id = sp.episode_id
+  where ev.rel = 'evidenced_by' and ev.src_kind = 'claim' and ev.src_id = c.id::text and ev.retracted_at is null)::int`;
+
+export type ClaimQuery = {
+  cursor?: string | null;
+  limit?: number;
+  source?: SourceGroup | null;
+  q?: string | null;
+  /** Only claims one of these entities voices. */
+  speakers?: string[];
+  /** Only claims about this entity. */
+  entity?: string | null;
+  kind?: FeedKind | null;
+  /** Only claims first said within this many days. */
+  days?: number | null;
+  latestByPerson?: boolean;
+  sort?: FeedSort;
+  db?: pg.Pool;
+};
+
+/**
+ * Live claims, every filter applied before the page is cut. Newest first, the cursor is "<iso>|<id>" of the last claim;
+ * most reported first, it is "<reports>|<iso>|<id>".
+ */
+export async function listClaims(q: ClaimQuery = {}) {
   const db = q.db ?? pool;
+  const sort = q.sort ?? "newest";
   const limit = Math.min(Math.max(Math.trunc(q.limit ?? DEFAULT_LIMIT) || DEFAULT_LIMIT, 1), MAX_LIMIT);
   const params: unknown[] = [limit + 1];
+  const arg = (v: unknown) => `$${params.push(v)}`;
+  let where = "";
   let after = "";
   if (q.cursor) {
-    const cut = q.cursor.lastIndexOf("|");
-    const at = q.cursor.slice(0, cut), id = q.cursor.slice(cut + 1);
-    if (cut > 0 && validCursorTime(at) && ID.test(id)) {
-      params.push(at, id);
-      after = "and (c.first_said_at, c.id) < ($2::timestamptz, $3::bigint)";
+    const parts = q.cursor.split("|");
+    const [n, at, id] = sort === "reported" ? parts : ["", ...parts];
+    if (parts.length === (sort === "reported" ? 3 : 2) && (sort !== "reported" || /^\d{1,9}$/.test(n)) && validCursorTime(at) && ID.test(id)) {
+      after = sort === "reported"
+        ? `and (c.reports, c.at, c.id) < (${arg(Number(n))}::int, ${arg(at)}::timestamptz, ${arg(id)}::bigint)`
+        : `and (c.at, c.id) < (${arg(at)}::timestamptz, ${arg(id)}::bigint)`;
     }
   }
   if (q.source) {
-    after += ` and exists (select 1 from edges ev join spans sp on sp.id::text = ev.dst_id join episodes ep on ep.id = sp.episode_id
+    where += ` and exists (select 1 from edges ev join spans sp on sp.id::text = ev.dst_id join episodes ep on ep.id = sp.episode_id
       join sources s on s.id = ep.source_id
       where ev.rel = 'evidenced_by' and ev.src_kind = 'claim' and ev.src_id = c.id::text and ev.retracted_at is null and ${GROUP_SQL[q.source]})`;
   }
-  if (q.speaker) {
-    params.push(q.speaker);
-    after += ` and exists (select 1 from edges v where v.rel = 'voices' and v.src_kind = 'entity' and v.src_id = $${params.length}
+  if (q.speakers?.length) {
+    where += ` and exists (select 1 from edges v where v.rel = 'voices' and v.src_kind = 'entity' and v.src_id = any(${arg(q.speakers)}::text[])
       and v.dst_kind = 'claim' and v.dst_id = c.id::text and v.retracted_at is null)`;
   }
   if (q.entity) {
-    params.push(q.entity);
-    after += ` and exists (select 1 from edges a where a.rel = 'about' and a.src_kind = 'claim' and a.src_id = c.id::text
-      and a.dst_kind = 'entity' and a.dst_id = $${params.length} and a.retracted_at is null)`;
+    where += ` and exists (select 1 from edges a where a.rel = 'about' and a.src_kind = 'claim' and a.src_id = c.id::text
+      and a.dst_kind = 'entity' and a.dst_id = ${arg(q.entity)} and a.retracted_at is null)`;
   }
+  if (q.kind) where += ` and ${KIND_SQL[q.kind]}`;
+  if (q.days && q.days > 0) where += ` and c.first_said_at >= now() - make_interval(days => ${arg(Math.trunc(q.days))}::int)`;
   const text = q.q?.trim();
   if (text) {
-    params.push(`%${text.replace(/[\\%_]/g, "\\$&")}%`);
-    const p = `$${params.length}`;
-    after += ` and (c.statement ilike ${p} or exists (select 1 from edges a join entities en on en.id = a.dst_id
+    const p = arg(`%${text.replace(/[\\%_]/g, "\\$&")}%`);
+    where += ` and (c.statement ilike ${p} or exists (select 1 from edges a join entities en on en.id = a.dst_id
       where a.rel in ('about', 'voices') and a.src_id = c.id::text and a.src_kind = 'claim' and a.retracted_at is null and en.name ilike ${p})
+      or exists (select 1 from edges ev where ev.src_kind = 'claim' and ev.src_id = c.id::text
+        and ev.rel = 'evidenced_by' and ev.dst_kind = 'span' and ev.retracted_at is null and ev.meta->>'quote' ilike ${p})
       or exists (select 1 from edges v join entities en on en.id = v.src_id
       where v.rel = 'voices' and v.dst_kind = 'claim' and v.dst_id = c.id::text and v.retracted_at is null and en.name ilike ${p}))`;
   }
+  if (q.latestByPerson) {
+    where = ` and c.id in (
+      select distinct on (v.src_id) c.id
+      from claims c join edges v on v.dst_id = c.id::text and v.dst_kind = 'claim'
+        and v.rel = 'voices' and v.src_kind = 'entity' and v.retracted_at is null
+      join entities person on person.id = v.src_id and person.type = 'person'
+      where c.status = 'live' ${where}
+      order by v.src_id, c.first_said_at desc, c.id desc)`;
+  }
+  const order = sort === "reported" ? "c.reports desc, c.at desc, c.id desc" : "c.at desc, c.id desc";
   const { rows } = await db.query(
-    `select ${CLAIM_COLS} from claims c where c.status = 'live' ${after} order by c.first_said_at desc, c.id desc limit $1`, params);
+    `select * from (select ${CLAIM_COLS}, c.first_said_at as at, ${sort === "reported" ? REPORTS_SQL : "0"} as reports
+       from claims c where c.status = 'live' ${where}) c
+     where true ${after} order by ${order} limit $1`, params);
   const page = rows.slice(0, limit);
   const last = page[page.length - 1];
+  const key = last && (sort === "reported" ? `${last.reports}|${last.first_said_at}|${last.id}` : `${last.first_said_at}|${last.id}`);
   return {
     schema_version: SCHEMA_VERSION as 2,
     claims: await shape(db, page),
-    next_cursor: rows.length > limit && last ? `${last.first_said_at}|${last.id}` : null,
+    next_cursor: rows.length > limit && key ? key : null,
+  };
+}
+
+/** The filters a feed URL carries. Pages and /api/claims read them alike, so later pages match the first. */
+export function parseClaimQuery(p: URLSearchParams): ClaimQuery {
+  const kind = p.get("kind"), days = Number(p.get("days")), limit = Number(p.get("limit"));
+  return {
+    cursor: p.get("cursor"),
+    limit: limit > 0 ? limit : undefined,
+    source: parseSourceGroup(p.get("source")),
+    q: p.get("q")?.trim().slice(0, 200) || null,
+    speakers: p.getAll("speaker").filter(Boolean).slice(0, 200),
+    entity: p.get("entity"),
+    kind: FEED_KINDS.includes(kind as FeedKind) ? (kind as FeedKind) : null,
+    days: Number.isInteger(days) && days > 0 && days <= 36500 ? days : null,
+    sort: p.get("sort") === "reported" ? "reported" : "newest",
   };
 }
 

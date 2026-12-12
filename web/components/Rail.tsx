@@ -44,10 +44,10 @@ function Card({ title, hint, children, more }: { title: string; hint?: string; c
   );
 }
 
-/** Search submits to the home feed, so it works without script. */
+/** Search submits to the search page, so it works without script. */
 export function SearchBox({ q }: { q: string | null }) {
   return (
-    <form action="/" role="search" className="relative">
+    <form action="/search" role="search" className="relative">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} className="pointer-events-none absolute top-1/2 left-4 size-[18px] -translate-y-1/2 text-ink-faint" aria-hidden>
         <path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm9 16-4-4" />
       </svg>
