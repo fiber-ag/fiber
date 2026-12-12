@@ -1,5 +1,12 @@
 import type { FeedItem } from '../rss.ts';
 
+export type XPostAuthor = {
+  name: string;
+  followers: number | null;
+  automated: boolean;
+  created_at: Date | null;
+};
+
 export type XPost = {
   id: string;
   url: string;
@@ -8,7 +15,11 @@ export type XPost = {
   created_at: Date;
   kind: 'post' | 'quote' | 'reply' | 'retweet';
   quoted_url: string | null;
+  likes: number;
+  author: XPostAuthor;
 };
+
+export const VALID_HANDLE = /^[a-z0-9_]{1,15}$/;
 
 const ENTITIES: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>' };
 const decodeText = (s: string) => s.replace(/&(?:amp|lt|gt);/g, (m) => ENTITIES[m]);
@@ -54,8 +65,32 @@ export function parsePosts(raw: unknown[]): { posts: XPost[]; skipped: string[] 
       : 'post';
     const quoted_url = kind === 'quote' && typeof quoted?.url === 'string' && quoted.url ? quoted.url : null;
     const text = typeof r.text === 'string' ? decodeText(r.text) : '';
+    const likes = typeof r.likeCount === 'number' && Number.isFinite(r.likeCount) && r.likeCount >= 0 ? Math.trunc(r.likeCount) : 0;
+    const authorName = typeof author?.name === 'string' ? author.name.trim() : '';
+    const authorFollowers =
+      typeof author?.followers === 'number' && Number.isFinite(author.followers) && author.followers >= 0
+        ? Math.trunc(author.followers)
+        : null;
+    const authorAutomated = author?.isAutomated === true;
+    const authorCreatedRaw = typeof author?.createdAt === 'string' && author.createdAt.trim() ? new Date(author.createdAt) : null;
+    const authorCreatedAt = authorCreatedRaw && !Number.isNaN(authorCreatedRaw.getTime()) ? authorCreatedRaw : null;
 
-    posts.push({ id, url: postUrl(handle, id), handle, text, created_at: createdAt, kind, quoted_url });
+    posts.push({
+      id,
+      url: postUrl(handle, id),
+      handle,
+      text,
+      created_at: createdAt,
+      kind,
+      quoted_url,
+      likes,
+      author: {
+        name: authorName,
+        followers: authorFollowers,
+        automated: authorAutomated,
+        created_at: authorCreatedAt,
+      },
+    });
   }
 
   return { posts, skipped };

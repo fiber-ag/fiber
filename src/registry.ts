@@ -5,6 +5,7 @@ import { fetchSolanaAssets } from './solana-registry.ts';
 import { cgHeaders, cgUrl } from './coingecko-api.ts';
 import type { EntityType } from './claim.ts';
 import { entityId } from './pipeline/new-entities.ts';
+import { syncSeeds } from './x/crowd.ts';
 
 export type Mode = 'word_ci' | 'exact_cs';
 export type AliasRow = { entity_id: string; alias: string; mode: Mode };
@@ -275,6 +276,7 @@ export async function seed(db: Db): Promise<{ entities: number; aliases: number 
     }
     await retireMissingSources(client, sources.map((s) => s.id));
     await relinkToXStocks(client, entities.filter((e) => e.type === 'asset'));
+    await syncSeeds(client);
     await client.query('commit');
   } catch (err) {
     await client.query('rollback');

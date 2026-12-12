@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
+import { migrate } from '../src/db/migrate.ts';
 import { loadHandWritten } from '../src/registry.ts';
 import { pollOnce } from '../src/poll.ts';
 import { withSchema } from './schema.ts';
@@ -117,5 +118,75 @@ test('registry entities and x source seed cleanly and poll skips x without error
     }
     const xRow = (await db.query(`select kind, polled_at, poll_error from sources where id = 'x'`)).rows[0];
     assert.deepEqual(xRow, { kind: 'x', polled_at: null, poll_error: null });
+  });
+});
+
+test('045 creates x_accounts and copies cursors', async () => {
+  await withSchema('x_crowd_045', async (db) => {
+    await db.query(`
+      drop table if exists x_accounts;
+      drop table if exists x_authors;
+      drop table if exists x_usage_checks;
+      drop index if exists items_x_handle;
+      alter table items drop column if exists x_handle;
+      alter table items drop column if exists likes;
+      delete from migrations where name = '045_x_crowd.sql';
+    `);
+
+    await db.query(`insert into sources (id, kind, url, tier) values ('x', 'x', 'https://x.com', 2)`);
+    await db.query(
+      `insert into entities (id, type, name, meta) values ('p:ann', 'person', 'Ann Lee', $1)`,
+      [{ follow: true, x_handle: 'Ann' }],
+    );
+    await db.query(
+      `insert into x_cursors (entity_id, newest_at, read_at, backfilled_to)
+       values ('p:ann', '2026-12-11T10:00:00Z', '2026-12-11T10:05:00Z', '2026-12-01T00:00:00Z')`,
+    );
+    await db.query(
+      `insert into items (id, source_id, url, title, body, published_at, triage, author_id)
+       values ('post-1', 'x', 'https://x.com/ann/status/1', 'Ann Lee on X', 'hello', '2026-12-11T10:00:00Z', 'in', 'p:ann')`,
+    );
+    await db.query(
+      `insert into x_runs (actor, handles, since, items, cost_usd, error) values
+         ('apify/tweet-scraper', $1, '2026-12-11T09:00:00Z', 50, null, null),
+         ('apify/tweet-scraper', $1, '2026-12-11T08:00:00Z', 50, 0.1234, null)`,
+      [['ann']],
+    );
+
+    const applied = await migrate(db);
+    assert.deepEqual(applied, ['045_x_crowd.sql']);
+
+    const accounts = (await db.query(
+      `select handle, name, entity_id, origin, status, newest_at, backfilled_to, read_at from x_accounts`,
+    )).rows;
+    assert.equal(accounts.length, 1);
+    assert.deepEqual(accounts[0], {
+      handle: 'ann',
+      name: 'Ann Lee',
+      entity_id: 'p:ann',
+      origin: 'seed',
+      status: 'active',
+      newest_at: new Date('2026-12-11T10:00:00Z'),
+      backfilled_to: new Date('2026-12-01T00:00:00Z'),
+      read_at: new Date('2026-12-11T10:05:00Z'),
+    });
+
+    // Legacy x_cursors stays intact.
+    const cursors = (await db.query(`select entity_id from x_cursors`)).rows;
+    assert.deepEqual(cursors, [{ entity_id: 'p:ann' }]);
+
+    const item = (await db.query(`select x_handle, likes from items where id = 'post-1'`)).rows[0];
+    assert.deepEqual(item, { x_handle: 'ann', likes: null });
+
+    const runs = (await db.query(`select items, cost_usd from x_runs order by since desc`)).rows;
+    assert.equal(Number(runs[0].cost_usd), 0.008);
+    assert.equal(Number(runs[1].cost_usd), 0.1234);
+
+    // x_authors and x_usage_checks tables exist and accept rows.
+    await db.query(`insert into x_authors (handle, name, followers, automated) values ('ann', 'Ann Lee', 1000, false)`);
+    await db.query(
+      `insert into x_usage_checks (cycle_start, actual_usd, estimated_usd, warning)
+       values ('2026-12-10T00:00:00Z', 0.50, 0.48, null)`,
+    );
   });
 });

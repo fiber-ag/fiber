@@ -138,6 +138,8 @@ test('postItem url and time', () => {
     created_at,
     kind: 'post',
     quoted_url: null,
+    likes: 0,
+    author: { name: 'Michael Saylor', followers: null, automated: false, created_at: null },
   };
 
   assert.deepEqual(postItem(post, 'Michael Saylor'), {
@@ -149,4 +151,64 @@ test('postItem url and time', () => {
 
   // Mixed-case handle produces the same lowercased URL while keeping original case on XPost.
   assert.equal(postItem({ ...post, handle: 'Saylor' }, 'Michael Saylor').url, 'https://x.com/saylor/status/1');
+});
+
+test('parsePosts keeps likes and author fields', () => {
+  const { posts, skipped } = parsePosts([
+    {
+      id: '100',
+      text: 'hello',
+      createdAt: 'Fri Dec 11 21:34:07 +0000 2026',
+      likeCount: 42,
+      author: {
+        userName: 'Foo',
+        name: 'Foo Bar',
+        followers: 5000,
+        isAutomated: false,
+        createdAt: 'Tue Mar 01 10:00:00 +0000 2016',
+      },
+    },
+    {
+      id: '101',
+      text: 'bare',
+      createdAt: 'Fri Dec 11 21:35:07 +0000 2026',
+      author: {
+        userName: 'Bar',
+      },
+    },
+    {
+      id: '102',
+      text: 'bot',
+      createdAt: 'Fri Dec 11 21:36:07 +0000 2026',
+      likeCount: 0,
+      author: {
+        userName: 'BotAccount',
+        name: 'Bot',
+        followers: 0,
+        isAutomated: true,
+        createdAt: 'not a date',
+      },
+    },
+  ]);
+
+  assert.deepEqual(skipped, []);
+  assert.equal(posts.length, 3);
+
+  assert.equal(posts[0].likes, 42);
+  assert.equal(posts[0].author.name, 'Foo Bar');
+  assert.equal(posts[0].author.followers, 5000);
+  assert.equal(posts[0].author.automated, false);
+  assert.ok(posts[0].author.created_at instanceof Date);
+  assert.equal(posts[0].author.created_at.getUTCFullYear(), 2016);
+
+  assert.equal(posts[1].likes, 0);
+  assert.equal(posts[1].author.name, '');
+  assert.equal(posts[1].author.followers, null);
+  assert.equal(posts[1].author.automated, false);
+  assert.equal(posts[1].author.created_at, null);
+
+  assert.equal(posts[2].likes, 0);
+  assert.equal(posts[2].author.followers, 0);
+  assert.equal(posts[2].author.automated, true);
+  assert.equal(posts[2].author.created_at, null);
 });

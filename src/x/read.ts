@@ -3,7 +3,7 @@ import { insertItem, markPolled } from '../poll.ts';
 import { loadAliases } from '../registry.ts';
 import { itemId } from '../rss.ts';
 import { buildMatcher } from '../triage.ts';
-import { normHandle, parsePosts, postItem, type XPost } from './posts.ts';
+import { normHandle, parsePosts, postItem, VALID_HANDLE, type XPost } from './posts.ts';
 
 export const DEFAULT_X_ACTOR = 'kaitoeasyapi~twitter-x-data-tweet-scraper-pay-per-result-cheapest';
 export const DEFAULT_X_DAILY_MAX = 2000;
@@ -23,7 +23,6 @@ const BACKFILL_FRESH_RESERVE = 300;
 const CURSOR_LAG_MS = 900_000;
 const DUMMY_TIME = new Date(0);
 const APIFY_TIMEOUT_MS = 180_000;
-const VALID_HANDLE = /^[a-z0-9_]{1,15}$/;
 
 export type Reader = (
   handles: string[],
