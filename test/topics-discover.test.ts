@@ -1166,3 +1166,76 @@ test('author bar counts accounts that posted, not crowd size', () =>
       else process.env.FIBER_TOPIC_MIN_AUTHORS = prevEnv;
     }
   }));
+
+test('a handle with mixed entity-linked and entity-less items counts as one author', () =>
+  withSchema('topics_discover_mixed_handle_author', async (db) => {
+    await seedBase(db);
+    // alicechen has x_accounts.entity_id = 'p:alice', one entity-linked post and one entity-less post.
+    await addPost(db, {
+      id: 'x-alice-linked',
+      authorId: 'p:alice',
+      handle: 'alicechen',
+      body: 'The yen carry trade unwinding is pressuring global liquidity.',
+      daysAgo: 3,
+      triage: 'out',
+    });
+    await addPost(db, {
+      id: 'x-alice-unlinked',
+      authorId: null,
+      handle: 'alicechen',
+      body: 'More yen carry trade unwinding commentary from before promotion.',
+      daysAgo: 2,
+      triage: 'out',
+    });
+
+    const input = await loadDiscoveryInput(db, NOW);
+    assert.deepEqual(
+      input.posts.map((p) => ({ id: p.item_id, author_id: p.author_id })),
+      [
+        { id: 'x-alice-linked', author_id: 'p:alice' },
+        { id: 'x-alice-unlinked', author_id: 'p:alice' },
+      ],
+    );
+
+    // Only one distinct handle posted while minAuthors is 2 -> early return, no LLM call.
+    let called = false;
+    const earlyRun: RunClaude = async () => {
+      called = true;
+      return { output: { topics: [] }, meta: meta(0.01) };
+    };
+    const early = await discoverOnce(db, { run: earlyRun, now: NOW });
+    assert.equal(called, false, 'mixed items from one handle must not pass distinctAuthors check');
+    assert.deepEqual(early, { proposed: 0, created: [], refused: [], reread: 0, cost_usd: 0 });
+
+    // Once a second distinct author posts, discovery runs and discovered.authors stores p:alice once.
+    await addPost(db, {
+      id: 'x-bob-1',
+      authorId: 'p:bob',
+      handle: 'bobray',
+      body: 'BOJ signals point to more yen carry trade unwinding this week.',
+      daysAgo: 1,
+      triage: 'out',
+    });
+    await addFillerPosts(db);
+
+    const run: RunClaude = async () => ({
+      output: {
+        topics: [
+          {
+            name: 'Yen carry trade',
+            phrases: ['yen carry trade', 'carry trade unwinding'],
+            posts: [1, 2, 3],
+            targets: ['rates'],
+          },
+        ],
+      },
+      meta: meta(0.01),
+    });
+
+    const res = await discoverOnce(db, { run, now: NOW });
+    assert.deepEqual(res.created, ['t:yen-carry-trade']);
+    const entity = (
+      await db.query(`select meta from entities where id = 't:yen-carry-trade'`)
+    ).rows[0];
+    assert.deepEqual([...entity.meta.discovered.authors].sort(), ['p:alice', 'p:bob']);
+  }));

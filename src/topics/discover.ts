@@ -54,12 +54,17 @@ export async function loadDiscoveryInput(db: Db, now: Date = new Date()): Promis
   const [postRes, topicRes, coinRes, aliases] = await Promise.all([
     db.query<{
       item_id: string;
-      author_id: string | null;
+      author_id: string;
       x_handle: string;
       body: string;
       posted_at: Date;
     }>(
-      `select i.id as item_id, i.author_id, i.x_handle, i.body, coalesce(i.published_at, i.ingested_at) as posted_at
+      `select
+         i.id as item_id,
+         coalesce(a.entity_id, i.author_id, 'x:' || i.x_handle) as author_id,
+         i.x_handle,
+         i.body,
+         coalesce(i.published_at, i.ingested_at) as posted_at
        from items i
        join x_accounts a on a.handle = i.x_handle
        where i.source_id = 'x'
@@ -87,7 +92,7 @@ export async function loadDiscoveryInput(db: Db, now: Date = new Date()): Promis
   const activeAuthors = new Set(postRes.rows.map((row) => row.x_handle)).size;
   const prepared = postRes.rows.map((row) => ({
     item_id: row.item_id,
-    author_id: row.author_id ?? `x:${row.x_handle}`,
+    author_id: row.author_id,
     handle: row.x_handle,
     text: compactText(row.body),
     posted_at: row.posted_at.getTime(),
