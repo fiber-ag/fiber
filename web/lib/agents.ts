@@ -56,7 +56,7 @@ export async function listAgents(): Promise<AgentRow[]> {
   const { rows } = await pool.query<AgentRow>(
     `select step as id, ${STATS}, array_agg(distinct coalesce(model, '-')) as models,
             (array_agg(prompt_version order by id desc))[1] as current
-     from llm_calls where subject_kind is distinct from 'eval' group by step order by max(created_at) desc`,
+     from llm_calls where subject_kind is distinct from 'eval' and step not like '%:shadow' group by step order by max(created_at) desc`,
   );
   return rows;
 }

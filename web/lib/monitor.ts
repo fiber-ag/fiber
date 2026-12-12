@@ -129,7 +129,7 @@ select
   (select count(*) from memories where status = 'active')::int as lessons_active,
   (select count(*) from memories where status = 'retired')::int as lessons_retired,
   (select count(*) from memories where status = 'promoted')::int as lessons_promoted,
-  (select count(*) from llm_calls where context is not null and subject_kind is distinct from 'eval')::int as context_calls,
+  (select count(*) from llm_calls where context is not null and subject_kind is distinct from 'eval' and step not like '%:shadow')::int as context_calls,
   (select extract(epoch from greatest(max(created_at), max(updated_at))) * 1000 from memories)::float8 as last_lesson_at,
   (select count(*) from claims, d where created_at > since)::int as filed_day,
   (select count(*) from llm_calls where step = 'resolve' and error is null)::int as pairs,
