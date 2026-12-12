@@ -61,14 +61,14 @@ export function minAuthors(followed: number, env: NodeJS.ProcessEnv = process.en
   return Math.max(2, Math.round(followed / 60));
 }
 
-function exceedsFloodShare(phrase: string, posts: InputPost[], floodShare: number): boolean {
+function phraseFitsWindow(phrase: string, posts: InputPost[], floodShare: number): boolean {
   if (posts.length === 0) return false;
   const match = buildMatcher([{ entity_id: 'check', alias: phrase, mode: 'word_ci' }]);
   let matched = 0;
   for (const post of posts) {
     if (match(post.text).length > 0) matched++;
   }
-  return matched / posts.length > floodShare;
+  return matched > 0 && matched / posts.length <= floodShare;
 }
 
 export function verifyProposals(
@@ -113,7 +113,7 @@ export function verifyProposals(
       if (existingAliases.has(key)) continue;
       if (blockedPhrases.has(key)) continue;
       if (keptPhrases.has(key)) continue;
-      if (exceedsFloodShare(phrase, ctx.posts, ctx.floodShare)) continue;
+      if (!phraseFitsWindow(phrase, ctx.posts, ctx.floodShare)) continue;
       phrases.push(phrase);
     }
 

@@ -145,6 +145,25 @@ test('a phrase matching more than 15% of posts is dropped', () => {
   assert.deepEqual(result.kept[0].phrases, ['trade war', 'war escalation']);
 });
 
+test('a phrase matching zero input posts is dropped while the subject stays kept', () => {
+  const posts = [
+    post(1, 'p:alice', 'yen carry trade unwinding is accelerating'),
+    post(2, 'p:bob', 'yen carry trade unwinding hits funding'),
+    ...Array.from({ length: 18 }, (_, i) => post(i + 3, `p:other-${i}`, `filler ${i}`)),
+  ];
+  const proposal: Proposal = {
+    name: 'Yen carry trade',
+    phrases: ['yen carry trade', 'carry trade unwinding', 'invented phantom phrase'],
+    posts: [1, 2],
+    targets: ['rates'],
+  };
+
+  const result = verifyProposals([proposal], makeCtx({ posts }));
+  assert.equal(result.refused.length, 0);
+  assert.equal(result.kept.length, 1);
+  assert.deepEqual(result.kept[0].phrases, ['yen carry trade', 'carry trade unwinding']);
+});
+
 test('fewer than 2 surviving phrases refuses the subject', () => {
   const posts = [
     post(1, 'p:alice', 'yen carry trade and bitcoin'),
@@ -273,7 +292,7 @@ test('two proposals with the same slug or phrase: the first wins', () => {
 
 test('a refused proposal does not block a later proposal from using its slug or phrases', () => {
   const posts = [
-    post(1, 'p:alice', 'only one author mentions rare phrase'),
+    post(1, 'p:alice', 'only one author mentions rare phrase and lone signal'),
     post(2, 'p:alice', 'yen carry trade and boj hike'),
     post(3, 'p:bob', 'yen carry trade and boj hike'),
     ...Array.from({ length: 17 }, (_, i) => post(i + 4, `p:other-${i}`, `filler ${i}`)),
@@ -281,7 +300,7 @@ test('a refused proposal does not block a later proposal from using its slug or 
 
   const result = verifyProposals(
     [
-      { name: 'Yen carry trade', phrases: ['rare phrase', 'no match'], posts: [1], targets: [] },
+      { name: 'Yen carry trade', phrases: ['rare phrase', 'lone signal'], posts: [1], targets: [] },
       { name: 'Yen carry trade', phrases: ['yen carry trade', 'boj hike'], posts: [2, 3], targets: ['rates'] },
     ],
     makeCtx({ posts }),
@@ -293,8 +312,8 @@ test('a refused proposal does not block a later proposal from using its slug or 
 
 test('phrase matching is word-bounded and does not match substrings of common words', () => {
   const posts = [
-    post(1, 'p:alice', 'carrying groceries and generating ideas'),
-    post(2, 'p:bob', 'miscarry and moderate output'),
+    post(1, 'p:alice', 'carry and rate moved together'),
+    post(2, 'p:bob', 'carrying groceries and moderate output'),
     ...Array.from({ length: 18 }, (_, i) => post(i + 3, `p:other-${i}`, `filler ${i}`)),
   ];
 
