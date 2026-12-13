@@ -19,6 +19,7 @@ test("listClaims shapes claims with evidence, speakers and links; getClaim follo
       insert into entities (id, type, name) values
         ('p:powell', 'person', 'Jerome Powell');
       insert into entities (id, type, name, meta) values ('cg:solana', 'asset', 'Solana', '{"coingecko_id":"solana"}');
+      insert into entity_profiles (entity_id, source, headline) values ('p:powell', 'wikipedia', 'Chair of the Federal Reserve');
       insert into episodes (id, source_id, kind, url, title) values (1, 'web-test', 'article', 'https://example.com/a1', 'A1');
       insert into episodes (id, source_id, kind, url, title) values (2, 'web-test', 'article', 'https://example.com/a2', 'A2');
       insert into spans (id, episode_id, ord, text, char_start, char_end, said_at) values (1, 1, 0, 'x', 0, 1, '2025-01-02T10:00:00Z'), (2, 2, 0, 'y', 0, 1, '2025-01-02T11:00:00Z');
@@ -46,7 +47,7 @@ test("listClaims shapes claims with evidence, speakers and links; getClaim follo
     const page = await listClaims({ db, limit: 1 });
     assert.equal(page.schema_version, 2);
     assert.equal(page.claims.length, 1);
-    assert.deepEqual(page.claims[0].speakers, [{ entity_id: "p:powell", name: "Jerome Powell", image: null }]);
+    assert.deepEqual(page.claims[0].speakers, [{ entity_id: "p:powell", name: "Jerome Powell", image: null, headline: "Chair of the Federal Reserve" }]);
     assert.equal(page.claims[0].voices, 1);
     assert.deepEqual(page.claims[0].entities, [{ id: "cg:solana", name: "Solana", type: "asset", image: null, tradable: true }]);
     assert.deepEqual(page.claims[0].stance, { value: "bullish", entity_id: "cg:solana" });

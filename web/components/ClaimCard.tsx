@@ -86,7 +86,8 @@ export function ClaimCard({ claim: c, detail = false }: { claim: ClaimView; deta
         ) : (
           <Avatar name={name} image={null} className="size-9 text-[13px]" />
         )}
-        <p className="flex min-w-0 flex-1 items-center gap-1.5 text-[14px] leading-5">
+        <div className="min-w-0 flex-1">
+        <p className="flex min-w-0 items-center gap-1.5 text-[14px] leading-5">
           {href ? (
             <Link href={href} className="relative z-10 truncate font-medium text-ink hover:underline">{name}</Link>
           ) : (
@@ -99,6 +100,8 @@ export function ClaimCard({ claim: c, detail = false }: { claim: ClaimView; deta
             {ago(c.first_said_at)}
           </time>
         </p>
+        {speaker?.headline && <p className="truncate text-[13px] leading-5 text-ink-soft" data-speaker-headline>{speaker.headline}</p>}
+        </div>
         {detail && <SaveButton id={c.id} />}
       </header>
 

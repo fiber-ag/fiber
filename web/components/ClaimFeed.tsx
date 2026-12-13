@@ -74,6 +74,7 @@ export function ClaimFeed({ initial, cursor, query, post = false, empty, shown =
               <section key={first.id} className="rounded-xl border border-line bg-bg">
                 <h2 className="flex flex-wrap items-center gap-2 rounded-t-xl bg-surface px-4 py-2 text-sm text-ink-soft">
                   {id && label && <Link className="font-medium text-accent hover:underline" href={`/${profile ? "topics" : "people"}/${encodeURIComponent(id)}`}>{label}</Link>}
+                  {!profile && id && speaker?.headline && <span data-speaker-headline>{speaker.headline}</span>}
                   <time dateTime={first.first_said_at}>{talkDate(first.first_said_at)}</time>
                 </h2>
                 <div className="divide-y divide-line">
