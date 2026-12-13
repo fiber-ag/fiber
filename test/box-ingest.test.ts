@@ -3,6 +3,8 @@ import { test } from 'node:test';
 import type { Pool } from 'pg';
 import { applyBatch, BatchRejected, boxAuth, boxHealth, knownVoices, loadPlan, parseBatch, type IngestBatch } from '../web/lib/box.ts';
 import { assignSpeakers } from '../src/pipeline/speaker.ts';
+import { adoptCards, cardFor, cropBox } from '../src/pipeline/cards.ts';
+import sharp from 'sharp';
 import { matchVoices, storeVoiceprints } from '../src/pipeline/voiceprints.ts';
 import { withSchema } from './schema.ts';
 
@@ -442,5 +444,85 @@ test('a first-try stop or refusal leaves the video waiting, and a cancelled vide
     await applyBatch(db as unknown as Pool, batch({ sessions: [vsession({ id: SID.slice(0, -1) + '6', status: 'error', error: 'boom', error_kind: 'failed' })] }));
     const v = await video(db);
     assert.deepEqual([v.status, v.attempts, v.session_id], ['cancelled', 0, null]);
+  });
+});
+
+// A video's thumbnail: the box reads the speakers' cards on it, Fiber keeps the picture and copies each card onto its person.
+const thumbJpeg = () => sharp({ create: { width: 1280, height: 720, channels: 3, background: { r: 20, g: 20, b: 20 } } }).jpeg().toBuffer();
+const CARD_PEOPLE = [
+  { name: 'Ross Kempsell', role: 'Member of the House of Lords', handle: '@rosskempsell', moderator: false, photo: { x0: 0.02, y0: 0.6, x1: 0.13, y1: 0.79 }, card: { x0: 0.02, y0: 0.6, x1: 0.2, y1: 0.92 } },
+  { name: 'Gareth Jenkinson', role: 'Head of Multimedia, The Block', handle: null, moderator: true, photo: null, card: null },
+];
+
+test('parseBatch reads a thumbnail and refuses a bad one', async () => {
+  const jpeg_b64 = (await thumbJpeg()).toString('base64');
+  const ok = parseBatch({ box_id: 'monash', sessions: [vsession({ thumbnail: { jpeg_b64, people: CARD_PEOPLE } })] });
+  assert.ok(ok.ok);
+  assert.deepEqual(ok.batch.sessions[0].thumbnail?.people, CARD_PEOPLE);
+  const none = parseBatch({ box_id: 'monash', sessions: [vsession()] });
+  assert.ok(none.ok && none.batch.sessions[0].thumbnail === null);
+  const bad = (thumbnail: unknown) => parseBatch({ box_id: 'monash', sessions: [vsession({ thumbnail })] });
+  assert.ok(!bad({ jpeg_b64: 'iVBORw0KGgo=', people: [] }).ok);
+  assert.ok(!bad({ jpeg_b64, people: [{ ...CARD_PEOPLE[0], photo: { x0: 0.5, y0: 0, x1: 0.4, y1: 1 } }] }).ok);
+  assert.ok(!bad({ jpeg_b64, people: [{ ...CARD_PEOPLE[0], name: '' }] }).ok);
+  assert.ok(!parseBatch({ box_id: 'monash', speakers: [speaker({ name_source: 'poster' as any })] }).ok);
+  assert.ok(parseBatch({ box_id: 'monash', speakers: [speaker({ name_source: 'thumbnail' as any })] }).ok);
+});
+
+test('cropBox pads a box and keeps it on the picture; cardFor matches a name through its honorific', async () => {
+  const img = await thumbJpeg();
+  const face = await cropBox(img, { x0: 0.02, y0: 0.6, x1: 0.13, y1: 0.79 }, 0.08, 400);
+  assert.ok(face && face.bytes[0] === 0xff && face.bytes[1] === 0xd8);
+  // 0.11 x 0.19 of 1280x720 is about 141 x 137; padded and cut at the left edge, under the 400 px cap.
+  assert.ok(face!.width > 140 && face!.width < 170 && face!.height > 136 && face!.height < 165, `${face!.width}x${face!.height}`);
+  assert.equal(await cropBox(img, { x0: 0.5, y0: 0.5, x1: 0.505, y1: 0.505 }, 0, 400), null);
+  assert.equal(cardFor('Lord Ross Kempsell', CARD_PEOPLE)?.name, 'Ross Kempsell');
+  assert.equal(cardFor('Boris Johnson', CARD_PEOPLE), null);
+});
+
+test('a thumbnail-named speaker becomes a person with the card role, the card photo and the card crop as proof', async () => {
+  await withSchema('box_thumbnail', async (db) => {
+    await queue(db);
+    const img = await thumbJpeg();
+    await applyBatch(db as unknown as Pool, batch({
+      sessions: [vsession({ status: 'stopped', ended_at: '2026-12-02T00:20:00Z', complete: true, thumbnail: { jpeg_b64: img.toString('base64'), people: CARD_PEOPLE } })],
+      speakers: [
+        speaker({ name: 'Ross Kempsell', role: 'Member of the House of Lords', name_source: 'thumbnail' as any, confidence: 0.85, evidence: 'Lord Ross Kempsell, over to you' }),
+        speaker({ speaker_id: 'S2', name: 'Gareth Jenkinson', role: 'Head of Multimedia, The Block', name_source: 'thumbnail' as any, confidence: 0.8, evidence: 'welcome to the debate' }),
+      ],
+      turns: [turn(1)],
+    }));
+    const stored = (await db.query('select octet_length(image) as n, people from video_thumbnails')).rows[0];
+    assert.deepEqual([stored.n, stored.people], [img.length, CARD_PEOPLE]);
+    // Gareth is already a registry person, with a reference profile and photo that a card never replaces.
+    await db.query(`insert into entities (id, type, name) values ('p:gareth-jenkinson', 'person', 'Gareth Jenkinson')`);
+    await db.query(`insert into entity_profiles (entity_id, source, headline, image_url) values ('p:gareth-jenkinson', 'wikipedia', 'British journalist', 'https://example.com/g.jpg')`);
+    await assignSpeakers(db);
+    assert.deepEqual(await adoptCards(db), { speakers: 2, roles: 1, photos: 1, crops: 1 });
+    const ross = (await db.query(`select p.source, p.headline, p.image_url, ei.image_url as shown from entity_profiles p join entity_images ei on ei.entity_id = p.entity_id where p.entity_id = 'p:ross-kempsell'`)).rows[0];
+    assert.equal(ross.source, 'card');
+    assert.equal(ross.headline, 'Member of the House of Lords');
+    assert.match(ross.image_url, /^\/api\/profile-images\/p-ross-kempsell-[0-9a-f]{8}\.jpg$/);
+    assert.equal(ross.shown, ross.image_url);
+    assert.equal(await count(db, 'photos'), 1);
+    const gareth = (await db.query(`select source, headline, image_url from entity_profiles where entity_id = 'p:gareth-jenkinson'`)).rows[0];
+    assert.deepEqual(gareth, { source: 'wikipedia', headline: 'British journalist', image_url: 'https://example.com/g.jpg' });
+    // Ross's card is his proof; Gareth's card has no box, so no crop.
+    assert.deepEqual((await db.query('select label, frame_id from speaker_captions')).rows, [{ label: 'S1', frame_id: '1' }]);
+    // Nothing changed since: nothing to copy again.
+    assert.deepEqual(await adoptCards(db), { speakers: 0, roles: 0, photos: 0, crops: 0 });
+  });
+});
+
+test('a caption role replaces a role heard in a broadcast, and a lookup that misses keeps the card', async () => {
+  await withSchema('box_card_role', async (db) => {
+    await seed(db);
+    await applyBatch(db as unknown as Pool, batch({ speakers: [speaker({ name: 'Cameron Dawson', role: 'New Edge Wealth Chief Investment Officer', name_source: 'caption', confidence: 0.9, evidence: 'CAMERON DAWSON' })] }));
+    await db.query(`insert into entities (id, type, name) values ('p:cameron-dawson', 'person', 'Cameron Dawson')`);
+    await db.query(`insert into entity_profiles (entity_id, source, headline, roles) values ('p:cameron-dawson', 'stream', 'guest, New Edge Wealth', '[{"title":"guest","org":"New Edge Wealth"}]')`);
+    await assignSpeakers(db);
+    assert.equal((await adoptCards(db)).roles, 1);
+    const p = (await db.query(`select source, headline, roles from entity_profiles where entity_id = 'p:cameron-dawson'`)).rows[0];
+    assert.deepEqual(p, { source: 'stream', headline: 'New Edge Wealth Chief Investment Officer', roles: [] });
   });
 });

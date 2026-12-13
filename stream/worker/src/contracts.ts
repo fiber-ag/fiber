@@ -55,6 +55,21 @@ export const Media = z.object({
 });
 export type Media = z.infer<typeof Media>;
 
+// A box on a picture, as fractions of its width and height from the top left.
+export const ImageBox = z.object({ x0: z.number().min(0).max(1), y0: z.number().min(0).max(1), x1: z.number().min(0).max(1), y1: z.number().min(0).max(1) });
+export type ImageBox = z.infer<typeof ImageBox>;
+
+/** A person a video's thumbnail names: the name and role as printed, the face's box and the box of the whole card (face, name and role). */
+export const ThumbnailPerson = z.object({
+  name: z.string().min(1),
+  role: z.string().nullable(),
+  handle: z.string().nullable(),
+  moderator: z.boolean(),
+  photo: ImageBox.nullable(),
+  card: ImageBox.nullable(),
+});
+export type ThumbnailPerson = z.infer<typeof ThumbnailPerson>;
+
 export const SessionKind = z.enum(["live", "video"]);
 export type SessionKind = z.infer<typeof SessionKind>;
 
@@ -170,7 +185,7 @@ export const Speaker = z.object({
   name_confidence: z.number().nullable(),
   name_quote: z.string().nullable(),
   name_call_id: z.number().nullable(),
-  name_source: z.enum(["transcript", "caption", "voiceprint", "description"]).nullable(),
+  name_source: z.enum(["transcript", "caption", "voiceprint", "description", "thumbnail"]).nullable(),
   name_frame_id: z.number().nullable(),
   promo: z.boolean(),
 });
@@ -309,7 +324,11 @@ export type NameConfig = z.infer<typeof NameConfig>;
 export const VideoNameConfig = z.object({
   video_name: z.boolean().default(true),
   video_name_model: z.string().min(1).default("sonnet"),
-  video_name_prompt: z.string().regex(/^v\d+$/).default("v1"),
+  video_name_prompt: z.string().regex(/^v\d+$/).default("v2"),
+  // The thumbnail's people: one vision call per run, before the naming call. Off, the run is named as before.
+  thumbnail: z.boolean().default(true),
+  thumbnail_model: z.string().min(1).default("sonnet"),
+  thumbnail_prompt: z.string().regex(/^v\d+$/).default("v1"),
   // The most the call's input may be. A transcript past it is cut to where people are introduced.
   video_name_max_chars: z.number().int().min(2000).default(120_000),
   video_name_floor: z.number().min(0).max(1).default(0.7),

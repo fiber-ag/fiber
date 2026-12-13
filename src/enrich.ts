@@ -254,7 +254,9 @@ async function speakerContext(db: Db, id: string): Promise<SpeakerContext> {
   const [spoke, said] = await Promise.all([
     db.query(
       `select sp.role, sp.evidence, ss.video_id from stream_speakers sp join stream_sessions ss on ss.id = sp.session_id
-       where sp.entity_id = $1 and sp.retracted_at is null order by (sp.role is null), sp.updated_at desc limit 1`,
+       where sp.entity_id = $1 and sp.retracted_at is null
+       -- A role printed on a caption or a thumbnail card, or typed by a person, before one heard in the transcript.
+       order by (sp.role is null), (sp.method in ('human', 'caption', 'thumbnail')) desc, sp.updated_at desc limit 1`,
       [id],
     ),
     db.query(
@@ -330,9 +332,11 @@ export async function enrich(db: Db, opts: { all?: boolean; force?: boolean; ids
   const targets: Target[] = (await db.query(
     `select e.id, e.type, e.name, e.meta from entities e
      where ($1::text[] is null or e.id = any($1))
-       and ($2 or not exists (select 1 from entity_profiles p where p.entity_id = e.id))
+       -- A role copied off a caption or a thumbnail card ('card') still waits for a reference profile.
+       and ($2 or not exists (select 1 from entity_profiles p where p.entity_id = e.id and p.source <> 'card'))
        and not exists (select 1 from entity_profiles p where p.entity_id = e.id and p.source = 'manual')
        and ($3 or $1::text[] is not null
+            or exists (select 1 from entity_profiles p where p.entity_id = e.id and p.source = 'card')
             or exists (select 1 from signals s where s.speaker_entity_id = e.id)
             or exists (select 1 from signal_entities se where se.entity_id = e.id)
             or exists (select 1 from edges x where x.retracted_at is null
@@ -353,8 +357,14 @@ export async function enrich(db: Db, opts: { all?: boolean; force?: boolean; ids
         await db.query(
           `insert into entity_profiles (entity_id, source, headline, summary, image_url, url, website, roles)
            values ($1, $2, $3, $4, $5, $6, $7, $8)
-           on conflict (entity_id) do update set source = excluded.source, headline = excluded.headline, summary = excluded.summary,
-             image_url = excluded.image_url, url = excluded.url, website = excluded.website, roles = excluded.roles, fetched_at = now()
+           -- A card profile keeps its role and photo where the lookup found none, and a miss leaves it as a broadcast
+           -- profile ('stream'), so it is not looked up again every pass.
+           on conflict (entity_id) do update set
+             source = case when excluded.source = 'none' and entity_profiles.source = 'card' then 'stream' else excluded.source end,
+             headline = coalesce(excluded.headline, case when entity_profiles.source = 'card' then entity_profiles.headline end),
+             summary = excluded.summary,
+             image_url = coalesce(excluded.image_url, case when entity_profiles.source = 'card' then entity_profiles.image_url end),
+             url = excluded.url, website = excluded.website, roles = excluded.roles, fetched_at = now()
            where entity_profiles.source <> 'manual'`,
           [t.id, p.source, p.headline, p.summary, p.image_url, p.url, p.website, JSON.stringify(roles)],
         );

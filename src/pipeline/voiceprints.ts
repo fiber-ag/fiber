@@ -33,7 +33,7 @@ export async function matchVoices(db: Db): Promise<{ matched: number }> {
   const voices = (await db.query(
     `select v.session_id, v.label, v.embedding, v.n from session_voices v
      where v.n >= $1 and not exists (select 1 from stream_speakers ss where ss.session_id = v.session_id and ss.label = v.label
-       and (ss.entity_id is not null or ss.retracted_at is not null or ss.promo or ss.method in ('human', 'transcript', 'caption', 'description')))`, [MIN_N])).rows;
+       and (ss.entity_id is not null or ss.retracted_at is not null or ss.promo or ss.method in ('human', 'transcript', 'caption', 'description', 'thumbnail')))`, [MIN_N])).rows;
   if (voices.length === 0) return { matched: 0 };
   const prints = (await db.query(
     `select vp.session, coalesce(c.canonical, vp.person_id) as person_id, e.name, vp.embedding

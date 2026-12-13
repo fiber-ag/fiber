@@ -11,7 +11,11 @@ export type Db = {
 /** A link an operator queued (`fiber videos add`): the box runs it in a free slot. Listed while it waits and while it runs. */
 export type PlanVideo = { video_id: string; source_id: string; url: string; images: boolean; requested_at: string | null };
 export type Plan = { slots: number; sources: { id: string; url: string; priority: number; enabled: boolean }[]; videos: PlanVideo[] };
-type NameSource = "transcript" | "caption" | "voiceprint" | "description";
+type NameSource = "transcript" | "caption" | "voiceprint" | "description" | "thumbnail";
+/** A box on a picture, as fractions of its width and height from the top left. */
+export type ImageBox = { x0: number; y0: number; x1: number; y1: number };
+/** A person a video's thumbnail prints: name, role and handle as printed, and where the photo and the whole card are. */
+export type ThumbnailPerson = { name: string; role: string | null; handle: string | null; moderator: boolean; photo: ImageBox | null; card: ImageBox | null };
 /** What the box learned about a video when it looked it up. */
 export type Media = { title: string | null; channel: string | null; channel_id: string | null; description: string | null; published_at: string | null; duration_s: number | null };
 export type SessionKind = "live" | "video";
@@ -29,6 +33,8 @@ export type IngestBatch = {
     complete: boolean;
     error_kind: ErrorKind | null;
     media: Media | null;
+    /** A video run's thumbnail and the people it prints, sent once after the run was named. */
+    thumbnail: { jpeg_b64: string; people: ThumbnailPerson[] } | null;
   }[];
   speakers: {
     session_id: string; speaker_id: string; merged_into: string | null; name: string | null; role: string | null;
@@ -99,7 +105,11 @@ const MAX_EMBEDDING = 1024;
 const MAX_CAPTION_B64 = 700_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STATUSES = ["starting", "live", "stopped", "error"];
-const NAME_SOURCES = ["transcript", "caption", "voiceprint", "description"];
+const NAME_SOURCES = ["transcript", "caption", "voiceprint", "description", "thumbnail"];
+// A 1280x720 thumbnail is about 200 kB.
+const MAX_THUMBNAIL_B64 = 3_000_000;
+const MAX_THUMBNAIL_PEOPLE = 20;
+const JPEG_B64 = /^\/9j\/[A-Za-z0-9+/]+={0,2}$/;
 const KINDS = ["live", "video"];
 const ERROR_KINDS = ["failed", "blocked", "stopped"];
 const MAX_DESCRIPTION = 20_000;
@@ -186,8 +196,37 @@ function parse(json: unknown): IngestBatch {
         published_at: (m.published_at ?? null) as string | null, duration_s: m.duration_s == null ? null : Math.round(m.duration_s as number),
       };
     }
+    let thumbnail: IngestBatch["sessions"][number]["thumbnail"] = null;
+    if (r.thumbnail != null) {
+      const t = r.thumbnail as Record<string, unknown>;
+      if (!isObj(t)) bad(`sessions[${i}].thumbnail must be an object or null`);
+      // "/9j/" is base64 for the JPEG magic bytes ff d8 ff.
+      if (!isStr(t.jpeg_b64) || t.jpeg_b64.length > MAX_THUMBNAIL_B64 || !JPEG_B64.test(t.jpeg_b64)) bad(`sessions[${i}].thumbnail.jpeg_b64 must be a base64 JPEG`);
+      if (!Array.isArray(t.people) || t.people.length > MAX_THUMBNAIL_PEOPLE) bad(`sessions[${i}].thumbnail.people must be an array of at most ${MAX_THUMBNAIL_PEOPLE}`);
+      const where = (k: number, f: string) => `sessions[${i}].thumbnail.people[${k}].${f}`;
+      const box = (k: number, f: string, v: unknown): ImageBox | null => {
+        if (v == null) return null;
+        const b = v as Record<string, unknown>;
+        const ok = isObj(b) && ["x0", "y0", "x1", "y1"].every((c) => typeof b[c] === "number" && (b[c] as number) >= 0 && (b[c] as number) <= 1)
+          && (b.x0 as number) < (b.x1 as number) && (b.y0 as number) < (b.y1 as number);
+        if (!ok) bad(`${where(k, f)} must be a box of fractions with x0 < x1 and y0 < y1, or null`);
+        return { x0: b.x0 as number, y0: b.y0 as number, x1: b.x1 as number, y1: b.y1 as number };
+      };
+      const people = (t.people as unknown[]).map((p, k): ThumbnailPerson => {
+        if (!isObj(p)) bad(`sessions[${i}].thumbnail.people[${k}] must be an object`);
+        const o = p as Record<string, unknown>;
+        if (!isStr(o.name) || o.name.trim() === "") bad(`${where(k, "name")} must be a non-empty string`);
+        for (const f of ["role", "handle"]) if (o[f] != null && !isStr(o[f])) bad(`${where(k, f)} must be a string or null`);
+        return {
+          name: (o.name as string).trim().slice(0, 200), role: o.role == null ? null : (o.role as string).slice(0, 300),
+          handle: o.handle == null ? null : (o.handle as string).slice(0, 50), moderator: o.moderator === true,
+          photo: box(k, "photo", o.photo), card: box(k, "card", o.card),
+        };
+      });
+      thumbnail = { jpeg_b64: t.jpeg_b64 as string, people };
+    }
     return {
-      kind: (r.kind ?? "live") as SessionKind, complete: r.complete === true, error_kind: (r.error_kind ?? null) as ErrorKind | null, media,
+      kind: (r.kind ?? "live") as SessionKind, complete: r.complete === true, error_kind: (r.error_kind ?? null) as ErrorKind | null, media, thumbnail,
       id: r.id as string, source_id: r.source_id as string, video_id: r.video_id as string,
       status: r.status as IngestBatch["sessions"][number]["status"],
       started_at: (r.started_at ?? null) as string | null, ended_at: (r.ended_at ?? null) as string | null,
@@ -199,7 +238,7 @@ function parse(json: unknown): IngestBatch {
     const r = row("speakers", i, v);
     uuid("speakers", i, "session_id", r.session_id);
     if (!isStr(r.speaker_id) || r.speaker_id === "") bad(`speakers[${i}].speaker_id must be a non-empty string`);
-    if (r.name_source != null && !NAME_SOURCES.includes(r.name_source as string)) bad(`speakers[${i}].name_source must be transcript, caption, voiceprint, description or null`);
+    if (r.name_source != null && !NAME_SOURCES.includes(r.name_source as string)) bad(`speakers[${i}].name_source must be transcript, caption, voiceprint, description, thumbnail or null`);
     if (r.confidence != null && !(typeof r.confidence === "number" && r.confidence >= 0 && r.confidence <= 1)) bad(`speakers[${i}].confidence must be a number between 0 and 1 or null`);
     return {
       session_id: r.session_id as string, speaker_id: r.speaker_id as string,
@@ -297,6 +336,13 @@ async function applyVideoSession(c: Db, s: IngestBatch["sessions"][number]): Pro
        asr_model = excluded.asr_model`,
     [s.id, s.source_id, s.video_id, status, s.media?.published_at ?? v.published_at ?? v.requested_at ?? s.started_at, s.ended_at, error, s.asr_model, s.media?.published_at ?? null],
   );
+  if (s.thumbnail) {
+    await c.query(
+      `insert into video_thumbnails (session_id, image, people) values ($1, $2, $3)
+       on conflict (session_id) do update set image = excluded.image, people = excluded.people, created_at = now()`,
+      [s.id, Buffer.from(s.thumbnail.jpeg_b64, "base64"), JSON.stringify(s.thumbnail.people)],
+    );
+  }
   if (!FINAL.includes(status) || FINAL.includes(prev ?? "")) return;
   const open = `video_id = $1 and source_id = $2 and status not in ('fetched', 'cancelled')`;
   if (fetched) {

@@ -503,9 +503,18 @@ filing. Its `error_kind` says why: `failed` (counts as one of Fiber's three trie
 down is `stopped`, not `failed`), `blocked` (YouTube refused the box;
 video runs are then held back 5 minutes, doubling to 2 hours, and no try is counted) or `stopped`.
 
-**Naming a recording** (`worker/src/ingest/video-namer.ts`, `pipeline/video-naming.ts`, prompt `name-video/v1`). One model
+**The thumbnail** (`worker/src/agents/thumbnail.ts`, prompt `thumbnail/v1`, table `thumbnails`). On the final run of a
+complete video, before the naming call, the box downloads the video's thumbnail (`i.ytimg.com/vi/<id>/maxresdefault.jpg`,
+else `hqdefault.jpg`) and makes one vision call over it. Conference uploads print a card per speaker: a photo, the name,
+the role, often an X handle, and a MODERATOR tag on one. The call answers each printed person's `name` (no honorific),
+`role`, `handle`, `moderator`, and the boxes of the `photo` and the whole `card` as fractions of the picture. A name
+of one word is dropped; a thumbnail that prints no names (a news show's presenters under its logo) reads nobody. It is
+read once per session and stored with the picture; `thumbnail: false` in the session config turns it off. The picture and
+its people go to Fiber once, on the session of a batch (`thumbnail: {jpeg_b64, people}`).
+
+**Naming a recording** (`worker/src/ingest/video-namer.ts`, `pipeline/video-naming.ts`, prompt `name-video/v2`). One model
 call on the final run, after captions are judged and before turns settle, and only when the run is complete and a voice is
-still unnamed. The input is the title, channel, description, chapters, tags, each speaker's share of the talk, and the whole
+still unnamed. The input is the title, channel, description, chapters, tags, the thumbnail's people, each speaker's share of the talk, and the whole
 transcript; past 120,000 characters the transcript is cut to its first 300 s, each speaker's first 3 lines and the minute
 either side of each chapter start. Every proposal names its proof, and code checks it:
 
@@ -514,9 +523,17 @@ either side of each chapter start. Every proposal names its proof, and code chec
 | `quote` | the quote is a transcript line, contains the name, and confidence is 0.7 or more | `transcript`, the model's confidence |
 | `chapter` | the quote is a chapter of this video that reads as a person ("Katrina Dudley, Franklin Templeton"); that voice has at least half the talk in the chapter's range and talks more inside it than outside | `description`, 0.8 |
 | `sole` | one voice has 90% of all talk, and the quoted title or description line presents exactly one person as the speaker: "with" or "by" them, or the name beside a firm. A title that is only about a person ("Michael Saylor \| Fed Decision") proves nothing | `description`, 0.85 |
+| `thumbnail` | the name is the person the thumbnail marks as moderator, and the quote is a transcript line of that same voice (the model quotes one that moderates, such as the panel introduction). Nobody else on the thumbnail is named this way | `thumbnail`, 0.8, with the card's role |
+
+Then code applies what the thumbnail settles (`thumbnailNames`). A voice named from the transcript or the description
+whose name is a thumbnail person (through an honorific and a misheard spelling: "Lord Ed Vasey" is Ed Vaizey) takes the
+card's spelling and role, keeps its confidence, and is stored as `thumbnail`. And when the thumbnail shows exactly as many
+people as there are voices with 5% of the talk or more, all but one of those voices hold a different thumbnail person and the
+last holds no name, the last voice is the last person (`thumbnail`, 0.75, the evidence naming the other voices). A caption
+name or a known voice is never changed by the thumbnail, but counts as a voice holding its person.
 
 A name is never taken from a list of hosts or guests alone. One name proved from the description for two voices names
-neither. A name the transcript misheard takes the publisher's spelling when exactly one listed person fits ("Jonathan
+neither. A name the transcript misheard takes the publisher's spelling (the thumbnail's, the chapters' or the tags') when exactly one listed person fits, honorifics aside ("Jonathan
 Farrow" becomes "Jonathan Ferro"; a short last name must be closer, so "Barr" never becomes "Burry"). A known voice and a caption name outrank this pass and are not asked about. Every
 proposal is kept in `name_proposals` with its verdict.
 
