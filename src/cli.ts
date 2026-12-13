@@ -730,7 +730,14 @@ try {
         if (!url) throw new Error('usage: fiber videos add URL [--images]');
         const { addLink } = await import('./videos/links.ts');
         const r = await addLink(db, url, { images: args.includes('--images') });
-        console.log({ queued: `${r.videoId}: queued for the stream box`, requeued: `${r.videoId}: queued again with three fresh tries`, already_fetched: `${r.videoId}: already fetched, nothing to do` }[r.result]);
+        console.log({ queued: `${r.videoId}: queued for the stream box`, requeued: `${r.videoId}: queued again with three fresh tries`, already_fetched: `${r.videoId}: already fetched, nothing to do (fiber videos rerun runs it again)`, rerun: '' }[r.result]);
+      } else if (sub === 'rerun') {
+        // A fetched video run again, as with the new naming: its claims are replaced once the new run is fetched.
+        if (!args[1]) throw new Error('usage: fiber videos rerun VIDEO_ID [--images]');
+        const { addLink, watchUrl } = await import('./videos/links.ts');
+        const images = args.includes('--images') || (await db.query('select images from videos where video_id = $1', [args[1]])).rows[0]?.images === true;
+        const r = await addLink(db, watchUrl(args[1]), { images, rerun: true });
+        console.log({ queued: `${r.videoId}: queued for the stream box`, requeued: `${r.videoId}: queued again with three fresh tries`, already_fetched: '', rerun: `${r.videoId}: queued to run again; its claims are replaced when the new run is fetched` }[r.result]);
       } else if (sub === 'cancel') {
         if (!args[1]) throw new Error('usage: fiber videos cancel VIDEO_ID');
         const { cancelLink } = await import('./videos/links.ts');
@@ -744,7 +751,7 @@ try {
             : v.status === 'error' && v.attempts >= 3 ? 'failed' : 'queued';
           console.log(`${v.video_id}  ${state.padEnd(9)}  ${v.images ? 'picture' : '       '}  ${v.requested_at?.toISOString().slice(0, 16).replace('T', ' ') ?? '-'}  ${v.title.slice(0, 70)}${v.error ? `  (${v.error.slice(0, 80)})` : ''}`);
         }
-      } else throw new Error('usage: fiber videos <add URL [--images] | cancel VIDEO_ID | queue | sync | report>');
+      } else throw new Error('usage: fiber videos <add URL [--images] | rerun VIDEO_ID [--images] | cancel VIDEO_ID | queue | sync | report>');
       break;
     }
     case 'verdicts': {

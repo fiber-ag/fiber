@@ -4,6 +4,8 @@ import type { Pool } from 'pg';
 import { applyBatch, BatchRejected, boxAuth, boxHealth, knownVoices, loadPlan, parseBatch, type IngestBatch } from '../web/lib/box.ts';
 import { assignSpeakers } from '../src/pipeline/speaker.ts';
 import { adoptCards, cardFor, cropBox } from '../src/pipeline/cards.ts';
+import { pendingWindows } from '../src/pipeline/run.ts';
+import { addLink } from '../src/videos/links.ts';
 import sharp from 'sharp';
 import { matchVoices, storeVoiceprints } from '../src/pipeline/voiceprints.ts';
 import { withSchema } from './schema.ts';
@@ -524,5 +526,37 @@ test('a caption role replaces a role heard in a broadcast, and a lookup that mis
     assert.equal((await adoptCards(db)).roles, 1);
     const p = (await db.query(`select source, headline, roles from entity_profiles where entity_id = 'p:cameron-dawson'`)).rows[0];
     assert.deepEqual(p, { source: 'stream', headline: 'New Edge Wealth Chief Investment Officer', roles: [] });
+  });
+});
+
+test('a fetched video run again replaces its session, retracts the old run\'s claims, and the old session is never argued', async () => {
+  await withSchema('box_rerun', async (db) => {
+    await queue(db);
+    const NEW = SID.slice(0, -1) + '9';
+    const finish = (id: string) => batch({ sessions: [vsession({ id, status: 'stopped', ended_at: '2026-12-02T00:20:00Z', complete: true })], turns: [turn(1, 'line', id)] });
+    await applyBatch(db as unknown as Pool, finish(SID));
+    assert.equal((await video(db)).session_id, SID);
+    // What the pipeline made of the first run: an episode, an arguments call on one window, a live claim, and a window
+    // of conversation that was never argued.
+    await db.query(`insert into episodes (id, source_id, kind, url, title, stream_session_id) values (7, 'youtube-links', 'stream', 'u', 'v', '${SID}')`);
+    await db.query(`insert into llm_calls (id, step, prompt_version, model, input, subject_kind, subject_id) values (70, 'arguments', 'video-v1', 'test', '', 'window', '7:0')`);
+    await db.query(`insert into claims (id, statement, certainty, first_said_at, call_id) values (700, 'old claim', 'likely', '2026-12-02T00:00:00Z', 70)`);
+    await db.query(`insert into llm_calls (id, step, prompt_version, model, input, subject_kind, subject_id) values (71, 'noise', 'v1', 'test', '', 'span', '1')`);
+    await db.query(`insert into spans (id, episode_id, ord, text, char_start, char_end, t0, said_at, voice_label, noise, noise_call_id) values (1, 7, 0, 'line', 0, 4, 200, '2026-12-02T00:03:20Z', 'S1', 'conversation', 71)`);
+
+    assert.deepEqual(await addLink(db, 'https://www.youtube.com/watch?v=' + VID), { videoId: VID, result: 'already_fetched' });
+    assert.deepEqual(await addLink(db, 'https://www.youtube.com/watch?v=' + VID, { rerun: true }), { videoId: VID, result: 'rerun' });
+    let v = await video(db);
+    // Waiting again, with the old run still its session until the new one is fetched.
+    assert.deepEqual([v.status, v.session_id, v.attempts], ['pending', SID, 0]);
+    assert.equal((await db.query('select status from claims where id = 700')).rows[0].status, 'live');
+
+    await applyBatch(db as unknown as Pool, batch({ sessions: [vsession({ id: NEW })] }));
+    await applyBatch(db as unknown as Pool, finish(NEW));
+    v = await video(db);
+    assert.deepEqual([v.status, v.session_id], ['fetched', NEW]);
+    assert.equal((await db.query('select status from claims where id = 700')).rows[0].status, 'retracted');
+    // The old session's window is neither a video window nor a live one any more.
+    assert.deepEqual([(await pendingWindows(db, null, 'live')).length, (await pendingWindows(db, null, 'video')).map((w) => w.windowId)], [0, []]);
   });
 });

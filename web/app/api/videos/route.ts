@@ -11,5 +11,5 @@ export async function GET() {
 
 /** Queues a YouTube link for the stream box: admin only, the same write as `fiber videos add`. */
 export async function POST(req: Request) {
-  return videoAdd(req, (url, images) => addRun(pool, url, images));
+  return videoAdd(req, (url, images, rerun) => addRun(pool, url, images, rerun));
 }

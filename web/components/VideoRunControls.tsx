@@ -13,6 +13,7 @@ const ADDED: Record<string, string> = {
   queued: "Queued.",
   requeued: "Queued again with three fresh tries.",
   already_fetched: "Already transcribed: nothing to do.",
+  rerun: "Queued to run again. The new transcript shows here when the run is done, and the old run's claims are replaced then.",
 };
 
 export function VideoAddForm() {
@@ -65,16 +66,20 @@ export function VideoAddForm() {
   );
 }
 
-/** Queues a failed or cancelled run for the GPU box again, with three fresh tries. */
-export function VideoQueue({ videoId, label }: { videoId: string; label: string }) {
+/** Queues a failed or cancelled run for the GPU box again, with three fresh tries; with rerun, a finished one too. */
+export function VideoQueue({ videoId, label, rerun = false, images: asked = false }: { videoId: string; label: string; rerun?: boolean; images?: boolean }) {
   const router = useRouter();
-  const [images, setImages] = useState(false);
+  const [images, setImages] = useState(asked);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ text: string; bad: boolean } | null>(null);
 
   async function queue() {
     setBusy(true);
-    const r = await post("/api/videos", { url: `https://www.youtube.com/watch?v=${videoId}`, images });
+    if (rerun && !window.confirm("Run this video again? Its claims are replaced by the new run's when it is done.")) {
+      setBusy(false);
+      return;
+    }
+    const r = await post("/api/videos", { url: `https://www.youtube.com/watch?v=${videoId}`, images, ...(rerun ? { rerun } : {}) });
     setBusy(false);
     setNote(r.error ? { text: r.error, bad: true } : { text: ADDED[String(r.data?.result)] ?? "Queued.", bad: false });
     if (!r.error) router.refresh();

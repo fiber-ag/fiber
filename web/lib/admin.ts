@@ -88,14 +88,15 @@ export async function speechToggle(req: Request, id: string, set: (id: string, o
 /** POST /api/videos {url, images?}: queues one YouTube link for the stream box, the same write as `fiber videos add`. */
 export async function videoAdd(
   req: Request,
-  add: (url: string, images: boolean) => Promise<{ videoId: string; result: string }>,
+  add: (url: string, images: boolean, rerun: boolean) => Promise<{ videoId: string; result: string }>,
   token = adminToken(),
 ): Promise<Response> {
   const body = await adminBody(req, token);
   if (body instanceof Response) return body;
   if (typeof body?.url !== "string" || !youtubeVideoId(body.url)) return Response.json({ error: "not a YouTube video URL" }, { status: 400 });
   if (body.images !== undefined && typeof body.images !== "boolean") return Response.json({ error: "images must be a boolean" }, { status: 400 });
-  const r = await add(body.url, body.images === true);
+  if (body.rerun !== undefined && typeof body.rerun !== "boolean") return Response.json({ error: "rerun must be a boolean" }, { status: 400 });
+  const r = await add(body.url, body.images === true, body.rerun === true);
   return Response.json({ video_id: r.videoId, result: r.result });
 }
 

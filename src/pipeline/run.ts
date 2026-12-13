@@ -188,6 +188,8 @@ export async function pendingWindows(db: Db, limit: number | null, scope: 'live'
        where sp.episode_id = e.id and sp.noise = 'conversation' group by 1) b
      where e.kind = 'stream'
        and e.stream_session_id ${scope === 'video' ? '' : 'not '}in (select session_id::text from videos where session_id is not null)
+       -- A video session that is no longer its video's (the video was run again) is never argued, as live or as video.
+       ${scope === 'video' ? '' : `and s.kind <> 'video'`}
        and not exists (
          select 1 from spans sp where sp.episode_id = e.id and floor(sp.t0 / $1) = b.bucket and sp.noise is null
            and (select count(*) from llm_calls c where c.step = 'noise' and c.subject_kind = 'span' and c.subject_id = sp.id::text) < $3)
