@@ -103,3 +103,17 @@ def test_stop_at_must_be_after_start_at():
 def test_registry_from_cannot_name_a_path():
     with pytest.raises(ValidationError):
         StartMessage.model_validate({"session_id": "a", "url": "u", "registry_from": "../x"})
+
+
+def test_whole_mode_fields_default_to_the_live_shape():
+    from speech.events import Media, SessionStarted
+
+    assert SessionConfig().diar_mode == "rolling"
+    assert SessionConfig(diar_mode="whole").diar_mode == "whole"
+    with pytest.raises(ValidationError):
+        SessionConfig(diar_mode="twice")
+    health = Health(t=1.0, lag_s=0.0, gpu_ms_asr=0.0, buffer_s=0.0)
+    assert (health.phase, health.duration_s) == ("reading", None)
+    started = parse_event('{"type":"session.started","session_id":"s","started_at":"x","source":{},"models":{},"config":{}}')
+    assert isinstance(started, SessionStarted) and started.media is None
+    assert Media().chapters == [] and Media().tags == []

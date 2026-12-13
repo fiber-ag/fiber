@@ -26,3 +26,18 @@ test("every starting or live session becomes degraded with 'worker restarted', a
     expect(await recoverOrphans(tx)).toBe(0);
   });
 });
+
+
+test("a video run orphaned by a restart is a failed try, unless its speaker pass had landed", async () => {
+  await inRollback(async (tx) => {
+    const make = () => sessions.create(tx, { sourceUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", sourceFile: null, config: {}, sourceId: "youtube-links", kind: "video" });
+    const reading = await make();
+    const done = await make();
+    await sessions.markComplete(tx, done.id);
+    const live = await sessions.create(tx, { sourceUrl: null, sourceFile: "x.wav", config: {}, sourceId: "a" });
+    await recoverOrphans(tx);
+    expect(await sessions.get(tx, reading.id)).toMatchObject({ status: "degraded", error: "worker restarted", error_kind: "failed" });
+    expect(await sessions.get(tx, done.id)).toMatchObject({ status: "degraded", error_kind: null, complete: true });
+    expect(await sessions.get(tx, live.id)).toMatchObject({ status: "degraded", error_kind: null });
+  });
+});

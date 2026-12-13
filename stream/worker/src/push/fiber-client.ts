@@ -1,5 +1,9 @@
 // The JSON contract with Fiber's /api/box routes (web/lib/box.ts). These two types are copies; there is no shared code.
-export type Plan = { slots: number; sources: { id: string; url: string; priority: number; enabled: boolean }[] };
+/** A link an operator queued: listed while it waits for a run and while it runs. */
+export type PlanVideo = { video_id: string; source_id: string; url: string; images: boolean; requested_at: string | null };
+// `videos` is absent from a Fiber older than video runs.
+export type Plan = { slots: number; sources: { id: string; url: string; priority: number; enabled: boolean }[]; videos?: PlanVideo[] };
+export type BatchMedia = { title: string | null; channel: string | null; channel_id: string | null; description: string | null; published_at: string | null; duration_s: number | null };
 export type KnownVoice = { name: string; role: string | null; embedding: number[]; n: number };
 export type IngestBatch = {
   box_id: string;
@@ -7,10 +11,12 @@ export type IngestBatch = {
   sessions: {
     id: string; source_id: string; video_id: string; status: "starting" | "live" | "stopped" | "error";
     started_at: string | null; ended_at: string | null; error: string | null; asr_model: string | null;
+    // Sent for a video run only: a live session's row is as it always was.
+    kind?: "live" | "video"; complete?: boolean; error_kind?: "failed" | "blocked" | "stopped" | null; media?: BatchMedia | null;
   }[];
   speakers: {
     session_id: string; speaker_id: string; merged_into: string | null; name: string | null; role: string | null;
-    name_source: "transcript" | "caption" | "voiceprint" | null; confidence: number | null; evidence: string | null; promo: boolean;
+    name_source: "transcript" | "caption" | "voiceprint" | "description" | null; confidence: number | null; evidence: string | null; promo: boolean;
   }[];
   // A speaker's voiceprint, sent when it changed; n is how many diarization windows it averages.
   voices: { session_id: string; speaker_id: string; n: number; embedding: number[] }[];

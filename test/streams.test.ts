@@ -51,3 +51,16 @@ test('buildStreamEpisodes makes one episode per session, spans on the global clo
   assert.deepEqual(await buildStreamEpisodes(db), { episodes: 0, spans: 1 });
   assert.equal((await db.query(`select max(ord)::int n from spans s join episodes e on e.id = s.episode_id where e.stream_session_id like '%a'`)).rows[0].n, 2, 'ord continues');
 }));
+
+test('a video run becomes an episode titled with the video, only once its video points at the session', () => withSchema('streams_video', async (db) => {
+  const S = '00000000-0000-0000-0000-0000000000c1';
+  await db.query(`
+    insert into stream_sessions (id, source_id, video_id, kind, started_at, status) values ('${S}', 'youtube-links', 'vid', 'video', '2026-11-20T15:00:00Z', 'stopped');
+    insert into stream_segments (session_id, seq, t0, t1, text, speaker, windowed) values ('${S}', 1, 0, 4, 'Rates stay high', 'S1', true);
+    insert into videos (video_id, source_id, title, origin, channel) values ('vid', 'youtube-links', 'Fed chair interview', 'link', 'Bloomberg Television');`);
+  assert.deepEqual(await buildStreamEpisodes(db), { episodes: 0, spans: 0 });
+  await db.query(`update videos set status = 'fetched', session_id = '${S}'`);
+  assert.deepEqual(await buildStreamEpisodes(db), { episodes: 1, spans: 1 });
+  const e = (await db.query('select title, source_id, url from episodes')).rows[0];
+  assert.deepEqual([e.title, e.source_id, e.url], ['Fed chair interview', 'youtube-links', 'https://www.youtube.com/watch?v=vid']);
+}));

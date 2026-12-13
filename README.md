@@ -44,6 +44,7 @@ Fiber is a set of long-running loops and one web app around one Postgres databas
 | pipeline | `pnpm fiber pipeline` | Argues claims out of new episodes, then resolves claim pairs, links events and updates stories |
 | moves | `pnpm fiber moves --watch` | Prices the move after each claim and snapshots sector market caps |
 | videos | `pnpm fiber videos sync` | Fetches YouTube captions, then reviews and scores video claims, once an hour |
+| video runs | `pnpm fiber videos add URL [--images]` | Queues one YouTube video for the stream box: transcribed, speakers separated and named, then claims. `videos queue` lists runs, `videos cancel ID` stops one. Also on the Status page |
 | web | `pnpm web` | Next.js app on http://localhost:3100. Pages never call CoinGecko while rendering |
 | speech | `speech/` | Python speech-to-text service for live broadcasts, run on a GPU host. See [speech/README.md](speech/README.md) |
 

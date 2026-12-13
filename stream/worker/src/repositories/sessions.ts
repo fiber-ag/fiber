@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { Session, type SessionStatus } from "../contracts";
+import { Session, type ErrorKind, type Media, type SessionKind, type SessionStatus } from "../contracts";
 import type { Queryable } from "../db";
 import { TerminalError } from "../lib/errors";
 import { videoIdFromUrl } from "../lib/youtube-id";
@@ -19,9 +19,13 @@ interface Row {
   models: Record<string, string>;
   error: string | null;
   created_at: Date;
+  kind: string;
+  media: unknown;
+  complete: boolean;
+  error_kind: string | null;
 }
 
-const COLUMNS = "id, source_url, source_file, source_id, priority, replay_of, status, started_at, stopped_at, config, models, error, created_at";
+const COLUMNS = "id, source_url, source_file, source_id, priority, replay_of, status, started_at, stopped_at, config, models, error, created_at, kind, media, complete, error_kind";
 
 function toFoundSession(id: string, row: Row | undefined): Session {
   if (!row) throw new TerminalError(`session ${id} not found`);
@@ -45,12 +49,13 @@ export interface NewSession {
   replayOf?: string | null;
   sourceId?: string | null;
   priority?: number | null;
+  kind?: SessionKind;
 }
 
 export async function create(db: Queryable, input: NewSession): Promise<Session> {
   const { rows } = await db.query<Row>(
-    `insert into sessions (source_url, source_file, config, replay_of, source_id, priority) values ($1, $2, $3, $4, $5, $6) returning ${COLUMNS}`,
-    [input.sourceUrl, input.sourceFile, JSON.stringify(input.config), input.replayOf ?? null, input.sourceId ?? null, input.priority ?? null],
+    `insert into sessions (source_url, source_file, config, replay_of, source_id, priority, kind) values ($1, $2, $3, $4, $5, $6, $7) returning ${COLUMNS}`,
+    [input.sourceUrl, input.sourceFile, JSON.stringify(input.config), input.replayOf ?? null, input.sourceId ?? null, input.priority ?? null, input.kind ?? "live"],
   );
   return toSession(rows[0]!);
 }
@@ -92,7 +97,7 @@ export async function setStatus(db: Queryable, id: string, status: SessionStatus
 export async function setDegraded(db: Queryable, id: string, error: string): Promise<Session> {
   const { rows } = await db.query<Row>(
     // A stop that landed first wins: a stopped session is left as it is.
-    `update sessions set status = 'degraded', stopped_at = coalesce(stopped_at, now()), error = $2
+    `update sessions set status = 'degraded', stopped_at = coalesce(stopped_at, now()), error = $2, error_kind = coalesce(error_kind, 'failed')
      where id = $1 and status <> 'stopped' returning ${COLUMNS}`,
     [id, error],
   );
@@ -102,11 +107,38 @@ export async function setDegraded(db: Queryable, id: string, error: string): Pro
   return current;
 }
 
-/** Stops the session and keeps why, so an error end is never a black box. */
-export async function setError(db: Queryable, id: string, error: string): Promise<Session> {
+/** Stops the session and keeps why, so an error end is never a black box. `kind` says what sort of end it was. */
+export async function setError(db: Queryable, id: string, error: string, kind: ErrorKind = "failed"): Promise<Session> {
   const { rows } = await db.query<Row>(
-    `update sessions set status = 'stopped', stopped_at = coalesce(stopped_at, now()), error = $2 where id = $1 returning ${COLUMNS}`,
-    [id, error],
+    `update sessions set status = 'stopped', stopped_at = coalesce(stopped_at, now()), error = $2, error_kind = $3 where id = $1 returning ${COLUMNS}`,
+    [id, error, kind],
   );
   return toFoundSession(id, rows[0]);
+}
+
+/** What the speech service learned about the video when it looked it up. */
+export async function setMedia(db: Queryable, id: string, media: Media): Promise<Session> {
+  const { rows } = await db.query<Row>(`update sessions set media = $2 where id = $1 returning ${COLUMNS}`, [id, JSON.stringify(media)]);
+  return toFoundSession(id, rows[0]);
+}
+
+/** A video run's whole-file speaker pass has landed: from here it is a transcript. */
+export async function markComplete(db: Queryable, id: string): Promise<Session> {
+  const { rows } = await db.query<Row>(`update sessions set complete = true where id = $1 returning ${COLUMNS}`, [id]);
+  return toFoundSession(id, rows[0]);
+}
+
+/**
+ * The URLs of video runs that ended and whose outcome Fiber does not have yet, or got less than graceS ago. Until then
+ * Fiber's plan still lists the video as it was before the run, and starting it again would run it twice.
+ */
+export async function unsettledVideoUrls(db: Queryable, graceS: number): Promise<Set<string>> {
+  const { rows } = await db.query<{ source_url: string }>(
+    `select distinct s.source_url from sessions s
+     left join push_state p on p.session_id = s.id
+     where s.kind = 'video' and s.source_id is not null and s.source_url is not null and s.status in ('stopped', 'degraded')
+       and (p.final_pushed_at is null or p.final_pushed_at > now() - make_interval(secs => $1::float8))`,
+    [graceS],
+  );
+  return new Set(rows.map((r) => r.source_url));
 }

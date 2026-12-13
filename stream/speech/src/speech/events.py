@@ -40,6 +40,9 @@ class SessionConfig(BaseModel):
     merge_threshold: float = 0.75
     merge_every_s: float = 120.0
     min_speech_s: float = 1.5
+    # 'rolling' labels speakers as the audio arrives, a window every diar_step_s: what a live stream needs. 'whole' is
+    # for a recording: nothing is labelled while it is read, then the whole file goes through the diarizer once.
+    diar_mode: Literal["rolling", "whole"] = "rolling"
     # Captions: frames of the caption region whose text changed, for naming speakers.
     captions: bool = True
     # A live stream is read from its live edge only, never from the broadcast's first second: stream time 0 is the first
@@ -96,6 +99,25 @@ class Word(BaseModel):
     p: float
 
 
+class Chapter(BaseModel):
+    t0: float
+    title: str
+
+
+class Media(BaseModel):
+    """What YouTube says about a video: who published it and what they wrote under it. Speakers are named with it."""
+
+    title: str | None = None
+    channel: str | None = None
+    channel_id: str | None = None
+    description: str | None = None
+    chapters: list[Chapter] = []
+    tags: list[str] = []
+    # ISO UTC: when the broadcast went out, where YouTube says, else when it was uploaded.
+    published_at: str | None = None
+    duration_s: float | None = None
+
+
 class SessionStarted(BaseModel):
     type: Literal["session.started"] = "session.started"
     session_id: str
@@ -105,6 +127,7 @@ class SessionStarted(BaseModel):
     config: SessionConfig
     start_at: float = 0.0  # the first sample's stream time
     broadcast_start: float | None = None  # unix seconds; live streams only
+    media: Media | None = None  # a whole-mode session of a YouTube URL only
 
 
 class AsrSegment(BaseModel):
@@ -180,6 +203,10 @@ class Health(BaseModel):
     gpu_ms_diar: float = 0.0
     buffer_s: float
     behind_s: float | None = None  # how far behind the live edge; None when not live
+    # Whole mode: the file is being read, or the session waits its turn for the one whole-file pass, or is in it. A
+    # health event goes out at least every 30 s in the last two, so the listener knows the session is alive.
+    phase: Literal["reading", "waiting", "diarizing"] = "reading"
+    duration_s: float | None = None  # the recording's length, when known: t / duration_s is how far the read has got
 
 
 class CaptionFrame(BaseModel):

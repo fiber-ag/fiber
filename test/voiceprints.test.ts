@@ -108,7 +108,11 @@ test('voiceprints come only from caption or human links, never from a transcript
   await db.query(`insert into stream_speakers (session_id, label, name, entity_id, evidence, method, confidence) values
     ('${B}', 'S1', 'Guy Johnson', 'p:guy-johnson', 'GUY JOHNSON', 'caption', 0.7),
     ('${B}', 'S2', 'Lisa Mateo', 'p:lisa-mateo', 'voiceprint 0.9 to p:lisa-mateo', 'voiceprint', 0.9),
-    ('${B}', 'S3', 'Lisa Mateo', 'p:lisa-mateo', 'Lisa here', 'transcript', 0.7)`);
+    ('${B}', 'S3', 'Lisa Mateo', 'p:lisa-mateo', 'Lisa here', 'transcript', 0.7),
+    ('${B}', 'S4', 'Lisa Mateo', 'p:lisa-mateo', '00:10 - Lisa Mateo, Bloomberg', 'description', 0.8)`);
+  await voice(db, 'S4', [0, 0.5, 0.5]);
+  // A description name can sit on the wrong voice, so it stores no voiceprint, and a voiceprint guess never renames it.
+  assert.deepEqual(await matchVoices(db), { matched: 0 });
   assert.deepEqual(await storeVoiceprints(db), { stored: 1 });
   await db.query(`update session_voices set embedding = '{0.9,0.1,0}', n = 9 where label = 'S1'`);
   await storeVoiceprints(db);

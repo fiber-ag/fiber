@@ -212,8 +212,9 @@ const CLAIM_COLS = `c.id, c.statement, ${KIND_COL} as kind, c.stance, c.stance_e
 const GROUP_SQL: Record<SourceGroup, string> = {
   live: "s.kind = 'stream'",
   treasury: "s.kind = 'treasury'",
+  videos: "s.kind = 'video'",
   macro: "s.kind = 'rss' and s.about is not null",
-  crypto: "s.kind not in ('stream', 'treasury') and not (s.kind = 'rss' and s.about is not null)",
+  crypto: "s.kind not in ('stream', 'treasury', 'video') and not (s.kind = 'rss' and s.about is not null)",
 };
 
 /** A feed tab: claims of one kind, or claims said in a recorded talk or stream. */

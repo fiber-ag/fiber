@@ -35,5 +35,6 @@
   { "id": "bls-eci", "kind": "rss", "url": "https://www.bls.gov/feed/eci.rss", "tier": 1, "about": "o:bls" },
   { "id": "bea", "kind": "rss", "url": "https://apps.bea.gov/rss/rss.xml", "tier": 1, "about": "o:bea" },
 
-  { "id": "x", "kind": "x", "url": "https://x.com", "tier": 2 }
+  { "id": "x", "kind": "x", "url": "https://x.com", "tier": 2 },
+  { "id": "youtube-links", "kind": "video", "url": "https://www.youtube.com", "tier": 2 }
 ]

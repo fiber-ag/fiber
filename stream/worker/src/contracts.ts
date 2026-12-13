@@ -42,6 +42,26 @@ export type DiarWindow = z.infer<typeof DiarWindow>;
 export const Voice = z.object({ speaker_id: z.string(), n: z.number().int().positive(), embedding: z.array(z.number()).min(1) });
 export type Voice = z.infer<typeof Voice>;
 
+// What YouTube says about a video; the speech service reads it when it looks a recording up.
+export const Media = z.object({
+  title: z.string().nullable().default(null),
+  channel: z.string().nullable().default(null),
+  channel_id: z.string().nullable().default(null),
+  description: z.string().nullable().default(null),
+  chapters: z.array(z.object({ t0: z.number(), title: z.string() })).default([]),
+  tags: z.array(z.string()).default([]),
+  published_at: z.string().nullable().default(null),
+  duration_s: z.number().nullable().default(null),
+});
+export type Media = z.infer<typeof Media>;
+
+export const SessionKind = z.enum(["live", "video"]);
+export type SessionKind = z.infer<typeof SessionKind>;
+
+// Why a video run ended without a transcript: it broke, YouTube refused the lookup, or the box was told to stop it.
+export const ErrorKind = z.enum(["failed", "blocked", "stopped"]);
+export type ErrorKind = z.infer<typeof ErrorKind>;
+
 export const SpeechEvent = z.discriminatedUnion("type", [
   z.object({
     type: z.literal("session.started"),
@@ -50,6 +70,8 @@ export const SpeechEvent = z.discriminatedUnion("type", [
     source: z.record(z.string(), z.string()),
     models: z.record(z.string(), z.string()),
     config: SessionConfig,
+    // A video run only; a live session, or a speech image from before video runs, sends none.
+    media: Media.nullish(),
   }),
   z.object({ type: z.literal("asr.segment"), t0: z.number(), t1: z.number(), text: z.string(), words: z.array(SpeechWord) }),
   z.object({
@@ -60,6 +82,10 @@ export const SpeechEvent = z.discriminatedUnion("type", [
     // A speech image from before diarization omits it.
     gpu_ms_diar: z.number().default(0),
     buffer_s: z.number(),
+    // A video run reads its file, then waits its turn for the one whole-file speaker pass, then is in it.
+    // Absent means reading: a live session, or a speech image from before video runs.
+    phase: z.enum(["reading", "waiting", "diarizing"]).optional(),
+    duration_s: z.number().nullish(),
   }),
   z.object({ type: z.literal("diar.turns"), window: DiarWindow, turns: z.array(Turn), matches: z.array(Match), gpu_ms: z.number() }),
   z.object({ type: z.literal("speaker.new"), speaker_id: z.string(), first_seen_t: z.number() }),
@@ -105,6 +131,11 @@ export const Session = z.object({
   models: z.record(z.string(), z.string()),
   error: z.string().nullable(),
   created_at: z.string(),
+  kind: SessionKind.default("live"),
+  media: Media.nullable().default(null),
+  // A video run whose whole-file speaker pass landed.
+  complete: z.boolean().default(false),
+  error_kind: ErrorKind.nullable().default(null),
 });
 export type Session = z.infer<typeof Session>;
 
@@ -139,7 +170,7 @@ export const Speaker = z.object({
   name_confidence: z.number().nullable(),
   name_quote: z.string().nullable(),
   name_call_id: z.number().nullable(),
-  name_source: z.enum(["transcript", "caption", "voiceprint"]).nullable(),
+  name_source: z.enum(["transcript", "caption", "voiceprint", "description"]).nullable(),
   name_frame_id: z.number().nullable(),
   promo: z.boolean(),
 });
@@ -273,6 +304,18 @@ export const NameConfig = z.object({
 });
 export type NameConfig = z.infer<typeof NameConfig>;
 
+// Naming a recording, read out of session.config like NameConfig. One call at the end of a video run, over the whole
+// transcript with the video's title, description and chapters. Unknown keys are ignored.
+export const VideoNameConfig = z.object({
+  video_name: z.boolean().default(true),
+  video_name_model: z.string().min(1).default("sonnet"),
+  video_name_prompt: z.string().regex(/^v\d+$/).default("v1"),
+  // The most the call's input may be. A transcript past it is cut to where people are introduced.
+  video_name_max_chars: z.number().int().min(2000).default(120_000),
+  video_name_floor: z.number().min(0).max(1).default(0.7),
+});
+export type VideoNameConfig = z.infer<typeof VideoNameConfig>;
+
 // Turn settling, read out of session.config like NameConfig. Unknown keys are ignored.
 export const SettleConfig = z.object({
   // Speaker labels keep changing this long after a turn ends: diarization re-reads the last 60 s every 10 s, so after
@@ -389,6 +432,8 @@ export const LiveEvent = z.discriminatedUnion("type", [
   z.object({ seq: z.number(), type: z.literal("health"), data: Health }),
   z.object({ seq: z.number(), type: z.literal("session"), data: Session }),
   z.object({ seq: z.number(), type: z.literal("segment.updated"), data: Segment }),
+  // A video run's one speaker pass re-labels every segment at once: one event with the count, and the page refetches.
+  z.object({ seq: z.number(), type: z.literal("segments.updated"), data: z.object({ count: z.number() }) }),
   z.object({ seq: z.number(), type: z.literal("turns"), data: TurnsUpdate }),
   z.object({ seq: z.number(), type: z.literal("speaker"), data: Speaker }),
   z.object({ seq: z.number(), type: z.literal("call"), data: CallSummary }),

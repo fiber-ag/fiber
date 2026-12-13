@@ -8,14 +8,27 @@ export type Db = {
   query: (text: string, values?: unknown[]) => Promise<{ rows: any[]; rowCount: number | null }>;
   connect?: () => Promise<any>;
 };
-export type Plan = { slots: number; sources: { id: string; url: string; priority: number; enabled: boolean }[] };
-type NameSource = "transcript" | "caption" | "voiceprint";
+/** A link an operator queued (`fiber videos add`): the box runs it in a free slot. Listed while it waits and while it runs. */
+export type PlanVideo = { video_id: string; source_id: string; url: string; images: boolean; requested_at: string | null };
+export type Plan = { slots: number; sources: { id: string; url: string; priority: number; enabled: boolean }[]; videos: PlanVideo[] };
+type NameSource = "transcript" | "caption" | "voiceprint" | "description";
+/** What the box learned about a video when it looked it up. */
+export type Media = { title: string | null; channel: string | null; channel_id: string | null; description: string | null; published_at: string | null; duration_s: number | null };
+export type SessionKind = "live" | "video";
+/** Why a video run ended without a transcript: it broke, YouTube refused the lookup, or the box was told to stop it. */
+export type ErrorKind = "failed" | "blocked" | "stopped";
 export type IngestBatch = {
   box_id: string;
   heartbeat?: { at: string; [k: string]: unknown };
   sessions: {
     id: string; source_id: string; video_id: string; status: "starting" | "live" | "stopped" | "error";
     started_at: string | null; ended_at: string | null; error: string | null; asr_model: string | null;
+    /** 'live' from a box older than video runs. */
+    kind: SessionKind;
+    /** A video run whose whole-file speaker pass landed; only such a run is a transcript. */
+    complete: boolean;
+    error_kind: ErrorKind | null;
+    media: Media | null;
   }[];
   speakers: {
     session_id: string; speaker_id: string; merged_into: string | null; name: string | null; role: string | null;
@@ -31,7 +44,11 @@ export type IngestBatch = {
 };
 
 export type BoxHealth =
-  | { ok: true; boxId: string; ageS: number; slotsUsed: number | null; maxSlots: number | null; outboxDepth: number | null; version: string | null }
+  | {
+      ok: true; boxId: string; ageS: number; slotsUsed: number | null; maxSlots: number | null; outboxDepth: number | null; version: string | null;
+      /** Set while YouTube refuses the box's downloads and it holds video runs back: when it will try the next one. */
+      videosBlockedUntil: string | null;
+    }
   | { ok: false; error: string };
 
 export const BOX_STALE_S = 60;
@@ -49,6 +66,7 @@ export async function boxHealth(db: Db): Promise<BoxHealth> {
   return {
     ok: true, boxId: r.box_id, ageS: r.age, slotsUsed: num(p.slots_used), maxSlots: num(p.max_slots),
     outboxDepth: num(p.outbox_depth), version: typeof p.version === "string" ? p.version : null,
+    videosBlockedUntil: isDate(p.videos_blocked?.next_attempt_at) ? p.videos_blocked.next_attempt_at : null,
   };
 }
 
@@ -81,7 +99,10 @@ const MAX_EMBEDDING = 1024;
 const MAX_CAPTION_B64 = 700_000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const STATUSES = ["starting", "live", "stopped", "error"];
-const NAME_SOURCES = ["transcript", "caption", "voiceprint"];
+const NAME_SOURCES = ["transcript", "caption", "voiceprint", "description"];
+const KINDS = ["live", "video"];
+const ERROR_KINDS = ["failed", "blocked", "stopped"];
+const MAX_DESCRIPTION = 20_000;
 
 const digest = (s: string) => createHash("sha256").update(s).digest();
 
@@ -148,7 +169,25 @@ function parse(json: unknown): IngestBatch {
     for (const f of ["source_id", "video_id"]) if (!isStr(r[f]) || r[f] === "") bad(`sessions[${i}].${f} must be a non-empty string`);
     if (!isStr(r.status) || !STATUSES.includes(r.status)) bad(`sessions[${i}].status must be one of ${STATUSES.join(", ")}`);
     for (const f of ["started_at", "ended_at"]) if (r[f] != null && !isDate(r[f])) bad(`sessions[${i}].${f} must be a timestamp or null`);
+    if (r.kind != null && !KINDS.includes(r.kind as string)) bad(`sessions[${i}].kind must be live or video`);
+    if (r.error_kind != null && !ERROR_KINDS.includes(r.error_kind as string)) bad(`sessions[${i}].error_kind must be failed, blocked, stopped or null`);
+    let media: Media | null = null;
+    if (r.media != null) {
+      if (!isObj(r.media)) bad(`sessions[${i}].media must be an object or null`);
+      const m = r.media as Record<string, unknown>;
+      const text = (f: string, max: number) => {
+        if (m[f] != null && !isStr(m[f])) bad(`sessions[${i}].media.${f} must be a string or null`);
+        return m[f] == null ? null : (m[f] as string).slice(0, max);
+      };
+      if (m.published_at != null && !isDate(m.published_at)) bad(`sessions[${i}].media.published_at must be a timestamp or null`);
+      if (m.duration_s != null && !(typeof m.duration_s === "number" && Number.isFinite(m.duration_s) && m.duration_s >= 0)) bad(`sessions[${i}].media.duration_s must be a number >= 0 or null`);
+      media = {
+        title: text("title", 500), channel: text("channel", 200), channel_id: text("channel_id", 100), description: text("description", MAX_DESCRIPTION),
+        published_at: (m.published_at ?? null) as string | null, duration_s: m.duration_s == null ? null : Math.round(m.duration_s as number),
+      };
+    }
     return {
+      kind: (r.kind ?? "live") as SessionKind, complete: r.complete === true, error_kind: (r.error_kind ?? null) as ErrorKind | null, media,
       id: r.id as string, source_id: r.source_id as string, video_id: r.video_id as string,
       status: r.status as IngestBatch["sessions"][number]["status"],
       started_at: (r.started_at ?? null) as string | null, ended_at: (r.ended_at ?? null) as string | null,
@@ -160,7 +199,7 @@ function parse(json: unknown): IngestBatch {
     const r = row("speakers", i, v);
     uuid("speakers", i, "session_id", r.session_id);
     if (!isStr(r.speaker_id) || r.speaker_id === "") bad(`speakers[${i}].speaker_id must be a non-empty string`);
-    if (r.name_source != null && !NAME_SOURCES.includes(r.name_source as string)) bad(`speakers[${i}].name_source must be transcript, caption, voiceprint or null`);
+    if (r.name_source != null && !NAME_SOURCES.includes(r.name_source as string)) bad(`speakers[${i}].name_source must be transcript, caption, voiceprint, description or null`);
     if (r.confidence != null && !(typeof r.confidence === "number" && r.confidence >= 0 && r.confidence <= 1)) bad(`speakers[${i}].confidence must be a number between 0 and 1 or null`);
     return {
       session_id: r.session_id as string, speaker_id: r.speaker_id as string,
@@ -212,13 +251,66 @@ function parse(json: unknown): IngestBatch {
 /** The batch is well-formed but names something Fiber does not have; the route answers 400. */
 export class BatchRejected extends Error {}
 
+const VIDEO_MAX_ATTEMPTS = 3;
+const FINAL = ["stopped", "error"];
+
 export async function loadPlan(db: Db, boxId = "monash"): Promise<Plan> {
   const slots = (await db.query(`select slots from box_settings where box_id = $1`, [boxId])).rows[0]?.slots ?? 2;
   const { rows } = await db.query(
     `select id, url, coalesce(stream_priority, tier) as priority, (stream_enabled and speech) as enabled
      from sources where kind = 'stream' order by coalesce(stream_priority, tier), id`,
   );
-  return { slots, sources: rows.map((r) => ({ id: r.id, url: r.url, priority: Number(r.priority), enabled: r.enabled })) };
+  // The same list as PLAN_VIDEOS_SQL in src/videos/links.ts: links waiting for a run or a retry, oldest request first.
+  const videos = (await db.query(
+    `select v.video_id, v.source_id, 'https://www.youtube.com/watch?v=' || v.video_id as url, v.images, v.requested_at
+     from videos v
+     where v.origin = 'link' and (v.status = 'pending' or (v.status = 'error' and v.attempts < ${VIDEO_MAX_ATTEMPTS}))
+     order by v.requested_at nulls last, v.video_id`,
+  )).rows.map((v) => ({ video_id: v.video_id, source_id: v.source_id, url: v.url, images: v.images, requested_at: v.requested_at?.toISOString() ?? null }));
+  return { slots, sources: rows.map((r) => ({ id: r.id, url: r.url, priority: Number(r.priority), enabled: r.enabled })), videos };
+}
+
+/**
+ * One video run's session. It must be a run of a video Fiber holds. Its clock is the upload time, which every said_at is
+ * counted from, as the captions path does. The first final status settles the video, once: a complete run is fetched
+ * and takes the title, channel and description the box found; a broken one counts an attempt; one YouTube refused or
+ * the box was told to stop counts none, so neither uses up the three tries. A cancelled video stays cancelled.
+ */
+async function applyVideoSession(c: Db, s: IngestBatch["sessions"][number]): Promise<void> {
+  const v = (await c.query(`select published_at, requested_at from videos where video_id = $1 and source_id = $2`, [s.video_id, s.source_id])).rows[0];
+  if (!v) throw new BatchRejected(`session ${s.id}: ${s.video_id} is not a queued video of ${s.source_id}`);
+  const prev = (await c.query(`select status from stream_sessions where id = $1`, [s.id])).rows[0]?.status as string | undefined;
+  // A run that stopped before its speakers were separated has no transcript worth keeping: it ended in error.
+  const fetched = s.status === "stopped" && s.complete;
+  const status = s.status === "stopped" && !s.complete ? "error" : s.status;
+  const error = s.error ?? (status === "error" ? "ended before its speakers were separated" : null);
+  await c.query(
+    `insert into stream_sessions (id, source_id, video_id, kind, status, started_at, ended_at, error, asr_model)
+     values ($1, $2, $3, 'video', $4, $5, $6, $7, $8)
+     on conflict (id) do update set
+       status = case when stream_sessions.status in ('stopped', 'error') then stream_sessions.status else excluded.status end,
+       error = case when stream_sessions.status in ('stopped', 'error') then stream_sessions.error else excluded.error end,
+       -- The box sends a session before it has looked the video up, so the upload time can arrive in a later batch
+       -- than the row: when it does it replaces the stand-in clock. No episode is built before the run is fetched.
+       started_at = coalesce($9::timestamptz, stream_sessions.started_at, excluded.started_at),
+       ended_at = coalesce(stream_sessions.ended_at, excluded.ended_at),
+       asr_model = excluded.asr_model`,
+    [s.id, s.source_id, s.video_id, status, s.media?.published_at ?? v.published_at ?? v.requested_at ?? s.started_at, s.ended_at, error, s.asr_model, s.media?.published_at ?? null],
+  );
+  if (!FINAL.includes(status) || FINAL.includes(prev ?? "")) return;
+  const open = `video_id = $1 and source_id = $2 and status not in ('fetched', 'cancelled')`;
+  if (fetched) {
+    await c.query(
+      `update videos set status = 'fetched', session_id = $3, error = null, title = coalesce($4, title), channel = coalesce($5, channel),
+         description = coalesce($6, description), published_at = coalesce($7, published_at), duration_s = coalesce($8, duration_s)
+       where ${open}`,
+      [s.video_id, s.source_id, s.id, s.media?.title ?? null, s.media?.channel ?? null, s.media?.description ?? null, s.media?.published_at ?? null, s.media?.duration_s ?? null],
+    );
+  } else if ((s.error_kind ?? "failed") === "failed") {
+    await c.query(`update videos set status = 'error', attempts = attempts + 1, error = $3 where ${open}`, [s.video_id, s.source_id, (error ?? "the box reported an error").slice(0, 500)]);
+  } else {
+    await c.query(`update videos set error = $3 where ${open}`, [s.video_id, s.source_id, (error ?? s.error_kind ?? "").slice(0, 500)]);
+  }
 }
 
 /** Lands one batch in a single transaction. Turns are write-once; sessions and speakers take the newest state. */
@@ -228,6 +320,10 @@ export async function applyBatch(pool: Pool, batch: IngestBatch): Promise<{ turn
     await c.query("begin");
 
     for (const s of batch.sessions) {
+      if (s.kind === "video") {
+        await applyVideoSession(c, s);
+        continue;
+      }
       const src = await c.query(`select 1 from sources where id = $1 and kind = 'stream'`, [s.source_id]);
       if (src.rowCount === 0) throw new BatchRejected(`session ${s.id}: unknown source ${s.source_id}`);
       await c.query(
@@ -245,9 +341,10 @@ export async function applyBatch(pool: Pool, batch: IngestBatch): Promise<{ turn
       );
     }
 
-    const known = new Set<string>(
-      (await c.query(`select id from stream_sessions where id = any($1::uuid[])`, [[...new Set([...batch.speakers, ...batch.voices, ...batch.captions, ...batch.turns].map((x) => x.session_id))]])).rows.map((r: { id: string }) => r.id),
-    );
+    const found: { id: string; kind: SessionKind }[] = (await c.query(`select id, kind from stream_sessions where id = any($1::uuid[])`, [[...new Set([...batch.speakers, ...batch.voices, ...batch.captions, ...batch.turns].map((x) => x.session_id))]])).rows;
+    const known = new Set<string>(found.map((r) => r.id));
+    // A video run's turns go straight to episodes: marked windowed, poll's live windowing never turns them into items.
+    const videoSessions = new Set<string>(found.filter((r) => r.kind === "video").map((r) => r.id));
 
     for (const sp of batch.speakers) {
       if (!known.has(sp.session_id)) throw new BatchRejected(`speaker ${sp.session_id}/${sp.speaker_id}: unknown session`);
@@ -302,9 +399,9 @@ export async function applyBatch(pool: Pool, batch: IngestBatch): Promise<{ turn
     for (const t of batch.turns) {
       if (!known.has(t.session_id)) throw new BatchRejected(`turn ${t.session_id}#${t.seq}: unknown session`);
       const r = await c.query(
-        `insert into stream_segments (session_id, seq, t0, t1, text, speaker) values ($1, $2, $3, $4, $5, $6)
+        `insert into stream_segments (session_id, seq, t0, t1, text, speaker, windowed) values ($1, $2, $3, $4, $5, $6, $7)
          on conflict (session_id, seq) do nothing`,
-        [t.session_id, t.seq, t.t0, t.t1, t.text, t.speaker_id],
+        [t.session_id, t.seq, t.t0, t.t1, t.text, t.speaker_id, videoSessions.has(t.session_id)],
       );
       turns += r.rowCount ?? 0;
     }

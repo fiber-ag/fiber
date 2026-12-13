@@ -32,6 +32,7 @@ const I = {
   talks: "M3 7h13v12H3zM16 11l6-4v12l-6-4",
   saved: "M5 3h14v18l-7-5-7 5z",
   predictions: "M4 20V10M10 20V4M16 20v-7M22 20H2M14 7l3-3 3 3M17 4v6",
+  videos: "M4 6h16v12H4zM10 9.5v5l4.5-2.5z",
   memory:
     "M6 6a2 2 0 1 0 0 .01M18 6a2 2 0 1 0 0 .01M12 18a2 2 0 1 0 0 .01M7.5 7.5l3.5 9M16.5 7.5l-3.5 9M8 6h8",
   monitor: "M4 5h16v11H4zM8 20h8M12 16v4",
@@ -60,6 +61,7 @@ const MAIN: Item[] = SECTIONS.map((s) => ({ href: s.href, label: s.label, icon: 
 const DEV: Item[] = [
   { href: "/monitor", label: "Monitor", icon: I.monitor },
   { href: "/streams", label: "Streams", icon: I.live },
+  { href: "/videos", label: "Videos", icon: I.videos },
   { href: "/pipeline", label: "Pipeline", icon: I.pipeline },
   { href: "/agents", label: "Agents", icon: I.agents },
   { href: "/status", label: "Status", icon: I.status },

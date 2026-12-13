@@ -1,6 +1,6 @@
 import type { SourceKind } from "./types.ts";
 
-export const SOURCE_GROUPS = ["crypto", "macro", "live", "treasury"] as const;
+export const SOURCE_GROUPS = ["crypto", "macro", "live", "treasury", "videos"] as const;
 export type SourceGroup = (typeof SOURCE_GROUPS)[number];
 
 export const SOURCE_GROUP_LABEL: Record<SourceGroup, string> = {
@@ -8,6 +8,7 @@ export const SOURCE_GROUP_LABEL: Record<SourceGroup, string> = {
   macro: "Macro & regulators",
   live: "Live",
   treasury: "Treasury",
+  videos: "Videos",
 };
 
 /** A source row's feed group. Publisher feeds (central banks, regulators, statistics agencies) carry `about`, the
@@ -15,6 +16,8 @@ export const SOURCE_GROUP_LABEL: Record<SourceGroup, string> = {
 export function sourceGroup(s: { kind: SourceKind; about: string | null }): SourceGroup {
   if (s.kind === "stream") return "live";
   if (s.kind === "treasury") return "treasury";
+  // Links an operator added for the stream box to run (the youtube-links source).
+  if (s.kind === "video") return "videos";
   if (s.kind === "rss" && s.about) return "macro";
   return "crypto";
 }

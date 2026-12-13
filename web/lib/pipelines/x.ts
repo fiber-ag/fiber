@@ -12,6 +12,7 @@ export const X: Pipeline = {
     {
       band: "fiber",
       role: "in",
+      id: "crowd",
       live: "crowd",
       title: "Crowd",
       runs: "poll · syncSeeds, x crowd CLI",
@@ -40,6 +41,7 @@ export const X: Pipeline = {
     {
       band: "fiber",
       role: "step",
+      id: "read",
       live: "read",
       title: "Read posts",
       runs: "poll · Apify actor, hourly within daily USD cap",
@@ -94,6 +96,7 @@ export const X: Pipeline = {
     {
       band: "fiber",
       role: "step",
+      id: "trends",
       live: "trends",
       title: "Find trends",
       runs: "pipeline · topics agent (LLM, v1), once per 24 h",
@@ -118,6 +121,7 @@ export const X: Pipeline = {
     {
       band: "fiber",
       role: "step",
+      id: "topics",
       live: "topics",
       title: "Topics",
       runs: "pipeline · discoverOnce, then re-read recent posts",
@@ -150,6 +154,7 @@ export const X: Pipeline = {
     {
       band: "fiber",
       role: "step",
+      id: "search",
       live: "search",
       title: "Topic search",
       runs: "poll · searchTopicsOnce, once per UTC day",
@@ -196,6 +201,7 @@ export const X: Pipeline = {
     {
       band: "fiber",
       role: "step",
+      id: "grow",
       live: "grow",
       title: "Grow crowd",
       runs: "poll · growCrowd, daily after topic search",
@@ -219,6 +225,7 @@ export const X: Pipeline = {
     {
       band: "fiber",
       role: "step",
+      id: "claims",
       live: "claims",
       title: "Opinions to claims",
       runs: "pipeline · promoteAuthors, buildXEpisodes, arguments agent",
@@ -265,6 +272,7 @@ export const X: Pipeline = {
     {
       band: "fiber",
       role: "out",
+      id: "records",
       live: "records",
       title: "Predictions and records",
       runs: "views · speaker_predictions, speaker_hit_rates",

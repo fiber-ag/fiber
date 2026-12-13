@@ -60,7 +60,7 @@ The worker's environment (all set by `compose.yaml` from `.env`): `FIBER_URL`, `
    - `PG_PASSWORD`, `API_SHARED_SECRET`: you, with `openssl rand -hex 32`.
    - `FIBER_URL`: from the Fiber side (the address of the Fiber web app, for example `https://fiber.ag`).
    - `BOX_INGEST_TOKEN`: from the Fiber side. It must equal `BOX_INGEST_TOKEN` in Fiber's production `.env`.
-   - `BOX_ID` (`monash`) and `MAX_SLOTS` (`3`): the defaults are fine.
+   - `BOX_ID` (`monash`) and `MAX_SLOTS` (`5`): the defaults are fine.
    - `CLAUDE_CODE_OAUTH_TOKEN`: from `claude setup-token` on a logged-in machine. Without it, naming calls fail and are stored as failed.
    - `NGROK_DOMAIN`: the static domain of this stack's ngrok account.
 4. The speech environment: the `diarize` conda environment already has what speech needs, because it runs yt-stream's identical speech code today. `run-speech.sh` runs the code straight from the clone (`PYTHONPATH=$CLONE/stream/speech/src`) with that environment's python, and installs nothing. The scripts never run pip or conda. If a later commit adds a dependency, `auto-deploy.sh` logs `speech dependencies changed: install by hand, see README`. The owner then installs it by hand, with care, because other services share that environment.
@@ -169,6 +169,22 @@ The scripts never install cron lines. You add them by hand, in this order.
 3. Confirm the GPU memory is released.
 4. Start yt-stream: `cd ~/yt-stream && docker compose up -d`, start its `run-speech.sh` and `run-ngrok.sh`.
 5. Put its three cron lines back, and verify its `/health`.
+
+## Video runs
+
+The box also runs recorded YouTube videos that Fiber queues (`fiber videos add URL`, or the Status page). Nothing is
+configured on the box for this: queued videos arrive in the plan and take the slots live streams leave free
+(`MAX_SLOTS`, default 5, and Fiber's `box_settings.slots`; the lower of the two is what runs).
+
+Deploy order matters once, when this first ships. Fiber first: its migration `046_video_links.sql` and the web app, so
+`/api/box/plan` offers `videos` and `/api/box/ingest` accepts a session with `kind: 'video'`. Then the box: the worker
+(its migrations `012_video_runs.sql` and `013_description_names.sql` run when it starts) and the speech service, which must
+be restarted to pick up whole-file diarization. An old worker ignores `videos` in the plan, and an old Fiber rejects a
+video session, so the other order fails loudly instead of quietly.
+
+To check: add one short video, watch `GET /box` list it under `running` with `kind: "video"`, and see it reach
+`done` on Fiber's Status page. A whole-file speaker pass holds the audio in memory and runs one recording at a time;
+recordings over 4 hours are refused.
 
 ## Where things are
 

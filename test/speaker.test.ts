@@ -48,13 +48,19 @@ test('assignSpeakers links the names the box gave to people and sets person_id o
       ('${session}', 'S3', 'Ben', null, 'Thanks, Ben.', 0.75, 'transcript'),
       ('${session}', 'S4', null, null, null, null, null),
       ('${session}', 'S5', 'Anwidi Bahugana', null, 'joined by Anwidi Bahugana', 0.9, 'transcript');
+    -- A name from a video's description is spelt by the publisher, so it may make the person, as a caption name does.
+    insert into stream_sessions (id, source_id, video_id, started_at, status) values ('00000000-0000-0000-0000-00000000000d', 'bb', 'v2', '2026-12-01T10:00:00Z', 'stopped');
+    insert into stream_speakers (session_id, label, name, role, evidence, confidence, method) values
+      ('00000000-0000-0000-0000-00000000000d', 'S9', 'Katrina Dudley', 'Franklin Templeton', '00:25:13 - Katrina Dudley, Franklin Templeton', 0.8, 'description');
     insert into entities (id, type, name, meta) values ('p:guy-johnson', 'person', 'Guy Johnson', '{"origin":"speaker"}');
   `);
   // A transcript name links to a person already known and never makes one: S5 stays unlinked.
-  assert.deepEqual(await assignSpeakers(db), { linked: 2, assigned: 2 });
+  assert.deepEqual(await assignSpeakers(db), { linked: 3, assigned: 2 });
   assert.deepEqual((await db.query(`select id from entities where id like 'p:anwidi%'`)).rows, []);
+  assert.deepEqual((await db.query(`select entity_id, method from stream_speakers where session_id = '00000000-0000-0000-0000-00000000000d'`)).rows,
+    [{ entity_id: 'p:katrina-dudley', method: 'description' }]);
   // The box's own confidence in the name stays; the link to a person has a confidence of its own.
-  assert.deepEqual((await db.query(`select label, entity_id, role, method, confidence, link_confidence from stream_speakers order by label`)).rows, [
+  assert.deepEqual((await db.query(`select label, entity_id, role, method, confidence, link_confidence from stream_speakers where session_id = '${session}' order by label`)).rows, [
     { label: 'S1', entity_id: 'p:guy-johnson', role: null, method: 'transcript', confidence: 0.92, link_confidence: 0.7 },
     { label: 'S2', entity_id: 'p:dana-reyes', role: 'Asset Manager, JP Morgan', method: 'caption', confidence: 0.85, link_confidence: 0.7 },
     { label: 'S3', entity_id: null, role: null, method: 'transcript', confidence: 0.75, link_confidence: null },

@@ -761,7 +761,28 @@ try {
       } else if (sub === 'report') {
         const { videosReport, formatVideosReport } = await import('./videos/report.ts');
         console.log(formatVideosReport(await videosReport(db)));
-      } else throw new Error('usage: fiber videos <list [--source ID] [--url URL] | fetch|sync --limit N [--match REGEX] [--ids a,b,c] [--with-speaker] [--since YYYY-MM-DD] [--latest N] | report>');
+      } else if (sub === 'add') {
+        // A link for the stream box to run: transcribed, speakers separated and named, then claims like any video.
+        const url = args.slice(1).find((a) => !a.startsWith('--'));
+        if (!url) throw new Error('usage: fiber videos add URL [--images]');
+        const { addLink } = await import('./videos/links.ts');
+        const r = await addLink(db, url, { images: args.includes('--images') });
+        console.log({ queued: `${r.videoId}: queued for the stream box`, requeued: `${r.videoId}: queued again with three fresh tries`,
+          converted: `${r.videoId}: was a listed upload, now queued for the stream box`, already_fetched: `${r.videoId}: already fetched, nothing to do` }[r.result]);
+      } else if (sub === 'cancel') {
+        if (!args[1]) throw new Error('usage: fiber videos cancel VIDEO_ID');
+        const { cancelLink } = await import('./videos/links.ts');
+        console.log((await cancelLink(db, args[1])) ? `${args[1]}: cancelled` : `${args[1]}: no waiting link run to cancel`);
+      } else if (sub === 'queue') {
+        const { linkQueue } = await import('./videos/links.ts');
+        const q = await linkQueue(db);
+        if (q.length === 0) console.log('no link runs');
+        for (const v of q) {
+          const state = v.status === 'fetched' ? 'done' : v.status === 'cancelled' ? 'cancelled' : v.session_status ? 'running'
+            : v.status === 'error' && v.attempts >= 3 ? 'failed' : 'queued';
+          console.log(`${v.video_id}  ${state.padEnd(9)}  ${v.images ? 'picture' : '       '}  ${v.requested_at?.toISOString().slice(0, 16).replace('T', ' ') ?? '-'}  ${v.title.slice(0, 70)}${v.error ? `  (${v.error.slice(0, 80)})` : ''}`);
+        }
+      } else throw new Error('usage: fiber videos <list [--source ID] [--url URL] | fetch|sync --limit N [--match REGEX] [--ids a,b,c] [--with-speaker] [--since YYYY-MM-DD] [--latest N] | add URL [--images] | cancel VIDEO_ID | queue | report>');
       break;
     }
     case 'verdicts': {

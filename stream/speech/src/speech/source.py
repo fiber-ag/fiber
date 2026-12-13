@@ -1,5 +1,6 @@
 """Where audio comes from: a YouTube URL (a recording or a live stream), or a file. Both yield s16le frames."""
 
+import json
 import logging
 import math
 import shutil
@@ -9,13 +10,13 @@ import threading
 import time
 import urllib.request
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import BinaryIO, Callable, Iterator, Protocol
 
 import numpy as np
 
 from speech.clock import FRAME_SAMPLES, SAMPLE_RATE
-from speech.events import Region
+from speech.events import Chapter, Media, Region
 
 log = logging.getLogger(__name__)
 
@@ -90,40 +91,70 @@ class Probe:
     # YouTube's id and title for the video, when it says.
     video_id: str | None = None
     title: str | None = None
+    media: Media | None = None
 
 
 def floor_to_frame(seconds: float) -> float:
     return math.floor(seconds / FRAME_S) * FRAME_S
 
 
-def probe_youtube(url: str) -> Probe:
+def _text(value) -> str | None:
+    return value if isinstance(value, str) and value != "" else None
+
+
+def _number(value) -> float | None:
+    return float(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def _published(info: dict) -> str | None:
+    stamp = _number(info.get("release_timestamp")) or _number(info.get("timestamp"))
+    if stamp is not None:
+        return datetime.fromtimestamp(stamp, timezone.utc).isoformat()
+    day = _text(info.get("upload_date"))
     try:
-        result = subprocess.run(
-            [*YTDLP, "--print", "%(live_status)s\t%(duration)s\t%(url)s\t%(release_timestamp)s\t%(id)s\t%(title)s", url],
-            capture_output=True,
-            text=True,
-            timeout=90,
-        )
+        return datetime.strptime(day, "%Y%m%d").replace(tzinfo=timezone.utc).isoformat() if day else None
+    except ValueError:
+        return None
+
+
+def media_of(info: dict) -> Media:
+    chapters = [
+        Chapter(t0=float(c["start_time"]), title=c["title"])
+        for c in info.get("chapters") or []
+        if isinstance(c, dict) and _number(c.get("start_time")) is not None and _text(c.get("title"))
+    ]
+    return Media(
+        title=_text(info.get("title")), channel=_text(info.get("channel")), channel_id=_text(info.get("channel_id")),
+        description=_text(info.get("description")), chapters=chapters,
+        tags=[t for t in info.get("tags") or [] if isinstance(t, str)],
+        published_at=_published(info), duration_s=_number(info.get("duration")),
+    )
+
+
+def probe_youtube(url: str) -> Probe:
+    """One lookup: what the URL is right now, the audio to read, and what YouTube says about the video."""
+    try:
+        result = subprocess.run([*YTDLP, "--dump-single-json", url], capture_output=True, text=True, timeout=90)
     except subprocess.TimeoutExpired as exc:
         raise SourceError("yt-dlp timed out resolving the stream") from exc
     if result.returncode != 0:
         raise lookup_error("yt-dlp failed", result.stderr)
-    lines = [line for line in result.stdout.splitlines() if line.strip()]
-    # The title comes last and may hold a tab, so the line is cut into six at most.
-    parts = lines[0].split("\t", 5) if lines else []
-    if len(parts) not in (4, 6) or not parts[2].startswith("http"):
+    try:
+        info = json.loads(result.stdout)
+    except ValueError:
+        info = None
+    if not isinstance(info, dict):
         raise SourceError("yt-dlp resolved no stream URL")
-    status, duration, media_url, released, *named = parts
-    video_id, title = (None if value in ("NA", "None", "") else value for value in (named or ["", ""]))
-    try:
-        duration_s = float(duration)
-    except ValueError:
-        duration_s = None
-    try:
-        started_at = float(released)
-    except ValueError:
-        started_at = None
-    return Probe(live=status == "is_live", duration_s=duration_s, media_url=media_url, started_at=started_at, video_id=video_id, title=title)
+    # A format that is two files has no URL of its own; the first listed is the one a plain read would open.
+    parts = info.get("requested_formats") or []
+    media_url = info.get("url") or (parts[0].get("url") if parts and isinstance(parts[0], dict) else None)
+    if not isinstance(media_url, str) or not media_url.startswith("http"):
+        raise SourceError("yt-dlp resolved no stream URL")
+    return Probe(
+        live=info.get("live_status") == "is_live", duration_s=_number(info.get("duration")), media_url=media_url,
+        started_at=_number(info.get("release_timestamp")), video_id=_text(info.get("id")), title=_text(info.get("title")),
+        media=media_of(info),
+    )
 
 
 def _seek(start_s: float) -> list[str]:
@@ -377,6 +408,11 @@ class YoutubeSource:
         self._stopped = False
         self.first_t = self._start_s
         self.broadcast_start: float | None = None
+        # What the first lookup said about the video; None until the URL has been looked up.
+        self.media: Media | None = None
+        self.duration_s: float | None = None
+        # A lookup made by inspect() and not yet used by a read.
+        self._inspected: Probe | None = None
         self._live_edge = live_edge
         # Unix seconds at which the first sample of a live-edge read arrived; None for any other read.
         self.first_sample_at: float | None = None
@@ -394,6 +430,19 @@ class YoutubeSource:
 
     def describe(self) -> dict[str, str]:
         return {"url": self.url}
+
+    def inspect(self) -> Probe:
+        """What the URL is, before any of it is read. The read that follows starts from this same lookup."""
+        self._inspected = self._look_up()
+        return self._inspected
+
+    def _look_up(self) -> Probe:
+        info, self._inspected = self._inspected, None
+        if info is None:
+            info = self._probe(self.url)
+        if self.media is None:
+            self.media, self.duration_s = info.media, info.duration_s
+        return info
 
     def _picture(self, t: float, rgb: np.ndarray) -> None:
         self._last_picture_at = time.monotonic()
@@ -509,7 +558,7 @@ class YoutubeSource:
         empty_starts = 0
         while not self._stopped:
             try:
-                info = self._probe(self.url)
+                info = self._look_up()
             except BlockedError:
                 # A refused lookup is never repeated here: whoever started the session decides when to ask again.
                 raise

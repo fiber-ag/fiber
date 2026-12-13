@@ -525,3 +525,112 @@ test("speaker.voices stores each voiceprint on its speaker and keeps the numbers
     expect(logged).toEqual({ type: "speaker.voices", voices: [{ speaker_id: "S1", n: 3 }] });
   });
 });
+
+
+// Video runs: a recording read from the top, with one speaker pass over the whole file at the end.
+const MEDIA = { title: "Fed chair interview", channel: "Bloomberg Television", channel_id: "UCx", description: "00:10 - Jay Powell, Fed", chapters: [{ t0: 10, title: "Jay Powell, Fed" }], tags: ["fed"], published_at: "2026-11-20T15:00:00+00:00", duration_s: 1800 };
+const wholeTurns: SpeechEvent = {
+  type: "diar.turns", window: { t0: 0, t1: 1.2 }, turns: [{ t0: 0, t1: 1.2, speaker_id: "S1" }],
+  matches: [{ local: "SPEAKER_00", speech_s: 1.2, speaker_id: "S1", scores: {}, new: true }], gpu_ms: 10,
+};
+const ended = (reason: "source_ended" | "error" | "stopped", message = ""): SpeechEvent => ({ type: "session.ended", reason, message });
+const videoSession = (tx: Parameters<typeof sessions.create>[0]) => sessions.create(tx, { sourceUrl: URL, sourceFile: null, config: {}, sourceId: "youtube-links", kind: "video" });
+
+test("a video run keeps the video's media, and is complete once its whole-file speaker pass is stored", async () => {
+  await inRollback(async (tx) => {
+    const hub = createHub(100);
+    const seen: LiveEvent[] = [];
+    const speech = fakeSpeech([{ ...started, media: MEDIA }, segment, { type: "speaker.new", speaker_id: "S1", first_seen_t: 0 }], { closeAfter: false });
+    const runner = createSessionRunner({ db: tx, hub, connect: speech.connector });
+    const created = await videoSession(tx);
+    hub.subscribe(created.id, (e) => seen.push(e));
+    await runner.start(created.id);
+    await speech.done;
+    const reading = (await sessions.get(tx, created.id))!;
+    expect([reading.media, reading.complete, reading.status]).toEqual([MEDIA, false, "live"]);
+    await speech.emit(wholeTurns);
+    expect((await sessions.get(tx, created.id))!.complete).toBe(true);
+    // The one pass re-labels the stored words, with one event for all of them.
+    expect((await segments.list(tx, created.id, {}))[0]?.words[0]?.speaker_id).toBe("S1");
+    expect(seen.filter((e) => e.type === "segment.updated")).toEqual([]);
+    expect(seen.filter((e) => e.type === "segments.updated").map((e) => e.data)).toEqual([{ count: 1 }]);
+    await speech.emit(ended("source_ended"));
+    const final = (await sessions.get(tx, created.id))!;
+    expect([final.status, final.error, final.error_kind, final.complete]).toEqual(["stopped", null, null, true]);
+  });
+});
+
+test("a live session's speaker windows still publish each re-labelled segment", async () => {
+  await inRollback(async (tx) => {
+    const hub = createHub(100);
+    const seen: LiveEvent[] = [];
+    const speech = fakeSpeech([started, segment, wholeTurns, ended("source_ended")]);
+    const runner = createSessionRunner({ db: tx, hub, connect: speech.connector });
+    const created = await sessions.create(tx, { sourceUrl: URL, sourceFile: null, config: {} });
+    hub.subscribe(created.id, (e) => seen.push(e));
+    await runner.start(created.id);
+    await speech.done;
+    expect(seen.filter((e) => e.type === "segment.updated")).toHaveLength(1);
+    expect(seen.filter((e) => e.type === "segments.updated")).toEqual([]);
+    const final = (await sessions.get(tx, created.id))!;
+    expect([final.complete, final.media, final.error]).toEqual([false, null, null]);
+  });
+});
+
+test("a video run that ends without its speaker pass is a failed try; one YouTube refused is marked blocked", async () => {
+  await inRollback(async (tx) => {
+    const run = async (events: SpeechEvent[]) => {
+      const speech = fakeSpeech(events);
+      const runner = createSessionRunner({ db: tx, hub: createHub(10), connect: speech.connector });
+      const created = await videoSession(tx);
+      await runner.start(created.id);
+      await speech.done;
+      const s = (await sessions.get(tx, created.id))!;
+      return [s.status, s.error, s.error_kind, s.complete];
+    };
+    expect(await run([started, segment, ended("source_ended")])).toEqual(["stopped", "the run ended before its speakers were separated", "failed", false]);
+    expect(await run([started, ended("error", "yt-dlp failed: ERROR: Sign in to confirm you’re not a bot")])).toEqual(["stopped", "yt-dlp failed: ERROR: Sign in to confirm you’re not a bot", "blocked", false]);
+    expect(await run([started, ended("error", "the video is 5.0 hours long; a video run takes at most 4 hours")])).toMatchObject({ 2: "failed" });
+  });
+});
+
+test("a video run's final passes go one after another: captions, then each loop in order", async () => {
+  await inRollback(async (tx) => {
+    const order: string[] = [];
+    const slow = (name: string, ms: number) => async () => {
+      order.push(name + " starts");
+      await new Promise((r) => setTimeout(r, ms));
+      order.push(name + " done");
+    };
+    const loop = (name: string, ms: number, kinds: (string | undefined)[]): import("../src/ingest/loop").LoopFactory => ({ kind }) => {
+      kinds.push(kind);
+      return { advance: () => undefined, tick: async () => undefined, flush: slow(name, ms), cancelQueued: () => undefined, stop: () => undefined };
+    };
+    const kinds: (string | undefined)[] = [];
+    const captioner = { onFrame: () => undefined, onWindow: () => undefined, finish: slow("captions", 30) };
+    const speech = fakeSpeech([started, wholeTurns, ended("source_ended")]);
+    const runner = createSessionRunner({ db: tx, hub: createHub(10), connect: speech.connector, loops: [loop("names", 20, kinds), loop("settle", 1, kinds)], captioners: () => captioner });
+    const created = await videoSession(tx);
+    await runner.start(created.id);
+    await speech.done;
+    await until(() => !runner.finishing(created.id));
+    expect(order).toEqual(["captions starts", "captions done", "names starts", "names done", "settle starts", "settle done"]);
+    expect(kinds).toEqual(["video", "video"]);
+  });
+});
+
+test("a video run waiting on its speaker pass is kept alive by the health events sent meanwhile", async () => {
+  await inRollback(async (tx) => {
+    const speech = fakeSpeech([started], { closeAfter: false });
+    const runner = createSessionRunner({ db: tx, hub: createHub(10), connect: speech.connector, firstEventTimeoutMs: 10_000, idleTimeoutMs: 120 });
+    const created = await videoSession(tx);
+    await runner.start(created.id);
+    await speech.done;
+    for (let i = 0; i < 4; i++) {
+      await new Promise((r) => setTimeout(r, 60));
+      await speech.emit({ type: "health", t: 1.2, lag_s: 0, gpu_ms_asr: 0, gpu_ms_diar: 0, buffer_s: 0, phase: i < 2 ? "waiting" : "diarizing", duration_s: 1800 });
+    }
+    expect(runner.live()).toEqual([created.id]);
+    expect((await sessions.get(tx, created.id))!.status).toBe("live");
+  });
+});

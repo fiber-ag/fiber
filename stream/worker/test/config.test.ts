@@ -6,7 +6,7 @@ const base = { PG_HOST: "h", PG_DATABASE: "d", PG_USER: "u", PG_PASSWORD: "p", A
 
 test("empty or blank values count as unset and take the defaults", () => {
   const c = loadConfig({ ...base, FIBER_URL: "", BOX_INGEST_TOKEN: "  ", BOX_ID: "", GIT_SHA: " ", MAX_SLOTS: "" });
-  expect(c).toMatchObject({ BOX_ID: "monash", GIT_SHA: "dev", MAX_SLOTS: 3 });
+  expect(c).toMatchObject({ BOX_ID: "monash", GIT_SHA: "dev", MAX_SLOTS: 5 });
   expect(c.FIBER_URL).toBeUndefined();
   expect(c.BOX_INGEST_TOKEN).toBeUndefined();
 });

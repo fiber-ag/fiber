@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { StatusBadge } from "@/components/StatusBadge";
 import { SpeechSources } from "@/components/SpeechSources";
+import { VideoRuns } from "@/components/VideoRuns";
 import { formatAgo } from "@/lib/format";
 import { SOURCE_GROUP_LABEL } from "@/lib/sources";
 import { boxHealth } from "@/lib/box";
@@ -232,6 +233,7 @@ export default async function StatusPage({ searchParams }: { searchParams: Promi
             </p>
           </Section>
           <SpeechSources />
+          <VideoRuns box={box} />
         </>
       )}
 

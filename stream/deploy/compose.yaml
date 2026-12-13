@@ -60,7 +60,7 @@ services:
       FIBER_URL: ${FIBER_URL:-}
       BOX_INGEST_TOKEN: ${BOX_INGEST_TOKEN:-}
       BOX_ID: ${BOX_ID:-monash}
-      MAX_SLOTS: ${MAX_SLOTS:-3}
+      MAX_SLOTS: ${MAX_SLOTS:-5}
       # The commit this stack was built from. auto-deploy.sh exports it; a manual start sets it (README.md).
       GIT_SHA: ${GIT_SHA:-dev}
       LOG_LEVEL: ${LOG_LEVEL:-info}

@@ -107,6 +107,25 @@ test('fetchVideos --latest fetches only the newest uploads per channel and drops
   });
 });
 
+test('fetchVideos leaves link rows alone: never fetched as captions, never pruned by --latest', async () => {
+  await withSchema('vf_links', async (db) => {
+    await db.query(seed(['newest', 'older', 'linked']));
+    await db.query(`update videos set published_at = case video_id when 'newest' then '2026-12-01T00:00:00Z'::timestamptz
+      when 'older' then '2026-11-01T00:00:00Z'::timestamptz else '2026-01-01T00:00:00Z'::timestamptz end`);
+    await db.query(`update videos set origin = 'link' where video_id = 'linked'`);
+    const asked: string[] = [];
+    const stub = stubFetch();
+    const r = await fetchVideos(db, { limit: 10, latest: 1, sleep: noSleep, ytdlp: (args) => { asked.push(args[args.length - 1].split('v=')[1]); return stub(args); } });
+    assert.deepEqual(asked, ['newest']);
+    assert.equal(r.pruned, 1);
+    const st = (await db.query(`select video_id, status from videos order by video_id`)).rows.map((x) => `${x.video_id}:${x.status}`);
+    assert.deepEqual(st, ['linked:pending', 'newest:fetched']);
+    // Without a window, a link row is still not a captions job.
+    await fetchVideos(db, { limit: 10, sleep: noSleep, ytdlp: (args) => { asked.push(args[args.length - 1].split('v=')[1]); return stub(args); } });
+    assert.deepEqual(asked, ['newest']);
+  });
+});
+
 test('the legacy poll window pass turns no fetched video captions into items', async () => {
   await withSchema('vf_poll', async (db) => {
     await db.query(seed(['abc']));

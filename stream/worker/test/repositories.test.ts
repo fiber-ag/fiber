@@ -129,3 +129,29 @@ test("lastEnd is the newest segment end, null without segments", async () => {
     expect(await segments.lastEnd(tx, s.id)).toBe(12.5);
   });
 });
+
+
+test("a video session keeps its kind, what the box learned about the video, and how it ended", async () => {
+  await inRollback(async (tx) => {
+    const live = await sessions.create(tx, { sourceUrl: URL, sourceFile: null, config: {} });
+    expect([live.kind, live.media, live.complete, live.error_kind]).toEqual(["live", null, false, null]);
+    const video = await sessions.create(tx, { sourceUrl: URL, sourceFile: null, config: {}, sourceId: "youtube-links", kind: "video" });
+    expect(video.kind).toBe("video");
+    const media = { title: "T", channel: "C", channel_id: "UCx", description: "D", chapters: [{ t0: 0, title: "Intro" }], tags: ["a"], published_at: "2026-11-20T15:00:00+00:00", duration_s: 60 };
+    expect((await sessions.setMedia(tx, video.id, media)).media).toEqual(media);
+    expect((await sessions.markComplete(tx, video.id)).complete).toBe(true);
+    expect((await sessions.get(tx, video.id))?.complete).toBe(true);
+  });
+});
+
+test("setError keeps why and what kind of end it was; failed unless told otherwise", async () => {
+  await inRollback(async (tx) => {
+    const a = await sessions.create(tx, { sourceUrl: URL, sourceFile: null, config: {}, kind: "video" });
+    const stopped = await sessions.setError(tx, a.id, "stopped by the plan", "stopped");
+    expect([stopped.status, stopped.error, stopped.error_kind]).toEqual(["stopped", "stopped by the plan", "stopped"]);
+    const b = await sessions.create(tx, { sourceUrl: URL, sourceFile: null, config: {}, kind: "video" });
+    expect((await sessions.setError(tx, b.id, "boom")).error_kind).toBe("failed");
+    const c = await sessions.create(tx, { sourceUrl: URL, sourceFile: null, config: {}, kind: "video" });
+    expect((await sessions.setDegraded(tx, c.id, "speech went silent")).error_kind).toBe("failed");
+  });
+});

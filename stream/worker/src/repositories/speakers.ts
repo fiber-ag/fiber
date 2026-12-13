@@ -12,7 +12,7 @@ interface Row {
   name_confidence: number | null;
   name_quote: string | null;
   name_call_id: string | null;
-  name_source: "transcript" | "caption" | "voiceprint" | null;
+  name_source: "transcript" | "caption" | "voiceprint" | "description" | null;
   name_frame_id: string | null;
   promo: boolean;
 }
@@ -56,6 +56,8 @@ export interface NewName {
   confidence: number;
   quote: string;
   callId: number;
+  /** What proved the name: a transcript line (the default), or a recording's description. */
+  source?: "transcript" | "description";
 }
 
 /**
@@ -66,11 +68,11 @@ export interface NewName {
 export async function setName(db: Queryable, sessionId: string, speakerId: string, input: NewName): Promise<Speaker | null> {
   const { rows } = await db.query<Row>(
     `update speakers set name = $3, role = $4, name_confidence = $5, name_quote = $6, name_call_id = $7,
-       name_source = 'transcript', name_frame_id = null
-     where session_id = $1 and speaker_id = $2 and merged_into is null and not promo and (name_source is null or name_source = 'transcript')
+       name_source = $8, name_frame_id = null
+     where session_id = $1 and speaker_id = $2 and merged_into is null and not promo and (name_source is null or name_source in ('transcript', 'description'))
        and (name is null or name_confidence < $5)
      returning ${COLUMNS}`,
-    [sessionId, speakerId, input.name, input.role, input.confidence, input.quote, input.callId],
+    [sessionId, speakerId, input.name, input.role, input.confidence, input.quote, input.callId, input.source ?? "transcript"],
   );
   return rows[0] ? toSpeaker(rows[0]) : null;
 }
@@ -84,7 +86,7 @@ export async function setVoiceName(db: Queryable, sessionId: string, speakerId: 
     `update speakers set name = $3, role = coalesce($4, case when lower(name) = lower($3) then role end),
        name_confidence = $5, name_quote = $6, name_call_id = null, name_source = 'voiceprint', name_frame_id = null
      where session_id = $1 and speaker_id = $2 and merged_into is null and not promo
-       and (name_source is null or name_source = 'transcript' or (name_source = 'voiceprint' and lower(name) <> lower($3) and name_confidence < $5))
+       and (name_source is null or name_source in ('transcript', 'description') or (name_source = 'voiceprint' and lower(name) <> lower($3) and name_confidence < $5))
      returning ${COLUMNS}`,
     [sessionId, speakerId, input.name, input.role, input.similarity, `voice match ${input.similarity.toFixed(2)} to ${input.name}`],
   );

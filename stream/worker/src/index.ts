@@ -7,6 +7,7 @@ import { namerFactory } from "./ingest/namer";
 import { recoverOrphans } from "./ingest/recover";
 import { createSessionRunner } from "./ingest/session-runner";
 import { settlerFactory } from "./ingest/settler";
+import { videoNamerFactory } from "./ingest/video-namer";
 import { createVoiceMatcher } from "./ingest/voice-matcher";
 import { wsSpeechConnector } from "./ingest/speech-client";
 import { childLogger } from "./lib/logger";
@@ -27,7 +28,8 @@ const llm = proxyLlmClient();
 const { attached, missing } = attachment(config);
 const fiber = attached ? fiberClient({ url: config.FIBER_URL!, token: config.BOX_INGEST_TOKEN! }) : null;
 const runner = createSessionRunner({
-  db, hub, connect: wsSpeechConnector(config.SPEECH_URL), loops: [namerFactory(llm), settlerFactory()], captioners: captionerFactory(llm),
+  db, hub, connect: wsSpeechConnector(config.SPEECH_URL), // The order matters to a video run, whose final runs go one after another: its names are found before its turns settle.
+  loops: [namerFactory(llm), videoNamerFactory(llm), settlerFactory()], captioners: captionerFactory(llm),
   // The voices Fiber knows are asked for once per session, when its first voiceprint arrives.
   matchers: fiber ? (ctx) => createVoiceMatcher({ ...ctx, load: () => fiber.voices() }) : undefined,
 });

@@ -54,16 +54,21 @@ export function buildHeartbeat(deps: HeartbeatDeps): () => Promise<Heartbeat> {
       const session = await sessions.get(deps.db, id);
       if (!session) continue;
       const end = await segments.lastEnd(deps.db, id);
-      const lag = end === null || !session.started_at ? null : Math.max(0, Math.round((at - (Date.parse(session.started_at) + end * 1000)) / 1000));
+      const video = session.kind === "video";
+      // A video run is read at full speed, so it has no lag: how far the read has got says how it is doing.
+      const lag = video || end === null || !session.started_at ? null : Math.max(0, Math.round((at - (Date.parse(session.started_at) + end * 1000)) / 1000));
       const unmerged = (await speakers.list(deps.db, id)).filter((s) => s.merged_into === null).length;
-      running.push({ session_id: id, source_id: session.source_id, lag_s: lag, speakers: unmerged });
+      running.push({
+        session_id: id, source_id: session.source_id, lag_s: lag, speakers: unmerged, kind: session.kind, video_id: session.video_id,
+        progress: video ? { read_s: end ?? 0, duration_s: session.media?.duration_s ?? null } : null,
+      });
     }
     const [health, depths] = await Promise.all([deps.speechHealth().catch(() => null), outbox.depths(deps.db)]);
     const state = deps.scheduler.state();
     return {
       at: new Date(at).toISOString(),
-      // A hand-started session has no source and takes no slot.
-      slots_used: running.filter((r) => r.source_id !== null).length,
+      // Every running session holds a slot: live streams, video runs, and sessions started by hand.
+      slots_used: running.length,
       max_slots: deps.maxSlots,
       outbox_depth: depths.reduce((sum, d) => sum + d.depth, 0),
       gpu_mem_used_mb: health?.gpu?.used_mb ?? null,
@@ -71,6 +76,8 @@ export function buildHeartbeat(deps: HeartbeatDeps): () => Promise<Heartbeat> {
       version: deps.version,
       running,
       waiting: state.waiting,
+      queued: state.queued,
+      videos_blocked: state.videosRefused ? { since: state.videosRefused.since.toISOString(), next_attempt_at: state.videosRefused.nextAttemptAt.toISOString() } : null,
       blocked: state.refused.map((r) => ({ source_id: r.sourceId, since: r.since.toISOString(), next_attempt_at: r.nextAttemptAt.toISOString() })),
     };
   };

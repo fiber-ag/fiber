@@ -166,5 +166,6 @@ test('seed retires sources missing from the registry and revives them when liste
   const again = (await db.query(`select retired_at from sources where id = 'b'`)).rows[0];
   assert.equal(again.retired_at.getTime(), first[1].retired_at.getTime(), 'retire time is kept on re-seed');
   await retireMissingSources(db, ['a', 'b']);
-  assert.deepEqual((await db.query(`select id from sources where retired_at is not null`)).rows, []);
+  // Only this test's own sources: migration 046 files a youtube-links source, which the real registry lists.
+  assert.deepEqual((await db.query(`select id from sources where retired_at is not null and id in ('a', 'b')`)).rows, []);
 }));

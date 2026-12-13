@@ -210,3 +210,65 @@ test("settleFinal writes the rest and marks the session settled; it throws when 
     expect((await tx.query("select 1 from push_state where session_id = $1 and settled_at is not null", [s.id])).rowCount).toBe(0);
   });
 });
+
+
+// Video runs settle once, at the end, and only when their whole-file speaker pass landed.
+const videoRun = (tx: Db) => sessions.create(tx, { sourceUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", sourceFile: null, config: {}, sourceId: "youtube-links", kind: "video" });
+const settledAt = async (tx: Db, id: string) => (await tx.query("select settled_at from push_state where session_id = $1", [id])).rows[0]?.settled_at ?? null;
+
+test("a video run settles nothing while it is read, and everything at the end once its speakers are in", async () => {
+  await inRollback(async (tx) => {
+    const s = await videoRun(tx);
+    await fill(tx, s.id);
+    const settler = settlerFactory()({ db: tx, hub: createHub(10), sessionId: s.id, config: {}, kind: "video" })!;
+    await settler.tick(300);
+    await settler.tick(400);
+    expect(await rows(tx, s.id)).toEqual([]);
+    expect(await settledAt(tx, s.id)).toBeNull();
+    await sessions.markComplete(tx, s.id);
+    await settler.tick(400);
+    expect(await rows(tx, s.id)).toEqual([]);
+    await settler.flush();
+    expect((await rows(tx, s.id)).map((r) => [r.t0, r.t1, r.speaker_id])).toEqual([[0, 100, "S1"], [100, 200, "S2"], [200, 300, "S1"], [300, 400, "S2"]]);
+    expect(await settledAt(tx, s.id)).not.toBeNull();
+  });
+});
+
+test("a video run without its speaker pass settles as nothing: no turn is written, and the pusher may finish it", async () => {
+  await inRollback(async (tx) => {
+    const s = await videoRun(tx);
+    await fill(tx, s.id);
+    await settleFinal(tx, s.id);
+    expect(await rows(tx, s.id)).toEqual([]);
+    expect(await settledAt(tx, s.id)).not.toBeNull();
+  });
+});
+
+test("a recording in which nobody was told apart still settles, with no speaker on its turns", async () => {
+  await inRollback(async (tx) => {
+    const s = await videoRun(tx);
+    await segments.insert(tx, s.id, { t0: 0, t1: 6, text: "music then a voice", words: [{ w: "music", t0: 0, t1: 3, p: 1, speaker_id: null }, { w: "voice", t0: 3, t1: 6, p: 1, speaker_id: null }] });
+    await sessions.markComplete(tx, s.id);
+    await settleFinal(tx, s.id);
+    expect((await rows(tx, s.id)).map((r) => [r.speaker_id, r.text])).toEqual([[null, "music voice"]]);
+  });
+});
+
+test("a video run's words are never counted as airings of its source", async () => {
+  await inRollback(async (tx) => {
+    const line = "subscribers can watch the whole programme on the hub every single weekday morning from six";
+    const words = line.split(" ").map((x, i) => w(x, i, i + 1, "S1"));
+    const count = async () => Number((await tx.query("select count(*) from heard_runs where source = 'youtube-links'")).rows[0].count);
+    const video = await videoRun(tx);
+    await segments.insert(tx, video.id, { t0: 0, t1: words.length, text: line, words });
+    await sessions.markComplete(tx, video.id);
+    await settleFinal(tx, video.id);
+    expect((await rows(tx, video.id)).length).toBe(1);
+    expect(await count()).toBe(0);
+    // The same words on a live session of that source are counted: the check itself works.
+    const live = await sessions.create(tx, { sourceUrl: null, sourceFile: "x.wav", config: {}, sourceId: "youtube-links" });
+    await segments.insert(tx, live.id, { t0: 0, t1: words.length, text: line, words });
+    await settleFinal(tx, live.id);
+    expect(await count()).toBeGreaterThan(0);
+  });
+});

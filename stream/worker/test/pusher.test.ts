@@ -21,7 +21,7 @@ const make = (tx: Tx, sourceId: string | null = "src", url: string | null = "htt
   sessions.create(tx, { sourceUrl: url, sourceFile: url ? null : "x.wav", config: {}, sourceId });
 const beat = async (): Promise<Heartbeat> => ({
   at: new Date().toISOString(), slots_used: 0, max_slots: 3, outbox_depth: 0, gpu_mem_used_mb: null, gpu_mem_total_mb: null,
-  version: "test", running: [], waiting: [], blocked: [],
+  version: "test", running: [], waiting: [], blocked: [], queued: [], videos_blocked: null,
 });
 
 /** Records every batch; `answers` is consumed one per call, then everything succeeds. */
@@ -741,5 +741,123 @@ test("the caption crop that named a speaker is pushed once, as base64 JPEG", asy
     await pusher.pushOnce();
     const sent = f.batches.filter((b) => b.sessions.some((x) => x.id === s.id)).map((b) => b.captions);
     expect(sent).toEqual([[{ session_id: s.id, speaker_id: "S1", frame_id: frame.id, jpeg_b64: jpeg.toString("base64") }], []]);
+  });
+});
+
+
+// Video runs: Fiber takes the first final status as the outcome, so it is sent only with the last turn.
+const VIDEO_MEDIA = { title: "Fed chair interview", channel: "Bloomberg Television", channel_id: "UCx", description: "00:10 - Jay Powell, Fed", chapters: [{ t0: 10, title: "Jay Powell, Fed" }], tags: ["fed"], published_at: "2026-11-20T15:00:00+00:00", duration_s: 1800 };
+const makeVideo = async (tx: Tx) => {
+  const s = await sessions.create(tx, { sourceUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ", sourceFile: null, config: {}, sourceId: "youtube-links", kind: "video" });
+  await sessions.markStarted(tx, s.id, { startedAt: "2026-12-10T10:00:00.000Z", models: { asr: "large-v3" } });
+  await sessions.setMedia(tx, s.id, VIDEO_MEDIA);
+  return s;
+};
+const sentFor = (f: ReturnType<typeof fake>, id: string) => f.batches.filter((b) => b.sessions.some((x) => x.id === id)).map((b) => ({ ...b.sessions[0]!, turns: b.turns.length }));
+const finalAt = async (tx: Tx, id: string) => (await tx.query("select final_pushed_at from push_state where session_id = $1", [id])).rows[0]?.final_pushed_at ?? null;
+
+test("a video run is pushed as running until the batch with its last turn, which says it is complete", async () => {
+  await inRollback(async (tx) => {
+    const s = await makeVideo(tx);
+    const f = fake();
+    const pusher = pusherFor(tx, f.fiber, 2);
+    await pusher.pushOnce();
+    expect(sentFor(f, s.id)).toMatchObject([{ kind: "video", status: "live", complete: false, error_kind: null, turns: 0, source_id: "youtube-links", video_id: "dQw4w9WgXcQ" }]);
+    // What Fiber needs of the media, and not the chapters or tags.
+    expect(sentFor(f, s.id)[0]!.media).toEqual({ title: "Fed chair interview", channel: "Bloomberg Television", channel_id: "UCx", description: "00:10 - Jay Powell, Fed", published_at: "2026-11-20T15:00:00+00:00", duration_s: 1800 });
+    // The run ends with its speakers in, but its turns are not settled yet: still running, as far as Fiber is told.
+    await sessions.markComplete(tx, s.id);
+    await sessions.setStatus(tx, s.id, "stopped");
+    f.batches.length = 0;
+    await pusher.pushOnce();
+    expect(sentFor(f, s.id)).toMatchObject([{ status: "live", complete: false, ended_at: null, turns: 0 }]);
+    expect(await finalAt(tx, s.id)).toBeNull();
+    await outbox.append(tx, s.id, turns(1, 5));
+    await outbox.markSettled(tx, s.id);
+    f.batches.length = 0;
+    await pusher.pushOnce();
+    expect(sentFor(f, s.id).map((b) => [b.status, b.complete, b.turns])).toEqual([["live", false, 2], ["live", false, 2], ["stopped", true, 1]]);
+    expect(sentFor(f, s.id)[2]).toMatchObject({ error: null, error_kind: null });
+    expect(sentFor(f, s.id)[2]!.ended_at).not.toBeNull();
+    expect(await finalAt(tx, s.id)).not.toBeNull();
+  });
+});
+
+test("a video run with exactly a batch of turns still gets its final word in a batch of its own", async () => {
+  await inRollback(async (tx) => {
+    const s = await makeVideo(tx);
+    await sessions.markComplete(tx, s.id);
+    await sessions.setStatus(tx, s.id, "stopped");
+    await outbox.append(tx, s.id, turns(1, 2));
+    await outbox.markSettled(tx, s.id);
+    const f = fake();
+    await pusherFor(tx, f.fiber, 2).pushOnce();
+    expect(sentFor(f, s.id).map((b) => [b.status, b.complete, b.turns])).toEqual([["live", false, 2], ["stopped", true, 0]]);
+    expect(await finalAt(tx, s.id)).not.toBeNull();
+  });
+});
+
+test("a video run that ended without its speaker pass is pushed as an error of the right kind, with no turns", async () => {
+  await inRollback(async (tx) => {
+    const push = async (end: (id: string) => Promise<unknown>) => {
+      const s = await makeVideo(tx);
+      await end(s.id);
+      await outbox.markSettled(tx, s.id);
+      const f = fake();
+      await pusherFor(tx, f.fiber).pushOnce();
+      expect(await finalAt(tx, s.id)).not.toBeNull();
+      const sent = sentFor(f, s.id);
+      expect(sent).toHaveLength(1);
+      return [sent[0]!.status, sent[0]!.complete, sent[0]!.error_kind, sent[0]!.error, sent[0]!.turns];
+    };
+    expect(await push((id) => sessions.setDegraded(tx, id, "speech went silent"))).toEqual(["error", false, "failed", "speech went silent", 0]);
+    expect(await push((id) => sessions.setError(tx, id, "stopped by the plan", "stopped"))).toEqual(["error", false, "stopped", "stopped by the plan", 0]);
+    // A stop with nothing recorded about why (an operator's): not a failed try.
+    expect(await push((id) => sessions.setStatus(tx, id, "stopped"))).toEqual(["error", false, "stopped", "stopped before its speakers were separated", 0]);
+    expect(await push((id) => sessions.setError(tx, id, "yt-dlp failed: HTTP Error 429: Too Many Requests", "blocked"))).toMatchObject({ 2: "blocked" });
+    // The same wording with no kind recorded is still read as a refusal.
+    expect(await push((id) => tx.query("update sessions set status = 'stopped', stopped_at = now(), error = 'ERROR: Sign in to confirm you’re not a bot' where id = $1", [id]))).toMatchObject({ 2: "blocked" });
+    expect(await push((id) => sessions.setError(tx, id, "CUDA out of memory"))).toMatchObject({ 0: "error", 2: "failed" });
+  });
+});
+
+test("a video run whose link dropped after its speaker pass is still a complete transcript", async () => {
+  await inRollback(async (tx) => {
+    const s = await makeVideo(tx);
+    await sessions.markComplete(tx, s.id);
+    await sessions.setDegraded(tx, s.id, "speech went silent");
+    await outbox.append(tx, s.id, turns(1, 1));
+    await outbox.markSettled(tx, s.id);
+    const f = fake();
+    await pusherFor(tx, f.fiber).pushOnce();
+    expect(sentFor(f, s.id).map((b) => [b.status, b.complete, b.error, b.error_kind, b.turns])).toEqual([["stopped", true, null, null, 1]]);
+  });
+});
+
+test("a video run still finishing is not given its final word, even when settled", async () => {
+  await inRollback(async (tx) => {
+    const s = await makeVideo(tx);
+    await sessions.markComplete(tx, s.id);
+    await sessions.setStatus(tx, s.id, "stopped");
+    await outbox.markSettled(tx, s.id);
+    const f = fake();
+    let finishing = true;
+    const pusher = createPusher({ db: tx, fiber: f.fiber, boxId: "box", heartbeat: beat, isLive: () => finishing });
+    await pusher.pushOnce();
+    expect(sentFor(f, s.id).map((b) => b.status)).toEqual(["live"]);
+    expect(await finalAt(tx, s.id)).toBeNull();
+    finishing = false;
+    await pusher.pushOnce();
+    expect(sentFor(f, s.id).map((b) => [b.status, b.complete])).toEqual([["live", false], ["stopped", true]]);
+  });
+});
+
+test("a live session's batch says nothing about kind, and reads as before", async () => {
+  await inRollback(async (tx) => {
+    const s = await make(tx);
+    const f = fake();
+    await pusherFor(tx, f.fiber).pushOnce();
+    const sent = f.batches.flatMap((b) => b.sessions).find((x) => x.id === s.id)!;
+    expect(Object.keys(sent).sort()).toEqual(["asr_model", "ended_at", "error", "id", "source_id", "started_at", "status", "video_id"]);
   });
 });

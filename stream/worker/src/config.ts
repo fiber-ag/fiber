@@ -23,7 +23,7 @@ const Env = z.object({
   BOX_INGEST_TOKEN: z.preprocess(blank, z.string().min(1).optional()),
   BOX_ID: z.preprocess(blank, z.string().min(1).default("monash")),
   // The box ceiling on concurrent sessions; Fiber's plan may ask for fewer.
-  MAX_SLOTS: z.preprocess(blank, z.coerce.number().int().positive().default(3)),
+  MAX_SLOTS: z.preprocess(blank, z.coerce.number().int().positive().default(5)),
   // The commit this image was built from, reported in the heartbeat.
   GIT_SHA: z.preprocess(blank, z.string().min(1).default("dev")),
   LOG_LEVEL: z.enum(["trace", "debug", "info", "warn", "error", "fatal", "silent"]).default("info"),

@@ -6,10 +6,10 @@ import numpy as np
 
 from speech.asr import FakeTranscriber
 from speech.diarizer import FakeDiarizer, LocalSpeaker
-from speech.events import AsrSegment, DiarTurns, Health, SessionConfig, SessionEnded, SessionStarted, SpeakerNew, StartMessage, Word
+from speech.events import AsrSegment, DiarTurns, Health, Media, SessionConfig, SessionEnded, SessionStarted, SpeakerNew, SpeakerVoices, StartMessage, Word
 from speech.recorder import Recorder
 from speech.session import run_session
-from speech.source import FRAME_BYTES
+from speech.source import FRAME_BYTES, FileSource, Probe
 
 LOUD = (np.full(8000, 0.3, dtype=np.float32) * 32767).astype(np.int16).tobytes()
 QUIET = b"\x00" * FRAME_BYTES
@@ -381,3 +381,132 @@ def test_a_live_edge_source_stamps_started_at_with_its_first_sample_time():
     started = next(e for e in events if isinstance(e, SessionStarted))
     assert started.started_at == "2027-01-15T08:00:00+00:00"
     assert started.config.live_edge is True
+
+
+WHOLE = SessionConfig(diar_mode="whole")
+ONE_VOICE = [[LocalSpeaker("SPEAKER_00", np.array([1.0, 0.0], dtype=np.float32), [(0.0, 2.5)])]]
+
+
+def test_whole_mode_diarizes_once_at_the_end(tmp_path: Path):
+    fixture = str(Path(__file__).parent / "fixtures" / "tone-3s.wav")
+    for recorder in (None, Recorder(tmp_path, "s1")):
+        diarizer = FakeDiarizer(ONE_VOICE)
+        start = StartMessage(session_id="s1", file=fixture, config=WHOLE, record=recorder is not None)
+        events = list(run_session(start, FileSource(fixture, speed=0), FakeTranscriber([[Word(w="tone", t0=0.0, t1=0.5, p=1.0)]]), recorder=recorder, now=ticking(0.0), diarizer=diarizer))
+        # Once, over the whole recording, whether the audio was kept in memory or read back from the recording.
+        assert diarizer.calls == [3.0]
+        kinds = [type(e).__name__ for e in events]
+        assert kinds[-3:] == ["DiarTurns", "SpeakerVoices", "SessionEnded"] and kinds.count("DiarTurns") == 1
+        assert kinds.index("DiarTurns") > max(i for i, k in enumerate(kinds) if k == "AsrSegment")
+        turns = next(e for e in events if isinstance(e, DiarTurns))
+        assert (turns.window.t0, turns.window.t1) == (0.0, 3.0) and [t.speaker_id for t in turns.turns] == ["S1"]
+        assert any(isinstance(e, Health) and e.phase == "diarizing" for e in events)
+        assert events[-1] == SessionEnded(reason="source_ended")
+
+
+def test_whole_mode_stopped_skips_diarization():
+    stop = threading.Event()
+
+    class StopsMidway(ListSource):
+        def frames(self):
+            for i, frame in enumerate(self._frames):
+                if i == 4:
+                    stop.set()
+                yield frame
+
+    diarizer = FakeDiarizer(ONE_VOICE)
+    start = StartMessage(session_id="s1", file="x.wav", config=WHOLE)
+    events = list(run_session(start, StopsMidway([LOUD] * 30), FakeTranscriber([]), now=ticking(0.0), stop=stop, diarizer=diarizer))
+    assert diarizer.calls == [] and not any(isinstance(e, DiarTurns) for e in events)
+    assert events[-1] == SessionEnded(reason="stopped")
+
+
+class Inspected(ListSource):
+    """A source that can say what it is before it is read, as a YouTube URL can."""
+
+    def __init__(self, probe: Probe) -> None:
+        super().__init__([LOUD] * 4)
+        self._probe = probe
+        self.read = False
+        self.media = None
+        self.duration_s = None
+
+    def inspect(self) -> Probe:
+        self.media, self.duration_s = self._probe.media, self._probe.duration_s
+        return self._probe
+
+    def frames(self):
+        self.read = True
+        yield from super().frames()
+
+
+def test_whole_mode_refuses_live_and_long():
+    start = StartMessage(session_id="s1", url="https://youtube.com/watch?v=abc", config=WHOLE)
+    for probe, word in ((Probe(live=True, duration_s=None, media_url="m"), "live"), (Probe(live=False, duration_s=5 * 3600.0, media_url="m"), "4 hours")):
+        source = Inspected(probe)
+        diarizer = FakeDiarizer(ONE_VOICE)
+        events = list(run_session(start, source, FakeTranscriber([]), now=ticking(0.0), diarizer=diarizer))
+        assert isinstance(events[0], SessionStarted)
+        assert events[-1].reason == "error" and word in events[-1].message
+        assert not source.read and diarizer.calls == []
+
+
+def test_whole_mode_carries_the_media_and_the_length():
+    media = Media(title="Fed chair interview", channel="Bloomberg Television", description="00:10 - Jay Powell, Fed", duration_s=2.0)
+    source = Inspected(Probe(live=False, duration_s=2.0, media_url="m", media=media))
+    start = StartMessage(session_id="s1", url="https://youtube.com/watch?v=abc", config=WHOLE)
+    events = list(run_session(start, source, FakeTranscriber([]), now=ticking(0.0), diarizer=FakeDiarizer(ONE_VOICE)))
+    assert events[0].media == media
+    assert all(e.duration_s == 2.0 for e in events if isinstance(e, Health))
+    # A live session says nothing about media.
+    plain = list(run_session(StartMessage(session_id="s1", file="x.wav"), ListSource([LOUD] * 2), FakeTranscriber([]), now=ticking(0.0)))
+    assert plain[0].media is None
+
+
+def test_whole_mode_keeps_alive_while_waiting(monkeypatch):
+    monkeypatch.setattr("speech.session.WHOLE_POLL_S", 0.01)
+    lock = threading.Lock()
+    lock.acquire()
+    diarizer = FakeDiarizer(ONE_VOICE)
+    start = StartMessage(session_id="s1", file="x.wav", config=WHOLE)
+    # Every look at the clock is 31 s later, so each failed try for the lock is due a keep-alive.
+    session = run_session(start, ListSource([LOUD] * 4), FakeTranscriber([]), now=ticking(31.0), diarizer=diarizer, whole_lock=lock)
+    seen = []
+    for event in session:
+        seen.append(event)
+        if isinstance(event, Health) and event.phase == "waiting":
+            break
+    assert diarizer.calls == [], "another video holds the diarizer"
+    lock.release()
+    rest = list(session)
+    assert [type(e).__name__ for e in rest if not isinstance(e, Health)] == ["SpeakerNew", "DiarTurns", "SpeakerVoices", "SessionEnded"]
+    assert lock.acquire(timeout=1), "the lock is given back after the pass"
+
+
+def test_whole_mode_stopped_while_waiting_ends_as_stopped(monkeypatch):
+    monkeypatch.setattr("speech.session.WHOLE_POLL_S", 0.01)
+    lock = threading.Lock()
+    lock.acquire()
+    stop = threading.Event()
+    diarizer = FakeDiarizer(ONE_VOICE)
+    start = StartMessage(session_id="s1", file="x.wav", config=WHOLE)
+    session = run_session(start, ListSource([LOUD] * 4), FakeTranscriber([]), now=ticking(31.0), stop=stop, diarizer=diarizer, whole_lock=lock)
+    for event in session:
+        if isinstance(event, Health) and event.phase == "waiting":
+            stop.set()
+            break
+    assert list(session)[-1] == SessionEnded(reason="stopped") and diarizer.calls == []
+
+
+def test_whole_mode_reports_a_diarizer_that_fails_and_frees_the_lock():
+    class Broken:
+        name = "broken"
+
+        def diarize(self, audio):
+            raise RuntimeError("CUDA out of memory")
+
+    lock = threading.Lock()
+    start = StartMessage(session_id="s1", file="x.wav", config=WHOLE)
+    events = list(run_session(start, ListSource([LOUD] * 4), FakeTranscriber([]), now=ticking(0.0), diarizer=Broken(), whole_lock=lock))
+    assert events[-1].reason == "error" and "CUDA out of memory" in events[-1].message
+    assert lock.acquire(timeout=1)

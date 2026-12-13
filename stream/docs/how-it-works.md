@@ -48,7 +48,7 @@ flowchart LR
 
 Three facts to hold on to:
 
-- **Only audio is processed.** The video in the dashboard is YouTube's own embed. No frame is read anywhere.
+- **Audio is what is transcribed.** The video in the dashboard is YouTube's own embed. The picture is read only for on-screen name captions (section 9), and for a recorded video only when the run asks for it (section 12).
 - **Two LLM calls exist, and only two:** claim extraction and speaker naming. Transcription and speaker separation are
   local models on the GPU, not LLMs.
 - **One clock.** Every artifact carries `t`, seconds since the first audio sample of the session. That is how a claim joins
@@ -468,3 +468,59 @@ Every "is it live?" question is a yt-dlp lookup, and a steady run of them from o
 | A refusal | yt-dlp's "Sign in to confirm you're not a bot" (or a 429) is a `BlockedError`, not "not live". `/probe` answers `blocked: true`; the scheduler then leaves the source alone for 5 minutes, doubling to 2 hours, until a lookup is answered. |
 | In a session | A refused lookup ends the read at once (no retries); the caption video waits 30 minutes before it asks again. |
 | Seen from Fiber | The heartbeat lists the refused sources (`blocked`), and the streams page says so above the feed. |
+
+## 12. Video runs: a recording, not a stream
+
+A live stream has no end, so its speakers are labelled as the audio arrives and corrected for the next minute and a half.
+A recording has an end, so a **video run** does each thing once, over all of it. Fiber queues YouTube links and offers them
+in the plan (`videos[]` of `GET /api/box/plan`: `video_id`, `source_id`, `url`, `images`, `requested_at`).
+
+| | Live stream | Video run |
+| --- | --- | --- |
+| Session `kind` | `live` | `video` |
+| Reading | at the live edge, in real time | from the start, as fast as it downloads |
+| Speaker separation | `diar_mode: 'rolling'`: 60 s re-read every 10 s, merges every 120 s | `diar_mode: 'whole'`: one pass over the whole file when the audio has ended |
+| Naming | every 60 s from the last 180 s; captions always | once at the end, with the title, description and chapters; captions only when `images` is set |
+| Promo voices | detected | off |
+| Settling and pushing | each turn 90 s after it ends | all turns at once, only when the run is complete |
+
+**Slots.** `MAX_SLOTS` is 5 and both kinds share them. Each pass the scheduler keeps running streams, then running videos,
+then starts new streams by priority, then queued videos, oldest request first. A running video is never stopped for a
+stream. It is stopped only when its link left the plan (cancelled) or the slots were lowered, videos before streams, newest
+first. A session started by hand counts against the slots too.
+
+**Whole-file mode** (`speech/session.py`, `speech/diarization.py` `diarize_whole`). Before reading, one
+`yt-dlp --dump-single-json` call gives the video's `media` (title, channel, description, chapters, tags, upload time,
+length), sent with `session.started`. A broadcast that is still live is refused ("this is a live stream; a video run needs a
+recording"), and so is a recording over 4 hours. The audio is kept; when it ends, one pyannote pass labels the whole file,
+and the service sends `speaker.new` for each voice, one `diar.turns` whose window is the whole recording,
+`speaker.voices`, then `session.ended`. One whole-file pass runs at a time across sessions; others wait. While a run reads,
+waits or diarizes, `health` events keep coming at least every 30 s with `phase` (`reading`, `waiting`, `diarizing`).
+
+**Complete or not.** A video session is `complete` only once that whole-file `diar.turns` is stored. A run that ends
+before it (a failed download, a stop) settles no turns and pushes none: half a transcript with no speakers is not worth
+filing. Its `error_kind` says why: `failed` (counts as one of Fiber's three tries; a start that fails because speech is
+down is `stopped`, not `failed`), `blocked` (YouTube refused the box;
+video runs are then held back 5 minutes, doubling to 2 hours, and no try is counted) or `stopped`.
+
+**Naming a recording** (`worker/src/ingest/video-namer.ts`, `pipeline/video-naming.ts`, prompt `name-video/v1`). One model
+call on the final run, after captions are judged and before turns settle, and only when the run is complete and a voice is
+still unnamed. The input is the title, channel, description, chapters, tags, each speaker's share of the talk, and the whole
+transcript; past 120,000 characters the transcript is cut to its first 300 s, each speaker's first 3 lines and the minute
+either side of each chapter start. Every proposal names its proof, and code checks it:
+
+| Proof | Accepted when | Stored as |
+| --- | --- | --- |
+| `quote` | the quote is a transcript line, contains the name, and confidence is 0.7 or more | `transcript`, the model's confidence |
+| `chapter` | the quote is a chapter of this video that reads as a person ("Katrina Dudley, Franklin Templeton"); that voice has at least half the talk in the chapter's range and talks more inside it than outside | `description`, 0.8 |
+| `sole` | one voice has 90% of all talk, and the quoted title or description line presents exactly one person as the speaker: "with" or "by" them, or the name beside a firm. A title that is only about a person ("Michael Saylor \| Fed Decision") proves nothing | `description`, 0.85 |
+
+A name is never taken from a list of hosts or guests alone. One name proved from the description for two voices names
+neither. A name the transcript misheard takes the publisher's spelling when exactly one listed person fits ("Jonathan
+Farrow" becomes "Jonathan Ferro"; a short last name must be closer, so "Barr" never becomes "Burry"). A known voice and a caption name outrank this pass and are not asked about. Every
+proposal is kept in `name_proposals` with its verdict.
+
+**What Fiber sees.** While a video runs, its session is pushed as `live` with no turns, and the heartbeat's `running[]`
+entry carries `kind: 'video'`, `video_id` and `progress {read_s, duration_s}`. When it is complete the turns go out in
+order and the batch with the last one carries `status: 'stopped'`, `complete: true` and `media`. A finished video is not
+started again until Fiber has acknowledged that batch.

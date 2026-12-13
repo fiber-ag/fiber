@@ -1,4 +1,5 @@
 import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { youtubeVideoId } from "./video-runs.ts";
 
 /** The operator's login for the few writes the site allows: one shared token in FIBER_ADMIN_TOKEN. Unset, admin is off.
  *  The cookie holds an HMAC of a fixed label keyed by the token, never the token, so changing the token logs everyone out.
@@ -65,15 +66,43 @@ export function logout(): Response {
   return Response.json({ admin: false }, { headers: { "set-cookie": setCookie("", 0) } });
 }
 
-/** POST /api/sources/[id]/speech {on}: `set` answers false when no source with that id can take speech. */
-export async function speechToggle(req: Request, id: string, set: (id: string, on: boolean) => Promise<boolean>, token = adminToken()): Promise<Response> {
+/** The gate every admin write passes: same origin, admin on, the admin cookie, a JSON body. Answers the refusal, or the body. */
+async function adminBody(req: Request, token: string | undefined): Promise<Response | Record<string, unknown> | null> {
   const origin = refuse(req);
   if (origin?.status === 403) return origin;
   if (!token) return Response.json({ error: "admin is disabled" }, { status: 403 });
   if (!isAdmin(cookieValue(req.headers.get("cookie")), token)) return Response.json({ error: "log in as admin" }, { status: 401 });
   if (origin) return origin;
-  const body = await json(req);
+  return json(req);
+}
+
+/** POST /api/sources/[id]/speech {on}: `set` answers false when no source with that id can take speech. */
+export async function speechToggle(req: Request, id: string, set: (id: string, on: boolean) => Promise<boolean>, token = adminToken()): Promise<Response> {
+  const body = await adminBody(req, token);
+  if (body instanceof Response) return body;
   if (typeof body?.on !== "boolean") return Response.json({ error: "on must be a boolean" }, { status: 400 });
   if (!(await set(id, body.on))) return Response.json({ error: `no stream or YouTube channel source ${id}` }, { status: 404 });
   return Response.json({ id, speech: body.on });
+}
+
+/** POST /api/videos {url, images?}: queues one YouTube link for the stream box, the same write as `fiber videos add`. */
+export async function videoAdd(
+  req: Request,
+  add: (url: string, images: boolean) => Promise<{ videoId: string; result: string }>,
+  token = adminToken(),
+): Promise<Response> {
+  const body = await adminBody(req, token);
+  if (body instanceof Response) return body;
+  if (typeof body?.url !== "string" || !youtubeVideoId(body.url)) return Response.json({ error: "not a YouTube video URL" }, { status: 400 });
+  if (body.images !== undefined && typeof body.images !== "boolean") return Response.json({ error: "images must be a boolean" }, { status: 400 });
+  const r = await add(body.url, body.images === true);
+  return Response.json({ video_id: r.videoId, result: r.result });
+}
+
+/** POST /api/videos/[id]/cancel: `cancel` answers false when no run with that id is waiting. */
+export async function videoCancel(req: Request, id: string, cancel: (id: string) => Promise<boolean>, token = adminToken()): Promise<Response> {
+  const body = await adminBody(req, token);
+  if (body instanceof Response) return body;
+  if (!(await cancel(id))) return Response.json({ error: `no waiting video run ${id}` }, { status: 404 });
+  return Response.json({ video_id: id, cancelled: true });
 }
