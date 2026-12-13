@@ -92,6 +92,20 @@ test("a video run on a source is refused: those come from Fiber's plan", async (
   expect(res.body.error).toMatch(/plan/);
 });
 
+test("GET /sessions/:id says whether the run's final steps are still going", async () => {
+  const { speech, runner, app } = setup(5);
+  const res = await request(app).post("/sessions").set(auth).send({ url: URL, kind: "video" });
+  await speech.done;
+  const during = await request(app).get(`/sessions/${res.body.id}`).set(auth);
+  expect(during.status).toBe(200);
+  expect(during.body.finishing).toBe(false);
+  expect(during.body.session.status).toBe("live");
+  await runner.stop(res.body.id);
+  const after = await request(app).get(`/sessions/${res.body.id}`).set(auth);
+  expect(after.body.session.status).toBe("stopped");
+  expect(after.body.finishing).toBe(false);
+});
+
 test("a session without a kind is still a live session", async () => {
   const { speech, runner, app } = setup(5);
   const res = await request(app).post("/sessions").set(auth).send({ url: URL });

@@ -196,7 +196,7 @@ A `kind: "video"` body with a `source_id` is refused: those runs come from the p
 
 Such a run holds a slot like any session. While the box is attached it is refused with `409` and `Retry-After: 60` when no
 slot is free, so Fiber's live streams and queued videos go first. The caller then reads `GET /sessions/:id` until the
-status is `stopped` or `degraded`. `complete: true` means the speaker pass landed and the snapshot's segments, words
+status is `stopped` or `degraded` and `finishing` is false (naming, captions and settling run after the end). `complete: true` means the speaker pass landed and the snapshot's segments, words
 and speakers are the transcript. Otherwise `error` and `error_kind` (`failed`, `blocked` for a YouTube refusal,
 `stopped`) say why.
 

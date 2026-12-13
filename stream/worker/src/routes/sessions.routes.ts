@@ -146,7 +146,9 @@ export function sessionsRouter({ db, hub, runner, scheduler }: SessionsDeps): Ro
         res.status(404).json({ error: "session not found" });
         return;
       }
-      res.json(await buildSnapshot(db, hub, session));
+      // finishing: the session has ended but its final runs (a video run's naming, captions and settling) are still going,
+      // so its speakers can still change. A caller waiting for a video run's result waits for this to be false.
+      res.json({ ...(await buildSnapshot(db, hub, session)), finishing: runner.finishing(session.id) });
     } catch (error) {
       next(error);
     }
