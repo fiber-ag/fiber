@@ -9,12 +9,15 @@ import { videoIdFromUrl } from "../lib/youtube-id";
 import type { Hub } from "../realtime/hub";
 import * as segments from "../repositories/segments";
 import * as sessions from "../repositories/sessions";
+import { type Scheduler, videoConfig } from "../schedule/scheduler";
 import { buildSnapshot } from "./snapshot";
 
 export interface SessionsDeps {
   db: Queryable;
   hub: Hub;
   runner: SessionRunner;
+  /** Attached to Fiber: a hand-started video run needs a slot the plan has not taken. Null or absent when unattached. */
+  scheduler?: Scheduler | null;
 }
 
 const HAND_PRIORITY = 100;
@@ -36,7 +39,17 @@ function configError(config: Record<string, unknown>): string | null {
   return null;
 }
 
-export function sessionsRouter({ db, hub, runner }: SessionsDeps): Router {
+/**
+ * Slots left for a hand-started video run. Every session the runner serves holds one, the plan's and the hand-started
+ * alike; the plan's queued videos take a free slot at the next tick, so a caller outside Fiber gets the GPU only when
+ * Fiber's own work leaves it idle. Without a scheduler the box does not plan, and nothing is refused.
+ */
+function freeSlots(scheduler: Scheduler | null | undefined, runner: SessionRunner): number {
+  if (!scheduler) return Number.POSITIVE_INFINITY;
+  return scheduler.state().slots - runner.live().length;
+}
+
+export function sessionsRouter({ db, hub, runner, scheduler }: SessionsDeps): Router {
   const router = Router();
 
   router.post("/", async (req, res, next) => {
@@ -50,19 +63,33 @@ export function sessionsRouter({ db, hub, runner }: SessionsDeps): Router {
         res.status(400).json({ error: "not a YouTube video URL" });
         return;
       }
-      const config: Record<string, unknown> = {
-        ...(body.data.config ?? {}),
-        ...(body.data.speed !== undefined ? { speed: body.data.speed } : {}),
-        // A session on a source is pushed to Fiber, whose timestamps are wall-clock: it reads at the live edge and never
-        // extracts claims, whatever the caller sent.
-        ...(body.data.source_id ? { live_edge: true, extract: false } : {}),
-      };
+      const video = body.data.kind === "video";
+      if (video && body.data.source_id) {
+        res.status(400).json({ error: "a video run on a source comes from Fiber's plan, not from here" });
+        return;
+      }
+      if (video && freeSlots(scheduler, runner) <= 0) {
+        res.status(409).set("retry-after", "60").json({ error: "no free slot: the box is busy, try again later", retryable: true });
+        return;
+      }
+      // A video run gets the plan's settings, whatever the caller sent for them: read from the first second, never
+      // extract, separate speakers once over the whole file, name once at the end. Captions are the caller's choice.
+      const config: Record<string, unknown> = video
+        ? { ...(body.data.config ?? {}), ...videoConfig({ images: body.data.config?.captions === true }) }
+        : {
+            ...(body.data.config ?? {}),
+            ...(body.data.speed !== undefined ? { speed: body.data.speed } : {}),
+            // A session on a source is pushed to Fiber, whose timestamps are wall-clock: it reads at the live edge and
+            // never extracts claims, whatever the caller sent.
+            ...(body.data.source_id ? { live_edge: true, extract: false } : {}),
+          };
       const refused = configError(config);
       if (refused) {
         res.status(400).json({ error: refused });
         return;
       }
       const created = await sessions.create(db, { sourceUrl: body.data.url ?? null, sourceFile: body.data.file ?? null, config,
+        ...(video ? { kind: "video" as const } : {}),
         // Stored for the operator only: the scheduler ranks a session on a source by that source's priority in the plan,
         // not by this value. One on a planned, enabled source is kept or stopped as that source; one on a source the plan
         // does not list or has disabled is stopped at the scheduler's next tick.

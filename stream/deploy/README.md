@@ -186,6 +186,24 @@ To check: add one short video, watch `GET /box` list it under `running` with `ki
 `done` on Fiber's Status page. A whole-file speaker pass holds the audio in memory and runs one recording at a time;
 recordings over 4 hours are refused.
 
+## Video runs for other callers (yt-list)
+
+Another stack on the box can ask for a video run without going through Fiber: `POST /sessions` with the bearer and
+`{"url": "<YouTube URL>", "kind": "video", "config": {"captions": true}}`. The run gets the plan's video settings
+(one speaker pass over the whole file, named once at the end with the title, description, chapters and thumbnail).
+`captions` is the caller's choice and defaults to off. It is never pushed to Fiber, because it has no `source_id`.
+A `kind: "video"` body with a `source_id` is refused: those runs come from the plan.
+
+Such a run holds a slot like any session. While the box is attached it is refused with `409` and `Retry-After: 60` when no
+slot is free, so Fiber's live streams and queued videos go first. The caller then reads `GET /sessions/:id` until the
+status is `stopped` or `degraded`. `complete: true` means the speaker pass landed and the snapshot's segments, words
+and speakers are the transcript. Otherwise `error` and `error_kind` (`failed`, `blocked` for a YouTube refusal,
+`stopped`) say why.
+
+yt-list's diarize worker reaches the worker as `http://fiber-stream-worker-1:8095` by joining the
+`fiber-stream_default` network, with `API_SHARED_SECRET` from `~/fiber-stream/.env` as its token. Renaming this
+compose project or its worker service breaks that address.
+
 ## Where things are
 
 - Code: `~/projects/fiber` (the clone). Stack: `~/fiber-stream` (compose file, `.env`, `ngrok.yml`, scripts).

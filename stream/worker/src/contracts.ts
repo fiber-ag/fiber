@@ -430,6 +430,9 @@ export const CreateSessionBody = z
     config: SessionConfig.optional(),
     // Ties the session to one of Fiber's sources, so it is pushed there and counts against the box's slots.
     source_id: z.string().min(1).optional(),
+    // 'video': a recording run as Fiber's plan runs one (one speaker pass over the whole file, named once at the end),
+    // for a caller other than Fiber, such as yt-list. Never on a source: those come from the plan.
+    kind: SessionKind.optional(),
   })
   .refine((body) => (body.url === undefined) !== (body.file === undefined), { message: "exactly one of url or file" });
 export type CreateSessionBody = z.infer<typeof CreateSessionBody>;
