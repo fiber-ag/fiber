@@ -4,7 +4,8 @@ import type { RunClaude } from '../llm.ts';
 import type { Brief, BriefItem } from '../brief-types.ts';
 import { MAX_ATTEMPTS } from './resolve.ts';
 
-export const BRIEF_PROMPT = 'v3';
+export const BRIEF_PROMPT = 'v4';
+const MAX_TITLE = 60;
 const NEW_CLAIMS = 3;
 const MAX_TIMELINE = 6;
 const MAX_VIEWS = 4;
@@ -43,6 +44,7 @@ export function checkBrief(brief: Brief, claims: BriefClaim[]): string[] {
   const all = new Set(claims.flatMap((c) => [...known(c)]));
   for (const n of new Set(numbersIn(brief.question ?? ''))) if (!all.has(n)) out.push(`question states ${n}, not in the story's claims`);
   for (const n of new Set(numbersIn(brief.headline))) if (!all.has(n)) out.push(`headline states ${n}, not in the story's claims`);
+  for (const n of new Set(numbersIn(brief.title ?? ''))) if (!all.has(n)) out.push(`title states ${n}, not in the story's claims`);
   for (const section of SECTIONS) {
     brief[section].forEach((item, i) => {
       const where = `${section} ${i}`;
@@ -87,8 +89,9 @@ export function briefAgent(prompt: Prompt, claims: BriefClaim[]): Agent<BriefInp
     model: 'sonnet',
     prompt,
     schema: () => ({
-      type: 'object', additionalProperties: false, required: ['question', 'headline', 'timeline', 'views', 'open_questions'],
+      type: 'object', additionalProperties: false, required: ['title', 'question', 'headline', 'timeline', 'views', 'open_questions'],
       properties: {
+        title: { type: 'string', minLength: 2, maxLength: MAX_TITLE },
         question: { type: 'string', minLength: 2, maxLength: 140 },
         headline: { type: 'string', minLength: 1 },
         timeline: { type: 'array', maxItems: MAX_TIMELINE, items: itemSchema({ date: { type: 'string', format: 'date' } }) },
@@ -104,6 +107,8 @@ export function briefAgent(prompt: Prompt, claims: BriefClaim[]): Agent<BriefInp
     parse: (output) => {
       const o = output as Record<string, unknown> | null;
       if (typeof o?.headline !== 'string' || !o.headline.trim()) throw new Error('headline is required');
+      const title = typeof o.title === 'string' ? o.title.trim().replace(/\.$/, '') : '';
+      if (!title || title.length > MAX_TITLE) throw new Error(`title must be 1 to ${MAX_TITLE} characters`);
       const timeline = asItems(o.timeline, 'timeline', MAX_TIMELINE).map((x, i) => {
         if (typeof x.date !== 'string') throw new Error(`timeline ${i} has no date`);
         return x as BriefItem & { date: string };
@@ -116,7 +121,7 @@ export function briefAgent(prompt: Prompt, claims: BriefClaim[]): Agent<BriefInp
       });
       const open_questions = asItems(o.open_questions, 'open_questions', MAX_QUESTIONS) as BriefItem[];
       const question = typeof o.question === 'string' ? o.question.trim() : '';
-      const brief: Brief = { ...(question.endsWith('?') && question.length <= 140 ? { question } : {}), headline: o.headline.trim(), timeline, views, open_questions };
+      const brief: Brief = { title, ...(question.endsWith('?') && question.length <= 140 ? { question } : {}), headline: o.headline.trim(), timeline, views, open_questions };
       const reasons = checkBrief(brief, claims);
       if (reasons.length) throw new Error(reasons.join('; '));
       return brief;
@@ -127,6 +132,8 @@ export function briefAgent(prompt: Prompt, claims: BriefClaim[]): Agent<BriefInp
         `insert into story_briefs (story_id, version, body, claim_count, call_id)
          select $1, coalesce(max(version), 0) + 1, $2, $3, $4 from story_briefs where story_id = $1 returning version`,
         [story.id, JSON.stringify(brief), claims.length, callId]);
+      // The brief sees every claim and the first-claim title does not, so each brief renames its story.
+      await tx.query(`update stories set title = $2 where id = $1`, [story.id, brief.title]);
       return r.rows[0].version;
     },
   };

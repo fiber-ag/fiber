@@ -1,5 +1,7 @@
 export type BriefItem = { text: string; claims: string[] };
 export type Brief = {
+  /** The story's short name, written onto `stories.title`; briefs before story-brief v4 have none. */
+  title?: string;
   question?: string;
   headline: string;
   timeline: (BriefItem & { date: string })[];

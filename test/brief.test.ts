@@ -82,6 +82,7 @@ test('checkBrief checks the headline against all claims', () => {
   assert.deepEqual(checkBrief(brief({ headline: 'Bitcoin down 17.94% as Strategy pays $48,000' }), claims), []);
   assert.match(checkBrief(brief({ question: 'Did Bitcoin fall 25%?' }), claims)[0], /question states 25/);
   assert.match(checkBrief(brief({ headline: 'Bitcoin down 25%' }), claims)[0], /headline.*\b25\b/);
+  assert.match(checkBrief(brief({ title: 'Bitcoin down 25%' }), claims)[0], /title states 25/);
 });
 
 async function seed(db: Db, n: number) {
@@ -99,7 +100,7 @@ async function addClaims(db: Db, from: number, n: number) {
 }
 
 const writes = (out: object, seen: string[] = []): RunClaude => async ({ user }) => { seen.push(user); return { output: out, meta: meta(0.01) }; };
-const good = { question: 'What happened to Bitcoin?', headline: 'Bitcoin slides', timeline: [{ date: '2026-12-01', text: 'Bitcoin is down 1%', claims: ['1'] }], views: [], open_questions: [] };
+const good = { title: 'Bitcoin slides', question: 'What happened to Bitcoin?', headline: 'Bitcoin slides', timeline: [{ date: '2026-12-01', text: 'Bitcoin is down 1%', claims: ['1'] }], views: [], open_questions: [] };
 
 test('briefsOnce stores a passing brief and skips a failing one', async () => {
   await withSchema('brief_store', async (db) => {
@@ -174,5 +175,16 @@ test('an open story whose brief came from an older prompt is rewritten once', as
     await db.query(`update llm_calls set prompt_version = 'v1' where step = 'story-brief'`);
     assert.equal((await briefsOnce(db, { run: writes(good) })).written, 1);
     assert.equal((await briefsOnce(db, { run: writes(good) })).calls, 0);
+  });
+});
+
+test('a brief renames its story to the brief title', async () => {
+  await withSchema('brief_title', async (db) => {
+    await seed(db, 3);
+    await briefsOnce(db, { run: writes({ ...good, title: 'Bitcoin keeps falling.' }) });
+    assert.equal((await db.query(`select title from stories where id = 1`)).rows[0].title, 'Bitcoin keeps falling');
+    await addClaims(db, 4, 3);
+    assert.equal((await briefsOnce(db, { run: writes({ ...good, title: '' }) })).rejected, 1);
+    assert.equal((await db.query(`select title from stories where id = 1`)).rows[0].title, 'Bitcoin keeps falling', 'a rejected brief keeps the name');
   });
 });
