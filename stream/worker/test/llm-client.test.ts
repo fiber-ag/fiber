@@ -4,7 +4,7 @@ import type { AddressInfo } from "node:net";
 import { z } from "zod";
 import { afterEach, expect, test } from "vitest";
 
-import { proxyLlmClient, toOutputSchema } from "../src/agents/llm-client";
+import { pauseFor, proxyLlmClient, toOutputSchema } from "../src/agents/llm-client";
 import { UpstreamError } from "../src/lib/errors";
 
 interface Scripted {
@@ -94,4 +94,30 @@ test("a request with an image sends the image block before the text", async () =
     role: "user",
     content: [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: "AAAA" } }, { type: "text", text: "usr" }],
   });
+});
+
+test("a missing login or a usage limit pauses the client until its time is up or a call answers; other failures do not", async () => {
+  expect(pauseFor(new Error("llm-proxy returned 502: claudecli: `claude` is not logged in (Failed to authenticate. API Error: 401 OAuth access token has been revoked.)"))).toBe(300_000);
+  expect(pauseFor(new Error("llm-proxy returned 502: claudecli: `claude` exited 1: You've hit your weekly limit · resets 11pm (UTC)"))).toBe(900_000);
+  expect(pauseFor(new Error("llm-proxy returned 400: bad request"))).toBe(0);
+
+  const limit = { status: 502, body: { error: { message: "claudecli: `claude` exited 1: You've hit your weekly limit · resets 11pm (UTC)", retryable: true } } };
+  const { url, server, received } = await proxy([{ status: 400, body: { error: { message: "bad request", retryable: false } } }, limit, limit, ok("back")]);
+  running = server;
+  let at = 1_000_000;
+  const client = proxyLlmClient({ baseUrl: url, sleep: noSleep, now: () => at });
+  const call = () => client.complete({ model: "sonnet", system: "s", user: "u" });
+  await expect(call()).rejects.toBeInstanceOf(UpstreamError);
+  expect(client.paused?.()).toBe(false);
+  // The limit is not retried, though the proxy calls it retryable: a second call would only fail the same way.
+  await expect(call()).rejects.toBeInstanceOf(UpstreamError);
+  expect(received).toHaveLength(2);
+  expect(client.paused?.()).toBe(true);
+  at += 900_000;
+  expect(client.paused?.()).toBe(false);
+  // The probe fails: paused again. The next one answers: over.
+  await expect(call()).rejects.toBeInstanceOf(UpstreamError);
+  expect(client.paused?.()).toBe(true);
+  expect((await call()).text).toBe("back");
+  expect(client.paused?.()).toBe(false);
 });

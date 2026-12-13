@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 
 import type { Reading } from "../src/agents/caption";
 import type { Speaker, Turn } from "../src/contracts";
-import { captionVerdict, closeAt, judgeSpan, type OpenSpan, pushReading, speechSeconds } from "../src/pipeline/captions";
+import { captionKey, captionVerdict, closeAt, createCaptionMemo, framesDuring, judgeSpan, type OpenSpan, pushReading, speechSeconds } from "../src/pipeline/captions";
 
 const person = (t: number, name: string): Reading => ({ t, frameId: t, kind: "person", name, title: "Economist", text: null });
 const cfg = { caption_share: 0.7, caption_min_speech_s: 3 };
@@ -53,4 +53,42 @@ test("captionVerdict keeps a caption name held at an equal or higher share", () 
   expect(captionVerdict(undefined, 0.8, "Jane Doe")).toBeNull();
   // The name already held, seen again at no higher share, is not a rejection.
   expect(captionVerdict(base, 0.8, "ARIF  HUSAIN")).toBeNull();
+});
+
+test("captionKey is the text's letters alone: a ticker price moving beside a caption does not make it a new caption", () => {
+  expect(captionKey("2,651.80 3.30 0.12% LISA ABRAMOWICZ BLOOMBERGNEWS")).toBe("lisaabramowiczbloombergnews");
+  expect(captionKey("2,655.10 6.60 0.25% Lisa  Abramowicz BLOOMBERG NEWS")).toBe("lisaabramowiczbloombergnews");
+  expect(captionKey("5.2931 A0.0093")).toBe("");
+  expect(captionKey("M&A: 大 Müller")).toBe("ma大müller");
+});
+
+test("the memo reuses a person reading at once, and any other reading only after it was read that often", () => {
+  const memo = createCaptionMemo(2);
+  const other = { kind: "other" as const, name: null, title: null, text: "BRENT CRUDE" };
+  expect(memo.get("brentcrude")).toBeNull();
+  memo.put("brentcrude", other, 1);
+  expect(memo.get("brentcrude")).toBeNull();
+  memo.put("brentcrude", { ...other, kind: "headline" }, 2);
+  expect(memo.get("brentcrude")).toEqual({ ...other, kind: "headline", callId: 2 });
+  // Read once as a person, it is that person's caption from then on, whatever a later read says, in the first spelling.
+  memo.put("brentcrude", { kind: "person", name: "Brent Crude", title: null, text: "BRENT CRUDE" }, 3);
+  memo.put("brentcrude", { kind: "person", name: "Brent Krude", title: null, text: "BRENT CRUDE" }, 4);
+  expect(memo.get("brentcrude")).toMatchObject({ kind: "person", name: "Brent Crude", callId: 3 });
+
+  const off = createCaptionMemo(0);
+  off.put("x", { kind: "person", name: "A B", title: null, text: null }, 1);
+  expect(off.get("x")).toBeNull();
+  const small = createCaptionMemo(1, 2);
+  for (const key of ["a", "b", "c"]) small.put(key, other, 1);
+  expect([small.get("a"), small.get("c")?.callId]).toEqual([null, 1]);
+});
+
+test("framesDuring keeps the crops on screen while a turn is spoken: until the next crop, for the hold at most", () => {
+  const frames = [{ t: 0 }, { t: 10 }, { t: 12 }, { t: 100 }];
+  const pick = (turns: { t0: number; t1: number }[]) => framesDuring(frames, turns, 8).map((f) => f.t);
+  expect(pick([])).toEqual([]);
+  // 0 holds until 8, 10 until 12, 12 until 20, 100 until 108.
+  expect(pick([{ t0: 7, t1: 11 }])).toEqual([0, 10]);
+  expect(pick([{ t0: 8, t1: 10 }])).toEqual([]);
+  expect(pick([{ t0: 19, t1: 101 }])).toEqual([12, 100]);
 });
