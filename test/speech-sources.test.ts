@@ -1,7 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { applySync, setSpeech, speechList, type SyncRequest, type SyncSession } from '../src/speech.ts';
-import { buildStreamEpisodes } from '../src/pipeline/streams.ts';
 import { seed } from '../src/registry.ts';
 import { withSchema } from './schema.ts';
 
@@ -28,95 +27,14 @@ test('only streams switched on are offered, in tier then id order', async () => 
   });
 });
 
-test('uploads are offered only for channels switched on: dated 2026 on, pending or failed under 3 times, newest first, 5 at a time', async () => {
-  await withSchema('sp_videos', async (db) => {
-    await db.query(SOURCES);
-    await db.query(`insert into videos (video_id, source_id, title, status, attempts, published_at, listed_at) values
-      ('a', 'chan-on', 'A', 'pending', 0, null, '2026-11-05T00:00:00Z'),
-      ('b', 'chan-on', 'B', 'pending', 0, '2026-11-01T00:00:00Z', '2026-11-09T00:00:00Z'),
-      ('c', 'chan-on', 'C', 'error', 2, '2026-11-02T00:00:00Z', '2026-11-09T00:00:00Z'),
-      ('d', 'chan-on', 'D', 'error', 3, '2026-10-01T00:00:00Z', '2026-11-09T00:00:00Z'),
-      ('e', 'chan-on', 'E', 'fetched', 0, '2026-10-01T00:00:00Z', '2026-11-09T00:00:00Z'),
-      ('f', 'chan-on', 'F', 'pending', 0, '2026-11-06T00:00:00Z', '2026-11-09T00:00:00Z'),
-      ('g', 'chan-on', 'G', 'pending', 0, '2026-11-07T00:00:00Z', '2026-11-09T00:00:00Z'),
-      ('h', 'chan-on', 'H', 'pending', 0, '2026-11-08T00:00:00Z', '2026-11-09T00:00:00Z'),
-      ('i', 'chan-on', 'I', 'pending', 0, '2025-12-31T00:00:00Z', '2026-11-09T00:00:00Z'),
-      ('j', 'chan-on', 'J', 'pending', 0, '2026-10-30T00:00:00Z', '2026-11-09T00:00:00Z'),
-      ('x', 'chan-off', 'X', 'pending', 0, '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')`);
-    const at = (id: string, day: string) => ({ video_id: id, source_id: 'chan-on', url: `https://www.youtube.com/watch?v=${id}`, published_at: `2026-11-${day}T00:00:00.000Z` });
-    assert.deepEqual((await applySync(db, sync())).videos, [at('h', '08'), at('g', '07'), at('f', '06'), at('c', '02'), at('b', '01')]);
-  });
-});
-
-test('a link run under a channel switched on is not offered to the old speech service', async () => {
-  await withSchema('sp_links', async (db) => {
-    await db.query(SOURCES);
-    await db.query(`insert into videos (video_id, source_id, title, status, published_at, origin) values
-      ('up', 'chan-on', 'Upload', 'pending', '2026-11-01T00:00:00Z', 'listed'), ('lk', 'chan-on', 'Link', 'pending', '2026-11-02T00:00:00Z', 'link')`);
-    assert.deepEqual((await applySync(db, sync())).videos.map((v) => v.video_id), ['up']);
-  });
-});
-
-test('a video session lands as a fetched upload, spanned only once fetched, and a late retry changes nothing', async () => {
-  await withSchema('sp_fetched', async (db) => {
-    await db.query(SOURCES);
-    await db.query(`insert into videos (video_id, source_id, title) values ('up1', 'chan-on', 'Validator economics - Greg Osuri (Akash)')`);
-    assert.deepEqual((await applySync(db, sync([video({ segments: lines(1, 2) })]))).acked, { v1: 2 });
-    assert.deepEqual(await buildStreamEpisodes(db), { episodes: 0, spans: 0 });
-    assert.deepEqual((await db.query('select status, session_id from videos')).rows, [{ status: 'pending', session_id: null }]);
-
-    const last = sync([video({ status: 'stopped', segments: lines(3, 3) })]);
-    assert.deepEqual((await applySync(db, last)).acked, { v1: 3 });
-    const s = (await db.query('select id, kind, status, started_at from stream_sessions')).rows[0];
-    assert.deepEqual([s.kind, s.status, s.started_at], ['video', 'stopped', new Date('2026-11-01T12:00:00Z')]);
-    assert.deepEqual((await db.query('select status, session_id, published_at, speaker_id, attempts from videos')).rows,
-      [{ status: 'fetched', session_id: s.id, published_at: new Date('2026-11-01T12:00:00Z'), speaker_id: 'p:greg-osuri', attempts: 0 }]);
-    assert.deepEqual((await db.query('select seq::int, windowed from stream_segments order by seq')).rows,
-      [{ seq: 1, windowed: true }, { seq: 2, windowed: true }, { seq: 3, windowed: true }]);
-    assert.deepEqual(await buildStreamEpisodes(db), { episodes: 1, spans: 1 });
-    assert.deepEqual((await db.query(`select said_at from spans`)).rows, [{ said_at: new Date('2026-11-01T12:00:10Z') }]);
-
-    await applySync(db, last);
-    assert.equal((await db.query(`select count(*)::int as n from stream_sessions`)).rows[0].n, 1);
-    assert.equal((await db.query(`select attempts from videos`)).rows[0].attempts, 0);
-    assert.deepEqual((await applySync(db, sync())).videos, []);
-  });
-});
-
-test('an upload captions fetched first keeps its captions session when the GPU box finishes it later', async () => {
-  await withSchema('sp_race', async (db) => {
-    await db.query(SOURCES);
-    await db.query(`insert into stream_sessions (id, source_id, video_id, kind, status) values ('00000000-0000-0000-0000-00000000000c', 'chan-on', 'up1', 'video', 'stopped')`);
-    await db.query(`insert into videos (video_id, source_id, title, status, session_id) values ('up1', 'chan-on', 'Talk', 'fetched', '00000000-0000-0000-0000-00000000000c')`);
-    await applySync(db, sync([video({ status: 'stopped', segments: lines(1, 1) })]));
-    await applySync(db, sync([video({ id: 'v2', status: 'error', error: 'x' })]));
-    assert.deepEqual((await db.query('select status, session_id, attempts from videos')).rows,
-      [{ status: 'fetched', session_id: '00000000-0000-0000-0000-00000000000c', attempts: 0 }]);
-  });
-});
-
-test('a failed video session counts one attempt, and the upload is offered again until its third failure', async () => {
-  await withSchema('sp_error', async (db) => {
-    await db.query(SOURCES);
-    await db.query(`insert into videos (video_id, source_id, title, published_at) values ('up1', 'chan-on', 'Talk', '2026-11-01')`);
-    const fail = (id: string) => sync([video({ id, status: 'error', error: 'HTTP Error 403' })]);
-    await applySync(db, fail('v1'));
-    await applySync(db, fail('v1'));
-    assert.deepEqual((await db.query('select status, attempts, error, session_id from videos')).rows,
-      [{ status: 'error', attempts: 1, error: 'HTTP Error 403', session_id: null }]);
-    assert.deepEqual((await applySync(db, fail('v2'))).videos.map((v) => v.video_id), ['up1']);
-    assert.deepEqual((await applySync(db, fail('v3'))).videos, []);
-    assert.equal((await db.query('select attempts from videos')).rows[0].attempts, 3);
-  });
-});
-
-test('a session that does not match its source is skipped', async () => {
+test('no video is offered and no video session is taken: recorded videos run on the stream box', async () => {
   await withSchema('sp_skip', async (db) => {
     await db.query(SOURCES);
-    await db.query(`insert into videos (video_id, source_id, title) values ('up1', 'chan-on', 'Talk')`);
-    const res = await applySync(db, sync([video({ id: 'v1', source_id: 'chan-off' }), video({ id: 'v2', video_id: 'nope' }),
-      video({ id: 'l1', kind: 'live', source_id: 'chan-on' })]));
-    assert.deepEqual(res.acked, {});
+    await db.query(`insert into videos (video_id, source_id, title, published_at) values ('up1', 'chan-on', 'Talk', '2026-11-01')`);
+    const res = await applySync(db, sync([video({ id: 'v1', status: 'stopped', segments: lines(1, 1) }), video({ id: 'l1', kind: 'live', source_id: 'chan-on' })]));
+    assert.deepEqual([res.acked, res.videos], [{}, []]);
+    assert.equal((await db.query('select count(*)::int as n from stream_sessions')).rows[0].n, 0);
+    assert.deepEqual((await db.query('select status, session_id from videos')).rows, [{ status: 'pending', session_id: null }]);
   });
 });
 
@@ -134,22 +52,19 @@ test('switching a stream off stops its live session; its last segments are still
   });
 });
 
-test('speech switches only streams and YouTube channels, and lists each with what it is doing', async () => {
+test('speech switches only live streams, and lists each with what it is doing', async () => {
   await withSchema('sp_list', async (db) => {
     await db.query(SOURCES);
-    await assert.rejects(setSpeech(db, 'feed', true), /feed is a rss source: speech applies only to streams and YouTube channels/);
+    await assert.rejects(setSpeech(db, 'feed', true), /feed is a rss source: speech applies only to live streams/);
+    await assert.rejects(setSpeech(db, 'chan-off', true), /chan-off is a rss source: speech applies only to live streams/);
     await assert.rejects(setSpeech(db, 'nope', true), /no source nope/);
-    await db.query(`insert into videos (video_id, source_id, title) values ('up1', 'chan-on', 'Talk'), ('up2', 'chan-on', 'Talk'), ('old', 'chan-on', 'Talk')`);
-    await db.query(`update videos set published_at = case video_id when 'old' then '2025-06-01'::timestamptz else '2026-11-01' end`);
     await applySync(db, sync([video({ id: 'l1', kind: 'live', source_id: 'live-on', video_id: 'liv' })]));
     const logs: string[] = [];
     console.log = (line: string) => logs.push(line);
     await speechList(db);
     assert.deepEqual(logs, [
-      'live-off                     stream   off  no live session',
-      'live-on                      stream   on   session live',
-      'chan-off                     youtube  off  0 pending videos',
-      'chan-on                      youtube  on   2 pending videos',
+      'live-off                     off  no live session',
+      'live-on                      on   session live',
     ]);
   });
 });
@@ -165,20 +80,17 @@ test('seeding keeps an operator toggle and switches new streams on', async () =>
         `select id, speech from sources where id in ('bloomberg-live', 'yahoo-finance', 'solana-foundation-yt')`)).rows.map((r) => [r.id, r.speech]));
       assert.deepEqual(await speech(), { 'bloomberg-live': true, 'yahoo-finance': true, 'solana-foundation-yt': false });
       await setSpeech(db, 'bloomberg-live', false);
-      await setSpeech(db, 'solana-foundation-yt', true);
       await seed(db);
-      assert.deepEqual(await speech(), { 'bloomberg-live': false, 'yahoo-finance': true, 'solana-foundation-yt': true });
+      assert.deepEqual(await speech(), { 'bloomberg-live': false, 'yahoo-finance': true, 'solana-foundation-yt': false });
     } finally {
       globalThis.fetch = real;
     }
   });
 });
 
-test('speech sync drops a retired stream and channel, and stops the retired stream if it is on air', () => withSchema('speech_retired', async (db) => {
+test('speech sync drops a retired stream, and stops it if it is on air', () => withSchema('speech_retired', async (db) => {
   await db.query(`insert into sources (id, kind, url, tier, speech, retired_at) values
-    ('live-gone', 'stream', 'https://www.youtube.com/@gone/live', 2, true, now()),
-    ('chan-gone', 'rss', '${CHANNEL}UCgone', 2, true, now())`);
-  await db.query(`insert into videos (video_id, source_id, title, published_at) values ('old1', 'chan-gone', 'Talk', '2026-11-01')`);
+    ('live-gone', 'stream', 'https://www.youtube.com/@gone/live', 2, true, now())`);
   await db.query(`insert into stream_sessions (source_id, video_id, kind, status, remote_id) values ('live-gone', 'v', 'live', 'live', 'r-gone')`);
   const r = await applySync(db, sync());
   assert.deepEqual([r.streams, r.videos, r.stop], [[], [], ['r-gone']]);

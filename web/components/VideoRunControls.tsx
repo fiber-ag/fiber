@@ -12,7 +12,6 @@ async function post(url: string, body: unknown): Promise<{ error: string | null;
 const ADDED: Record<string, string> = {
   queued: "Queued.",
   requeued: "Queued again with three fresh tries.",
-  converted: "That upload is now queued for the GPU box.",
   already_fetched: "Already transcribed: nothing to do.",
 };
 
@@ -66,7 +65,7 @@ export function VideoAddForm() {
   );
 }
 
-/** Sends one known video to the GPU box: a failed run again, or a channel upload YouTube has no captions for. */
+/** Queues a failed or cancelled run for the GPU box again, with three fresh tries. */
 export function VideoQueue({ videoId, label }: { videoId: string; label: string }) {
   const router = useRouter();
   const [images, setImages] = useState(false);
@@ -96,6 +95,29 @@ export function VideoQueue({ videoId, label }: { videoId: string; label: string 
         </span>
       )}
     </div>
+  );
+}
+
+/** One click on a failed or cancelled run in a list: queues it again as it was asked for, with three fresh tries. */
+export function VideoRetry({ videoId, images }: { videoId: string; images: boolean }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function retry() {
+    setBusy(true);
+    setError((await post("/api/videos", { url: `https://www.youtube.com/watch?v=${videoId}`, images })).error);
+    setBusy(false);
+    router.refresh();
+  }
+
+  return (
+    <span className="inline-flex items-center gap-2" data-video-retry>
+      {error && <span className="text-[12px] text-bear">{error}</span>}
+      <button type="button" disabled={busy} onClick={retry} className="text-[13px] text-accent hover:underline disabled:opacity-50">
+        Try again
+      </button>
+    </span>
   );
 }
 

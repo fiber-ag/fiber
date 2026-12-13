@@ -327,7 +327,7 @@ const queue = (db: { query: (t: string) => Promise<unknown> }, extra = '') => db
   `insert into videos (video_id, source_id, title, origin, requested_at${extra ? ', status, attempts' : ''}) values ('${VID}', 'youtube-links', 'https://www.youtube.com/watch?v=${VID}', 'link', '2026-12-02T00:00:00Z'${extra})`);
 const video = async (db: { query: (t: string) => Promise<{ rows: any[] }> }) => (await db.query(`select * from videos where video_id = '${VID}'`)).rows[0];
 
-test('loadPlan offers waiting link runs, oldest request first, and never a listed upload', async () => {
+test('loadPlan offers waiting link runs, oldest request first', async () => {
   await withSchema('box_plan_videos', async (db) => {
     await db.query(`insert into sources (id, kind, url, tier) values ('chan', 'rss', 'https://example.com/c', 2)`);
     await db.query(`insert into videos (video_id, source_id, title, status, attempts, origin, images, requested_at) values
@@ -335,8 +335,7 @@ test('loadPlan offers waiting link runs, oldest request first, and never a liste
       ('first', 'chan', 'A', 'error', 2, 'link', false, '2026-12-01T00:00:00Z'),
       ('spent', 'youtube-links', 'S', 'error', 3, 'link', false, '2026-11-01T00:00:00Z'),
       ('gone', 'youtube-links', 'G', 'cancelled', 0, 'link', false, '2026-11-01T00:00:00Z'),
-      ('done', 'youtube-links', 'D', 'fetched', 0, 'link', false, '2026-11-01T00:00:00Z'),
-      ('listed', 'chan', 'L', 'pending', 0, 'listed', false, null)`);
+      ('done', 'youtube-links', 'D', 'fetched', 0, 'link', false, '2026-11-01T00:00:00Z')`);
     assert.deepEqual((await loadPlan(db)).videos, [
       { video_id: 'first', source_id: 'chan', url: 'https://www.youtube.com/watch?v=first', images: false, requested_at: '2026-12-01T00:00:00.000Z' },
       { video_id: 'second', source_id: 'youtube-links', url: 'https://www.youtube.com/watch?v=second', images: true, requested_at: '2026-12-02T00:00:00.000Z' },

@@ -3,16 +3,9 @@ import { ADMIN_COOKIE, adminToken, isAdmin } from "@/lib/admin";
 import { speechSources, type SpeechSource } from "@/lib/speech-sources";
 import { AdminLogin, AdminLogout, SpeechToggle } from "./SpeechControls";
 
-const GROUPS = [
-  { kind: "stream", title: "Live streams", note: "Transcribed while the channel is live. Live streams get the GPU before uploads." },
-  { kind: "youtube", title: "YouTube channels", note: "When on, the GPU box transcribes new uploads instead of fetching their YouTube captions." },
-] as const;
-
 function now(s: SpeechSource): string {
-  if (s.running) return s.kind === "stream" ? "Transcribing now" : "Transcribing an upload";
-  if (!s.on) return s.kind === "stream" ? "Not transcribed" : "Captions only";
-  if (s.kind === "youtube") return s.pending ? `${s.pending.toLocaleString("en-US")} uploads waiting` : "Up to date";
-  return "Waiting to go live";
+  if (s.running) return "Transcribing now";
+  return s.on ? "Waiting to go live" : "Not transcribed";
 }
 
 /** Which sources the GPU box transcribes. Anyone sees the state; only an admin gets the switches (`fiber speech on|off` does the same). */
@@ -42,17 +35,16 @@ export async function SpeechSources() {
         )}
       </div>
 
-      {GROUPS.map((g) => {
-        const rows = sources.filter((s) => s.kind === g.kind);
+      {[sources].map((rows) => {
         if (!rows.length) return null;
         return (
-          <section key={g.kind} className="space-y-3">
+          <section key="stream" className="space-y-3">
             <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-              <h2 className="text-[13px] font-semibold tracking-wider text-ink-faint uppercase">{g.title}</h2>
+              <h2 className="text-[13px] font-semibold tracking-wider text-ink-faint uppercase">Live streams</h2>
               <span className="text-[13px] text-ink-faint">
                 {rows.filter((s) => s.on).length} of {rows.length} on
               </span>
-              <p className="w-full text-[13px] text-ink-faint">{g.note}</p>
+              <p className="w-full text-[13px] text-ink-faint">Transcribed while the channel is live. A live stream gets a slot before a queued video does.</p>
             </div>
             <ul className="divide-y divide-line rounded-xl border border-line bg-bg">
               {rows.map((s) => (

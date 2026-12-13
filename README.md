@@ -43,7 +43,7 @@ Fiber is a set of long-running loops and one web app around one Postgres databas
 | poll | `pnpm fiber poll` | Fetches feeds, CoinGecko news, treasury transactions and stream windows into `items` |
 | pipeline | `pnpm fiber pipeline` | Argues claims out of new episodes, then resolves claim pairs, links events and updates stories |
 | moves | `pnpm fiber moves --watch` | Prices the move after each claim and snapshots sector market caps |
-| videos | `pnpm fiber videos sync` | Fetches YouTube captions, then reviews and scores video claims, once an hour |
+| videos | `pnpm fiber videos sync` | Reviews and scores the claims extracted from videos, once an hour. It fetches nothing: a video comes in only as a video run |
 | video runs | `pnpm fiber videos add URL [--images]` | Queues one YouTube video for the stream box: transcribed, speakers separated and named, then claims. `videos queue` lists runs, `videos cancel ID` stops one. Also on the Status page |
 | web | `pnpm web` | Next.js app on http://localhost:3100. Pages never call CoinGecko while rendering |
 | speech | `speech/` | Python speech-to-text service for live broadcasts, run on a GPU host. See [speech/README.md](speech/README.md) |
@@ -95,8 +95,6 @@ Fiber reads `.env` at the repository root. The web app reads the same file.
 | `COINGECKO_API_KEY` | Yes | CoinGecko API key |
 | `COINGECKO_API_PLAN` | No | `demo` for a free Demo key. Leave unset for Pro or Analyst keys |
 | `ANTHROPIC_API_KEY` | No | Claude API key. Without it, Fiber calls a logged-in `claude` CLI |
-| `FIBER_YTDLP` | No | Path to `yt-dlp` for `fiber videos`. Defaults to `yt-dlp` on `PATH` |
-| `FIBER_YT_COOKIES` | No | Netscape `cookies.txt` for YouTube, so `fiber videos fetch` is not bot-checked. Keep it out of git |
 
 Without `ANTHROPIC_API_KEY`, the extraction and classification steps call a logged-in `claude` CLI. The treasury pages and the price moves on existing claims need only the CoinGecko key.
 

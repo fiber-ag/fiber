@@ -104,7 +104,7 @@ export async function listRuns(db: Db): Promise<VideoRun[]> {
   return [...open, ...over];
 }
 
-export type AddResult = "queued" | "requeued" | "already_fetched" | "converted";
+export type AddResult = "queued" | "requeued" | "already_fetched";
 
 /** Queues one link, as `fiber videos add` does (src/videos/links.ts addLink). Throws "not a YouTube video URL". */
 export async function addRun(db: Db, url: string, images: boolean): Promise<{ videoId: string; result: AddResult }> {
@@ -116,9 +116,9 @@ export async function addRun(db: Db, url: string, images: boolean): Promise<{ vi
     [videoId, LINKS_SOURCE, watchUrl(videoId), images],
   );
   if (made.rowCount) return { videoId, result: "queued" };
-  const { status, origin } = (await db.query("select status, origin from videos where video_id = $1", [videoId])).rows[0];
+  const { status } = (await db.query("select status from videos where video_id = $1", [videoId])).rows[0];
   if (status === "fetched") return { videoId, result: "already_fetched" };
-  if (origin === "link" && status === "pending") {
+  if (status === "pending") {
     await db.query("update videos set images = $2 where video_id = $1", [videoId, images]);
     return { videoId, result: "queued" };
   }
@@ -126,7 +126,7 @@ export async function addRun(db: Db, url: string, images: boolean): Promise<{ vi
     `update videos set origin = 'link', status = 'pending', attempts = 0, error = null, images = $2, requested_at = now() where video_id = $1`,
     [videoId, images],
   );
-  return { videoId, result: origin === "link" ? "requeued" : "converted" };
+  return { videoId, result: "requeued" };
 }
 
 /** Takes a waiting link out of the queue; the box stops its run when the plan no longer lists it. False when nothing was waiting. */

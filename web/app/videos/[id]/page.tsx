@@ -4,9 +4,10 @@ import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { ClaimCard } from "@/components/ClaimCard";
+import { AdminLogin } from "@/components/SpeechControls";
 import { VideoCancel, VideoQueue, VideoRunsRefresh } from "@/components/VideoRunControls";
 import { SeekButton, VideoSpeakers, VideoTranscript, type VideoPerson, type VideoTurn } from "@/components/VideoView";
-import { ADMIN_COOKIE, isAdmin } from "@/lib/admin";
+import { ADMIN_COOKIE, adminToken, isAdmin } from "@/lib/admin";
 import { claimsByIds } from "@/lib/claims";
 import { pool } from "@/lib/db";
 import { entityHref, formatAgo, formatClock, idType } from "@/lib/format";
@@ -21,7 +22,7 @@ export const dynamic = "force-dynamic";
 
 // One read per request even though the metadata and the page both ask.
 const video = cache((id: string) => getVideo(pool, id));
-const TONE: Record<VideoState, string> = { queued: "text-ink-soft", running: "text-ink", done: "text-bull", failed: "text-bear", cancelled: "text-ink-faint", no_captions: "text-ink-faint" };
+const TONE: Record<VideoState, string> = { queued: "text-ink-soft", running: "text-ink", done: "text-bull", failed: "text-bear", cancelled: "text-ink-faint" };
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 
 export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
@@ -35,7 +36,7 @@ type Tab = (typeof TABS)[number];
 /** Why there is nothing to read yet, and for an admin the one thing that can be done about it. */
 function Waiting({ v, admin }: { v: VideoDetail; admin: boolean }) {
   const share = v.state === "running" && v.progress?.durationS ? Math.min(1, v.progress.readS / v.progress.durationS) : null;
-  const again = v.state === "failed" || v.state === "cancelled" || v.state === "no_captions";
+  const again = v.state === "failed" || v.state === "cancelled";
   return (
     <div className="space-y-3 rounded-xl border border-line bg-bg p-5" data-video-waiting={v.state}>
       <p className="text-[15px] font-medium text-ink">{waitingLine(v)}.</p>
@@ -44,19 +45,32 @@ function Waiting({ v, admin }: { v: VideoDetail; admin: boolean }) {
           <div className="h-full bg-live" style={{ width: `${share * 100}%` }} />
         </div>
       )}
-      {(v.state === "running" || (v.state === "queued" && v.origin === "link")) && (
+      {(v.state === "running" || v.state === "queued") && (
         <p className="max-w-[65ch] text-[13px] text-ink-soft">
           The transcript appears here once the whole recording is read and its speakers are told apart. This page refreshes by itself.
         </p>
       )}
-      {v.error && v.state !== "cancelled" && (
-        <p className={`max-w-[80ch] text-[13px] break-words ${v.state === "failed" ? "text-bear" : "text-ink-soft"}`}>
-          {v.state === "failed" ? "" : "Last try: "}
-          {v.error}
+      {again && (
+        <p className="max-w-[65ch] text-[13px] text-ink-soft" data-video-next>
+          {v.state === "cancelled"
+            ? "The run was cancelled. Trying again puts it back in the queue for the GPU box."
+            : "The GPU box tried it three times and will not try again by itself. Trying again puts it back in the queue with three fresh tries."}
         </p>
       )}
-      {admin && again && <VideoQueue videoId={v.videoId} label={v.origin === "link" ? "Queue it again" : "Transcribe on the GPU box"} />}
-      {admin && v.origin === "link" && (v.state === "queued" || v.state === "running") && <VideoCancel videoId={v.videoId} running={v.state === "running"} />}
+      {admin && again && <VideoQueue videoId={v.videoId} label="Try again" />}
+      {!admin && again && adminToken() && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[13px] text-ink-soft">
+          <span>Only an admin can do that.</span>
+          <AdminLogin label="Log in to try again" />
+        </div>
+      )}
+      {v.error && v.state !== "cancelled" && (
+        <details className="max-w-[80ch] text-[12px] text-ink-faint">
+          <summary className="cursor-pointer select-none hover:text-ink-soft">{v.state === "failed" ? "What the last try reported" : "What the last try reported, before this one"}</summary>
+          <p className="mt-1.5 break-words text-ink-soft">{v.error}</p>
+        </details>
+      )}
+      {admin && (v.state === "queued" || v.state === "running") && <VideoCancel videoId={v.videoId} running={v.state === "running"} />}
     </div>
   );
 }
@@ -168,7 +182,7 @@ export default async function VideoPage({ params, searchParams }: { params: Prom
               <>
                 <p className="mb-4 text-[12px] text-ink-faint">
                   {v.by === "captions"
-                    ? "From YouTube's captions, so speakers are not told apart."
+                    ? "Read from YouTube's captions before videos ran on the GPU box, so speakers are not told apart."
                     : `${people.filter((p) => !p.promo).length} ${people.filter((p) => !p.promo).length === 1 ? "speaker" : "speakers"}, ${turns.length} turns, transcribed on the GPU box.`}{" "}
                   Click a time to play from there.
                 </p>
@@ -210,8 +224,7 @@ export default async function VideoPage({ params, searchParams }: { params: Prom
             <Fact label="Status">
               <span className={`font-semibold ${TONE[v.state]}`}>{STATE_LABEL[v.state]}</span>
             </Fact>
-            <Fact label="Came from">{v.origin === "link" ? "An added link" : "A followed channel"}</Fact>
-            {v.by && <Fact label={v.state === "done" ? "Transcribed by" : "To be read by"}>{v.by === "box" ? "The GPU box" : "YouTube captions"}</Fact>}
+            {v.state === "done" && <Fact label="Transcribed by">{v.by === "box" ? "The GPU box" : "YouTube captions"}</Fact>}
             {v.by === "box" && <Fact label="Picture analysed">{v.images ? "Yes" : "No"}</Fact>}
             {v.requestedAt && (
               <Fact label="Added">

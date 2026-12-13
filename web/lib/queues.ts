@@ -71,7 +71,7 @@ const unreviewed = (video: boolean) => `(select count(*) from llm_calls c
       and r.prompt_version = '${video ? V.videoReview : V.review}') < ${TRIES})::int`;
 
 export const queuesSql = (maxAgeDays: number) => `select
-  -- src/videos/fetch.ts fetchVideos
+  -- src/videos/links.ts PLAN_VIDEOS_SQL: links waiting for the stream box
   (select count(*) from videos where status = 'pending' or (status = 'error' and attempts < ${TRIES}))::int as videos,
   -- src/gate.ts gateUntriaged
   (select count(*) from items i join sources s on s.id = i.source_id
@@ -139,7 +139,7 @@ export type QueueCounts = Record<"videos" | "gate" | "full_text" | "noise" | "li
 /** What each stage still has to do, in pipeline order. `articles` is the arguments backlog monitor() already counts. */
 export function queueRows(q: QueueCounts, articles: number, maxAgeDays: number): QueueRow[] {
   return [
-    { id: "videos", stage: "Video captions", waiting: q.videos, drains: "videos service, all pending each pass" },
+    { id: "videos", stage: "Video runs", waiting: q.videos, drains: "the GPU box, in the slots live streams leave free" },
     { id: "gate", stage: "Gate", waiting: q.gate, drains: `pipeline pass, 6 at a time; articles from the last ${maxAgeDays} days` },
     { id: "full_text", stage: "Full text", waiting: q.full_text, drains: "pipeline pass" },
     { id: "noise", stage: "Noise labels", waiting: q.noise, drains: "pipeline pass" },
@@ -149,7 +149,7 @@ export function queueRows(q: QueueCounts, articles: number, maxAgeDays: number):
     { id: "stories", stage: "Story filing", waiting: q.stories, drains: "after each pipeline pass, once no article waits" },
     { id: "briefs", stage: "Story briefs", waiting: q.briefs, drains: `after story filing; a brief per ${NEW_CLAIMS} new claims` },
     { id: "review", stage: "Review · articles", waiting: q.review, drains: "review loop, all pending each hour" },
-    { id: "video_review", stage: "Review · videos", waiting: q.video_review, drains: "videos service, after captions" },
+    { id: "video_review", stage: "Review · videos", waiting: q.video_review, drains: "videos service, each hour" },
     { id: "verdicts", stage: "Verdicts", waiting: q.verdicts, drains: "videos service, after review" },
     { id: "clean", stage: "Cleaning proposals", waiting: q.clean, drains: "a person approves or drops them" },
   ];

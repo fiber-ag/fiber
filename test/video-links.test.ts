@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { LINKS_SOURCE, PLAN_VIDEOS_SQL, addLink, cancelLink, linkQueue, youtubeVideoId } from '../src/videos/links.ts';
 import { withSchema } from './schema.ts';
@@ -32,25 +33,21 @@ test('addLink queues a new link under the links source', () => withSchema('vl_ad
   assert.equal((await row(db)).images, false);
 }));
 
-test('addLink leaves a fetched video alone, requeues a failed or cancelled one, and converts a listed one', () => withSchema('vl_again', async (db) => {
+test('addLink leaves a fetched video alone and requeues a failed or cancelled one', () => withSchema('vl_again', async (db) => {
   await db.query(`insert into sources (id, kind, url, tier) values ('chan', 'rss', 'https://example.com/c', 2)`);
   await db.query(`insert into videos (video_id, source_id, title, status, attempts, error, origin) values
-    ('fetched0000', 'chan', 'Done', 'fetched', 0, null, 'listed'),
+    ('fetched0000', 'chan', 'Done', 'fetched', 0, null, 'link'),
     ('failed00000', 'youtube-links', 'F', 'error', 3, 'boom', 'link'),
-    ('cancelled00', 'youtube-links', 'C', 'cancelled', 1, null, 'link'),
-    ('listed00000', 'chan', 'Listed talk', 'pending', 0, null, 'listed')`);
+    ('cancelled00', 'youtube-links', 'C', 'cancelled', 1, null, 'link')`);
   const add = (id: string) => addLink(db, `https://www.youtube.com/watch?v=${id}`);
   assert.equal((await add('fetched0000')).result, 'already_fetched');
-  assert.deepEqual([(await row(db, 'fetched0000')).origin, (await row(db, 'fetched0000')).status], ['listed', 'fetched']);
+  assert.equal((await row(db, 'fetched0000')).status, 'fetched');
   for (const id of ['failed00000', 'cancelled00']) {
     assert.equal((await add(id)).result, 'requeued');
     const v = await row(db, id);
     assert.deepEqual([v.status, v.attempts, v.error], ['pending', 0, null]);
     assert.ok(v.requested_at instanceof Date);
   }
-  assert.equal((await add('listed00000')).result, 'converted');
-  const l = await row(db, 'listed00000');
-  assert.deepEqual([l.origin, l.source_id, l.title, l.status], ['link', 'chan', 'Listed talk', 'pending']);
 }));
 
 test('addLink refuses anything that is not one YouTube video', () => withSchema('vl_bad', async (db) => {
@@ -61,14 +58,12 @@ test('addLink refuses anything that is not one YouTube video', () => withSchema(
 
 test('cancelLink cancels a waiting link only', () => withSchema('vl_cancel', async (db) => {
   await addLink(db, `https://youtu.be/${ID}`);
-  await db.query(`insert into sources (id, kind, url, tier) values ('chan', 'rss', 'https://example.com/c', 2)`);
-  await db.query(`insert into videos (video_id, source_id, title, status, origin) values ('fetched0000', 'youtube-links', 'Done', 'fetched', 'link'), ('listed00000', 'chan', 'L', 'pending', 'listed')`);
+  await db.query(`insert into videos (video_id, source_id, title, status, origin) values ('fetched0000', 'youtube-links', 'Done', 'fetched', 'link')`);
   assert.equal(await cancelLink(db, ID), true);
   assert.equal((await row(db)).status, 'cancelled');
   assert.equal(await cancelLink(db, ID), false);
   assert.equal(await cancelLink(db, 'fetched0000'), false);
   assert.equal((await row(db, 'fetched0000')).status, 'fetched');
-  assert.equal(await cancelLink(db, 'listed00000'), false);
   assert.equal(await cancelLink(db, 'missing'), false);
 }));
 
@@ -79,8 +74,7 @@ test('the plan query offers waiting links oldest first, and the queue lists ever
     ('first', 'youtube-links', 'A', 'error', 2, 'link', false, '2026-12-01T00:00:00Z'),
     ('spent', 'youtube-links', 'S', 'error', 3, 'link', false, '2026-11-01T00:00:00Z'),
     ('gone', 'youtube-links', 'G', 'cancelled', 0, 'link', false, '2026-11-01T00:00:00Z'),
-    ('done', 'youtube-links', 'D', 'fetched', 0, 'link', false, '2026-11-01T00:00:00Z'),
-    ('listed', 'chan', 'L', 'pending', 0, 'listed', false, null)`);
+    ('done', 'youtube-links', 'D', 'fetched', 0, 'link', false, '2026-11-01T00:00:00Z')`);
   const plan = (await db.query(PLAN_VIDEOS_SQL)).rows;
   assert.deepEqual(plan.map((v: any) => [v.video_id, v.source_id, v.url, v.images]), [
     ['first', 'youtube-links', 'https://www.youtube.com/watch?v=first', false],
@@ -90,4 +84,22 @@ test('the plan query offers waiting links oldest first, and the queue lists ever
   assert.deepEqual(q.map((v) => v.video_id).sort(), ['done', 'first', 'gone', 'second', 'spent']);
   assert.equal(q.find((v) => v.video_id === 'second')!.session_status, 'live');
   assert.equal(q.find((v) => v.video_id === 'first')!.session_status, null);
+}));
+
+test('migration 047 keeps only what was read: unread channel uploads go, read ones become ordinary videos, channels lose the speech switch', () => withSchema('vl_047', async (db) => {
+  await db.query(`insert into sources (id, kind, url, tier, speech) values ('chan', 'rss', 'https://www.youtube.com/feeds/videos.xml?channel_id=UCx', 2, true), ('live', 'stream', 'https://www.youtube.com/@x/live', 2, true)`);
+  const sid = (await db.query(`insert into stream_sessions (source_id, video_id, kind, status) values ('chan', 'read0000000', 'video', 'stopped') returning id`)).rows[0].id;
+  await db.query(`insert into videos (video_id, source_id, title, status, origin, session_id, listed_at) values
+    ('read0000000', 'chan', 'Read', 'fetched', 'listed', $1, '2026-11-01T00:00:00Z'),
+    ('blocked0000', 'chan', 'Refused by YouTube', 'blocked', 'listed', null, '2026-11-02T00:00:00Z'),
+    ('waiting0000', 'chan', 'Never fetched', 'pending', 'listed', null, '2026-11-03T00:00:00Z'),
+    ('nocaps00000', 'chan', 'No captions', 'no_captions', 'listed', null, '2026-11-04T00:00:00Z')`, [sid]);
+  await addLink(db, `https://youtu.be/${ID}`);
+  await db.query(readFileSync(new URL('../db/migrations/047_videos_links_only.sql', import.meta.url), 'utf8'));
+  assert.deepEqual((await db.query(`select video_id, origin, status, session_id, requested_at from videos where source_id = 'chan'`)).rows,
+    [{ video_id: 'read0000000', origin: 'link', status: 'fetched', session_id: sid, requested_at: new Date('2026-11-01T00:00:00Z') }]);
+  assert.equal((await row(db)).status, 'pending');
+  assert.deepEqual((await db.query('select id, speech from sources where id in ($1, $2) order by id', ['chan', 'live'])).rows, [{ id: 'chan', speech: false }, { id: 'live', speech: true }]);
+  await db.query(`insert into videos (video_id, source_id, title) values ('default0000', 'youtube-links', 'D')`);
+  assert.equal((await row(db, 'default0000')).origin, 'link');
 }));

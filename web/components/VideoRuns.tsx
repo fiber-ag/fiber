@@ -5,7 +5,7 @@ import type { BoxHealth } from "@/lib/box";
 import { pool } from "@/lib/db";
 import { formatAgo } from "@/lib/format";
 import { listRuns, MAX_ATTEMPTS, type RunState, type VideoRun } from "@/lib/video-runs";
-import { VideoAddForm, VideoCancel, VideoRunsRefresh } from "./VideoRunControls";
+import { VideoAddForm, VideoCancel, VideoRetry, VideoRunsRefresh } from "./VideoRunControls";
 
 const LABEL: Record<RunState, string> = { queued: "Queued", running: "Running", done: "Done", failed: "Failed", cancelled: "Cancelled" };
 const TONE: Record<RunState, string> = { queued: "text-ink-soft", running: "text-ink", done: "text-bull", failed: "text-bear", cancelled: "text-ink-faint" };
@@ -34,7 +34,7 @@ function detail(r: VideoRun, place: number): string | null {
   return null;
 }
 
-/** YouTube links queued for the GPU box. Anyone sees the queue; only an admin adds or cancels (`fiber videos add|cancel` does the same). */
+/** YouTube links queued for the GPU box. Anyone sees the queue; only an admin adds, cancels or tries a failed run again (`fiber videos add|cancel` does the same). */
 export async function VideoRuns({ box }: { box: BoxHealth }) {
   const [runs, jar] = await Promise.all([listRuns(pool), cookies()]);
   const admin = isAdmin(jar.get(ADMIN_COOKIE)?.value);
@@ -112,6 +112,7 @@ export async function VideoRuns({ box }: { box: BoxHealth }) {
                     )}
                   </div>
                   {admin && (r.state === "queued" || r.state === "running") && <VideoCancel videoId={r.videoId} running={r.state === "running"} />}
+                  {admin && (r.state === "failed" || r.state === "cancelled") && <VideoRetry videoId={r.videoId} images={r.images} />}
                 </li>
               );
             })}

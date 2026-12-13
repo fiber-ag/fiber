@@ -711,53 +711,16 @@ try {
       break;
     }
     case 'videos': {
-      const { listVideos, listedChannels, fetchVideos } = await import('./videos/fetch.ts');
       const [sub] = args;
-      if (sub === 'list') {
-        const r = await listVideos(db, flag(args, '--source') ?? 'solana-foundation-yt', flag(args, '--url') ?? 'https://www.youtube.com/@solana');
-        console.log(`videos: ${r.listed} listed, ${r.added} new`);
-      } else if (sub === 'fetch' || sub === 'sync') {
-        const limit = flag(args, '--limit') ? Number(flag(args, '--limit')) : Infinity;
-        if (!(limit > 0)) throw new Error(`usage: fiber videos ${sub} [--limit N] [--match REGEX] [--ids a,b,c] [--with-speaker] [--since YYYY-MM-DD] [--latest N]`);
-        // sync is the hourly service pass: new uploads, a few captions, then the review and verdict steps for what the
-        // main pipeline extracted since the last pass. Extraction itself stays in `fiber pipeline`.
-        const youtube = async () => {
-          if (sub === 'sync') {
-            for (const c of await listedChannels(db)) {
-              // One channel failing to list must not keep the others, or the captions below, from their pass.
-              try {
-                // ponytail: newest 300 per tab; @solana's 20th speaker-titled talk sat at 214 (2026-12). Raise it if a window comes up short.
-                const l = await listVideos(db, c.id, c.url, undefined, 300);
-                console.log(`videos: ${c.id}: ${l.listed} listed, ${l.added} new`);
-              } catch (err) {
-                console.error(`videos: ${c.id}: ${(err as Error).message}`);
-              }
-            }
-          }
-          const match = flag(args, '--match');
-          const r = await fetchVideos(db, {
-            limit, match: match ? new RegExp(match, 'i') : undefined, ids: flag(args, '--ids')?.split(',').filter(Boolean),
-            withSpeaker: args.includes('--with-speaker'), since: flag(args, '--since') ? new Date(`${flag(args, '--since')}T00:00:00Z`) : undefined,
-            latest: flag(args, '--latest') ? Number(flag(args, '--latest')) : undefined,
-          });
-          console.log(`videos: ${r.fetched} fetched, ${r.noCaptions} without captions, ${r.tooOld} older than --since, ${r.errors} errors, ${r.pruned} unfetched outside --latest dropped`);
-          if (r.blocked) {
-            console.log(`${C.red}blocked by YouTube: ${r.blocked}${C.reset}\nrefresh the cookies file at FIBER_YT_COOKIES and run again`);
-            if (sub === 'fetch') process.exitCode = 2;
-          }
-        };
-        if (sub === 'fetch') await youtube();
-        else {
-          // A service pass: a YouTube block or a box without yt-dlp still reviews and checks what is already there, and
-          // exits 0 so the runner waits its hour instead of retrying YouTube every 10 s.
-          try { await youtube(); } catch (err) { console.error(`videos: ${(err as Error).message}`); }
-          const rv = await reviewOnce(db, { subjects: 'window', limit: null });
-          console.log(`${C.bold}review${C.reset}: ${rv.reviewed} claims reviewed, ${rv.calls} calls, ${rv.errors} errors, cost_usd ${rv.cost_usd.toFixed(4)}`);
-          const { verdictsOnce } = await import('./verdicts/run.ts');
-          const v = await verdictsOnce(db, {});
-          const counts = Object.entries(v.byVerdict).map(([k, n]) => `${k} ${n}`).join(', ') || 'none';
-          console.log(`${C.bold}verdicts${C.reset}: ${v.checked} checked (${counts}), ${v.errors} errors, cost_usd ${v.cost_usd.toFixed(4)}`);
-        }
+      if (sub === 'sync') {
+        // The hourly service pass: the review and verdict steps for the video claims the main pipeline extracted since
+        // the last pass. Videos themselves come in only as links (`fiber videos add`), which the stream box runs.
+        const rv = await reviewOnce(db, { subjects: 'window', limit: null });
+        console.log(`${C.bold}review${C.reset}: ${rv.reviewed} claims reviewed, ${rv.calls} calls, ${rv.errors} errors, cost_usd ${rv.cost_usd.toFixed(4)}`);
+        const { verdictsOnce } = await import('./verdicts/run.ts');
+        const v = await verdictsOnce(db, {});
+        const counts = Object.entries(v.byVerdict).map(([k, n]) => `${k} ${n}`).join(', ') || 'none';
+        console.log(`${C.bold}verdicts${C.reset}: ${v.checked} checked (${counts}), ${v.errors} errors, cost_usd ${v.cost_usd.toFixed(4)}`);
       } else if (sub === 'report') {
         const { videosReport, formatVideosReport } = await import('./videos/report.ts');
         console.log(formatVideosReport(await videosReport(db)));
@@ -767,8 +730,7 @@ try {
         if (!url) throw new Error('usage: fiber videos add URL [--images]');
         const { addLink } = await import('./videos/links.ts');
         const r = await addLink(db, url, { images: args.includes('--images') });
-        console.log({ queued: `${r.videoId}: queued for the stream box`, requeued: `${r.videoId}: queued again with three fresh tries`,
-          converted: `${r.videoId}: was a listed upload, now queued for the stream box`, already_fetched: `${r.videoId}: already fetched, nothing to do` }[r.result]);
+        console.log({ queued: `${r.videoId}: queued for the stream box`, requeued: `${r.videoId}: queued again with three fresh tries`, already_fetched: `${r.videoId}: already fetched, nothing to do` }[r.result]);
       } else if (sub === 'cancel') {
         if (!args[1]) throw new Error('usage: fiber videos cancel VIDEO_ID');
         const { cancelLink } = await import('./videos/links.ts');
@@ -782,7 +744,7 @@ try {
             : v.status === 'error' && v.attempts >= 3 ? 'failed' : 'queued';
           console.log(`${v.video_id}  ${state.padEnd(9)}  ${v.images ? 'picture' : '       '}  ${v.requested_at?.toISOString().slice(0, 16).replace('T', ' ') ?? '-'}  ${v.title.slice(0, 70)}${v.error ? `  (${v.error.slice(0, 80)})` : ''}`);
         }
-      } else throw new Error('usage: fiber videos <list [--source ID] [--url URL] | fetch|sync --limit N [--match REGEX] [--ids a,b,c] [--with-speaker] [--since YYYY-MM-DD] [--latest N] | add URL [--images] | cancel VIDEO_ID | queue | report>');
+      } else throw new Error('usage: fiber videos <add URL [--images] | cancel VIDEO_ID | queue | sync | report>');
       break;
     }
     case 'verdicts': {

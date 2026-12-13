@@ -195,7 +195,7 @@ export default async function StatusPage({ searchParams }: { searchParams: Promi
           href="?tab=sessions"
           label="On air"
           value={onAir.length}
-          detail={stalled ? `${stalled} reconnecting, ${uploads.length} uploads in 24 h` : `${uploads.length} uploads transcribed in 24 h`}
+          detail={stalled ? `${stalled} reconnecting, ${uploads.length} video runs in 24 h` : `${uploads.length} video runs in 24 h`}
         />
         <Tile href="?tab=llm" label="LLM, 24 h" value={usd(cost.total, 2)} detail={`${n(cost.calls)} calls, ${n(cost.ok)} ok signals`} />
       </div>
@@ -267,8 +267,8 @@ export default async function StatusPage({ searchParams }: { searchParams: Promi
           <Section title="Live streams" note="Live while the transcript keeps arriving: a session marked live with no segment for 3 minutes shows Reconnecting.">
             {live.length === 0 ? <p className="p-4 text-[14px] text-ink-soft">No live sessions in the last 24 h.</p> : <SessionTable sessions={live} />}
           </Section>
-          <Section title="Uploads" aside={uploads.length > UPLOADS_SHOWN ? `latest ${UPLOADS_SHOWN} of ${n(uploads.length)}` : undefined}>
-            {uploads.length === 0 ? <p className="p-4 text-[14px] text-ink-soft">No uploads transcribed in the last 24 h.</p> : <SessionTable sessions={uploads.slice(0, UPLOADS_SHOWN)} uploads />}
+          <Section title="Videos" aside={uploads.length > UPLOADS_SHOWN ? `latest ${UPLOADS_SHOWN} of ${n(uploads.length)}` : undefined}>
+            {uploads.length === 0 ? <p className="p-4 text-[14px] text-ink-soft">No video runs in the last 24 h.</p> : <SessionTable sessions={uploads.slice(0, UPLOADS_SHOWN)} uploads />}
           </Section>
         </>
       )}

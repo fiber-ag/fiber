@@ -198,9 +198,9 @@ function graph(t: Record<string, number | null>, failedCalls: number) {
     },
     { id: "articles", x: C, y: R(0), title: "Articles & RSS", icon: ICON.rss, job: "Articles triaged in, not repeat stories", tone: "live", status: "live", detail: `${n(v("items"))} triaged in`, lastAt: t.last_item_at },
     {
-      id: "videos", x: B, y: R(0), title: "YouTube videos", icon: ICON.play, job: "New uploads listed hourly; captions become a transcript on the stream path",
-      tone: v("videos_failed") ? "warn" : "live", status: v("videos_failed") ? `${n(v("videos_failed"))} blocked or failed` : "live",
-      detail: `${n(v("videos_fetched"))} of ${n(v("videos"))} fetched · ${n(v("videos_pending"))} pending`, lastAt: t.last_video_at,
+      id: "videos", x: B, y: R(0), title: "YouTube videos", icon: ICON.play, job: "Links an admin adds, transcribed on the GPU box with speakers told apart",
+      tone: v("videos_failed") ? "warn" : "live", status: v("videos_failed") ? `${n(v("videos_failed"))} failed` : "live",
+      detail: `${n(v("videos_fetched"))} of ${n(v("videos"))} transcribed · ${n(v("videos_pending"))} queued`, lastAt: t.last_video_at,
     },
     {
       id: "gate", x: C, y: R(1), title: "Gate & full text", icon: ICON.filter, job: "A cheap model admits market-relevant items the registry misses; short items get their full text",
@@ -305,7 +305,7 @@ function graph(t: Record<string, number | null>, failedCalls: number) {
   return { specs, links };
 }
 
-const HINT: Record<string, string> = { videos: "pnpm fiber videos sync --limit 10 > logs/videos.log", verdicts: "pnpm fiber videos sync --limit 10 > logs/videos.log", review: "pnpm fiber review > logs/review.log", clean: "pnpm fiber clean > logs/clean.log", lessons: "pnpm fiber review > logs/review.log" };
+const HINT: Record<string, string> = { videos: "pnpm fiber videos queue", verdicts: "pnpm fiber videos sync > logs/videos.log", review: "pnpm fiber review > logs/review.log", clean: "pnpm fiber clean > logs/clean.log", lessons: "pnpm fiber review > logs/review.log" };
 
 type LogRow = { at: Date | null; tag: string | null; text: string; badge: string | null; tone: "bad" | "good" | "muted" | "head" | null };
 const BAD = /fail|error|unreachable|timeout/i;

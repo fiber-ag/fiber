@@ -5,7 +5,7 @@ import { addRun } from '../web/lib/video-runs.ts';
 import { getVideo, listVideos, videoClaimTimes, videoSegments } from '../web/lib/videos.ts';
 import { withSchema } from './schema.ts';
 
-const A = 'AAAAAAAAAAA', B = 'BBBBBBBBBBB', C = 'CCCCCCCCCCC', D = 'DDDDDDDDDDD', E = 'EEEEEEEEEEE', F = 'FFFFFFFFFFF';
+const A = 'AAAAAAAAAAA', B = 'BBBBBBBBBBB', C = 'CCCCCCCCCCC', D = 'DDDDDDDDDDD', E = 'EEEEEEEEEEE';
 const url = (id: string) => `https://www.youtube.com/watch?v=${id}`;
 const LIVE = '11111111-1111-4111-8111-111111111111';
 
@@ -26,10 +26,11 @@ async function seed(db: any) {
   await db.query(`update stream_speakers set merged_into = 'S1' where label = 'S3'`);
   // A promo voice is nobody speaking, so it is not counted among the speakers.
   await db.query(`insert into stream_speakers (session_id, label, promo) values ($1, 'S4', true)`, [done]);
-  // Channel uploads: D has YouTube captions, E has none, F is waiting.
+  // D was read from YouTube's captions before links existed, and is kept under its channel's source. E failed on the box three times.
   const caps = (await db.query(`insert into stream_sessions (source_id, video_id, kind, status, started_at, asr_model) values ('yt-bloomberg', $1, 'video', 'stopped', '2026-12-01T09:00:00Z', 'youtube-captions:auto') returning id`, [D])).rows[0].id;
-  await db.query(`insert into videos (video_id, source_id, title, status, session_id, published_at, duration_s) values ($1, 'yt-bloomberg', 'Markets wrap', 'fetched', $2, '2026-12-01T09:00:00Z', 600)`, [D, caps]);
-  await db.query(`insert into videos (video_id, source_id, title, status, published_at) values ($1, 'yt-bloomberg', 'Silent film', 'no_captions', '2026-12-03T09:00:00Z'), ($2, 'yt-bloomberg', 'New upload', 'pending', '2026-12-04T09:00:00Z')`, [E, F]);
+  await db.query(`insert into videos (video_id, source_id, title, origin, status, session_id, published_at, requested_at, duration_s) values ($1, 'yt-bloomberg', 'Markets wrap', 'link', 'fetched', $2, '2026-12-01T09:00:00Z', '2026-12-01T10:00:00Z', 600)`, [D, caps]);
+  await addRun(db, url(E), false);
+  await db.query(`update videos set status = 'error', attempts = 3, error = 'Sign in to confirm you are not a bot', requested_at = '2026-12-10T10:00:00Z' where video_id = $1`, [E]);
   // One live claim and one retracted claim rest on what was said in C.
   const ep = (await db.query(`insert into episodes (source_id, kind, url, title, stream_session_id) values ('youtube-links', 'stream', $1, 't', $2) returning id`, [url(C), done])).rows[0].id;
   const span = async (ord: number, t0: number) => (await db.query(`insert into spans (episode_id, ord, text, char_start, char_end, t0, t1, said_at) values ($1, $2, 'x', 0, 1, $3::float8, $3::float8 + 5, now()) returning id`, [ep, ord, t0])).rows[0].id;
@@ -42,25 +43,29 @@ async function seed(db: any) {
   return { done, caps, live: String(live) };
 }
 
-test('the videos page lists links and channel uploads, open runs first, each with its state', async () => {
+test('the videos page lists every video, open runs first, each with its state', async () => {
   await withSchema('videos_page', async (db) => {
     const ids = await seed(db);
     const all = await listVideos(db);
-    assert.deepEqual(all.videos.map((v) => [v.videoId, v.origin, v.state, v.by]), [
-      [A, 'link', 'running', 'box'], [B, 'link', 'queued', 'box'],
-      [C, 'link', 'done', 'box'], [F, 'listed', 'queued', 'captions'], [E, 'listed', 'no_captions', null], [D, 'listed', 'done', 'captions'],
+    assert.deepEqual(all.videos.map((v) => [v.videoId, v.state, v.by]), [
+      [A, 'running', 'box'], [B, 'queued', 'box'], [C, 'done', 'box'], [E, 'failed', 'box'], [D, 'done', 'captions'],
     ]);
-    assert.deepEqual(all.counts, { all: 6, link: 3, listed: 3 });
+    assert.equal(all.total, 5);
+    assert.equal('origin' in all.videos[0], false);
     assert.equal(all.more, false);
     assert.deepEqual(all.videos[0].progress, { readS: 600, durationS: 2400 });
-    // Until the box reports a title a link has none; an upload's channel is its source's name.
+    // Until the box reports a title a link has none; a video kept from before links is named by its channel's source.
     assert.deepEqual([all.videos[1].title, all.videos[1].channel], [null, null]);
     const c = all.videos[2];
     assert.deepEqual([c.title, c.channel, c.durationS, c.publishedAt, c.claims, c.speakers], ['Fed chair interview', 'Bloomberg Television', 1800, '2026-11-20T15:00:00.000Z', 1, 2]);
-    assert.equal(all.videos[5].channel, sourceName('yt-bloomberg'));
+    assert.equal(all.videos[4].channel, sourceName('yt-bloomberg'));
 
-    assert.deepEqual((await listVideos(db, { origin: 'link' })).videos.map((v) => v.videoId), [A, B, C]);
-    assert.deepEqual((await listVideos(db, { origin: 'listed', transcribed: true })).videos.map((v) => v.videoId), [D]);
+    const read = await listVideos(db, { transcribed: true });
+    assert.deepEqual([read.videos.map((v) => v.videoId), read.total], [[C, D], 2]);
+    // Trying a failed run again puts it back in the queue with three fresh tries.
+    assert.equal((await addRun(db, url(E), false)).result, 'requeued');
+    const again = (await listVideos(db)).videos.find((v) => v.videoId === E);
+    assert.deepEqual([again?.state, again?.attempts, again?.error], ['queued', 0, null]);
     assert.deepEqual((await listVideos(db, { q: 'fed CHAIR' })).videos.map((v) => v.videoId), [C]);
     assert.deepEqual((await listVideos(db, { q: '100%_' })).videos, []);
     const two = await listVideos(db, { limit: 2 });
@@ -79,6 +84,9 @@ test('one video: its row, its transcript in order, and when each of its claims w
     const a = await getVideo(db, A);
     assert.deepEqual([a?.state, a?.sessionId, a?.images, a?.progress], ['running', LIVE, true, { readS: 600, durationS: 2400 }]);
     assert.deepEqual((await getVideo(db, E))?.sessionId, null);
+    // A run that used its three tries is failed and keeps what the last try reported, for the page to show beside "Try again".
+    const e = await getVideo(db, E);
+    assert.deepEqual([e?.state, e?.attempts, e?.error], ['failed', 3, 'Sign in to confirm you are not a bot']);
 
     assert.deepEqual(await videoSegments(db, ids.done), [{ t0: 0, t1: 12, text: 'Welcome back.', speaker: 'S1' }, { t0: 12, t1: 20, text: 'Rates stay.', speaker: 'S2' }]);
     // A claim is placed at the earliest moment it rests on; a retracted claim is not listed.

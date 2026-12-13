@@ -17,7 +17,6 @@ test("a link's state: queued until the box runs it, running while it does, faile
   // A cancelled run the box has not stopped yet is still cancelled.
   assert.equal(runState(row("cancelled", { running: true })), "cancelled");
   assert.equal(runState(row("blocked")), "failed");
-  assert.equal(runState(row("no_captions")), "failed");
 });
 
 // web/ cannot import src/ at build time, so the link rule is written twice. This is what keeps the copies the same.

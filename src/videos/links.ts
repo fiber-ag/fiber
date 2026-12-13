@@ -1,8 +1,8 @@
 import type { Db } from '../db/pool.ts';
 
 // A YouTube link an operator adds is run by the stream box (stream/): transcribed, its speakers separated over the
-// whole file and named, then pushed to /api/box/ingest. The rows live in videos beside the uploads channel listings
-// find, told apart by origin = 'link'. web/lib/video-runs.ts restates this file for the status page.
+// whole file and named, then pushed to /api/box/ingest. A link is the only way a video comes in: every row of videos
+// is one (origin = 'link'). web/lib/video-runs.ts restates this file for the web app.
 
 export const LINKS_SOURCE = 'youtube-links';
 const MAX_ATTEMPTS = 3;
@@ -31,7 +31,7 @@ export function youtubeVideoId(url: string): string | null {
 
 export const watchUrl = (videoId: string) => `https://www.youtube.com/watch?v=${videoId}`;
 
-export type AddResult = 'queued' | 'requeued' | 'already_fetched' | 'converted';
+export type AddResult = 'queued' | 'requeued' | 'already_fetched';
 
 /**
  * Queues one link. Fiber looks nothing up on YouTube here: the row starts with the link as its title, and the box
@@ -45,17 +45,17 @@ export async function addLink(db: Db, url: string, opts: { images?: boolean } = 
     `insert into videos (video_id, source_id, title, origin, images, requested_at) values ($1, $2, $3, 'link', $4, now())
      on conflict (video_id) do nothing returning video_id`, [videoId, LINKS_SOURCE, watchUrl(videoId), images]);
   if (made.rowCount) return { videoId, result: 'queued' };
-  const { status, origin } = (await db.query('select status, origin from videos where video_id = $1', [videoId])).rows[0];
+  const { status } = (await db.query('select status from videos where video_id = $1', [videoId])).rows[0];
   if (status === 'fetched') return { videoId, result: 'already_fetched' };
-  if (origin === 'link' && status === 'pending') {
+  if (status === 'pending') {
     await db.query('update videos set images = $2 where video_id = $1', [videoId, images]);
     return { videoId, result: 'queued' };
   }
-  // A listed upload keeps its channel as its source; a failed, cancelled or caption-less one gets three fresh tries.
+  // A failed or cancelled one gets three fresh tries.
   await db.query(
     `update videos set origin = 'link', status = 'pending', attempts = 0, error = null, images = $2, requested_at = now() where video_id = $1`,
     [videoId, images]);
-  return { videoId, result: origin === 'link' ? 'requeued' : 'converted' };
+  return { videoId, result: 'requeued' };
 }
 
 /** Takes a waiting link out of the queue; the box stops its run when the plan no longer lists it. False when there is nothing to cancel. */

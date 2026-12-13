@@ -5,27 +5,21 @@ import { VideoAddForm, VideoRunsRefresh } from "@/components/VideoRunControls";
 import { ADMIN_COOKIE, adminToken, isAdmin } from "@/lib/admin";
 import { pool } from "@/lib/db";
 import { formatClock } from "@/lib/format";
-import { listVideos, STATE_LABEL, VIDEOS_PAGE, waitingLine, type Origin, type VideoCard, type VideoState } from "@/lib/videos";
+import { listVideos, STATE_LABEL, VIDEOS_PAGE, waitingLine, type VideoCard, type VideoState } from "@/lib/videos";
 import { watchUrl } from "@/lib/video-runs";
 import { thumbnailUrl } from "@/lib/youtube-player";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Videos · Fiber" };
 
-const TONE: Record<VideoState, string> = { queued: "text-ink-soft", running: "text-ink", done: "text-bull", failed: "text-bear", cancelled: "text-ink-faint", no_captions: "text-ink-faint" };
-const TABS: { origin: Origin | null; label: string; count: "all" | "link" | "listed" }[] = [
-  { origin: null, label: "All", count: "all" },
-  { origin: "link", label: "Added links", count: "link" },
-  { origin: "listed", label: "Channel uploads", count: "listed" },
-];
+const TONE: Record<VideoState, string> = { queued: "text-ink-soft", running: "text-ink", done: "text-bull", failed: "text-bear", cancelled: "text-ink-faint" };
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-type Query = { origin: Origin | null; q: string; transcribed: boolean; show: number };
+type Query = { q: string; transcribed: boolean; show: number };
 function href(query: Query, change: Partial<Query>): string {
   const next = { ...query, ...change };
   const p = new URLSearchParams();
-  if (next.origin) p.set("from", next.origin);
   if (next.q) p.set("q", next.q);
   if (next.transcribed) p.set("transcribed", "1");
   if (next.show > VIDEOS_PAGE) p.set("show", String(next.show));
@@ -57,7 +51,7 @@ function Card({ v }: { v: VideoCard }) {
           {v.title ?? watchUrl(v.videoId)}
         </h3>
         <p className="mt-1 truncate text-[12px] text-ink-faint">
-          {[v.channel, v.publishedAt ? day(v.publishedAt) : null, v.origin === "link" ? "added link" : null].filter(Boolean).join(" · ")}
+          {[v.channel, v.publishedAt ? day(v.publishedAt) : null].filter(Boolean).join(" · ")}
         </p>
         <p className={`mt-0.5 truncate text-[12px] ${v.state === "failed" ? "text-bear" : "text-ink-soft"}`} title={v.state === "failed" ? (v.error ?? undefined) : undefined}>
           {v.state === "done"
@@ -69,30 +63,29 @@ function Card({ v }: { v: VideoCard }) {
   );
 }
 
-/** Every video Fiber holds: links an admin added for the GPU box, and uploads of the channels it follows. */
+/** Every video Fiber holds. Each came in as a link an admin added for the GPU box. */
 export default async function VideosPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const sp = await searchParams;
   const one = (k: string) => (typeof sp[k] === "string" ? (sp[k] as string) : "");
   const query: Query = {
-    origin: one("from") === "link" || one("from") === "listed" ? (one("from") as Origin) : null,
     q: one("q").trim().slice(0, 200),
     transcribed: one("transcribed") === "1",
     show: Math.min(Math.max(Number.parseInt(one("show"), 10) || VIDEOS_PAGE, VIDEOS_PAGE), 480),
   };
-  const [{ videos, counts, more }, jar] = await Promise.all([
-    listVideos(pool, { origin: query.origin, q: query.q || null, transcribed: query.transcribed, limit: query.show }),
+  const [{ videos, total, more }, jar] = await Promise.all([
+    listVideos(pool, { q: query.q || null, transcribed: query.transcribed, limit: query.show }),
     cookies(),
   ]);
   const admin = isAdmin(jar.get(ADMIN_COOKIE)?.value);
-  const open = videos.some((v) => v.state === "running" || (v.origin === "link" && v.state === "queued"));
-  const filtered = Boolean(query.q || query.transcribed || query.origin);
+  const open = videos.some((v) => v.state === "running" || v.state === "queued");
+  const filtered = Boolean(query.q || query.transcribed);
 
   return (
     <div className="space-y-5" data-videos>
       <div>
         <h1 className="text-[30px] leading-tight font-light tracking-tight text-ink">Videos</h1>
         <p className="mt-1 max-w-[70ch] text-[13px] text-ink-faint">
-          Recorded YouTube videos Fiber has read. A link added here is transcribed on the GPU box with its speakers told apart and named; uploads of followed channels come in with YouTube&apos;s captions.
+          Recorded YouTube videos Fiber has read. A link added here is transcribed on the GPU box, with its speakers told apart and named, and its claims are then extracted.
         </p>
       </div>
 
@@ -110,22 +103,15 @@ export default async function VideosPage({ searchParams }: { searchParams: Promi
       )}
 
       <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3 border-b border-line">
-        <nav className="flex gap-1 overflow-x-auto [scrollbar-width:none]" aria-label="Where the video came from">
-          {TABS.map((t) => {
-            const on = query.origin === t.origin;
-            return (
-              <Link key={t.label} href={href(query, { origin: t.origin, show: VIDEOS_PAGE })} aria-current={on ? "page" : undefined} className={`-mb-px shrink-0 border-b-2 px-3 py-2 text-[13px] font-medium ${on ? "border-accent text-ink" : "border-transparent text-ink-soft hover:text-ink"}`}>
-                {t.label} <span className="tabular-nums text-ink-faint">{counts[t.count]}</span>
-              </Link>
-            );
-          })}
-        </nav>
+        <p className="pb-2 text-[13px] text-ink-soft" data-videos-total>
+          <span className="tabular-nums font-medium text-ink">{total}</span> {total === 1 ? "video" : "videos"}
+          {filtered ? " match" + (total === 1 ? "es" : "") : ""}
+        </p>
         <div className="flex flex-wrap items-center gap-3 pb-2 text-[13px]">
           <Link href={href(query, { transcribed: !query.transcribed, show: VIDEOS_PAGE })} aria-pressed={query.transcribed} role="button" className={`rounded-full border px-2.5 py-1 font-medium ${query.transcribed ? "border-ink text-ink" : "border-line text-ink-soft hover:text-ink"}`}>
             With a transcript
           </Link>
           <form action="/videos" className="flex items-center gap-2" role="search">
-            {query.origin && <input type="hidden" name="from" value={query.origin} />}
             {query.transcribed && <input type="hidden" name="transcribed" value="1" />}
             <label htmlFor="videos-q" className="sr-only">
               Search videos
