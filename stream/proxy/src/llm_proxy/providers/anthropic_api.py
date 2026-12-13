@@ -67,9 +67,42 @@ def price(model_id: str, usage: CanonUsage) -> float | None:
     return None
 
 
+# Constraints the API's structured output refuses with a 400 (measured on the box,
+# 2026-12-14): bounds on a number or an integer, maxItems, and minItems above 1.
+# String lengths and type unions pass. The CLI rail took them all, so callers
+# send them; here they move into the description, where the model still reads
+# them, and the caller's own validation still enforces them.
+_NUMERIC_BOUNDS = ("minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "multipleOf")
+
+
+def api_schema(node: Any) -> Any:
+    """A JSON Schema the API accepts: `node` with its unsupported constraints moved into descriptions."""
+    if isinstance(node, list):
+        return [api_schema(item) for item in node]
+    if not isinstance(node, dict):
+        return node
+    out = {key: api_schema(value) for key, value in node.items()}
+    moved: list[str] = []
+    for key in _NUMERIC_BOUNDS:
+        if key in out and not isinstance(out[key], (dict, list)):
+            moved.append(f"{key} {out.pop(key)}")
+    if "maxItems" in out:
+        moved.append(f"maxItems {out.pop('maxItems')}")
+    if isinstance(out.get("minItems"), int) and out["minItems"] > 1:
+        moved.append(f"minItems {out['minItems']}")
+        out["minItems"] = 1
+    if moved:
+        note = f"({', '.join(moved)})"
+        out["description"] = f"{out['description']} {note}" if out.get("description") else note
+    return out
+
+
 def request_kwargs(req: CanonRequest) -> dict[str, Any]:
     body = anthropic_out.build_request(req)
     body.pop("stream", None)
+    fmt = (body.get("output_config") or {}).get("format")
+    if isinstance(fmt, dict) and isinstance(fmt.get("schema"), dict):
+        body["output_config"] = {**body["output_config"], "format": {**fmt, "schema": api_schema(fmt["schema"])}}
     kwargs = {k: v for k, v in body.items() if k in _KNOWN}
     extra = {k: v for k, v in body.items() if k not in _KNOWN}
     if extra:

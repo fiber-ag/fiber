@@ -248,3 +248,45 @@ async def test_a_stream_with_every_rail_down_ends_in_the_last_error(monkeypatch)
     r.stream = True
     events = [ev async for ev in pipe.stream(r)]
     assert isinstance(events[-1], StreamError) and events[-1].code == "rate_limited"
+
+
+
+# ------------------------------------------------------------ structured output
+
+
+def test_api_schema_moves_the_constraints_the_api_refuses_into_descriptions():
+    from llm_proxy.providers.anthropic_api import api_schema
+
+    schema = {
+        "type": "object",
+        "properties": {
+            "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+            "count": {"type": "integer", "minimum": 0, "description": "how many"},
+            "tags": {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 2, "maxItems": 5},
+            "one": {"type": "array", "items": {"type": "string"}, "minItems": 1},
+            "role": {"type": ["string", "null"]},
+            # A property that is named like a keyword is a property, not a constraint.
+            "nested": {"type": "object", "properties": {"minimum": {"type": "string"}}},
+        },
+    }
+    out = api_schema(schema)
+    props = out["properties"]
+    assert props["confidence"] == {"type": "number", "description": "(minimum 0, maximum 1)"}
+    assert props["count"] == {"type": "integer", "description": "how many (minimum 0)"}
+    assert props["tags"] == {"type": "array", "items": {"type": "string", "minLength": 1}, "minItems": 1,
+                             "description": "(maxItems 5, minItems 2)"}
+    assert props["one"] == {"type": "array", "items": {"type": "string"}, "minItems": 1}
+    assert props["role"] == {"type": ["string", "null"]}
+    assert props["nested"]["properties"] == {"minimum": {"type": "string"}}
+    assert schema["properties"]["confidence"]["minimum"] == 0  # the caller's schema is not changed
+
+
+async def test_the_schema_sent_to_the_api_has_no_numeric_bounds(monkeypatch):
+    api, seen = provider(lambda r: httpx.Response(200, json=message(content=[{"type": "text", "text": "{}"}])), monkeypatch)
+    schema = {"type": "object", "properties": {"c": {"type": "number", "minimum": 0, "maximum": 1}},
+              "required": ["c"], "additionalProperties": False}
+    await api.complete(req(response_format={"type": "json_schema", "schema": schema}))
+
+    sent = json.loads(seen[0].content)
+    assert sent["output_config"]["format"]["type"] == "json_schema"
+    assert sent["output_config"]["format"]["schema"]["properties"]["c"] == {"type": "number", "description": "(minimum 0, maximum 1)"}
