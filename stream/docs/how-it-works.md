@@ -527,7 +527,8 @@ either side of each chapter start. Every proposal names its proof, and code chec
 
 Then code applies what the thumbnail settles (`thumbnailNames`). A voice named from the transcript or the description
 whose name is a thumbnail person (through an honorific and a misheard spelling: "Lord Ed Vasey" is Ed Vaizey) takes the
-card's spelling and role, keeps its confidence, and is stored as `thumbnail`. And when the thumbnail shows exactly as many
+card's spelling and role, keeps its confidence, and is stored as `thumbnail`, also when the card changes nothing: the card
+confirms the name, and only a confirmed name may make a person in Fiber and carry the card's photo there. And when the thumbnail shows exactly as many
 people as there are voices with 5% of the talk or more, all but one of those voices hold a different thumbnail person and the
 last holds no name, the last voice is the last person (`thumbnail`, 0.75, the evidence naming the other voices). A caption
 name or a known voice is never changed by the thumbnail, but counts as a voice holding its person.

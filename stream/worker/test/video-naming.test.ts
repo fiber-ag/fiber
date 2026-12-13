@@ -241,6 +241,9 @@ test("thumbnailNames takes the thumbnail's spelling and role, then names the las
   // A caption name is never touched, but it holds its person.
   const captioned = roster.map((s) => (s.speaker_id === "S1" ? { ...s, name_source: "caption" as const } : s));
   expect(thumbnailNames(captioned, lines, PANEL).map((n) => n.speakerId)).toEqual(["S3", "S4"]);
+  // A heard name the card spells and titles the same way is still confirmed by it, so Fiber can make its person.
+  const same = roster.map((s) => (s.speaker_id === "S1" ? { ...s, role: "Former Chancellor of the Exchequer" } : s));
+  expect(thumbnailNames(same, lines, PANEL)[0]).toEqual({ speakerId: "S1", name: "Sajid Javid", role: "Former Chancellor of the Exchequer", confidence: 0.9, quote: "q1" });
   // Two voices left: nothing is guessed.
   const two = roster.map((s) => (s.speaker_id === "S3" ? speaker("S3") : s));
   expect(thumbnailNames(two, lines, PANEL).map((n) => n.speakerId)).toEqual(["S1"]);
