@@ -8,6 +8,8 @@ import { pendingWindows } from '../src/pipeline/run.ts';
 import { addLink } from '../src/videos/links.ts';
 import sharp from 'sharp';
 import { matchVoices, storeVoiceprints } from '../src/pipeline/voiceprints.ts';
+import { enrich } from '../src/enrich.ts';
+import { pendingAvatars } from '../src/avatar.ts';
 import { withSchema } from './schema.ts';
 
 const SID = '11111111-1111-4111-8111-111111111111';
@@ -496,8 +498,8 @@ test('a thumbnail-named speaker becomes a person with the card role, the card ph
     }));
     const stored = (await db.query('select octet_length(image) as n, people from video_thumbnails')).rows[0];
     assert.deepEqual([stored.n, stored.people], [img.length, CARD_PEOPLE]);
-    // Gareth is already a registry person, with a reference profile and photo that a card never replaces.
-    await db.query(`insert into entities (id, type, name) values ('p:gareth-jenkinson', 'person', 'Gareth Jenkinson')`);
+    // Gareth is already a registry person pinned to his Wikidata item, with a reference profile and photo that a card never replaces.
+    await db.query(`insert into entities (id, type, name, meta) values ('p:gareth-jenkinson', 'person', 'Gareth Jenkinson', '{"wikidata":"Q1"}')`);
     await db.query(`insert into entity_profiles (entity_id, source, headline, image_url) values ('p:gareth-jenkinson', 'wikipedia', 'British journalist', 'https://example.com/g.jpg')`);
     await assignSpeakers(db);
     assert.deepEqual(await adoptCards(db), { speakers: 2, roles: 1, photos: 1, crops: 1 });
@@ -513,6 +515,36 @@ test('a thumbnail-named speaker becomes a person with the card role, the card ph
     assert.deepEqual((await db.query('select label, frame_id from speaker_captions')).rows, [{ label: 'S1', frame_id: '1' }]);
     // Nothing changed since: nothing to copy again.
     assert.deepEqual(await adoptCards(db), { speakers: 0, roles: 0, photos: 0, crops: 0 });
+  });
+});
+
+test('a card replaces what a Wikipedia name search found, and neither enrichment nor the avatar agent touch a card person again', async () => {
+  await withSchema('box_card_over_wiki', async (db) => {
+    await queue(db);
+    const img = await thumbJpeg();
+    await applyBatch(db as unknown as Pool, batch({
+      sessions: [vsession({ status: 'stopped', ended_at: '2026-12-02T00:20:00Z', complete: true, thumbnail: { jpeg_b64: img.toString('base64'), people: CARD_PEOPLE } })],
+      speakers: [speaker({ name: 'Ross Kempsell', role: 'Member of the House of Lords', name_source: 'thumbnail' as any, confidence: 0.85, evidence: 'Lord Ross Kempsell, over to you' })],
+      turns: [turn(1)],
+    }));
+    // A name search found a namesake: his description, his portrait, his roles; and the avatar agent found another face.
+    await db.query(`insert into entities (id, type, name) values ('p:ross-kempsell', 'person', 'Ross Kempsell')`);
+    await db.query(`insert into entity_profiles (entity_id, source, headline, summary, image_url, url, roles)
+      values ('p:ross-kempsell', 'wikipedia', 'Scottish footballer', 'Ross Kempsell is a footballer.', 'https://commons.wikimedia.org/x.jpg',
+              'https://en.wikipedia.org/wiki/Ross_Kempsell', '[{"title":"Striker","org":"Hearts"}]')`);
+    await db.query(`insert into llm_calls (id, step, prompt_version, model, input) values (90, 'avatar', 'v1', 'test', '')`);
+    await db.query(`insert into entity_avatars (entity_id, status, image_url, sha256, call_id) values ('p:ross-kempsell', 'found', '/api/profile-images/other.jpg', 'x', 90)`);
+    await assignSpeakers(db);
+    await adoptCards(db);
+    const p = (await db.query(`select p.source, p.headline, p.summary, p.url, p.roles, p.image_url, ei.image_url as shown, ei.image_source
+      from entity_profiles p join entity_images ei on ei.entity_id = p.entity_id where p.entity_id = 'p:ross-kempsell'`)).rows[0];
+    assert.deepEqual([p.source, p.headline, p.summary, p.url, p.roles], ['card', 'Member of the House of Lords', null, null, []]);
+    assert.match(p.image_url, /^\/api\/profile-images\/p-ross-kempsell-[0-9a-f]{8}\.jpg$/);
+    assert.deepEqual([p.shown, p.image_source], [p.image_url, 'card']);
+    // Enrichment skips a card person, even forced, and the avatar agent does not look for one.
+    const e = await enrich(db, { ids: ['p:ross-kempsell'], force: true, run: async () => { throw new Error('no model call expected'); } });
+    assert.equal(e.targets, 0);
+    assert.ok(!(await pendingAvatars(db, { force: true })).includes('p:ross-kempsell'));
   });
 });
 

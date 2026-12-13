@@ -332,11 +332,11 @@ export async function enrich(db: Db, opts: { all?: boolean; force?: boolean; ids
   const targets: Target[] = (await db.query(
     `select e.id, e.type, e.name, e.meta from entities e
      where ($1::text[] is null or e.id = any($1))
-       -- A role copied off a caption or a thumbnail card ('card') still waits for a reference profile.
-       and ($2 or not exists (select 1 from entity_profiles p where p.entity_id = e.id and p.source <> 'card'))
-       and not exists (select 1 from entity_profiles p where p.entity_id = e.id and p.source = 'manual')
+       and ($2 or not exists (select 1 from entity_profiles p where p.entity_id = e.id))
+       -- A person typed in by hand, or named by a caption or thumbnail card ('card'), is never looked up by name: what
+       -- the publisher printed beats a namesake a search finds.
+       and not exists (select 1 from entity_profiles p where p.entity_id = e.id and p.source in ('manual', 'card'))
        and ($3 or $1::text[] is not null
-            or exists (select 1 from entity_profiles p where p.entity_id = e.id and p.source = 'card')
             or exists (select 1 from signals s where s.speaker_entity_id = e.id)
             or exists (select 1 from signal_entities se where se.entity_id = e.id)
             or exists (select 1 from edges x where x.retracted_at is null
@@ -357,15 +357,11 @@ export async function enrich(db: Db, opts: { all?: boolean; force?: boolean; ids
         await db.query(
           `insert into entity_profiles (entity_id, source, headline, summary, image_url, url, website, roles)
            values ($1, $2, $3, $4, $5, $6, $7, $8)
-           -- A card profile keeps its role and photo where the lookup found none, and a miss leaves it as a broadcast
-           -- profile ('stream'), so it is not looked up again every pass.
            on conflict (entity_id) do update set
-             source = case when excluded.source = 'none' and entity_profiles.source = 'card' then 'stream' else excluded.source end,
-             headline = coalesce(excluded.headline, case when entity_profiles.source = 'card' then entity_profiles.headline end),
-             summary = excluded.summary,
-             image_url = coalesce(excluded.image_url, case when entity_profiles.source = 'card' then entity_profiles.image_url end),
+             source = excluded.source, headline = excluded.headline, summary = excluded.summary, image_url = excluded.image_url,
              url = excluded.url, website = excluded.website, roles = excluded.roles, fetched_at = now()
-           where entity_profiles.source <> 'manual'`,
+           -- A card may have been copied on while this lookup ran.
+           where entity_profiles.source not in ('manual', 'card')`,
           [t.id, p.source, p.headline, p.summary, p.image_url, p.url, p.website, JSON.stringify(roles)],
         );
         (p.source === 'none' ? missed : found).push(t.id);
