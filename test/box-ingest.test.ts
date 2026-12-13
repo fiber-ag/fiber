@@ -518,7 +518,7 @@ test('a thumbnail-named speaker becomes a person with the card role, the card ph
   });
 });
 
-test('a card replaces what a Wikipedia name search found, and neither enrichment nor the avatar agent touch a card person again', async () => {
+test('a card photo is shown before the avatar agent\'s, and neither enrichment nor the avatar agent touch a card person again', async () => {
   await withSchema('box_card_over_wiki', async (db) => {
     await queue(db);
     const img = await thumbJpeg();
@@ -527,11 +527,8 @@ test('a card replaces what a Wikipedia name search found, and neither enrichment
       speakers: [speaker({ name: 'Ross Kempsell', role: 'Member of the House of Lords', name_source: 'thumbnail' as any, confidence: 0.85, evidence: 'Lord Ross Kempsell, over to you' })],
       turns: [turn(1)],
     }));
-    // A name search found a namesake: his description, his portrait, his roles; and the avatar agent found another face.
+    // The avatar agent found another face before the card came.
     await db.query(`insert into entities (id, type, name) values ('p:ross-kempsell', 'person', 'Ross Kempsell')`);
-    await db.query(`insert into entity_profiles (entity_id, source, headline, summary, image_url, url, roles)
-      values ('p:ross-kempsell', 'wikipedia', 'Scottish footballer', 'Ross Kempsell is a footballer.', 'https://commons.wikimedia.org/x.jpg',
-              'https://en.wikipedia.org/wiki/Ross_Kempsell', '[{"title":"Striker","org":"Hearts"}]')`);
     await db.query(`insert into llm_calls (id, step, prompt_version, model, input) values (90, 'avatar', 'v1', 'test', '')`);
     await db.query(`insert into entity_avatars (entity_id, status, image_url, sha256, call_id) values ('p:ross-kempsell', 'found', '/api/profile-images/other.jpg', 'x', 90)`);
     await assignSpeakers(db);

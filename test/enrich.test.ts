@@ -1,16 +1,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { activityTags, coinProfile, firstSentences, humanCandidates, pickHit, streamProfile, verifiedRoles, wikidataProfile } from '../src/enrich.ts';
+import { activityTags, coinProfile, enrich, firstSentences, streamProfile, verifiedRoles, wikidataProfile } from '../src/enrich.ts';
+import { withSchema } from './schema.ts';
 
-test('search takes only a hit named exactly like the company and described as one', () => {
-  const hits = [
-    { id: 'Q1', label: 'MARA', description: 'Malaysian government agency' },
-    { id: 'Q2', label: 'MARA Holdings', description: 'American bitcoin mining company' },
-    { id: 'Q3', label: 'Mara', description: 'bitcoin mining company' },
-  ];
-  assert.equal(pickHit(hits, 'MARA'), 'Q3');
-  assert.equal(pickHit(hits.slice(0, 2), 'MARA'), null);
-});
+test('an entity without a pinned Wikidata item is never searched by name: a person gets the broadcast, an organisation nothing', () =>
+  withSchema('enrich_no_search', async (db) => {
+    await db.query(`insert into entities (id, type, name) values ('p:tad-smith', 'person', 'Tad Smith'), ('o:candy', 'org', 'Candy Digital')`);
+    const realFetch = globalThis.fetch;
+    let fetched = 0;
+    globalThis.fetch = async () => { fetched++; throw new Error('no lookup expected'); };
+    try {
+      const r = await enrich(db, { ids: ['p:tad-smith', 'o:candy'], force: true, run: async () => { throw new Error('no model call expected'); } });
+      assert.deepEqual([r.failed, fetched], [[], 0]);
+    } finally { globalThis.fetch = realFetch; }
+    const rows = (await db.query(`select entity_id, source from entity_profiles order by entity_id`)).rows;
+    assert.deepEqual(rows, [{ entity_id: 'o:candy', source: 'none' }, { entity_id: 'p:tad-smith', source: 'none' }]);
+  }));
 
 test('a person profile uses the portrait, an organisation profile the logo', () => {
   const e = {
@@ -124,18 +129,8 @@ test('a person keeps one role per organisation, the first listed', () => {
   ]);
 });
 
-test('person candidates are humans whose label is the name', () => {
-  const human = { mainsnak: { datavalue: { value: { id: 'Q5' } } } };
-  const ents = [
-    { id: 'Q1', labels: { en: { value: 'Guy Johnson' } }, descriptions: { en: { value: 'British journalist' } }, claims: { P31: [human] } },
-    { id: 'Q2', labels: { en: { value: 'Guy Johnson' } }, descriptions: { en: { value: 'album' } }, claims: { P31: [{ mainsnak: { datavalue: { value: { id: 'Q482994' } } } }] } },
-    { id: 'Q3', labels: { en: { value: 'Guy Johnson Jr.' } }, claims: { P31: [human] } },
-  ];
-  assert.deepEqual(humanCandidates(ents, 'guy johnson'), [{ id: 'Q1', description: 'British journalist' }]);
-});
-
 test('a broadcast profile needs a role or an X handle, and links back to the stream', () => {
-  const ctx = { role: 'Chief Economist at LBBW', evidence: 'Joining us now, Moritz Kramer, Chief Economist at LBBW.', video: 'abc', claims: [] };
+  const ctx = { role: 'Chief Economist at LBBW', evidence: 'Joining us now, Moritz Kramer, Chief Economist at LBBW.', video: 'abc' };
   const p = streamProfile('Moritz Kramer', ctx, null);
   assert.equal(p.source, 'stream');
   assert.equal(p.headline, 'Chief Economist at LBBW');

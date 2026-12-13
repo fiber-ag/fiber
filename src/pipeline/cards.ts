@@ -8,8 +8,7 @@ import { stripTitles } from '../speakers.ts';
 // the name, the role under it and, on a thumbnail, the person's photo. Once the speaker is linked to a person, that card
 // is copied onto the person: the role becomes the profile's headline unless a person set one or the person is pinned to
 // a Wikidata item, the thumbnail photo becomes the person's picture when they have none, and the card is cropped as the
-// proof of the name. A profile a Wikipedia name search found is cleared first: the card says who spoke, a search by name
-// only guesses, and its namesake's description and portrait are noise beside it.
+// proof of the name. Enrichment never looks a card person up afterwards (src/enrich.ts).
 
 export type ImageBox = { x0: number; y0: number; x1: number; y1: number };
 type CardPerson = { name: string; role: string | null; photo: ImageBox | null; card: ImageBox | null };
@@ -48,15 +47,6 @@ const key = (name: string) => stripTitles(name).toLowerCase().replace(/\s+/g, ' 
 export function cardFor(name: string, people: CardPerson[] | null): CardPerson | null {
   const found = (people ?? []).filter((p) => key(p.name) === key(name));
   return found.length === 1 ? found[0] : null;
-}
-
-/** A profile a Wikipedia name search made for this person, emptied into a 'card' one; a pinned Wikidata item stays. */
-async function clearSearched(db: Db, entityId: string): Promise<void> {
-  await db.query(
-    `update entity_profiles p set source = 'card', headline = null, summary = null, image_url = null, url = null, website = null,
-       roles = '[]', fetched_at = now()
-     from entities e where e.id = p.entity_id and p.entity_id = $1 and p.source = 'wikipedia' and e.meta->>'wikidata' is null`,
-    [entityId]);
 }
 
 /** The card's role as the person's headline: a new 'card' profile, or over one built from a broadcast or a miss. */
@@ -113,7 +103,6 @@ export async function adoptCards(db: Db): Promise<{ speakers: number; roles: num
   for (const r of rows) {
     try {
       const person = r.method === 'thumbnail' ? cardFor(r.name, r.people) : null;
-      await clearSearched(db, r.entity_id);
       const role = r.role ?? person?.role ?? null;
       if (role && await cardRole(db, r.entity_id, role)) sum.roles++;
       if (person && r.thumbnail) {
