@@ -27,14 +27,17 @@ services:
       timeout: 5s
       retries: 10
 
-  # The llm-proxy, built from the clone. No published port: only the worker calls it. The
-  # login is CLAUDE_CODE_OAUTH_TOKEN in ~/fiber-stream/.env; without it the stack still
-  # comes up and every naming call is stored as a failed call.
+  # The llm-proxy, built from the clone. No published port: only the worker calls it.
+  # Model calls run on ANTHROPIC_API_KEY (billed) and fall back to the subscription,
+  # CLAUDE_CODE_OAUTH_TOKEN, when the key is missing, refused, out of credit or rate
+  # limited. Both in ~/fiber-stream/.env. With neither, the stack still comes up and
+  # every model call is stored as a failed call.
   llm-proxy:
     build: ../projects/fiber/stream/proxy
     image: fiber-stream-llm-proxy:local
     restart: unless-stopped
     environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
 
   worker:
