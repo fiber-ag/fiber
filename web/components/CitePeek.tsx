@@ -22,14 +22,14 @@ const clock = (s: number) => {
  * Space pins it; keyboard focus opens it too. Escape, a press outside, or focus leaving closes it. A line with nothing
  * live behind it stays plain text.
  */
-export function CitePeek({ peek, children }: { peek: Peek | null; children: ReactNode }) {
-  return peek ? <Peekable peek={peek}>{children}</Peekable> : <>{children}</>;
+export function CitePeek({ peek, children, story }: { story: string; peek: Peek | null; children: ReactNode }) {
+  return peek ? <Peekable story={story} peek={peek}>{children}</Peekable> : <>{children}</>;
 }
 
 /** How the card was opened: a hover closes when the pointer leaves; a pin waits for Escape, outside, or a second press. */
 type Open = "hover" | "pin" | null;
 
-function Peekable({ peek, children }: { peek: Peek; children: ReactNode }) {
+function Peekable({ peek, children, story }: { story: string; peek: Peek; children: ReactNode }) {
   const id = useId();
   const [open, setOpen] = useState<Open>(null);
   const root = useRef<HTMLSpanElement>(null);
@@ -85,6 +85,10 @@ function Peekable({ peek, children }: { peek: Peek; children: ReactNode }) {
     if (!open || !el || !t) return;
     if ("showPopover" in el && !el.matches(":popover-open")) el.showPopover();
     const place = () => {
+      if (window.innerWidth < 640) {
+        Object.assign(el.style, { top: "auto", bottom: "0", left: "0", maxHeight: "72dvh" });
+        return;
+      }
       const rects = [...t.getClientRects()];
       const p = at.current;
       const line = (p && rects.find((r) => p.y >= r.top - 2 && p.y <= r.bottom + 2)) || rects[0] || t.getBoundingClientRect();
@@ -154,6 +158,9 @@ function Peekable({ peek, children }: { peek: Peek; children: ReactNode }) {
         }}
       >
         {children}
+        <span className="ml-1.5 inline-block rounded-md bg-accent-chip px-1.5 py-0.5 text-xs font-medium whitespace-nowrap text-accent">
+          {peek.sources.length ? `${peek.sources.length} source${peek.sources.length === 1 ? "" : "s"}` : "Details"}
+        </span>
       </span>
       {open && (
         <span
@@ -167,8 +174,13 @@ function Peekable({ peek, children }: { peek: Peek; children: ReactNode }) {
           onPointerLeave={(e) => {
             if (e.pointerType !== "touch") leave();
           }}
-          className="fixed inset-auto z-50 m-0 block w-[min(380px,calc(100vw-16px))] overflow-y-auto overscroll-contain rounded-lg border border-line bg-bg p-0 text-left text-[13px] leading-snug font-normal text-ink-soft shadow-[0_6px_24px_rgba(29,40,39,0.12)] outline-none"
+          className="fixed inset-auto z-50 m-0 block w-full sm:w-[380px] overflow-y-auto overscroll-contain rounded-t-xl sm:rounded-lg border border-line bg-bg p-0 text-left text-[13px] leading-snug font-normal text-ink-soft shadow-[0_6px_24px_rgba(29,40,39,0.12)] outline-none"
         >
+          <span className="sticky top-0 flex items-center justify-between gap-3 border-b border-line bg-bg px-4 py-1 font-medium text-ink">
+            Where this comes from
+            <button type="button" className="min-h-10 cursor-pointer px-1 text-accent hover:underline" onClick={() => close(true)}>Close ×</button>
+          </span>
+          <span className="line-clamp-3 px-4 pt-3 text-[14px] text-ink sm:hidden">{children}</span>
           {peek.sources.length > 0 && (
             <span role="list" className="block divide-y divide-line">
               {peek.sources.map((s) => (
@@ -189,7 +201,7 @@ function Peekable({ peek, children }: { peek: Peek; children: ReactNode }) {
           )}
           <span className={`block bg-surface/60 px-4 py-2.5 ${peek.sources.length ? "border-t border-line" : ""}`}>
             {peek.claims.map((c) => (
-              <Link key={c.id} href={`/claims/${c.id}`} title={c.statement} className="block truncate py-0.5 text-[12.5px] text-accent hover:underline">
+              <Link key={c.id} href={`/claims/${c.id}?story=${story}`} title={c.statement} className="block truncate py-0.5 text-[12.5px] text-accent hover:underline">
                 {c.statement}
               </Link>
             ))}

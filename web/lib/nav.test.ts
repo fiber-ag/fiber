@@ -3,16 +3,16 @@ import { test } from "node:test";
 import { SECTIONS, currentSection } from "./nav.ts";
 
 test("the sidebar lists the reader sections in order, with no More group", () => {
-  assert.deepEqual(SECTIONS.map((s) => s.label), ["Topics", "Following", "People", "Talks", "Predictions", "Saved"]);
+  assert.deepEqual(SECTIONS.map((s) => s.label), ["Topics", "Feed", "People", "Talks", "Predictions", "Saved"]);
 });
 
 test("older pages light the section that now holds them", () => {
   const at = (path: string) => currentSection(path)?.label ?? null;
   assert.equal(at("/"), "Topics");
   assert.equal(at("/topics"), "Topics");
-  assert.equal(at("/following"), "Following");
-  assert.equal(at("/claims"), "Following");
-  assert.equal(at("/claims/42"), "Following");
+  assert.equal(at("/following"), "Feed");
+  assert.equal(at("/claims"), "Feed");
+  assert.equal(at("/claims/42"), "Feed");
   assert.equal(at("/stories"), "Topics");
   assert.equal(at("/stories/7"), "Topics");
   assert.equal(at("/companies"), "Topics");

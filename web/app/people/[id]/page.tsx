@@ -9,7 +9,7 @@ import { PredictionItem } from "@/components/PredictionList";
 import { FollowButton } from "@/components/Prefs";
 import { TalkCard } from "@/components/TalkCard";
 import { claimsByIds, listClaims, type ClaimView } from "@/lib/claims";
-import { groupTalks, reminderHref, talkTopics, type Talk } from "@/lib/posts";
+import { groupTalks, reminderHref, talkTopics, topicsOf, type Talk } from "@/lib/posts";
 import { hitRateLine, hitRates, listSpeakerPredictions, MIN_SETTLED } from "@/lib/predictions";
 import { readPrefs } from "@/lib/prefs-server";
 import { getEntity } from "@/lib/queries";
@@ -62,7 +62,7 @@ function Rail({ name, talk, revisit }: { name: string; talk: Talk | null; revisi
             download={`fiber-reminder-${revisit.id}.ics`}
             className="mt-3 inline-flex h-7 items-center gap-1.5 rounded-lg bg-accent-chip px-2.5 text-[13px] font-medium text-accent hover:bg-sunk"
           >
-            Set reminder
+            Add to calendar
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" className="size-[13px]" aria-hidden>
               <path d="M12 5v14M5 12h14" />
             </svg>
@@ -93,20 +93,23 @@ export default async function PersonPage({ params, searchParams }: Props) {
   const revisit =
     predictionFeed.claims.filter((c) => c.target_time && c.target_time >= today).sort((a, b) => a.target_time!.localeCompare(b.target_time!))[0] ?? null;
 
-  const query = new URLSearchParams(tab === "about" ? { entity: id } : tab === "predictions" ? { speaker: id, kind: "prediction" } : { speaker: id });
-  const [feed, rate, videoPredictions, saved] = await Promise.all([
-    tab === "saved" ? null : listClaims({ ...(tab === "about" ? { entity: id } : { speakers: [id] }), kind: tab === "predictions" ? "prediction" : null }),
+  const query = new URLSearchParams(tab === "about" ? { entity: id, excludeSpeaker: id } : tab === "predictions" ? { speaker: id, kind: "prediction" } : { speaker: id });
+  const [feed, rate, predictions, saved] = await Promise.all([
+    tab === "saved" ? null : listClaims({ ...(tab === "about" ? { entity: id, excludeSpeaker: id } : { speakers: [id] }), kind: tab === "predictions" ? "prediction" : null }),
     tab === "predictions" ? hitRates([id]).then((r) => r.get(id)!) : null,
     tab === "predictions" ? listSpeakerPredictions(id) : [],
     tab === "saved" ? claimsByIds(prefs.saved) : [],
   ]);
   const clips = saved.filter((c) => c.speakers.some((s) => s.entity_id === id));
   const role = roleLine(entity);
+  const subjects = tab === "said" ? (feed?.claims ?? []).flatMap(topicsOf) : [];
+  const recurring = [...Map.groupBy(subjects, t => t.id).values()]
+    .filter(group => group.length > 1).sort((a, b) => b.length - a.length).slice(0, 3).map(group => group[0]);
   const tabs = [
-    { id: "said", label: `Said by ${first}` },
-    { id: "about", label: `About ${first}` },
+    { id: "said", label: "Statements" },
+    { id: "about", label: "About" },
     { id: "predictions", label: "Predictions" },
-    { id: "saved", label: "Saved clips" },
+    { id: "saved", label: `Saved from ${first}` },
   ].map((t) => ({ href: t.id === "said" ? base : `${base}?tab=${t.id}`, label: t.label, on: t.id === tab }));
   const hasRail = !!(talks[0] && talkTopics(talks[0]).length) || !!revisit?.target_time;
 
@@ -116,6 +119,12 @@ export default async function PersonPage({ params, searchParams }: Props) {
         <Avatar name={entity.name} image={entity.image} className="size-14 text-[18px] sm:size-16 sm:text-[20px]" />
         <div className="min-w-[200px] flex-1">
           <PageTitle>{entity.name}</PageTitle>
+          {recurring.length > 0 && (
+            <div className="mt-1 flex flex-wrap gap-x-3 text-sm text-ink-soft">
+              Recent topics
+              {recurring.map(t => <Link className="text-accent hover:underline" key={t.id} href={`/topics/${encodeURIComponent(t.id)}`}>{t.name}</Link>)}
+            </div>
+          )}
           {role && <p className="mt-1 text-[15px] leading-snug text-ink-soft">{role}</p>}
         </div>
         <FollowButton id={id} name={entity.name} />
@@ -133,12 +142,12 @@ export default async function PersonPage({ params, searchParams }: Props) {
 
           {tab === "predictions" && rate && (
             <Box className="p-5">
-              <Label>Track record from talks</Label>
+              <Label>Prediction record</Label>
               <p className="mt-2 text-[16px] text-ink">{hitRateLine(rate)}</p>
-              <p className="mt-1 text-[13px] text-ink-soft">Video predictions only; a rate shows from {MIN_SETTLED} settled.</p>
-              {videoPredictions.length > 0 && (
+              <p className="mt-1 text-[13px] text-ink-soft">Eligible forecasts from talks, X and articles count. Accuracy appears after {MIN_SETTLED} confirmed or disproved results.</p>
+              {predictions.length > 0 && (
                 <ul className="mt-3 divide-y divide-line overflow-hidden rounded-lg border border-line">
-                  {videoPredictions.map((p) => (
+                  {predictions.map((p) => (
                     <PredictionItem key={p.claim_id} p={p} showSpeaker={false} />
                   ))}
                 </ul>
@@ -146,15 +155,17 @@ export default async function PersonPage({ params, searchParams }: Props) {
             </Box>
           )}
 
+          {tab === "about" && <SubTitle>What others said about {first}</SubTitle>}
           {feed && (
             <ClaimFeed
               key={query.toString()}
-              shown={tab === "said" ? talks.flatMap((talk) => talk.quotes.map((quote) => quote.claim.id)) : []}
+              layout={tab === "said" ? "profile" : "list"}
+              shown={tab === "said" ? talks.flatMap((talk) => talk.quotes.map((quote) => quote.claim.id)) : predictions.map(p => p.claim_id)}
               initial={feed.claims}
               cursor={feed.next_cursor}
               query={query.toString()}
               post
-              empty={<Empty>Nothing on record here yet.</Empty>}
+              empty={<Empty>{tab === "about" ? "No separate mentions by other people yet." : "Nothing on record here yet."} <Link href="/people" className="text-accent hover:underline">Find people →</Link></Empty>}
             />
           )}
 
@@ -162,11 +173,11 @@ export default async function PersonPage({ params, searchParams }: Props) {
             (clips.length ? (
               <div className="divide-y divide-line rounded-xl border border-line bg-bg">
                 {clips.map((c) => (
-                  <PersonPost key={c.id} claim={c} about={[id]} />
+                  <PersonPost key={c.id} claim={c} about={[id]} saved />
                 ))}
               </div>
             ) : (
-              <Empty>Save a quote or claim from {first} with the bookmark and it shows here.</Empty>
+              <Empty>Save a statement or recording from {first} to find it here. <Link href={base} className="text-accent hover:underline">Latest statements →</Link></Empty>
             ))}
         </div>
         {hasRail && <Rail name={entity.name} talk={talks[0] ?? null} revisit={revisit} />}

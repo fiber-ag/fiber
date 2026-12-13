@@ -25,7 +25,7 @@ export default async function StoriesPage({ searchParams }: { searchParams: Prom
   const query = new URLSearchParams({ ...(filter.source && { source: filter.source }), ...(filter.q && { q: filter.q }) }).toString();
   const tabs = [null, ...SOURCE_GROUPS].map((source) => {
     const q = filterParams({ ...filter, source }).toString();
-    return { href: q ? `/stories?${q}` : "/stories", label: source ? SOURCE_GROUP_LABEL[source] : "Top stories", on: filter.source === source };
+    return { href: q ? `/stories?${q}` : "/stories", label: source === "live" ? "Broadcast excerpts" : source ? SOURCE_GROUP_LABEL[source] : "Top stories", on: filter.source === source };
   });
 
   return (
@@ -34,6 +34,10 @@ export default async function StoriesPage({ searchParams }: { searchParams: Prom
       <div className={SPLIT}>
         <div className="min-w-0 space-y-4">
           <Tabs tabs={tabs} label="Story feeds" />
+          {feed && <div className="flex flex-wrap justify-between gap-2 text-sm text-ink-soft">
+            <span>{filter.source === "live" ? "Recorded broadcasts" : "Individual reports"}</span>
+            <Link className="text-accent hover:underline" href={filter.q ? `/topics?list=all&q=${encodeURIComponent(filter.q)}` : "/topics"}>Browse grouped stories →</Link>
+          </div>}
           {filter.q && (
             <p className="flex items-center gap-2 text-[13.5px] text-ink-soft">
               Results for <span className="font-semibold text-ink">“{filter.q}”</span>

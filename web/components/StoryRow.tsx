@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { entityHref } from "@/lib/format";
+import { entityHref, formatAgo } from "@/lib/format";
 import { chartRuns, type MoveSeries } from "@/lib/move-series";
 import { activityOf, type EntityRef, type FollowedStory, type FollowReason, type Momentum, type StoryMove, type StoryMoveChart, type StoryRowView, type StoryVoice } from "@/lib/stories";
 import { Avatar } from "./Avatar";
@@ -212,7 +212,7 @@ export function StoryTags({ tags }: { tags: EntityRef[] }) {
 
 /** Why a story is in Following, in the reader's words. */
 function Reason({ reason }: { reason: FollowReason }) {
-  const parts = [reason.followed && "You follow this story", reason.about.length && `About ${reason.about.map((t) => t.name).join(", ")}, which you track`].filter(Boolean);
+  const parts = [reason.followed && "Following directly", reason.about.length && `From ${reason.about.map((t) => t.name).join(", ")}`].filter(Boolean);
   return <p className="mt-1.5 text-[12.5px] text-accent">{parts.join(" · ")}</p>;
 }
 
@@ -226,19 +226,21 @@ export function StoryRow({ story: s, also, why = false }: { story: StoryRowView;
       <div className="flex items-start gap-4">
         <div className="min-w-0 flex-1">
           <h2 className="text-[16.5px] leading-snug font-medium tracking-[-0.01em] text-ink">
-            <Link href={`/stories/${s.id}`} className="after:absolute after:inset-0 hover:underline">{s.title}</Link>
+            <Link href={`/stories/${s.id}`} className="after:absolute after:inset-0 hover:underline">{s.question || s.title}</Link>
           </h2>
           {s.headline && <p className="mt-1 line-clamp-2 max-w-[900px] text-[14.5px] leading-relaxed text-ink-soft">{s.headline}</p>}
           {why && s.reason && <Reason reason={s.reason} />}
         </div>
-        <StoryFollowButton id={s.id} title={s.title} also={also} />
+        <StoryFollowButton id={s.id} title={s.title} also={also} compact />
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px]">
-        <span className="relative z-10"><StoryPulse story={s} /></span>
+        {s.latestAt && <time dateTime={s.latestAt} className="text-ink-soft">{formatAgo(s.latestAt, s.asOf ?? Date.now())}</time>}
         <StoryVoices voices={s.voices} people={s.people} />
-        <StoryTags tags={s.tags} />
-        <span className="text-ink-faint tabular-nums">{plural(s.claims, "claim")} · {plural(s.sources, "source")}</span>
-        {s.moves.length > 0 && <span className="relative z-10 sm:ml-auto"><MoveChips moves={s.moves.slice(0, 2)} /></span>}
+        <span className="text-ink-faint tabular-nums">{plural(s.sources, "source")}</span>
+        {s.moves.length > 0 && <details className="relative z-10 sm:ml-auto">
+          <summary className="cursor-pointer text-accent">Market context</summary>
+          <MoveChips moves={s.moves} />
+        </details>}
       </div>
     </article>
   );

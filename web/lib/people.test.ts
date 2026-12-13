@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { makePool } from "../../src/db/pool.ts";
 import { migrate } from "../../src/db/migrate.ts";
-import { listClaims, parseClaimQuery } from "./claims.ts";
+import { claimContext, listClaims, parseClaimQuery } from "./claims.ts";
 import { listTopics, peopleByIds, topicsByIds } from "./people.ts";
 import { groupTalks, outletsOf, reminderHref } from "./posts.ts";
 import { EMPTY_PREFS, parsePrefs, serializePrefs, togglePref } from "./prefs.ts";
@@ -85,8 +85,11 @@ test("people feeds filter by speakers, kind, window and text before paging; topi
 
     assert.deepEqual(await ids({ q: "it will happen" }), ["5"], "exact words in a quote can differ from the summary");
     assert.deepEqual(await ids({ entity: "o:acme", latestByPerson: true, limit: 2 }), ["2", "3"], "a prolific speaker cannot crowd out an older speaker");
+    assert.equal((await listClaims({ db, sort: "reported", limit: 1 })).claims[0].id, "1", "two reports from the same outlet do not break a tie");
+    await db.query(`insert into edges (src_kind, src_id, rel, dst_kind, dst_id, meta)
+      values ('claim', '2', 'evidenced_by', 'span', '3', '{"quote":"another outlet","attribution":"reported"}')`);
     const first = await listClaims({ db, sort: "reported", limit: 1 });
-    assert.deepEqual(first.claims.map((c) => c.id), ["2"], "the claim with two reports leads");
+    assert.deepEqual(first.claims.map((c) => c.id), ["2"], "the claim covered by two different outlets leads");
     const seen = [...first.claims.map((c) => c.id)];
     for (let cursor = first.next_cursor; cursor; ) {
       const page = await listClaims({ db, sort: "reported", limit: 2, cursor });
@@ -95,10 +98,16 @@ test("people feeds filter by speakers, kind, window and text before paging; topi
     }
     assert.deepEqual(seen, ["2", "1", "4", "5", "3"], "most reported pages through every claim once");
 
+    await db.query("delete from edges where src_kind = 'claim' and src_id = '2' and rel = 'evidenced_by' and dst_id = '3'");
     const query = parseClaimQuery(new URLSearchParams("speaker=p:ann&speaker=p:bob&kind=talk&sort=reported&days=7&q=%20conf%20"));
     assert.deepEqual({ ...query, cursor: undefined }, { cursor: undefined, limit: undefined, source: null, q: "conf", speakers: ["p:ann", "p:bob"], entity: null, kind: "talk", days: 7, sort: "reported" });
     assert.equal(parseClaimQuery(new URLSearchParams("kind=metric")).kind, null, "an unknown kind is ignored");
 
+    assert.deepEqual(await ids({ entity: "o:acme", excludeSpeaker: "p:ann" }), ["3"]);
+    const context = await claimContext(["2", "5"], db);
+    assert.equal(context.get("2")?.outlet, "News");
+    assert.equal(context.get("2")?.topic, "Acme");
+    assert.equal(context.get("5")?.topic, null);
     const opinion = (await listClaims({ db, speakers: ["p:ann"], kind: "opinion" })).claims.find((c) => c.id === "2")!;
     assert.deepEqual(outletsOf(opinion).map((o) => o.name), ["News"], "two reports from one source fold into one outlet");
     const talkClaims = (await listClaims({ db, kind: "talk" })).claims;

@@ -4,7 +4,7 @@ export type Section = { href: string; label: string; holds: string[] };
 /** The sidebar's primary sections, in order. Topics is home and holds Stories and Companies; Claims live under Following. */
 export const SECTIONS: Section[] = [
   { href: "/", label: "Topics", holds: ["/topics", "/stories", "/companies"] },
-  { href: "/following", label: "Following", holds: ["/claims"] },
+  { href: "/following", label: "Feed", holds: ["/claims"] },
   { href: "/people", label: "People", holds: [] },
   { href: "/talks", label: "Talks", holds: [] },
   { href: "/predictions", label: "Predictions", holds: [] },

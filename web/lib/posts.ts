@@ -94,3 +94,37 @@ export function parseDays(raw: string | null): number {
   const n = Number(raw ?? 30);
   return WINDOWS.some((w) => w.days === n) ? n : 30;
 }
+
+export function recordingAttribution(c: ClaimView, episodeId: string) {
+  const e = c.evidence.find((item) => item.episode.id === episodeId);
+  const speaker = c.speakers.find((s) => s.entity_id && s.entity_id === e?.speaker_id);
+  const name = speaker?.name || e?.speaker_name;
+  if (e?.attribution === "reported") return { label: name ? `Reporting on ${name}` : `Reported by ${sourceName(e.episode.source_id)}`, speaker: null };
+  return e?.attribution === "primary" && name
+    ? { label: `Speaker · ${name}`, speaker: speaker ?? null }
+    : { label: "Speaker unconfirmed", speaker: null };
+}
+
+export function formatLabel(c: ClaimView) {
+  if (talkEvidence(c)) return "Recording";
+  const first = c.evidence[0]?.episode;
+  if (!first) return "Statement";
+  return first.source_id === "x" ? "Post on X" : "Article";
+}
+
+export function speakerOf(c: ClaimView, about: string[]) {
+  return c.speakers.find((s) => s.entity_id && about.includes(s.entity_id)) ?? c.speakers[0];
+}
+
+/** Consecutive groups keep the feed's global ordering intact. */
+export function postGroups(items: ClaimView[], about: string[], profile: boolean) {
+  const groups: { key: string; items: ClaimView[] }[] = [];
+  for (const c of items) {
+    const identity = profile ? topicsOf(c)[0]?.id : speakerOf(c, about)?.entity_id;
+    const key = identity ? `${identity}/${c.first_said_at.slice(0, 10)}` : c.id;
+    const last = groups.at(-1);
+    if (last?.key === key) last.items.push(c);
+    else groups.push({ key, items: [c] });
+  }
+  return groups;
+}

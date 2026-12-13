@@ -3,21 +3,21 @@ import { Avatar } from "@/components/Avatar";
 import { Box, Page, PageTabs, PageTitle } from "@/components/Page";
 import { FollowButton } from "@/components/Prefs";
 import { formatAgo } from "@/lib/format";
-import { listVoices, type Voice } from "@/lib/claims";
+import { claimContext, listVoices, type ClaimContext, type Voice } from "@/lib/claims";
 import { editable } from "@/lib/profile-edit";
 
 export const dynamic = "force-dynamic";
 
 /** Speaking: people who made claims, most claims first. In the news: people only named in others' claims. */
 const TABS = {
-  speaking: { label: "Speaking", pick: (e: Voice) => e.said > 0, rank: (e: Voice) => e.said },
-  news: { label: "In the news", pick: (e: Voice) => e.said === 0, rank: (e: Voice) => e.about },
+  speaking: { label: "Said something", pick: (e: Voice) => e.said > 0, rank: (e: Voice) => e.said },
+  news: { label: "Mentioned by others", pick: (e: Voice) => e.said === 0, rank: (e: Voice) => e.about },
 } as const;
 type TabId = keyof typeof TABS;
 
-function VoiceRow({ person: e, tab }: { person: Voice; tab: TabId }) {
+function VoiceRow({ person: e, tab, context }: { person: Voice; context?: ClaimContext; tab: TabId }) {
   const role = e.roles[0];
-  const subtitle = role ? `${role.title}${role.org ? ` · ${role.org}` : ""}` : e.headline;
+  const subtitle = role ? `${role.title}${role.org ? ` · ${role.org}` : ""}` : e.headline || (context?.topic ? `Latest topic · ${context.topic}` : null);
   const n = TABS[tab].rank(e);
   const href = `/people/${encodeURIComponent(e.id)}`;
   return (
@@ -33,9 +33,9 @@ function VoiceRow({ person: e, tab }: { person: Voice; tab: TabId }) {
           </Link>
           <FollowButton id={e.id} name={e.name} size="sm" />
         </div>
-        <Link href={href} className="mt-1.5 line-clamp-2 block text-[15px] leading-[1.5] text-ink">{e.latest}</Link>
+        <Link href={href} className="mt-1.5 line-clamp-2 text-[15px] leading-[1.5] text-ink">{tab === "news" && <span className="font-medium">About {e.name} · {context?.outlet && `${context.outlet} · `}</span>}{e.latest}</Link>
         <p className="mt-1 text-[13px] text-ink-soft" suppressHydrationWarning>
-          {n} claim{n === 1 ? "" : "s"} {tab === "speaking" ? "made" : "about them"} · {formatAgo(e.lastAt, Date.now())}
+          {n} statement{n === 1 ? "" : "s"} {tab === "speaking" ? "made" : "about them"} · {formatAgo(e.lastAt, Date.now())}
         </p>
       </div>
     </li>
@@ -52,6 +52,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
   const { pick, rank } = TABS[tab];
   const named = q ? people.filter((p) => p.name.toLowerCase().includes(q.toLowerCase())) : people;
   const shown = named.filter(pick).sort((a, b) => rank(b) - rank(a) || Date.parse(b.lastAt) - Date.parse(a.lastAt));
+  const context = await claimContext(shown.map(e => e.latestId));
   const tabs = (Object.keys(TABS) as TabId[]).map((id) => {
     const p = new URLSearchParams({ ...(id === "news" && { tab: id }), ...(q && { q }) }).toString();
     return { href: p ? `/people?${p}` : "/people", label: `${TABS[id].label} ${named.filter(TABS[id].pick).length}`, on: id === tab };
@@ -75,20 +76,23 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
             type="search"
             name="q"
             defaultValue={q ?? ""}
-            placeholder="Find a person"
-            aria-label="Find a person"
+            placeholder="Filter people"
+            aria-label="Filter people"
             className="h-9 w-full rounded-lg border border-line bg-bg pr-3 pl-9 text-[16px] text-ink sm:text-[14px] placeholder:text-ink-soft focus:border-ink-faint focus:outline-none"
           />
         </form>
       </div>
       <PageTabs tabs={tabs} label="People" />
+      {tab === "news" && <p className="mb-4 text-sm text-ink-soft">These people have been mentioned but have no statements yet. Following adds their own future statements to your feed.</p>}
       <Box className="max-w-[920px]">
         {shown.length === 0 ? (
-          <p className="py-10 text-center text-[15px] text-ink-soft">{q ? `No one named “${q}” here.` : "No one here yet."}</p>
+          <p className="py-10 text-center text-[15px] text-ink-soft">{q ? <>No one named “{q}” in this list.{" "}
+              <Link className="text-accent hover:underline" href={tab === "news" ? "/people?tab=news" : "/people"}>Clear</Link>{" · "}
+              <Link className="text-accent hover:underline" href={`/search?q=${encodeURIComponent(q)}`}>Search all of Fiber →</Link></> : "No one here yet."}</p>
         ) : (
           <ul className="divide-y divide-line">
             {shown.map((e) => (
-              <VoiceRow key={e.id} person={e} tab={tab} />
+              <VoiceRow key={e.id} person={e} tab={tab} context={context.get(e.latestId)} />
             ))}
           </ul>
         )}

@@ -43,6 +43,11 @@ function TrendRow({ trend: t, rank }: { trend: Trend; rank: number }) {
           </p>
         </div>
       </Link>
+      {t.entity.type !== "person" && (
+        <Link href={`/topics/${encodeURIComponent(t.entity.id)}`} className="mb-3 ml-4 inline-block text-sm text-accent hover:underline">
+          {t.entity.name} discussion →
+        </Link>
+      )}
     </li>
   );
 }
@@ -81,6 +86,11 @@ function TalkRow({ trend: t, ticker }: { trend: Trend; ticker?: Ticker }) {
           </p>
         </div>
       </Link>
+      {t.entity.type !== "person" && (
+        <Link href={`/topics/${encodeURIComponent(t.entity.id)}`} className="mb-3 ml-4 inline-block text-sm text-accent hover:underline">
+          {t.entity.name} discussion →
+        </Link>
+      )}
     </li>
   );
 }

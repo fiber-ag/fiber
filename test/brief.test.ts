@@ -80,6 +80,7 @@ test('checkBrief rejects a date after the cited claims', () => {
 
 test('checkBrief checks the headline against all claims', () => {
   assert.deepEqual(checkBrief(brief({ headline: 'Bitcoin down 17.94% as Strategy pays $48,000' }), claims), []);
+  assert.match(checkBrief(brief({ question: 'Did Bitcoin fall 25%?' }), claims)[0], /question states 25/);
   assert.match(checkBrief(brief({ headline: 'Bitcoin down 25%' }), claims)[0], /headline.*\b25\b/);
 });
 
@@ -98,7 +99,7 @@ async function addClaims(db: Db, from: number, n: number) {
 }
 
 const writes = (out: object, seen: string[] = []): RunClaude => async ({ user }) => { seen.push(user); return { output: out, meta: meta(0.01) }; };
-const good = { headline: 'Bitcoin slides', timeline: [{ date: '2026-12-01', text: 'Bitcoin is down 1%', claims: ['1'] }], views: [], open_questions: [] };
+const good = { question: 'What happened to Bitcoin?', headline: 'Bitcoin slides', timeline: [{ date: '2026-12-01', text: 'Bitcoin is down 1%', claims: ['1'] }], views: [], open_questions: [] };
 
 test('briefsOnce stores a passing brief and skips a failing one', async () => {
   await withSchema('brief_store', async (db) => {

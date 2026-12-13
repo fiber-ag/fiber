@@ -4,7 +4,7 @@ import type { RunClaude } from '../llm.ts';
 import type { Brief, BriefItem } from '../brief-types.ts';
 import { MAX_ATTEMPTS } from './resolve.ts';
 
-export const BRIEF_PROMPT = 'v2';
+export const BRIEF_PROMPT = 'v3';
 const NEW_CLAIMS = 3;
 const MAX_TIMELINE = 6;
 const MAX_VIEWS = 4;
@@ -41,6 +41,7 @@ export function checkBrief(brief: Brief, claims: BriefClaim[]): string[] {
   const known = (c: BriefClaim) => new Set(numbersIn(`${c.statement} ${c.quote}`));
   const out: string[] = [];
   const all = new Set(claims.flatMap((c) => [...known(c)]));
+  for (const n of new Set(numbersIn(brief.question ?? ''))) if (!all.has(n)) out.push(`question states ${n}, not in the story's claims`);
   for (const n of new Set(numbersIn(brief.headline))) if (!all.has(n)) out.push(`headline states ${n}, not in the story's claims`);
   for (const section of SECTIONS) {
     brief[section].forEach((item, i) => {
@@ -86,8 +87,9 @@ export function briefAgent(prompt: Prompt, claims: BriefClaim[]): Agent<BriefInp
     model: 'sonnet',
     prompt,
     schema: () => ({
-      type: 'object', additionalProperties: false, required: ['headline', 'timeline', 'views', 'open_questions'],
+      type: 'object', additionalProperties: false, required: ['question', 'headline', 'timeline', 'views', 'open_questions'],
       properties: {
+        question: { type: 'string', minLength: 2, maxLength: 140 },
         headline: { type: 'string', minLength: 1 },
         timeline: { type: 'array', maxItems: MAX_TIMELINE, items: itemSchema({ date: { type: 'string', format: 'date' } }) },
         views: { type: 'array', maxItems: MAX_VIEWS, items: itemSchema({ stance: { enum: [...STANCES] }, point: { type: 'string', minLength: 1 } }) },
@@ -113,7 +115,8 @@ export function briefAgent(prompt: Prompt, claims: BriefClaim[]): Agent<BriefInp
         return { text: x.text, claims: x.claims, stance: x.stance, ...(point && { point }) } as Brief['views'][number];
       });
       const open_questions = asItems(o.open_questions, 'open_questions', MAX_QUESTIONS) as BriefItem[];
-      const brief: Brief = { headline: o.headline.trim(), timeline, views, open_questions };
+      const question = typeof o.question === 'string' ? o.question.trim() : '';
+      const brief: Brief = { ...(question.endsWith('?') && question.length <= 140 ? { question } : {}), headline: o.headline.trim(), timeline, views, open_questions };
       const reasons = checkBrief(brief, claims);
       if (reasons.length) throw new Error(reasons.join('; '));
       return brief;

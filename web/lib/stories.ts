@@ -37,6 +37,9 @@ export type StoryRowView = {
   claims: number;
   sources: number;
   headline: string | null;
+  question?: string | null;
+  latestAt?: string;
+  asOf?: number;
   moves: StoryMove[];
   /** What its live claims are about (people aside), most claims first. */
   tags: EntityRef[];
@@ -85,8 +88,10 @@ const ROWS = `
     (a.sources_prev * ln(1 + a.claims_prev))::float8 as heat_prev,
     a.sources_now::int, a.claims_now::int, a.sources_prev::int, a.claims_prev::int,
     a.last_at, to_char(a.last_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') as last_iso,
-    (select b.body->>'headline' from story_briefs b where b.story_id = s.id order by b.version desc limit 1) as headline
-  from stories s join agg a on a.story_id = s.id`;
+    brief.body->>'headline' as headline, brief.body->>'question' as question,
+    floor(extract(epoch from now()) * 1000)::float8 as as_of
+  from stories s join agg a on a.story_id = s.id
+  left join lateral (select body from story_briefs b where b.story_id = s.id order by b.version desc limit 1) brief on true`;
 
 async function movesFor(db: pg.Pool, ids: string[]): Promise<Map<string, StoryMove[]>> {
   const out = new Map<string, StoryMove[]>();
@@ -111,15 +116,15 @@ async function movesFor(db: pg.Pool, ids: string[]): Promise<Map<string, StoryMo
 
 const DAYS = 7;
 
-async function dailyFor(db: pg.Pool, ids: string[]): Promise<Map<string, number[]>> {
+async function dailyFor(db: pg.Pool, ids: string[], asOf: number): Promise<Map<string, number[]>> {
   const out = new Map<string, number[]>(ids.map((id) => [id, Array(DAYS).fill(0)]));
   if (!ids.length) return out;
   const { rows } = await db.query(
-    `select e.dst_id as story_id, floor(extract(epoch from now() - c.first_said_at) / 86400)::int as ago, count(*)::int as n
+    `select e.dst_id as story_id, floor(extract(epoch from to_timestamp($3 / 1000.0) - c.first_said_at) / 86400)::int as ago, count(distinct c.id)::int as n
      from edges e join claims c on c.id::text = e.src_id and c.status = 'live'
      where e.rel = 'in_story' and e.src_kind = 'claim' and e.dst_kind = 'story' and e.retracted_at is null
-       and e.dst_id = any($1::text[]) and c.first_said_at > now() - make_interval(days => $2)
-     group by 1, 2`, [ids, DAYS]);
+       and e.dst_id = any($1::text[]) and c.first_said_at > to_timestamp($3 / 1000.0) - ($2 * interval '24 hours') and c.first_said_at <= to_timestamp($3 / 1000.0)
+     group by 1, 2`, [ids, DAYS, asOf]);
   for (const r of rows) if (r.ago >= 0 && r.ago < DAYS) out.get(r.story_id)![DAYS - 1 - r.ago] = r.n;
   return out;
 }
@@ -180,7 +185,7 @@ type Follows = { stories: Set<string>; topics: Set<string> };
 
 async function shape(db: pg.Pool, rows: Record<string, any>[], follows: Follows | null = null): Promise<StoryRowView[]> {
   const ids = rows.map((r) => r.id);
-  const [moves, daily, around] = await Promise.all([movesFor(db, ids), dailyFor(db, ids), aroundFor(db, ids)]);
+  const [moves, daily, around] = await Promise.all([movesFor(db, ids), dailyFor(db, ids, rows[0]?.as_of), aroundFor(db, ids)]);
   return rows.map((r) => {
     const tags = around.tags.get(r.id) ?? [];
     const voices = around.voices.get(r.id) ?? [];
@@ -196,6 +201,9 @@ async function shape(db: pg.Pool, rows: Record<string, any>[], follows: Follows 
       claims: r.claims,
       sources: r.sources,
       headline: r.headline,
+      question: r.question,
+      latestAt: r.last_iso,
+      asOf: r.as_of,
       moves: moves.get(r.id) ?? [],
       tags: tags.slice(0, TAGS),
       voices: voices.slice(0, VOICES),
@@ -257,7 +265,7 @@ export async function listStories(q: StoryQuery = { list: "trending" }, db: pg.P
   let follows: Follows | null = null;
   if (q.list === "all" && q.q?.trim()) {
     const p = arg(`%${q.q.trim().replace(/[\\%_]/g, "\\$&")}%`);
-    outer.push(`(r.title ilike ${p} or r.headline ilike ${p})`);
+    outer.push(`(r.title ilike ${p} or r.headline ilike ${p} or r.question ilike ${p})`);
   }
   if (q.list === "following") {
     follows = {

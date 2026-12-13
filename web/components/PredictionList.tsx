@@ -6,19 +6,12 @@ import { Avatar } from "./Avatar";
 const OUTCOME: Record<Verdict, { label: string; tone: string }> = {
   true: { label: "Came true", tone: "bg-bull/10 text-bull" },
   false: { label: "Did not come true", tone: "bg-bear/10 text-bear" },
-  unresolved: { label: "Could not be settled", tone: "bg-sunk text-ink-soft" },
+  unresolved: { label: "Inconclusive", tone: "bg-sunk text-ink-soft" },
 };
 
 const day = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 
-const term = "font-mono text-[11.5px] tracking-[0.06em] text-ink-soft uppercase";
-
-/**
- * One prediction: who said it and their track record, what, the quote with a link to that moment, when it was said,
- * what settles it and how it came out. A speaker is named only when the row counts toward a hit rate; otherwise
- * (unknown speaker or a failed review) it reads "Speaker unknown" and carries no record.
- */
-export function PredictionItem({ p, rate, showSpeaker = true }: { p: PredictionRow; rate?: HitRate; showSpeaker?: boolean }) {
+export function PredictionItem({ p, rate, outlet, showSpeaker = true }: { p: PredictionRow; outlet?: string | null; rate?: HitRate; showSpeaker?: boolean }) {
   const named = p.counts && p.speaker_id && p.speaker_name ? { id: p.speaker_id, name: p.speaker_name } : null;
   const outcome = p.verdict && OUTCOME[p.verdict];
   return (
@@ -36,10 +29,10 @@ export function PredictionItem({ p, rate, showSpeaker = true }: { p: PredictionR
                 {named.name}
               </Link>
             ) : (
-              <p className="text-[15px] font-semibold text-ink-soft">Speaker unknown</p>
+              <p className="text-[15px] font-semibold text-ink-soft">{outlet ? `Source · ${outlet}` : "Speaker unverified"}</p>
             )}
             <p className="text-[13px] text-ink-soft">
-              {named && rate ? `Track record: ${hitRateLine(rate)}` : "Not counted toward anyone's track record"}
+              {named && rate ? `${hitRateLine(rate)}` : outlet ? "Speaker unverified · Excluded from individual records" : "Excluded from individual records"}
             </p>
           </div>
         </div>
@@ -47,6 +40,16 @@ export function PredictionItem({ p, rate, showSpeaker = true }: { p: PredictionR
       <Link href={`/claims/${p.claim_id}`} className="block text-[16px] leading-snug font-medium tracking-[-0.01em] text-ink hover:underline">
         {p.statement}
       </Link>
+      <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-ink-soft">
+        <span className={`rounded-md px-2 py-0.5 font-medium ${outcome?.tone ?? "bg-accent-chip text-accent"}`}>
+          {outcome?.label ?? (p.target_time && p.target_time < new Date().toISOString().slice(0, 10) ? "Unchecked" : "Open")}
+        </span>
+        <span>{p.target_time ? `Target · ${day(p.target_time)}` : "No deadline"}</span>
+        <span>{{ video: "Recording", x: "X post", article: "Article" }[p.source_kind]}</span>
+      </div>
+      {p.verdict_reason && <p className="mt-2 line-clamp-2 text-sm text-ink-soft [&:has(+details[open])]:hidden">{p.verdict_reason}</p>}
+      <details className="mt-2 text-[14px]">
+        <summary className="cursor-pointer font-medium text-accent">Evidence and review</summary>
       {p.quote && (
         <blockquote className="mt-2.5 border-l-2 border-accent py-0.5 pl-3.5 font-serif text-[16px] leading-[1.45] text-ink">“{p.quote}”</blockquote>
       )}
@@ -59,28 +62,10 @@ export function PredictionItem({ p, rate, showSpeaker = true }: { p: PredictionR
           </a>
         )}
       </p>
-      <dl className="mt-3 grid gap-3 rounded-lg bg-surface px-3.5 py-3 text-[14px] sm:grid-cols-2">
-        <div>
-          <dt className={term}>Target</dt>
-          <dd className="mt-1 text-ink">
-            {p.target_time ? day(p.target_time) : "No date given"}
-            {p.resolves_if && <span className="mt-0.5 block text-[13px] text-ink-soft">Resolves if {p.resolves_if}</span>}
-          </dd>
-        </div>
-        <div>
-          <dt className={term}>Outcome</dt>
-          <dd className="mt-1">
-            {outcome ? (
-              <>
-                <span className={`inline-block rounded-md px-2 py-0.5 text-[13px] font-medium ${outcome.tone}`}>{outcome.label}</span>
-                {p.verdict_reason && <span className="mt-1 block text-[13px] leading-snug text-ink-soft">{p.verdict_reason}</span>}
-              </>
-            ) : (
-              <span className="text-ink">Open, not settled yet</span>
-            )}
-          </dd>
-        </div>
-      </dl>
+        {p.resolves_if && <p className="mt-2 text-ink-soft">Review criterion · {p.resolves_if}</p>}
+        {p.verdict_reason && <p className="mt-2 text-ink-soft">{p.verdict_reason}</p>}
+        <Link className="mt-2 inline-block text-accent hover:underline" href={`/claims/${p.claim_id}`}>View original sources →</Link>
+      </details>
     </li>
   );
 }

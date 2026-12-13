@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Brief } from "../../src/brief-types.ts";
 import type { ClaimView } from "./claims.ts";
-import { opinionsOf, parseStoryTab, peekOf, predictionsOf, sourcesOf, storyHref, STORY_TABS, timelineOf } from "./story-tabs.ts";
+import { opinionsOf, parseStoryTab, peekOf, predictionsOf, sourcesOf, storyHref, STORY_TABS, timelineOf, timelineWindow, sourceGroups } from "./story-tabs.ts";
 
 type Ev = { episode: string; url?: string; kind?: string; source?: string; at: string; quote?: string; t0?: number | null; relays?: string };
 
@@ -24,7 +24,7 @@ function claim(id: string, at: string, o: { kind?: ClaimView["kind"]; speaker?: 
 const brief = (views: Brief["views"]): Brief => ({ headline: "H", timeline: [], views, open_questions: [] });
 
 test("each tab has its own link, Overview the bare story", () => {
-  assert.deepEqual(STORY_TABS.map((t) => t.label), ["Overview", "Opinions", "Timeline", "Predictions", "Sources"]);
+  assert.deepEqual(STORY_TABS.map((t) => t.label), ["Overview", "Views", "Timeline", "Forecasts", "Sources"]);
   assert.equal(parseStoryTab("timeline"), "timeline");
   assert.equal(parseStoryTab("nope"), "overview");
   assert.equal(parseStoryTab(null), "overview");
@@ -32,26 +32,28 @@ test("each tab has its own link, Overview the bare story", () => {
   assert.equal(storyHref("7"), "/stories/7");
 });
 
-test("Opinions sorts the brief's views by stance with who said each cited claim, in their own quoted words and where", () => {
+test("Opinions groups the brief's views by issue with who said each cited claim, in their own quoted words and where", () => {
   const claims = [
     claim("1", "2026-12-09T10:00:00.000000Z", { speaker: "Ann", evidence: [{ episode: "e1", at: "2026-12-09T10:00:00.000000Z", quote: " up only " }] }),
     claim("2", "2026-12-10T10:00:00.000000Z", { speaker: "Bob", evidence: [{ episode: "e2", at: "2026-12-10T10:00:00.000000Z" }] }),
     claim("3", "2026-12-11T10:00:00.000000Z", { speaker: "Cy", evidence: [{ episode: "e3", at: "2026-12-11T10:00:00.000000Z" }] }),
     claim("4", "2026-12-11T11:00:00.000000Z", { evidence: [{ episode: "e3", at: "2026-12-11T11:00:00.000000Z" }] }),
   ];
-  const got = opinionsOf(brief([
+  const b = brief([
     { stance: "bearish", text: "Bob doubts it", claims: ["2"] },
     { stance: "bullish", text: "Ann is in", claims: ["1", "99"] },
-  ]), claims);
-  assert.deepEqual(got.stances.map((s) => s.stance), ["bullish", "bearish"]);
-  const [ann] = got.stances[0].views[0].said;
+  ]);
+  b.open_questions.push({ text: "Is it working?", claims: ["1", "2"] });
+  const got = opinionsOf(b, claims);
+  assert.deepEqual(got.groups.map((s) => s.issue), ["Is it working?"]);
+  const [ann] = got.groups[0].views[1].said;
   assert.deepEqual([ann.speaker?.name, ann.quote, ann.source?.url], ["Ann", "up only", "https://x.example/e1"]);
-  assert.equal(got.stances[0].views[0].said.length, 1, "a cited claim no longer live is not shown as said");
-  assert.equal(got.stances[1].views[0].said[0].quote, null, "no quote kept: nothing is put in quotation marks");
+  assert.equal(got.groups[0].views[1].said.length, 1, "a cited claim no longer live is not shown as said");
+  assert.equal(got.groups[0].views[0].said[0].quote, null, "no quote kept: nothing is put in quotation marks");
   assert.deepEqual(got.others.map((o) => o.claim), ["3"], "voiced claims no view cites; an unvoiced one is not a voice");
 
   const unsorted = opinionsOf(null, claims);
-  assert.deepEqual(unsorted.stances, []);
+  assert.deepEqual(unsorted.groups, []);
   assert.deepEqual(unsorted.others.map((o) => o.claim), ["3", "2", "1"], "with no brief every voice shows, newest first");
 });
 
@@ -117,4 +119,26 @@ test("an article preview skips a repeated headline and unrelated navigation", ()
   const lead = "Bitcoin mining costs rose this week as operators reported higher power prices.";
   const articles = new Map([[c.evidence[0].episode.url, "Other articles from this publisher\n" + lead]]);
   assert.equal(peekOf(["1"], byId, articles)!.sources[0].quote, lead);
+});
+
+test("a 24-hour activity link excludes the left edge, includes the right and preserves sub-millisecond precision", () => {
+  const from = "2026-12-10T18:00:00.000Z", to = "2026-12-11T18:00:00.000Z";
+  const window = timelineWindow(from, to);
+  assert.ok(window);
+  const claims = [claim("1", from), claim("2", to), claim("3", "2026-12-10T18:00:00.000001Z"), claim("4", "2026-12-11T18:00:00.000001Z")];
+  assert.deepEqual(timelineOf(claims, true, window).flatMap(d => d.said.map(s => s.claim)), ["2", "3"]);
+  assert.equal(timelineWindow(to, from), null);
+  assert.equal(timelineWindow([""], to), null);
+  assert.equal(timelineWindow("2026-02-31T18:00:00Z", "2026-03-04T18:00:00Z"), null);
+});
+
+test("questions connect only to the reports that cite them and distinguish direct evidence from relays", () => {
+  const at = "2026-12-10T01:00:00Z";
+  const news = claim("1", at, { evidence: [{episode:"original", at}, {episode:"copy", at, relays:"orig"}] });
+  const b = brief([]);
+  b.open_questions.push({ text: "Who spoke? We are checking.", claims:["1"] });
+  const [[question, reports]] = sourceGroups(b, [news], false);
+  assert.equal(question, "Who spoke?");
+  assert.deepEqual(reports.map(s => [s.firsthand, s.relayed]).sort(), [[false,true],[true,false]]);
+  assert.equal(sourceGroups(b, [news], true)[0][0], "Earliest first");
 });

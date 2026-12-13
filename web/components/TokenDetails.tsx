@@ -27,7 +27,7 @@ const signed = (n: number, digits = 2) => `${n > 0 ? "+" : ""}${n.toFixed(digits
 const tone = (n: number | null) => (n === null ? "text-ink-faint" : n > 0 ? "text-bull" : n < 0 ? "text-bear" : "text-ink-soft");
 const word = (v: string | null) => (v === "Up" || v === "Bull" ? "text-bull" : v === "Down" || v === "Bear" ? "text-bear" : "text-ink-soft");
 
-export function TokenDetails({ symbol, logo, live }: { symbol: string; logo: string | undefined; live: number | null }) {
+export function TokenDetails({ symbol, logo, live, reader = false }: { reader?: boolean; symbol: string; logo: string | undefined; live: number | null }) {
   const [stats, setStats] = useState<TokenStats | null | "missing">(null);
   const [quant, setQuant] = useState<Quant | null>(null);
 
@@ -77,7 +77,7 @@ export function TokenDetails({ symbol, logo, live }: { symbol: string; logo: str
 
   return (
     // Columns of at least 260px: one column in a side panel, several across a bottom pane.
-    <div className="grid min-h-0 flex-1 grid-cols-[repeat(auto-fit,minmax(260px,1fr))] content-start gap-x-8 gap-y-5 overflow-y-auto p-4 font-mono text-[12px]">
+    <div className="grid min-h-0 flex-1 grid-cols-[repeat(auto-fit,minmax(min(100%,260px),1fr))] content-start gap-x-8 gap-y-5 overflow-y-auto p-4 font-mono text-[12px]">
       <div className="space-y-4">
         <header>
           <div className="flex items-center gap-2">
@@ -114,7 +114,7 @@ export function TokenDetails({ symbol, logo, live }: { symbol: string; logo: str
       </div>
 
       {quant === "missing" && <p className="text-ink-faint">No CoinGecko candles for {symbol}, so no technicals.</p>}
-      {quant && quant !== "missing" && <QuantPanels quant={quant} />}
+      {quant && quant !== "missing" && <QuantPanels reader={reader} quant={quant} />}
       {quant === null && <p className="text-ink-faint">Loading candles…</p>}
 
       <p className="col-span-full text-[10px] text-ink-faint">Stats and candles: CoinGecko{quant && quant !== "missing" ? ` (${marketSource(quant.market)})` : ""}. Computed in your browser.</p>
@@ -143,7 +143,7 @@ function Section({ title, note, children }: { title: string; note: string; child
   );
 }
 
-function QuantPanels({ quant }: { quant: Exclude<Quant, "missing"> }) {
+function QuantPanels({ quant, reader }: { reader: boolean; quant: Exclude<Quant, "missing"> }) {
   const perf = performance(quant.daily, Math.floor(Date.now() / 1000));
   const h1 = quant.byTf["1h"];
   const h1Closes = h1.map((b) => b.c);
@@ -171,8 +171,7 @@ function QuantPanels({ quant }: { quant: Exclude<Quant, "missing"> }) {
   const t1h = trend(h1Closes);
   const rows: [string, Structure][] = TFS.map((tf) => [tf === "1h" || tf === "4h" || tf === "1d" ? tf.toUpperCase() : tf, structure(quant.byTf[tf])]);
 
-  return (
-    <>
+  const performancePanel = (
       <Section title="Performance" note="daily closes">
         <div className="grid grid-cols-3 gap-1.5">
           {PERFORMANCE.map((k) => {
@@ -186,7 +185,9 @@ function QuantPanels({ quant }: { quant: Exclude<Quant, "missing"> }) {
           })}
         </div>
       </Section>
-
+  );
+  const technicals = (
+    <>
       <Section title="Technicals" note="1H">
         <dl className="grid grid-cols-5 gap-2">
           {tech.map((t) => (
@@ -226,6 +227,17 @@ function QuantPanels({ quant }: { quant: Exclude<Quant, "missing"> }) {
           </tbody>
         </table>
       </Section>
+    </>
+  );
+  return (
+    <>
+      {performancePanel}
+      {reader ? (
+        <details className="col-span-full space-y-4 border-t border-line pt-3">
+          <summary className="cursor-pointer font-sans text-sm font-medium text-accent">Technical details</summary>
+          {technicals}
+        </details>
+      ) : technicals}
     </>
   );
 }

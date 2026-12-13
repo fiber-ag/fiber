@@ -221,17 +221,17 @@ export function Sidebar({ following: knownPeople, stories: knownStories }: { fol
                 }`}
               >
                 <span aria-hidden className="grid w-[15px] shrink-0 place-items-center"><span className="size-[5px] rounded-full bg-ink-faint" /></span>
-                <span className={`truncate ${fade(m)}`}>{title}</span>
+                <span className={`line-clamp-2 break-words ${fade(m)}`}>{title}</span>
               </Link>
             );
           })}
           <Link
             href={follows ? "/topics?list=following" : "/topics"}
-            title={m ? (follows ? "All you follow" : "Find stories") : undefined}
+            title={m ? (follows ? "All followed stories" : "Find stories") : undefined}
             className="flex items-center gap-2.5 overflow-hidden rounded-md px-3 py-[6px] text-[14px] text-ink-faint hover:bg-surface hover:text-ink"
           >
             {icon(follows ? "M5 12h14M13 6l6 6-6 6" : "M12 5v14M5 12h14")}
-            <span className={fade(m)}>{follows ? "All you follow" : "Find stories"}</span>
+            <span className={fade(m)}>{follows ? "All followed stories" : "Find stories"}</span>
           </Link>
         </div>
       </nav>

@@ -5,9 +5,9 @@ import { sourceName, withStart } from "./format.ts";
 /** A story page's tabs, in order; each is its own link (`?tab=`), Overview the bare story URL. */
 export const STORY_TABS = [
   { id: "overview", label: "Overview" },
-  { id: "opinions", label: "Opinions" },
+  { id: "opinions", label: "Views" },
   { id: "timeline", label: "Timeline" },
-  { id: "predictions", label: "Predictions" },
+  { id: "predictions", label: "Forecasts" },
   { id: "sources", label: "Sources" },
 ] as const;
 export type StoryTab = (typeof STORY_TABS)[number]["id"];
@@ -50,46 +50,63 @@ export function attribute(c: ClaimView): Attributed {
     claim: c.id,
     statement: c.statement,
     at: c.first_said_at,
-    speaker: c.speakers[0] ?? null,
+    speaker: c.speakers.length === 1 ? c.speakers[0] : null,
     quote: quoted?.quote.trim() ?? null,
     source: quoted ? linkOf(quoted) : first ? linkOf(first) : null,
   };
 }
 
-type Stance = Brief["views"][number]["stance"];
-export const STANCES: Stance[] = ["bullish", "bearish", "neutral"];
-
-export type View = { text: string; point?: string; cites: string[]; said: Attributed[] };
-/**
- * Opinions: the brief's views by stance, each with the claims it cites as said; `others` are the voiced claims no view
- * cites, newest first. With no brief, or one with no views, every voiced claim is in `others`, unsorted.
- */
-export type Opinions = { stances: { stance: Stance; views: View[] }[]; others: Attributed[] };
-
-export function opinionsOf(brief: Brief | null, claims: ClaimView[]): Opinions {
-  const byId = new Map(claims.map((c) => [c.id, c]));
-  const views = brief?.views ?? [];
-  const cited = new Set(views.flatMap((v) => v.claims));
-  const stances = STANCES.map((stance) => ({
-    stance,
-    views: views.filter((v) => v.stance === stance).map((v) => ({
-      text: v.text,
-      point: v.point,
-      cites: v.claims,
-      said: v.claims.flatMap((id) => (byId.has(id) ? [attribute(byId.get(id)!)] : [])),
-    })),
-  })).filter((s) => s.views.length);
-  const others = newestFirst(claims).filter((c) => c.speakers.length && !cited.has(c.id)).map(attribute);
-  return { stances, others };
+/** Only group by questions that actually cite the statement. A shared subject is a
+ * useful fallback when a brief doesn't yet connect a question to those speakers. */
+function issueFor(brief: Brief | null, claims: ClaimView[], fallback: string) {
+  const question = brief?.open_questions.find(q => claims.some(c => q.claims.includes(c.id)));
+  if (question) return question.text.split(/(?<=\?)/, 1)[0];
+  const subject = claims.flatMap(c => c.entities).find(e =>
+    e.type === "person" && !claims.some(c => c.speakers.some(s => s.entity_id === e.id)));
+  return subject?.name ?? fallback;
 }
 
+export type View = { text: string; point?: string; cites: string[]; said: Attributed[] };
+
+export function opinionsOf(brief: Brief | null, claims: ClaimView[]) {
+  const byId = new Map(claims.map((c) => [c.id, c]));
+  const cited = new Set<string>();
+  const groups = new Map<string, View[]>();
+  for (const v of brief?.views ?? []) {
+    const linked = v.claims.flatMap(id => byId.get(id) ?? []);
+    const key = issueFor(brief, linked, linked.some(c => c.kind === "prediction" || c.condition) ? "Possible outcomes" : "Other perspectives");
+    const group = groups.get(key) ?? [];
+    group.push({ text: v.text, point: v.point, cites: v.claims, said: linked.map(attribute) });
+    groups.set(key, group);
+    linked.forEach(c => cited.add(c.id));
+  }
+  const remaining = newestFirst(claims).filter(c => !cited.has(c.id));
+  const isView = (c: ClaimView) => c.kind === "opinion" && c.speakers.some(s => s.entity_id?.startsWith("p:"));
+  return {
+    groups: [...groups].map(([issue, views]) => ({ issue, views })),
+    others: remaining.filter(isView).map(attribute),
+    reports: remaining.filter(c => !isView(c)).map(attribute),
+  };
+}
+
+export type TimelineWindow = { from: string; to: string };
+
+export function timelineWindow(from: unknown, to: unknown): TimelineWindow | null {
+  const valid = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d{1,6})?Z$/.test(v)
+    && Number.isFinite(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v.slice(0, 10);
+  return valid(from) && valid(to) && Date.parse(to) - Date.parse(from) === 86400000 ? { from, to } : null;
+}
+
+const micros = (iso: string) => iso.slice(0, 19) + (iso.split(".")[1]?.slice(0, -1) ?? "").padEnd(6, "0");
 const newestFirst = (claims: ClaimView[]) =>
   [...claims].sort((a, b) => b.first_said_at.localeCompare(a.first_said_at) || Number(b.id) - Number(a.id));
 
-/** The story as it unfolded: every live claim, oldest first, under its UTC day. */
-export function timelineOf(claims: ClaimView[]): { day: string; said: Attributed[] }[] {
+/** The story as it unfolded: every live claim, under its UTC day. */
+export function timelineOf(claims: ClaimView[], latest = false, window: TimelineWindow | null = null): { day: string; said: Attributed[] }[] {
   const days: { day: string; said: Attributed[] }[] = [];
-  for (const c of newestFirst(claims).reverse()) {
+  const sorted = newestFirst(claims);
+  for (const c of latest ? sorted : sorted.reverse()) {
+    if (window && (micros(c.first_said_at) <= micros(window.from) || micros(c.first_said_at) > micros(window.to))) continue;
     const day = c.first_said_at.slice(0, 10);
     const last = days[days.length - 1];
     if (last?.day === day) last.said.push(attribute(c));
@@ -150,7 +167,7 @@ export function peekOf(ids: string[], byId: ReadonlyMap<string, ClaimView>, arti
 export const predictionsOf = (claims: ClaimView[]) => newestFirst(claims).filter((c) => c.kind === "prediction");
 
 /** One original report or recording behind the story, once however many claims cite it. */
-export type StorySource = SourceLink & { claims: string[]; relayed: boolean };
+export type StorySource = SourceLink & { claims: string[]; relayed: boolean; firsthand: boolean };
 
 /**
  * Every report and recording the story's claims cite, once per link however many windows of a recording it spans,
@@ -162,12 +179,38 @@ export function sourcesOf(claims: ClaimView[]): StorySource[] {
     for (const e of c.evidence) {
       const s = by.get(e.episode.url);
       if (!s) {
-        by.set(e.episode.url, { ...linkOf(e), claims: [c.id], relayed: !!e.re_report_of });
+        by.set(e.episode.url, { ...linkOf(e), claims: [c.id], relayed: !!e.re_report_of, firsthand: e.attribution === "primary" && !e.re_report_of });
         continue;
       }
       if (!s.claims.includes(c.id)) s.claims.push(c.id);
       if (!e.re_report_of) s.relayed = false;
+      if (e.attribution === "primary" && !e.re_report_of) s.firsthand = true;
       if (e.said_at < s.at) Object.assign(s, linkOf(e));
     }
   return [...by.values()].sort((a, b) => a.at.localeCompare(b.at) || a.url.localeCompare(b.url));
+}
+
+export function sourceGroups(brief: Brief | null, claims: ClaimView[], chronological: boolean) {
+  const byId = new Map(claims.map(c => [c.id, c]));
+  const groups = new Map<string, StorySource[]>();
+  for (const source of sourcesOf(claims)) {
+    const linked = source.claims.flatMap(id => byId.get(id) ?? []);
+    const event = brief?.timeline.find(t => t.claims.some(id => source.claims.includes(id)));
+    const issue = chronological ? "Earliest first" : issueFor(brief, linked, event?.text ?? linked[0].statement);
+    const group = groups.get(issue) ?? [];
+    group.push(source);
+    groups.set(issue, group);
+  }
+  return [...groups];
+}
+
+export function forecastLabel(c: ClaimView) {
+  switch (c.review) {
+    case "true": return "Confirmed";
+    case "false": return "Disproved";
+    case "unresolved": return "Inconclusive";
+    case "overdue": return "Past due · No verdict";
+    case "open": return c.target_time ? "Open" : "Open · No deadline";
+    default: return c.target_time ? "Reported forecast · No review scheduled" : "Scenario · No review scheduled";
+  }
 }

@@ -1,14 +1,57 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { createContext, useContext, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { EMPTY_PREFS, PREFS_COOKIE, parsePrefs, serializePrefs, togglePref, type PrefKey, type Prefs } from "@/lib/prefs";
 
 /** The prefs the server read from the request, so the first render matches the page the server sent. */
 const ServerPrefs = createContext<Prefs>(EMPTY_PREFS);
 
+type Notice = { key: PrefKey; id: string; added: boolean; name?: string };
+const Notify = createContext<(n: Notice | null) => void>(() => {});
+
+function Confirmation({ notice, dismiss }: { notice: Notice; dismiss: () => void }) {
+  const [, toggle] = usePrefs();
+  const { key, added, id, name } = notice;
+  const saved = key === "saved";
+  const text = saved
+    ? added ? "Saved in this browser" : "Removed from Saved"
+    : key === "stories" ? "Following this story" : `Following ${name}`;
+  const [href, action] = saved ? ["/saved", "View saved"]
+    : key === "people" ? ["/following?scope=following", "People I follow"]
+    : ["/topics?list=following", "See my stories"];
+  return (
+    <div role="status" className="fixed inset-x-3 bottom-5 z-50 mx-auto flex w-fit max-w-[calc(100%-1.5rem)] items-center gap-4 rounded-lg bg-ink px-4 py-3 text-[14px] text-bg shadow-lg">
+      <span className="line-clamp-2">{text}</span>
+      {added ? (
+        <Link href={href} onClick={dismiss} className="shrink-0 font-medium underline underline-offset-4">{action}</Link>
+      ) : (
+        <button type="button" className="font-medium underline underline-offset-4" onClick={() => {
+          if (!read().saved.includes(id)) toggle("saved", id);
+          else dismiss();
+        }}>Undo</button>
+      )}
+      <button type="button" onClick={dismiss} aria-label="Dismiss notification" className="px-1 text-lg">×</button>
+    </div>
+  );
+}
+
 export function PrefsProvider({ initial, children }: { initial: Prefs; children: React.ReactNode }) {
-  return <ServerPrefs.Provider value={initial}>{children}</ServerPrefs.Provider>;
+  const [notice, setNotice] = useState<Notice | null>(null);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(null), 7000);
+    return () => window.clearTimeout(timer);
+  }, [notice]);
+  return (
+    <ServerPrefs.Provider value={initial}>
+      <Notify.Provider value={setNotice}>
+        {children}
+        {notice && <Confirmation notice={notice} dismiss={() => setNotice(null)} />}
+      </Notify.Provider>
+    </ServerPrefs.Provider>
+  );
 }
 
 const listeners = new Set<() => void>();
@@ -32,6 +75,7 @@ export function usePrefs() {
   const initial = useContext(ServerPrefs);
   const prefs = useSyncExternalStore(subscribe, read, () => initial);
   const router = useRouter();
+  const notify = useContext(Notify);
   const toggle = (key: PrefKey, id: string, name?: string, also: string[] = []) => {
     if (name) named.set(id, name);
     const current = read();
@@ -45,6 +89,8 @@ export function usePrefs() {
       window.alert("This browser could not save your change. Check that cookies are enabled.");
       return;
     }
+    const added = next[key].includes(id);
+    notify(added || key === "saved" ? { key, id, added, name } : null);
     listeners.forEach((l) => l());
     router.refresh();
   };
@@ -106,7 +152,7 @@ export function FollowButton({ id, name, size = "md" }: { id: string; name: stri
 }
 
 /** Track or stop tracking a topic. */
-export function TrackButton({ id, name }: { id: string; name: string }) {
+export function TrackButton({ id, name, compact = false }: { id: string; name: string; compact?: boolean }) {
   const [prefs, toggle] = usePrefs();
   const on = prefs.topics.includes(id);
   return (
@@ -117,7 +163,7 @@ export function TrackButton({ id, name }: { id: string; name: string }) {
         toggle("topics", id, name);
       }}
       aria-pressed={on}
-      aria-label={on ? `Stop tracking ${name}` : `Track ${name}`}
+      aria-label={on ? `Unfollow ${name}` : `Follow ${name}`}
       className={`group inline-flex h-7 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium transition-colors ${
         on ? "bg-accent-chip text-accent hover:bg-sunk" : "border border-line bg-bg text-ink-soft hover:border-accent hover:text-accent"
       }`}
@@ -125,11 +171,11 @@ export function TrackButton({ id, name }: { id: string; name: string }) {
       {on ? check : plus}
       {on ? (
         <>
-          <span className="group-hover:hidden">Tracking</span>
-          <span className="hidden group-hover:inline">Stop tracking</span>
+          <span className="group-hover:hidden">Following</span>
+          <span className="hidden group-hover:inline">Unfollow</span>
         </>
       ) : (
-        "Track"
+        compact ? "Follow" : <span className="max-w-[200px] truncate">Follow {name}</span>
       )}
     </button>
   );
@@ -139,7 +185,7 @@ export function TrackButton({ id, name }: { id: string; name: string }) {
  * Follow or unfollow a story, apart from any topic it is about. `also` names the reader's older ids for it (a story they
  * followed that merged into this one): any of them shows it followed, and unfollowing drops them all.
  */
-export function StoryFollowButton({ id, title, also = [] }: { id: string; title: string; also?: string[] }) {
+export function StoryFollowButton({ id, title, also = [], compact = false }: { id: string; title: string; also?: string[]; compact?: boolean }) {
   const [prefs, toggle] = usePrefs();
   const on = prefs.stories.includes(id) || also.some((x) => prefs.stories.includes(x));
   return (
@@ -162,14 +208,14 @@ export function StoryFollowButton({ id, title, also = [] }: { id: string; title:
           <span className="hidden group-hover:inline">Unfollow</span>
         </>
       ) : (
-        "Follow"
+        compact ? "Follow" : "Follow story"
       )}
     </button>
   );
 }
 
 /** Save or unsave a claim or clip; saved ones fill the bookmark. */
-export function SaveButton({ id }: { id: string }) {
+export function SaveButton({ id, label = false }: { id: string; label?: boolean }) {
   const [prefs, toggle] = usePrefs();
   const on = prefs.saved.includes(id);
   return (
@@ -182,11 +228,12 @@ export function SaveButton({ id }: { id: string }) {
       aria-pressed={on}
       aria-label={on ? "Remove from saved" : "Save"}
       title={on ? "Saved" : "Save"}
-      className={`grid size-8 shrink-0 place-items-center rounded-full transition-colors hover:bg-canvas ${on ? "text-accent" : "text-ink"}`}
+      className={`inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-md text-[13px] transition-colors ${label ? "px-2" : "w-8"} hover:bg-canvas ${on ? "text-accent" : "text-ink"}`}
     >
       <svg viewBox="0 0 24 24" fill={on ? "currentColor" : "none"} stroke="currentColor" strokeWidth={1.7} strokeLinejoin="round" className="size-[17px]" aria-hidden>
         <path d="M6 3.5h12v17l-6-4.3-6 4.3z" />
       </svg>
+      {label && (on ? "Saved" : "Save")}
     </button>
   );
 }

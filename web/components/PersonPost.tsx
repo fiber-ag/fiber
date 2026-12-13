@@ -3,7 +3,7 @@ import { Avatar } from "./Avatar";
 import { SaveButton } from "./Prefs";
 import type { ClaimView } from "@/lib/claims";
 import { entityHref, idType, formatAgo, formatClock, withStart } from "@/lib/format";
-import { kindLabel, outletsOf, talkEvidence, topicsOf } from "@/lib/posts";
+import { formatLabel, kindLabel, outletsOf, recordingAttribution, speakerOf, talkEvidence, topicsOf } from "@/lib/posts";
 
 const arrow = (
   <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" className="size-[12px] shrink-0" aria-hidden>
@@ -16,9 +16,9 @@ const arrow = (
  * and the link out. Repeat coverage folds into one post: the first outlet links, the rest open from "+N reports".
  * `about` names the people the surrounding feed is about.
  */
-export function PersonPost({ claim: c, about = [] }: { claim: ClaimView; about?: string[] }) {
+export function PersonPost({ claim: c, about = [], compact = false, saved = false }: { claim: ClaimView; about?: string[]; compact?: boolean; saved?: boolean }) {
   // A claim several people voice leads with the one this feed follows.
-  const speaker = c.speakers.find((s) => s.entity_id && about.includes(s.entity_id)) ?? c.speakers[0];
+  const speaker = speakerOf(c, about);
   const outlets = outletsOf(c);
   const talk = talkEvidence(c);
   const topics = topicsOf(c).slice(0, 2);
@@ -27,11 +27,12 @@ export function PersonPost({ claim: c, about = [] }: { claim: ClaimView; about?:
     : outlets.length > 1
       ? "Reported by multiple outlets"
       : outlets[0] && `Reported by ${outlets[0].name}`;
+  const review = c.review && { open: "Tracked", true: "Confirmed", false: "Disproved", unresolved: "Inconclusive", overdue: "Deadline passed" }[c.review];
   const person = speaker?.entity_id ? entityHref({ id: speaker.entity_id, type: idType(speaker.entity_id) }) : null;
 
   return (
     <article className="flex gap-3 px-4 py-4 sm:px-5">
-      {person ? (
+      {compact || talk ? null : person ? (
         <Link href={person} className="shrink-0">
           <Avatar name={speaker!.name} image={speaker!.image} className="size-9 text-[12px]" />
         </Link>
@@ -42,7 +43,12 @@ export function PersonPost({ claim: c, about = [] }: { claim: ClaimView; about?:
         <div className="flex items-start gap-2">
           <div className="min-w-0 flex-1">
             <p className="flex flex-wrap items-baseline gap-x-2 text-[15px] leading-5">
-              {person ? (
+              {saved && <span className="rounded bg-accent-chip px-2 py-0.5 text-[12px] font-medium text-accent">{formatLabel(c)}</span>}
+              {talk ? (
+                <span className="font-medium">{recordingAttribution(c, talk.episode.id).label}</span>
+              ) : compact ? (
+                <span className="font-medium">{outlets[0]?.name ?? kindLabel(c)}</span>
+              ) : person ? (
                 <Link href={person} className="font-semibold text-ink hover:underline">{speaker!.name}</Link>
               ) : (
                 <span className="font-semibold text-ink">{speaker?.name ?? outlets[0]?.name ?? "Unnamed speaker"}</span>
@@ -55,8 +61,9 @@ export function PersonPost({ claim: c, about = [] }: { claim: ClaimView; about?:
               </Link>
             </p>
             <p className="mt-0.5 text-[13.5px] leading-5 text-ink-soft">
-              {kindLabel(c)}
-              {carried && <span className="before:mx-2 before:content-['·']">{carried}</span>}
+              {c.kind === "prediction" ? "Reported prediction" : kindLabel(c)}
+              {c.kind === "prediction" && <Link href={`/claims/${c.id}`} className="ml-2 text-accent hover:underline">{review ?? "No review scheduled"} →</Link>}
+              {carried && (!compact || outlets.length > 1 || talk) && <span className="before:mx-2 before:content-['·']">{carried}</span>}
             </p>
           </div>
           <SaveButton id={c.id} />
@@ -70,7 +77,8 @@ export function PersonPost({ claim: c, about = [] }: { claim: ClaimView; about?:
               {t.name}
             </Link>
           ))}
-          <span className="ml-auto flex items-center gap-3">
+          {talk && <a href={talk.episode.url} className="text-[13px] text-accent hover:underline" target="_blank" rel="noreferrer">Full recording ↗</a>}
+          <span className="ml-auto flex flex-wrap items-center gap-3">
             {talk ? (
               <a href={talk.t0 === null ? talk.episode.url : withStart(talk.episode.url, talk.t0)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 text-[13.5px] font-medium text-accent hover:underline">
                 {talk.t0 === null ? "Watch" : `Watch at ${formatClock(talk.t0)}`} {arrow}

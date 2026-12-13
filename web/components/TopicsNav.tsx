@@ -5,7 +5,7 @@ import { PageRail } from "./Rail";
 
 const LISTS: { id: StoryList; label: string }[] = [
   { id: "trending", label: "Trending" },
-  { id: "following", label: "Following" },
+  { id: "following", label: "My stories" },
   { id: "all", label: "All stories" },
 ];
 
@@ -19,14 +19,14 @@ export function TopicsNav({ on }: { on: StoryList | "board" | "feeds" }) {
   const more = (here: boolean) => `shrink-0 text-[13.5px] hover:text-ink ${here ? "text-ink underline underline-offset-4" : "text-ink-soft"}`;
   return (
     <>
-      {legacy ? <PageTitle>Topics</PageTitle> : <div className="-mt-5"><h1 className="sr-only">Topics</h1></div>}
+      {legacy ? <PageTitle>{on === "board" ? "Markets" : "Browse by source"}</PageTitle> : <div className="-mt-5"><h1 className="sr-only">Topics</h1></div>}
       <PageTabs
         label="Story lists"
         tabs={LISTS.map((l) => ({ href: storyListHref(l.id), label: l.label, on: l.id === on }))}
         end={
           legacy && (
             <>
-              <Link href="/companies" className={more(on === "board")} aria-current={on === "board" ? "page" : undefined}>Coins and companies</Link>
+              <Link href="/companies" className={more(on === "board")} aria-current={on === "board" ? "page" : undefined}>Markets</Link>
               <Link href="/stories" className={more(on === "feeds")} aria-current={on === "feeds" ? "page" : undefined}>Source feeds</Link>
             </>
           )

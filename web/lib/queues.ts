@@ -8,7 +8,7 @@ export const V = {
   review: "v4",
   videoReview: "v3",
   story: "v1",
-  brief: "v2",
+  brief: "v3",
 };
 export const MIN_ARTICLE_CHARS = 300;
 export const WINDOW_S = 180;

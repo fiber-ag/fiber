@@ -34,6 +34,8 @@ export default async function TopicsPage({ searchParams }: { searchParams: Promi
     list === "following" ? topicsByIds(prefs.topics) : [],
   ]);
   const nothingFollowed = list === "following" && !followed.length && !tracked.length;
+  const suggestion = nothingFollowed ? (await listStories()).stories[0] : undefined;
+  const subject = suggestion?.tags[0];
   // Trending with stories is the front page; its windows end when its counts were read.
   const landing = list === "trending" && page.stories.length ? await landingStories(page.stories) : null;
   if (landing) {
@@ -51,14 +53,14 @@ export default async function TopicsPage({ searchParams }: { searchParams: Promi
 
       {tracked.length > 0 && (
         <div className="mb-4 flex flex-wrap items-center gap-2">
-          <span className="mr-1 text-[13px] text-ink-soft">Topics you track</span>
+          <span className="mr-1 text-[13px] text-ink-soft">Topics you follow</span>
           {tracked.map((t) => (
             <span key={t.id} className="inline-flex items-center gap-1.5 rounded-full border border-line py-0.5 pr-0.5 pl-3 text-[13px]">
               <Link href={`/topics/${encodeURIComponent(t.id)}`} className="text-ink hover:underline">
                 <span aria-hidden className="text-ink-faint">#</span>
                 {t.name}
               </Link>
-              <TrackButton id={t.id} name={t.name} />
+              <TrackButton compact id={t.id} name={t.name} />
             </span>
           ))}
         </div>
@@ -66,12 +68,30 @@ export default async function TopicsPage({ searchParams }: { searchParams: Promi
 
       <div>
         {page.stories.length ? (
-          <StoryRows stories={page.stories} followed={followed} why={list === "following"} />
+          list === "following" ? (
+            <div className="space-y-5">
+              {tracked.length > 0 && <p className="text-sm text-ink-soft">Topics include future stories. A story you unfollow can still appear through a topic.</p>}
+              {[true, false].map(direct => {
+                const group = page.stories.filter(s => Boolean(s.reason?.followed) === direct);
+                return group.length ? (
+                  <section key={String(direct)}>
+                    <h2 className="mb-2 font-medium">{direct ? "Following directly" : "From your topics"}</h2>
+                    <StoryRows stories={group} followed={followed} why />
+                  </section>
+                ) : null;
+              })}
+            </div>
+          ) : <StoryRows stories={page.stories} followed={followed} />
         ) : nothingFollowed ? (
-          <Empty>
-            Follow a story or track a tag to see new stories about it here.{" "}
-            <Link href={storyListHref("trending")} className={more}>See what is trending</Link>
-          </Empty>
+          <div className="space-y-4">
+            <h2 className="font-medium">Follow a story for updates</h2>
+            {suggestion && <StoryRows stories={[suggestion]} followed={[]} />}
+            {subject && <div className="flex flex-wrap items-center gap-3 text-sm">
+              <TrackButton id={subject.id} name={subject.name} />
+              <span>Include future stories about {subject.name}.</span>
+            </div>}
+            <Link href={storyListHref("trending")} className={more}>See what is trending →</Link>
+          </div>
         ) : list === "trending" ? (
           <Empty>
             No story has enough sources to trend right now. <Link href={storyListHref("all")} className={more}>See all stories</Link>

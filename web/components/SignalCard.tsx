@@ -175,7 +175,7 @@ export function SignalCard({ signal: s, fresh = false, detailed = false }: { sig
         )}
       </div>
 
-      <div className="mt-3 flex items-center gap-1.5 border-t border-line pt-3" role="group" aria-label="Label this claim (keys y, n, m, d)">
+      {!detailed && <div className="mt-3 flex items-center gap-1.5 border-t border-line pt-3" role="group" aria-label="Label this claim (keys y, n, m, d)">
         {LABEL_BUTTONS.map((b) => (
           <button
             key={b.key}
@@ -196,7 +196,7 @@ export function SignalCard({ signal: s, fresh = false, detailed = false }: { sig
         <span className="ml-auto text-[12px] text-ink-faint" aria-live="polite">
           {failed ? <span className="text-bear">Label not saved</span> : current ? "Labelled" : "Unlabelled"}
         </span>
-      </div>
+      </div>}
     </article>
   );
 }

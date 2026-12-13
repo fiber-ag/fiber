@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { makePool } from "../../src/db/pool.ts";
 import { migrate } from "../../src/db/migrate.ts";
-import { hitRateLine, hitRates, listPredictions, listSpeakerPredictions, toHitRate, videoLink } from "./predictions.ts";
+import { predictionPage, hitRateLine, hitRates, listPredictions, listSpeakerPredictions, toHitRate, videoLink } from "./predictions.ts";
 
 test("a rate shows only from five settled predictions", () => {
   assert.equal(toHitRate({ settled: 4, hits: 4, unresolved: 0, open: 1 }).rate, null);
@@ -63,6 +63,14 @@ test("open and resolved predictions leave out unchecked past-due rows, name a sp
     await db.query(`insert into llm_calls (step, prompt_version, model, input, output, subject_kind, subject_id) values ('review', 'v3', 'm', '', $1, 'call', '7')`, [
       JSON.stringify({ reviews: claims.map(([id, , ok]) => ({ key: `c${id}`, ...pass, speaker: ok })) }),
     ]);
+    const filters = { speaker: "ann", topic: "", deadline: "any" } as const;
+    const page = await predictionPage("open", filters, 0, db);
+    assert.equal(page.current, 1);
+    assert.deepEqual(page.counts, { open: 3, resolved: 0, inconclusive: 0 });
+    assert.deepEqual(page.rows.map(p => p.statement), ["c2", "c3", "c5"]);
+    assert.equal(page.rows[0].source_kind, "video");
+    assert.deepEqual((await predictionPage("open", { ...filters, deadline: "undated" }, 7, db)).rows.map(p => p.statement), ["c5"]);
+    assert.equal((await predictionPage("open", { ...filters, topic: "C2" }, 1, db)).counts.open, 1);
     const rows = await listPredictions("open", db);
     assert.deepEqual(
       rows.map((r) => [r.statement, r.speaker_id, r.speaker_name, r.counts]),

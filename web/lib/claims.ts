@@ -1,4 +1,5 @@
 import type pg from "pg";
+import { sourceName } from "./format.ts";
 import { pool } from "./db.ts";
 import { parseSourceGroup, type SourceGroup } from "./sources.ts";
 
@@ -17,6 +18,9 @@ export type ClaimView = {
   condition: string | null;
   target: string | null;
   prediction: unknown;
+  review?: "open" | "true" | "false" | "unresolved" | "overdue" | null;
+  verdict_reason?: string | null;
+  review_source?: "video" | "x" | "article" | null;
   target_time: string | null;
   first_said_at: string;
   status: "live" | "merged" | "retracted";
@@ -28,6 +32,8 @@ export type ClaimView = {
     span_id: string;
     quote: string;
     attribution: string;
+    speaker_name?: string;
+    speaker_id?: string;
     said_at: string;
     /** Seconds into the recording, for a talk or stream. */
     t0: number | null;
@@ -74,7 +80,8 @@ function push<K, V>(m: Map<K, V[]>, k: K, v: V) {
 async function shape(db: pg.Pool, rows: Row[]): Promise<ClaimView[]> {
   if (!rows.length) return [];
   const ids = rows.map((r) => String(r.id));
-  const [voices, about, evidence, links, incoming, moves, mergedFrom, events] = await Promise.all([
+  const predictionIds = rows.filter((r) => r.kind === "prediction").map((r) => String(r.id));
+  const [voices, about, evidence, links, incoming, moves, mergedFrom, events, reviews] = await Promise.all([
     db.query(
       `select e.dst_id as claim_id, en.id, en.name, ei.image_url as image from edges e join entities en on en.id = e.src_id left join entity_images ei on ei.entity_id = en.id
        where e.rel = 'voices' and e.src_kind = 'entity' and e.dst_kind = 'claim' and e.dst_id = any($1) and e.retracted_at is null
@@ -120,6 +127,10 @@ async function shape(db: pg.Pool, rows: Row[]): Promise<ClaimView[]> {
        from edges e join events ev on ev.id::text = e.dst_id
        where e.rel = 'refers_to' and e.src_kind = 'claim' and e.dst_kind = 'event' and e.src_id = any($1) and e.retracted_at is null
        order by ev.occurs_on, ev.id`, [ids]),
+    predictionIds.length ? db.query(
+      `select claim_id::text, source_kind, verdict_reason,
+              coalesce(verdict, case when target_time < (now() at time zone 'utc')::date then 'overdue' else 'open' end) as review
+       from speaker_predictions where claim_id = any($1::bigint[])`, [predictionIds]) : null,
   ]);
 
   const by = (res: pg.QueryResult) => {
@@ -130,8 +141,10 @@ async function shape(db: pg.Pool, rows: Row[]): Promise<ClaimView[]> {
   const voiceBy = by(voices), aboutBy = by(about), evidenceBy = by(evidence), linkBy = by(links), incomingBy = by(incoming), moveBy = by(moves);
   const mergedBy = by(mergedFrom), eventBy = by(events);
 
+  const reviewBy = new Map(reviews?.rows.map((r) => [r.claim_id, r]));
   return rows.map((r) => {
     const id = String(r.id);
+    const review = reviewBy.get(id);
     const ev = (evidenceBy.get(id) ?? []).map((e) => ({
       span_id: String(e.span_id),
       quote: String(e.meta?.quote ?? ""),
@@ -141,6 +154,7 @@ async function shape(db: pg.Pool, rows: Row[]): Promise<ClaimView[]> {
       episode: { id: String(e.episode_id), kind: e.kind, source_id: e.source_id, title: e.title, url: e.url },
       re_report_of: (e.re_report_of as string | null) ?? null,
       speaker_name: e.meta?.speaker_name as string | undefined,
+      speaker_id: e.meta?.speaker_id as string | undefined,
     }));
     const speakers: ClaimView["speakers"] = [];
     const seen = new Set<string>();
@@ -173,7 +187,8 @@ async function shape(db: pg.Pool, rows: Row[]): Promise<ClaimView[]> {
       speakers,
       voices: speakers.length,
       entities,
-      evidence: ev.map(({ speaker_name: _s, ...rest }) => rest),
+      evidence: ev,
+      ...(review && { review: review.review, review_source: review.source_kind, verdict_reason: review.verdict_reason }),
       supports: rel(linkBy, "supports"),
       attacks: rel(linkBy, "attacks"),
       supported_by: rel(incomingBy, "supports"),
@@ -214,14 +229,33 @@ const KIND_SQL: Record<FeedKind, string> = {
     where ev.rel = 'evidenced_by' and ev.src_kind = 'claim' and ev.src_id = c.id::text and ev.retracted_at is null and ep.kind = 'stream')`,
 };
 
-/** How many reports (articles, recordings) carry a claim's evidence. */
-const REPORTS_SQL = `(select count(distinct ep.id) from edges ev join spans sp on sp.id::text = ev.dst_id join episodes ep on ep.id = sp.episode_id
+// News from the CoinGecko feed has a different publisher on each article.
+const OUTLET_SQL = `case when ep.source_id = 'coingecko-news'
+  then coalesce(substring(lower(ep.url) from '^https?://(?:(?:www|en)[.])?([^/:?#]+)'), ep.source_id)
+  else ep.source_id end`;
+
+export async function feedOutlets(db: pg.Pool = pool) {
+  const { rows } = await db.query<{ id: string; source: string; url: string }>(
+    `select ${OUTLET_SQL} as id, ep.source_id as source, min(ep.url) as url
+     from episodes ep where exists (select 1 from spans s join edges ev on ev.dst_id = s.id::text
+       join claims c on c.id::text = ev.src_id and c.status = 'live'
+       where s.episode_id = ep.id and ev.rel = 'evidenced_by' and ev.src_kind = 'claim'
+         and ev.dst_kind = 'span' and ev.retracted_at is null)
+     group by 1, 2`);
+  return rows.map((r) => ({ id: r.id, label: sourceName(r.source, r.url) })).sort((a,b) => a.label.localeCompare(b.label));
+}
+
+const REPORTS_SQL = `(select count(distinct ${OUTLET_SQL}) from edges ev join spans sp on sp.id::text = ev.dst_id join episodes ep on ep.id = sp.episode_id
   where ev.rel = 'evidenced_by' and ev.src_kind = 'claim' and ev.src_id = c.id::text and ev.retracted_at is null)::int`;
 
 export type ClaimQuery = {
   cursor?: string | null;
   limit?: number;
   source?: SourceGroup | null;
+  outlet?: string;
+  format?: "article" | "stream";
+  excludeSpeaker?: string;
+  story?: string | null;
   q?: string | null;
   /** Only claims one of these entities voices. */
   speakers?: string[];
@@ -256,10 +290,20 @@ export async function listClaims(q: ClaimQuery = {}) {
         : `and (c.at, c.id) < (${arg(at)}::timestamptz, ${arg(id)}::bigint)`;
     }
   }
-  if (q.source) {
+  if (q.story) {
+    where += ` and exists (select 1 from edges i where i.rel = 'in_story' and i.src_kind = 'claim' and i.src_id = c.id::text
+      and i.dst_kind = 'story' and i.dst_id = ${arg(q.story)} and i.retracted_at is null)`;
+  }
+  if (q.excludeSpeaker) {
+    where += ` and not exists (select 1 from edges v where v.rel = 'voices' and v.src_kind = 'entity' and v.src_id = ${arg(q.excludeSpeaker)}
+      and v.dst_kind = 'claim' and v.dst_id = c.id::text and v.retracted_at is null)`;
+  }
+  if (q.source || q.outlet || q.format) {
     where += ` and exists (select 1 from edges ev join spans sp on sp.id::text = ev.dst_id join episodes ep on ep.id = sp.episode_id
       join sources s on s.id = ep.source_id
-      where ev.rel = 'evidenced_by' and ev.src_kind = 'claim' and ev.src_id = c.id::text and ev.retracted_at is null and ${GROUP_SQL[q.source]})`;
+      where ev.rel = 'evidenced_by' and ev.src_kind = 'claim' and ev.src_id = c.id::text and ev.retracted_at is null ${q.source ? 'and ' + GROUP_SQL[q.source] : ''}
+        ${q.format ? 'and ep.kind = ' + arg(q.format) : ''}
+        ${q.outlet ? 'and ' + OUTLET_SQL + ' = ' + arg(q.outlet) : ''})`;
   }
   if (q.speakers?.length) {
     where += ` and exists (select 1 from edges v where v.rel = 'voices' and v.src_kind = 'entity' and v.src_id = any(${arg(q.speakers)}::text[])
@@ -288,6 +332,8 @@ export async function listClaims(q: ClaimQuery = {}) {
         and v.rel = 'voices' and v.src_kind = 'entity' and v.retracted_at is null
       join entities person on person.id = v.src_id and person.type = 'person'
       where c.status = 'live' ${where}
+        and not exists (select 1 from edges other where other.rel = 'voices' and other.src_kind = 'entity' and other.dst_kind = 'claim'
+          and other.dst_id = c.id::text and other.src_id <> v.src_id and other.retracted_at is null)
       order by v.src_id, c.first_said_at desc, c.id desc)`;
   }
   const order = sort === "reported" ? "c.reports desc, c.at desc, c.id desc" : "c.at desc, c.id desc";
@@ -312,6 +358,9 @@ export function parseClaimQuery(p: URLSearchParams): ClaimQuery {
     cursor: p.get("cursor"),
     limit: limit > 0 ? limit : undefined,
     source: parseSourceGroup(p.get("source")),
+    ...(p.get("outlet") && { outlet: p.get("outlet")!.slice(0, 253) }),
+    ...(p.get("excludeSpeaker") && { excludeSpeaker: p.get("excludeSpeaker")!.slice(0, 120) }),
+    ...(p.get("format") === "stream" || p.get("format") === "article" ? { format: p.get("format") as "stream" | "article" } : {}),
     q: p.get("q")?.trim().slice(0, 200) || null,
     speakers: p.getAll("speaker").filter(Boolean).slice(0, 200),
     entity: p.get("entity"),
@@ -356,6 +405,31 @@ export async function getClaim(id: string, db: pg.Pool = pool) {
   }
 }
 
+export type ClaimContext = { topic: string | null; outlet: string | null };
+
+/** First non-person subject and earliest available report, batched for directory rows. */
+export async function claimContext(ids: string[], db: pg.Pool = pool) {
+  const context = new Map<string, ClaimContext>();
+  if (!ids.length) return context;
+  const { rows } = await db.query(
+    `with subjects as (
+       select distinct on (e.src_id) e.src_id, en.name
+       from edges e join entities en on en.id = e.dst_id
+       where e.src_kind = 'claim' and e.src_id = any($1::text[]) and e.rel = 'about'
+         and e.dst_kind = 'entity' and en.type <> 'person' and e.retracted_at is null
+       order by e.src_id, e.id
+     ), reports as (
+       select distinct on (e.src_id) e.src_id, ep.source_id, ep.url
+       from edges e join spans s on s.id::text = e.dst_id join episodes ep on ep.id = s.episode_id
+       where e.src_kind = 'claim' and e.src_id = any($1::text[]) and e.rel = 'evidenced_by'
+         and e.dst_kind = 'span' and e.retracted_at is null
+       order by e.src_id, s.said_at, s.id
+     )
+     select src_id, name, source_id, url from subjects full join reports using (src_id)`, [ids]);
+  for (const r of rows) context.set(r.src_id, { topic: r.name, outlet: r.source_id ? sourceName(r.source_id, r.url) : null });
+  return context;
+}
+
 export type Voice = {
   id: string;
   name: string;
@@ -364,6 +438,7 @@ export type Voice = {
   about: number;
   lastAt: string;
   latest: string;
+  latestId: string;
   image: string | null;
   headline: string | null;
   roles: { title: string; org: string | null }[];
@@ -388,6 +463,7 @@ export async function listVoices(types: string[], db: pg.Pool = pool): Promise<V
        count(distinct h.id) filter (where h.said)::int as said,
        count(distinct h.id) filter (where not h.said)::int as about,
        to_char(max(h.at) at time zone 'UTC', ${ISO}) as last_at,
+       (array_agg(h.id::text order by h.said desc, h.at desc, h.id desc))[1] as latest_id,
        (array_agg(h.statement order by h.said desc, h.at desc, h.id desc))[1] as latest,
        ei.image_url as image, p.headline, coalesce(p.roles, '[]') as roles, p.source as profile_source, p.url as profile_url
      from hits h join entities en on en.id = h.entity_id
@@ -400,7 +476,7 @@ export async function listVoices(types: string[], db: pg.Pool = pool): Promise<V
     [types],
   );
   return rows.map((r) => ({
-    id: r.id, name: r.name, type: r.type, said: r.said, about: r.about, lastAt: r.last_at, latest: r.latest,
+    id: r.id, name: r.name, type: r.type, said: r.said, about: r.about, lastAt: r.last_at, latest: r.latest, latestId: r.latest_id,
     image: r.image ?? null, headline: r.headline ?? null, roles: r.roles, profileSource: r.profile_source ?? null, profileUrl: r.profile_url ?? null,
   }));
 }

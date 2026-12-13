@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { activityWindows, countAxis, withTag, type TagFilter } from "@/lib/landing";
 
@@ -38,6 +39,10 @@ export function LeadCarousel({ slides, ranked, all, show = 6 }: {
   return (
     <div className="grid gap-5 xl:grid-cols-[minmax(0,2fr)_minmax(300px,1fr)]">
       <section aria-roledescription="carousel" aria-label="Top stories" className="min-w-0">
+        <div className="mb-2 flex items-center justify-between text-sm sm:hidden">
+          <a href="#most-discussed" className="font-medium text-accent">More discussions ↓</a>
+          {n > 1 && <button type="button" className="rounded-lg border border-line bg-bg px-3 py-1" onClick={() => go(at + 1)} aria-label={`Next story, viewing ${at + 1} of ${n}`}>{at + 1} of {n} ›</button>}
+        </div>
         <div
           className="grid touch-pan-y touch-pinch-zoom overflow-hidden rounded-xl border border-line bg-bg"
           onTouchStart={(e) => {
@@ -62,17 +67,17 @@ export function LeadCarousel({ slides, ranked, all, show = 6 }: {
               aria-label={`${i + 1} of ${n}`}
               aria-hidden={i !== at}
               inert={i !== at}
-              className={`min-w-0 [grid-area:1/1] transition-[opacity,visibility] duration-200 motion-reduce:transition-none ${i === at ? "" : "invisible opacity-0"}`}
+              className={`min-w-0 [grid-area:1/1] transition-[opacity,visibility] duration-200 motion-reduce:transition-none ${i === at ? "" : "max-sm:hidden invisible opacity-0"}`}
             >
               {s.node}
             </div>
           ))}
         </div>
         {n > 1 && (
-          <div className="mx-auto mt-2 flex max-w-[240px] items-center gap-3 sm:max-w-none">
+          <div className="mx-auto mt-2 hidden sm:flex max-w-[240px] items-center gap-3 sm:max-w-none">
             <button type="button" onClick={() => go(at - 1)} aria-label={`Previous story: ${prev.title}`} className={step}>
               <span className={arrow}>{chevron("M10 3.5 5.5 8l4.5 4.5")}</span>
-              <span className="hidden truncate sm:block">{prev.title}</span>
+              <span className="hidden truncate sm:block">Previous</span>
             </button>
             <div className="flex shrink-0 items-center">
               {slides.map((s, i) => (
@@ -89,7 +94,7 @@ export function LeadCarousel({ slides, ranked, all, show = 6 }: {
               ))}
             </div>
             <button type="button" onClick={() => go(at + 1)} aria-label={`Next story: ${next.title}`} className={`${step} justify-end text-right`}>
-              <span className="hidden truncate sm:block">{next.title}</span>
+              <span className="hidden truncate sm:block">Next</span>
               <span className={arrow}>{chevron("M6 3.5 10.5 8 6 12.5")}</span>
             </button>
           </div>
@@ -97,21 +102,28 @@ export function LeadCarousel({ slides, ranked, all, show = 6 }: {
       </section>
 
       {/* From xl the rail fills the lead's height and scrolls past it, so it never stretches the row. */}
-      <aside aria-labelledby="most-discussed" className="min-w-0 xl:relative">
-        <div className="flex flex-col overflow-hidden rounded-xl border border-line bg-bg xl:absolute xl:inset-0">
-          <header className="flex items-baseline justify-between gap-3 border-b border-line px-5 py-3.5">
-            <h2 id="most-discussed" className="text-[15px] font-medium text-ink">Most discussed</h2>
-            <span className="font-mono text-[11px] tracking-[0.06em] text-ink-faint uppercase">Claims, last 24h</span>
+      <aside aria-labelledby="most-discussed" className="min-w-0 self-start">
+        <div className="flex flex-col overflow-hidden rounded-xl border border-line bg-bg">
+          <header className="border-b border-line px-4 py-3 text-[13px]">
+            <div className="flex items-center justify-between gap-2">
+              <h2 id="most-discussed" className="scroll-mt-32 text-[16px] font-medium text-ink">Other active stories</h2>
+              <span className="shrink-0 rounded-md border border-line px-2 py-1 text-ink-soft">Last 24h</span>
+            </div>
+            <div className="mt-3 flex justify-between font-mono text-[11px] uppercase tracking-wider text-ink-soft"><span>Story</span><span>Statements ↓</span></div>
           </header>
           {rail.size ? (
-            <ol className="min-h-0 flex-1 divide-y divide-line overflow-y-auto [counter-reset:rank]">
+            <ol className="divide-y divide-line [counter-reset:rank]">
               {ranked.map((r) => (
                 <li key={r.id} hidden={!rail.has(r.id)} className="[counter-increment:rank]">{r.node}</li>
               ))}
             </ol>
           ) : (
-            <p className="flex-1 px-5 py-6 text-[14px] text-ink-soft">No other story has new claims this week.</p>
+            <p className="flex-1 px-5 py-6 text-[14px] text-ink-soft">No other stories with statements this week.</p>
           )}
+          <details className="border-t border-line px-4 py-3 text-[13px] text-ink-soft">
+            <summary className="cursor-pointer">How this ranks</summary>
+            <p className="mt-2">Other trending stories are ordered by statements in the past 24 hours. More sources break ties, then weekly activity. A person can speak more than once.</p>
+          </details>
           <Link href={all} className="border-t border-line px-5 py-3 text-[13.5px] font-medium text-accent hover:bg-surface">
             All stories
           </Link>
@@ -127,34 +139,26 @@ export function TagGrid({ title, filters, cards }: {
   filters: TagFilter[];
   cards: { id: string; tags: { id: string }[]; node: ReactNode }[];
 }) {
-  const [filter, setTag] = useState<string | null>(null);
-  const tag = filters.some((f) => f.id === filter) ? filter : null;
-  const shown = new Set(withTag(cards, tag).map((c) => c.id));
-  const chip = (on: boolean) =>
-    `inline-flex h-8 shrink-0 snap-start items-center gap-1.5 rounded-full border px-3 text-[13.5px] whitespace-nowrap transition-colors ${
-      on ? "border-ink bg-ink text-bg" : "border-line bg-bg text-ink-soft hover:border-ink-faint hover:text-ink"
-    }`;
-  const count = (on: boolean) => `tabular-nums text-[12px] ${on ? "text-bg/70" : "text-ink-faint"}`;
+  const filter = useSearchParams().get("tag");
+  const selected = filters.find((f) => f.id === filter);
+  const shown = new Set(withTag(cards, selected?.id ?? null).map((c) => c.id));
   return (
     <>
-      <div className="flex flex-col gap-3 md:flex-row md:items-center md:gap-5">
+      <div className="flex flex-wrap items-center gap-3">
         {title}
-        {filters.length > 0 && (
-        <div
-          role="group"
-          aria-label="Filter stories by tag"
-          className="-mx-4 flex min-w-0 snap-x gap-2 overflow-x-auto px-4 [scrollbar-width:none] md:mx-0 md:px-0 [&::-webkit-scrollbar]:hidden"
-        >
-          <button type="button" aria-pressed={!tag} onClick={() => setTag(null)} className={chip(!tag)}>
-            All <span className={count(!tag)}>{cards.length}</span>
-          </button>
-          {filters.map((f) => (
-            <button key={f.id} type="button" aria-pressed={tag === f.id} onClick={() => setTag(tag === f.id ? null : f.id)} className={chip(tag === f.id)}>
-              {f.name} <span className={count(tag === f.id)}>{f.count}</span>
-            </button>
-          ))}
-        </div>
-        )}
+        <select value={selected?.id ?? ""} aria-label="Filter more stories by topic"
+          className="max-w-full rounded-lg border border-line bg-bg p-2 text-sm"
+          onChange={(e) => {
+            const url = new URL(location.href);
+            if (e.target.value) url.searchParams.set("tag", e.target.value);
+            else url.searchParams.delete("tag");
+            window.history.replaceState(null, "", url);
+          }}>
+          <option value="">All topics</option>
+          {filters.map(f => <option key={f.id} value={f.id}>{f.name} ({f.count})</option>)}
+        </select>
+        <span role="status" className="text-sm text-ink-soft">{shown.size} of {cards.length}</span>
+        {selected && <Link className="text-sm text-accent hover:underline" href={`/topics/${encodeURIComponent(selected.id)}`}>All {selected.name} discussions →</Link>}
       </div>
       <ul className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
         {cards.map((c) => (
@@ -168,13 +172,14 @@ export function TagGrid({ title, filters, cards }: {
 const utc = (ms: number, opts: Intl.DateTimeFormatOptions) => new Date(ms).toLocaleString("en-US", { ...opts, timeZone: "UTC" });
 const day = (ms: number) => utc(ms, { month: "short", day: "numeric" });
 const stamp = (ms: number) => utc(ms, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
-const claims = (n: number) => `${n} claim${n === 1 ? "" : "s"}`;
+const claims = (n: number) => `${n} statement${n === 1 ? "" : "s"}`;
 
 /**
  * A story's live claims per 24 hours over the last week, as filed: straight segments between the counts, no smoothing.
  * Hovering, tapping or arrowing to a point reads out its count and exact window; each point is a button that says both.
  */
-export function ActivityChart({ daily, asOf }: { daily: number[]; asOf: number }) {
+export function ActivityChart({ storyId, daily, asOf, preview }: { storyId: string; daily: number[]; asOf: number; preview: ReactNode }) {
+  const [expanded, setExpanded] = useState(false);
   const windows = activityWindows(daily, asOf);
   const { top, ticks } = countAxis(daily);
   const last = windows.length - 1;
@@ -199,14 +204,21 @@ export function ActivityChart({ daily, asOf }: { daily: number[]; asOf: number }
   };
 
   return (
-    <figure className="min-w-0">
+    <div className="border-t border-line sm:border-t-0 sm:border-b">
+      <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}
+        className="flex w-full items-center justify-between gap-2 p-4 text-left text-sm sm:hidden">
+        <span>{claims(daily[last])}<span className="block text-xs text-ink-soft">Last 24 hours</span></span>
+        <span className="text-center text-xs text-ink-soft">{preview}Past 7 days</span>
+        <span aria-hidden>{expanded ? "⌃" : "›"}</span>
+      </button>
+    <figure className={`min-w-0 p-4 sm:block sm:p-5 ${expanded ? "" : "hidden"}`}>
       <figcaption className="flex items-baseline justify-between gap-3">
-        <span className="font-mono text-[11.5px] tracking-[0.06em] text-ink-soft uppercase">Activity</span>
-        <span className="text-[12px] text-ink-faint tabular-nums">{week ? `${claims(week)} in 7 days` : "No claims in 7 days"}</span>
+        <span className="font-mono text-[11.5px] tracking-[0.06em] text-ink-soft uppercase">Statements per day</span>
+        <span className="text-[12px] text-ink-faint tabular-nums">{week ? `${claims(week)} in 7 days` : "No statements in 7 days"}</span>
       </figcaption>
       <p className="mt-1.5 flex items-baseline gap-x-1.5 text-[12px] text-ink-soft" aria-hidden>
         <span className="text-[22px] leading-none font-medium tracking-[-0.01em] text-ink tabular-nums">{w.n}</span>
-        <span>{w.n === 1 ? "claim" : "claims"}</span>
+        <span>{w.n === 1 ? "statement" : "statements"}</span>
         <span className="text-ink-faint">{on === last ? "in the last 24 hours" : `${day(w.from)} – ${day(w.to)} UTC`}</span>
       </p>
       <div className="mt-3 mr-7 ml-1.5">
@@ -231,10 +243,8 @@ export function ActivityChart({ daily, asOf }: { daily: number[]; asOf: number }
           ))}
           <div
             role="group"
-            aria-label="Claims per 24 hours, last 7 days"
+            aria-label="Statements per 24 hours, last 7 days"
             className="absolute inset-0"
-            onPointerLeave={(e) => e.pointerType === "mouse" && setActive(null)}
-            onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setActive(null)}
           >
             {windows.map((p, i) => (
               <button
@@ -265,6 +275,11 @@ export function ActivityChart({ daily, asOf }: { daily: number[]; asOf: number }
           ))}
         </div>
       </div>
+      <Link className="mt-3 inline-block text-sm font-medium text-accent hover:underline"
+        href={`/stories/${storyId}?tab=timeline&from=${new Date(w.from).toISOString()}&to=${new Date(w.to).toISOString()}`}>
+        See statements for {stamp(w.from)} – {stamp(w.to)} UTC →
+      </Link>
     </figure>
+    </div>
   );
 }

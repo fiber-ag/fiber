@@ -38,7 +38,7 @@ function Perspectives({ story: s, now }: { story: LandingStory; now: number }) {
           {s.perspectives.map((p) => {
             const href = `/people/${encodeURIComponent(p.person.id)}`;
             return (
-              <li key={p.person.id} className="flex gap-3">
+              <li key={p.person.id} className="flex gap-3 max-sm:[&:nth-child(n+2)]:hidden">
                 <Link href={href} className="shrink-0" tabIndex={-1} aria-hidden>
                   <Avatar name={p.person.name} image={p.person.image} className="size-8 text-[11px]" />
                 </Link>
@@ -59,12 +59,12 @@ function Perspectives({ story: s, now }: { story: LandingStory; now: number }) {
         <div className="mt-3 text-[13.5px]"><StoryVoices voices={s.voices} people={s.people} /></div>
       ) : (
         <p className="mt-3 text-[14px] leading-relaxed text-ink-soft">
-          {plural(s.sources, "source")} reported {plural(s.claims, "claim")} about this story.
+          {plural(s.sources, "source")} reported {plural(s.claims, "statement")} about this story.
         </p>
       )}
-      {s.people > s.perspectives.length && s.perspectives.length > 0 && (
-        <Link href={storyHref(s)} className="mt-2 inline-block text-[13px] font-medium text-accent hover:underline">
-          {s.people - s.perspectives.length} more {s.people - s.perspectives.length === 1 ? "person" : "people"} in this story
+      {s.people > 0 && s.perspectives.length > 0 && (
+        <Link href={`${storyHref(s)}?tab=opinions`} className="mt-2 inline-block text-[13px] font-medium text-accent hover:underline">
+          {people(s.people)} · {plural(s.claims, "statement")} in this story →
         </Link>
       )}
     </div>
@@ -78,7 +78,7 @@ function Lead({ story: s, also, asOf }: { story: LandingStory; also: string[]; a
     <article className="flex h-full flex-col">
       <div className="gap-5 p-4 sm:flex sm:p-5">
         {s.images.length > 0 && (
-          <StoryImage src={s.images} eager className="float-right mb-1 ml-3 size-[72px] shrink-0 self-start sm:order-last sm:m-0 sm:aspect-[4/3] sm:h-auto sm:w-[200px] xl:w-[216px]" />
+          <StoryImage src={s.images} eager className="hidden sm:block float-right mb-1 ml-3 size-[72px] shrink-0 self-start sm:order-last sm:m-0 sm:aspect-[4/3] sm:h-auto sm:w-[200px] xl:w-[216px]" />
         )}
         <div className="min-w-0 flex-1">
           {tag && (
@@ -86,23 +86,21 @@ function Lead({ story: s, also, asOf }: { story: LandingStory; also: string[]; a
               {tag.name}
             </Link>
           )}
-          <h2 className="mt-1 line-clamp-3 text-[21px] sm:line-clamp-none leading-[1.15] font-medium tracking-[-0.02em] text-ink sm:text-[30px]">
-            <Link href={storyHref(s)} className="decoration-1 underline-offset-4 hover:underline">{s.title}</Link>
+          <h2 className="mt-1 line-clamp-3 text-[21px] sm:line-clamp-3 leading-[1.15] font-medium tracking-[-0.02em] text-ink sm:text-[30px]">
+            <Link href={storyHref(s)} className="decoration-1 underline-offset-4 hover:underline">{s.question || s.title}</Link>
           </h2>
-          {s.headline && <p className="clear-both mt-2 line-clamp-2 max-w-[640px] text-[15px] leading-relaxed text-ink-soft">{s.headline}</p>}
+          {s.headline && <p className="clear-both mt-2 line-clamp-3 max-w-[640px] text-[15px] leading-relaxed text-ink-soft">{s.headline}</p>}
           <div className="mt-3 flex flex-wrap items-center gap-x-2 sm:gap-x-4 gap-y-2 text-[13px] text-ink-soft tabular-nums">
-            <StoryFollowButton id={s.id} title={s.title} also={also} />
+            <StoryFollowButton id={s.id} title={s.title} also={also} compact />
             <span>{plural(s.sources, "source")}</span>
-            <span>{people(s.people)}</span>
-            <span className="text-ink-faint">{plural(s.claims, "claim")}</span>
+            <Link href={storyHref(s)} className="font-medium text-accent hover:underline">Read story →</Link>
           </div>
         </div>
       </div>
-      <div className="mt-auto grid border-t border-line md:grid-cols-2 md:divide-x md:divide-line">
+      <div className="flex flex-col border-t border-line sm:flex-col-reverse">
         <Perspectives story={s} now={asOf} />
-        <div className="min-w-0 border-t border-line p-4 sm:p-5 md:border-t-0">
-          <ActivityChart daily={s.daily} asOf={asOf} />
-        </div>
+        <ActivityChart storyId={s.id} daily={s.daily} asOf={s.asOf ?? asOf}
+          preview={<Spark daily={s.daily} className="h-6 w-20 text-accent" area />} />
       </div>
     </article>
   );
@@ -116,10 +114,10 @@ function Ranked({ story: s }: { story: LandingStory }) {
       <span className="min-w-0 flex-1">
         <span className="line-clamp-2 text-[14px] leading-snug font-medium text-ink group-hover:underline">{s.title}</span>
         <span className="mt-1 block text-[12.5px] text-ink-faint tabular-nums">
-          {plural(s.today.claims, "claim")} · {plural(s.today.sources, "source")}
+          {plural(s.today.sources, "source")}
         </span>
       </span>
-      <Spark daily={s.daily} className="mt-1 h-6 w-12 shrink-0 text-accent" />
+      <strong className="text-[18px] font-medium tabular-nums text-accent">{s.today.claims}<span className="sr-only"> statements in 24 hours</span></strong>
     </Link>
   );
 }
@@ -129,9 +127,9 @@ function NoImage({ story: s }: { story: LandingStory }) {
   const n = week(s);
   return (
     <div className="relative flex size-full flex-col justify-between overflow-hidden bg-accent-chip p-4 text-accent">
-      {s.tags[0] && <span className="relative line-clamp-2 text-[20px] leading-tight font-light tracking-[-0.01em]">{s.tags[0].name}</span>}
+      {s.tags[0] && <span className="relative line-clamp-2 text-[20px] leading-tight font-light tracking-[-0.01em]">{s.perspectives[0]?.person.name ?? people(s.people)}</span>}
       <Spark daily={s.daily} area className="absolute inset-x-0 bottom-0 h-3/5 w-full opacity-70" />
-      <span className="relative mt-auto font-mono text-[11px] tracking-[0.06em] uppercase">{n ? `${plural(n, "claim")} in 7 days` : "No claims in 7 days"}</span>
+      <span className="relative mt-auto font-mono text-[11px] tracking-[0.06em] uppercase">{n ? `${plural(n, "statement")} in 7 days` : "No statements in 7 days"}</span>
     </div>
   );
 }
@@ -148,13 +146,17 @@ function Card({ story: s, also }: { story: LandingStory; also: string[] }) {
       <div className="flex flex-1 flex-col px-4 pt-3 pb-3.5">
         {tag && <p className="truncate font-mono text-[11px] tracking-[0.06em] text-accent uppercase">{tag.name}</p>}
         <h3 className="mt-1 line-clamp-3 text-[15.5px] leading-snug font-medium tracking-[-0.01em] text-ink">
-          <Link href={storyHref(s)} className="after:absolute after:inset-0 group-hover/card:underline">{s.title}</Link>
+          <Link href={storyHref(s)} className="after:absolute after:inset-0 group-hover/card:underline">{s.question || s.title}</Link>
         </h3>
         <div className="mt-auto pt-2 text-[12.5px]">
-          {s.voices.length ? <StoryVoices voices={s.voices} people={s.people} /> : s.headline ? <p className="line-clamp-2 leading-relaxed text-ink-soft">{s.headline}</p> : null}
+          {s.perspectives[0] ? (
+            <p className="line-clamp-3 text-sm leading-snug text-ink-soft">
+              <b className="font-medium">{s.perspectives[0].person.name}</b> · {withoutSpeaker(s.perspectives[0].claim.statement, s.perspectives[0].person.name)}
+            </p>
+          ) : <p className="line-clamp-2 text-sm text-ink-soft">{s.headline}</p>}
           <div className="mt-3 flex items-center justify-between gap-2 border-t border-line pt-3">
-            <span className="truncate text-ink-faint tabular-nums">{plural(s.sources, "source")} · {plural(s.claims, "claim")}</span>
-            <StoryFollowButton id={s.id} title={s.title} also={also} />
+            <span className="truncate text-ink-faint tabular-nums">{plural(s.sources, "source")} · {plural(s.claims, "statement")}</span>
+            <StoryFollowButton id={s.id} title={s.title} also={also} compact />
           </div>
         </div>
       </div>
@@ -175,13 +177,13 @@ export function Landing({ stories, followed, asOf }: { stories: LandingStory[]; 
       <LeadCarousel
         all={storyListHref("all")}
         show={RAIL}
-        slides={featured.map((s) => ({ id: s.id, title: s.title, node: <Lead story={s} also={also(s)} asOf={asOf} /> }))}
+        slides={featured.map((s) => ({ id: s.id, title: s.question || s.title, node: <Lead story={s} also={also(s)} asOf={asOf} /> }))}
         ranked={ranked.slice(0, RAIL + 1).map((s) => ({ id: s.id, node: <Ranked story={s} /> }))}
       />
       {grid.length > 0 && (
         <section aria-labelledby="more-stories" className="mt-5">
           <TagGrid
-            title={<h2 id="more-stories" className="shrink-0 text-[19px] font-medium tracking-[-0.01em] text-ink">More stories</h2>}
+            title={<h2 id="more-stories" className="shrink-0 text-[19px] font-medium tracking-[-0.01em] text-ink">Filter more stories</h2>}
             filters={filters}
             cards={grid.map((s) => ({ id: s.id, tags: s.tags, node: <Card story={s} also={also(s)} /> }))}
           />

@@ -1,3 +1,4 @@
+import { Page } from "@/components/Page";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Avatar } from "@/components/Avatar";
@@ -126,10 +127,12 @@ export default async function SignalPage({ params }: { params: Promise<{ id: str
   const stream = s.source.kind === "stream";
 
   return (
+    <Page>
     <div className="mx-auto grid max-w-6xl gap-10 lg:grid-cols-[minmax(0,1fr)_300px]">
       <div className="min-w-0 space-y-10">
-        <SignalCard signal={s} detailed />
+        <Link href="/topics" className="text-sm text-accent hover:underline">← Topics</Link>
         {stream && moment ? <Moment moment={moment} quote={s.quote} /> : !stream && <FromArticle article={a} quote={s.quote} />}
+        <SignalCard signal={s} detailed />
 
         {siblings.length > 0 && (
           <section>
@@ -149,7 +152,7 @@ export default async function SignalPage({ params }: { params: Promise<{ id: str
         <Heading>In this claim</Heading>
         {s.entities.length === 0 && <p className="text-[14px] text-ink-soft">No tagged entities.</p>}
         {s.entities.map((e) => (
-          <Link key={e.id} href={entityHref(e)} className="flex items-center gap-3 rounded-lg border border-line p-3 hover:border-ink-faint">
+          <Link key={e.id} href={e.type === "person" ? entityHref(e) : `/topics/${encodeURIComponent(e.id)}`} className="flex items-center gap-3 rounded-lg border border-line p-3 hover:border-ink-faint">
             <Avatar name={e.name} image={e.image} person={e.type === "person"} />
             <div className="min-w-0">
               <div className="truncate text-[15px] font-semibold">{e.name}</div>
@@ -160,5 +163,6 @@ export default async function SignalPage({ params }: { params: Promise<{ id: str
         ))}
       </aside>
     </div>
+    </Page>
   );
 }

@@ -5,6 +5,7 @@ export type Verdict = "true" | "false" | "unresolved";
 
 export type PredictionRow = {
   claim_id: string;
+  source_kind: "video" | "article" | "x";
   statement: string;
   quote: string | null;
   video_id: string | null;
@@ -34,7 +35,7 @@ const FROM = `from speaker_predictions p join claims c on c.id = p.claim_id left
 /** The row's columns; `counted` keeps the speaker only on a row that counts toward a hit rate. */
 const columns = (counted: boolean) => {
   const keep = (col: string, as: string) => (counted ? `case when p.counts then ${col} end as ${as}` : `${col} as ${as}`);
-  return `p.claim_id::text, p.statement, p.quote, p.video_id, v.title as video_title, p.t0,
+  return `p.claim_id::text, p.source_kind, p.statement, p.quote, p.video_id, v.title as video_title, p.t0,
     to_char(c.first_said_at at time zone 'UTC', 'YYYY-MM-DD') as said_on, to_char(p.target_time, 'YYYY-MM-DD') as target_time,
     p.resolves_if, ${keep("p.speaker_id", "speaker_id")}, ${keep("p.speaker_name", "speaker_name")}, ${keep("ei.image_url", "speaker_image")},
     p.verdict, p.verdict_reason, p.counts`;
@@ -42,11 +43,48 @@ const columns = (counted: boolean) => {
 
 // A past-due row with no verdict was never checked, so it is omitted.
 const TAB_SQL: Record<PredictionTab, string> = {
-  open: `p.verdict is null and (p.target_time is null or p.target_time >= (now() at time zone 'utc')::date)
-    order by p.target_time nulls last, p.claim_id`,
-  inconclusive: `p.verdict = 'unresolved' order by p.target_time desc nulls last, p.claim_id desc`,
-  resolved: `p.verdict in ('true', 'false') order by p.target_time desc nulls last, p.claim_id desc`,
+  open: `p.verdict is null and (p.target_time is null or p.target_time >= (now() at time zone 'utc')::date)`,
+  inconclusive: `p.verdict = 'unresolved'`,
+  resolved: `p.verdict in ('true', 'false')`,
 };
+const order = (tab: PredictionTab) => tab === "open"
+  ? "p.target_time nulls last, p.claim_id"
+  : "p.target_time desc nulls last, p.claim_id desc";
+
+export const PAGE_SIZE = 20;
+
+export type PredictionFilters = {
+  speaker: string;
+  topic: string;
+  deadline: "any" | "dated" | "undated";
+};
+
+export async function predictionPage(tab: PredictionTab, filters: PredictionFilters, page: number, db: pg.Pool = pool) {
+  const params: string[] = [];
+  const where = ["true"];
+  const term = (value: string) => "$" + params.push(value.trim().toLowerCase());
+  if (filters.speaker) where.push(`p.counts and strpos(lower(p.speaker_name), ${term(filters.speaker)}) > 0`);
+  if (filters.topic) {
+    const topic = term(filters.topic);
+    where.push(`(strpos(lower(p.statement), ${topic}) > 0 or exists (
+      select 1 from edges e join entities t on t.id = e.dst_id
+      where e.src_kind = 'claim' and e.src_id = p.claim_id::text and e.rel = 'about'
+      and e.dst_kind = 'entity' and e.retracted_at is null and strpos(lower(t.name), ${topic}) > 0))`);
+  }
+  if (filters.deadline !== "any") where.push(filters.deadline === "dated" ? "p.target_time is not null" : "p.target_time is null");
+  const filtered = where.join(" and ");
+  const { rows: [counts] } = await db.query<Record<PredictionTab, number>>(
+    `select count(*) filter(where ${TAB_SQL.open})::int as open,
+       count(*) filter(where ${TAB_SQL.resolved})::int as resolved,
+       count(*) filter(where ${TAB_SQL.inconclusive})::int as inconclusive
+     from speaker_predictions p where ${filtered}`, params);
+  const pages = Math.max(1, Math.ceil(counts[tab] / PAGE_SIZE));
+  const current = Number.isSafeInteger(page) ? Math.min(pages, Math.max(1, page)) : 1;
+  const { rows } = await db.query<PredictionRow>(
+    `select ${columns(true)} ${FROM} where ${TAB_SQL[tab]} and ${filtered}
+     order by ${order(tab)} limit ${PAGE_SIZE} offset ${(current - 1) * PAGE_SIZE}`, params);
+  return { rows, current, pages, counts };
+}
 
 export function videoLink(videoId: string, t0: number | null): string {
   return `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}${t0 === null ? "" : `&t=${Math.floor(t0)}`}`;
@@ -71,7 +109,7 @@ export async function hitRates(ids: string[], db: pg.Pool = pool): Promise<Map<s
  * only when the row counts toward a hit rate.
  */
 export async function listPredictions(tab: PredictionTab, db: pg.Pool = pool): Promise<PredictionRow[]> {
-  const { rows } = await db.query<PredictionRow>(`select ${columns(true)} ${FROM} where ${TAB_SQL[tab]}`);
+  const { rows } = await db.query<PredictionRow>(`select ${columns(true)} ${FROM} where ${TAB_SQL[tab]} order by ${order(tab)}`);
   return rows;
 }
 
@@ -91,6 +129,6 @@ export function hitRateLine(h: HitRate): string {
       : h.settled ? [`${h.settled} settled`] : [];
   if (h.unresolved) parts.push(`${h.unresolved} unresolved`);
   if (h.open) parts.push(`${h.open} open`);
-  if (!parts.length) return "No predictions on record";
+  if (!parts.length) return "No eligible predictions yet";
   return parts.join(" · ");
 }
