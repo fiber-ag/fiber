@@ -27,6 +27,7 @@ const I = {
   live: "M12 12h.01M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8",
   treasury: "M4 7h16v12H4zM4 11h16M8 15h3",
   claims: "M4 6h16M4 12h16M4 18h10",
+  videos: "M4 6h16v12H4zM10 9.5v5l4.5-2.5z",
   voices: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-7 9a7 7 0 0 1 14 0",
   explore: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm9 16-4-4",
   memory:
@@ -50,6 +51,7 @@ const MAIN: Item[] = [
   { href: "/claims", label: "Claims", icon: I.claims },
   { href: "/predictions", label: "Predictions", icon: I.status },
   { href: "/people", label: "People", icon: I.voices },
+  { href: "/videos", label: "Videos", icon: I.videos },
   { href: "/companies", label: "Explore", icon: I.explore },
 ];
 const DEV: Item[] = [

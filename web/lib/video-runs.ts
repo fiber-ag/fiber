@@ -64,23 +64,31 @@ const FINISHED_SHOWN = 25;
 const ORDER: Record<RunState, number> = { running: 0, queued: 1, done: 2, failed: 2, cancelled: 2 };
 const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
 
+export type Reading = { readS: number; durationS: number | null };
+
+/** How far the box has read each video it is running, from its newest heartbeat; empty when the box is not reporting. */
+export async function boxReading(db: Db): Promise<Map<string, Reading>> {
+  const beat = await db.query(`select payload from box_status where received_at > now() - $1 * interval '1 second' order by received_at desc limit 1`, [BOX_STALE_S]);
+  const reading = new Map<string, Reading>();
+  const running: unknown = beat.rows[0]?.payload?.running;
+  for (const r of Array.isArray(running) ? running : []) {
+    const read = num(r?.progress?.read_s);
+    if (r?.kind === "video" && typeof r.video_id === "string" && read !== null) reading.set(r.video_id, { readS: read, durationS: num(r.progress.duration_s) });
+  }
+  return reading;
+}
+
 /** Running first, then the queue in the order the box takes it, then the latest finished runs, newest first. */
 export async function listRuns(db: Db): Promise<VideoRun[]> {
-  const [{ rows }, beat] = await Promise.all([
+  const [{ rows }, reading] = await Promise.all([
     db.query(
       `select v.video_id, v.title, v.channel, v.status, v.images, v.attempts, v.error, v.requested_at, v.session_id,
               (select s.id from stream_sessions s where s.video_id = v.video_id and s.kind = 'video'
                  and s.status in ('starting', 'live') order by s.created_at desc limit 1) as live_session
        from videos v where v.origin = 'link' order by v.requested_at nulls last, v.video_id`,
     ),
-    db.query(`select payload from box_status where received_at > now() - $1 * interval '1 second' order by received_at desc limit 1`, [BOX_STALE_S]),
+    boxReading(db),
   ]);
-  const reading = new Map<string, { readS: number; durationS: number | null }>();
-  const running: unknown = beat.rows[0]?.payload?.running;
-  for (const r of Array.isArray(running) ? running : []) {
-    const read = num(r?.progress?.read_s);
-    if (r?.kind === "video" && typeof r.video_id === "string" && read !== null) reading.set(r.video_id, { readS: read, durationS: num(r.progress.duration_s) });
-  }
   const runs = rows.map((v: any): VideoRun => {
     const state = runState({ status: v.status, attempts: v.attempts, running: v.live_session !== null });
     return {

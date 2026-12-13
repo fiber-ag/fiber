@@ -22,7 +22,7 @@ export type FeedSpeaker = {
   caption: string | null;
 };
 
-export type NameMethod = "transcript" | "caption" | "voiceprint" | "agent+voiceprint" | "human";
+export type NameMethod = "transcript" | "caption" | "voiceprint" | "agent+voiceprint" | "description" | "human";
 
 export type ShownSpeaker = {
   name: string; avatar: string; image: string | null; entityId: string | null; role: string | null;
@@ -51,13 +51,14 @@ export function proofLine(s: Pick<FeedSpeaker, "method" | "confidence">): string
     case "transcript": return c === null ? "Named from what was said." : `Named from what was said, ${pct(c)} confident.`;
     case "voiceprint":
     case "agent+voiceprint": return c === null ? "Recognised by voice from an earlier broadcast." : `Recognised by voice from an earlier broadcast, ${pct(c)} similar.`;
+    case "description": return c === null ? "Named from the video's title or description." : `Named from the video's title or description, ${pct(c)} confident.`;
     case "human": return "Set by a person.";
     default: return "No record of how this name was given.";
   }
 }
 
 export const METHOD_LABEL: Record<NameMethod, string> = {
-  caption: "Caption", transcript: "Transcript", voiceprint: "Voice match", "agent+voiceprint": "Voice match", human: "Set by hand",
+  caption: "Caption", transcript: "Transcript", voiceprint: "Voice match", "agent+voiceprint": "Voice match", description: "Description", human: "Set by hand",
 };
 
 /**
@@ -93,7 +94,7 @@ export function sessionQuality(
     else {
       if (s.method === "caption") q.caption++;
       else if (s.method === "human") q.human++;
-      else if (s.method === "transcript" || s.method === null) q.transcript++;
+      else if (s.method === "transcript" || s.method === "description" || s.method === null) q.transcript++;
       else q.voice++;
       if (nameFlags(s).length) q.review++;
     }

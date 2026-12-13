@@ -66,6 +66,39 @@ export function VideoAddForm() {
   );
 }
 
+/** Sends one known video to the GPU box: a failed run again, or a channel upload YouTube has no captions for. */
+export function VideoQueue({ videoId, label }: { videoId: string; label: string }) {
+  const router = useRouter();
+  const [images, setImages] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<{ text: string; bad: boolean } | null>(null);
+
+  async function queue() {
+    setBusy(true);
+    const r = await post("/api/videos", { url: `https://www.youtube.com/watch?v=${videoId}`, images });
+    setBusy(false);
+    setNote(r.error ? { text: r.error, bad: true } : { text: ADDED[String(r.data?.result)] ?? "Queued.", bad: false });
+    if (!r.error) router.refresh();
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[13px]" data-video-queue>
+      <button type="button" disabled={busy} onClick={queue} className="rounded-md border border-line px-3 py-1.5 font-semibold disabled:opacity-50">
+        {label}
+      </button>
+      <label className="inline-flex items-center gap-1.5 whitespace-nowrap text-ink-soft" title="Reads on-screen name captions to name speakers. For news programmes; slower.">
+        <input type="checkbox" checked={images} onChange={(e) => setImages(e.target.checked)} />
+        Analyse the picture
+      </label>
+      {note && (
+        <span role="status" className={`w-full ${note.bad ? "text-bear" : "text-ink-soft"}`}>
+          {note.text}
+        </span>
+      )}
+    </div>
+  );
+}
+
 export function VideoCancel({ videoId, running }: { videoId: string; running: boolean }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);

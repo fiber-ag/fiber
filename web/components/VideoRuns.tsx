@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { cookies } from "next/headers";
 import { ADMIN_COOKIE, isAdmin } from "@/lib/admin";
 import type { BoxHealth } from "@/lib/box";
@@ -47,7 +48,10 @@ export async function VideoRuns({ box }: { box: BoxHealth }) {
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h2 className="text-[13px] font-semibold tracking-wider text-ink-faint uppercase">Video runs</h2>
         <span className="text-[13px] text-ink-faint">
-          {running} running, {open.length - running} queued
+          {running} running, {open.length - running} queued ·{" "}
+          <Link href="/videos" className="text-accent hover:underline">
+            All videos
+          </Link>
         </span>
         <p className="w-full text-[13px] text-ink-faint">
           A recorded YouTube video, transcribed with its speakers told apart and named. Runs take the slots live streams leave free, oldest request first.
@@ -77,9 +81,9 @@ export async function VideoRuns({ box }: { box: BoxHealth }) {
               return (
                 <li key={r.videoId} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3" data-video-run={r.videoId} data-state={r.state}>
                   <div className="min-w-0 flex-1 basis-64">
-                    <a href={r.url} target="_blank" rel="noreferrer" title={r.title ?? r.url} className="block truncate text-[14px] font-medium text-ink hover:text-accent hover:underline">
+                    <Link href={`/videos/${r.videoId}`} title={r.title ?? r.url} className="block truncate text-[14px] font-medium text-ink hover:text-accent hover:underline">
                       {r.title ?? r.url}
-                    </a>
+                    </Link>
                     <div className="truncate text-[12px] text-ink-faint">
                       {r.channel ? `${r.channel} · ` : ""}
                       {r.requestedAt ? (

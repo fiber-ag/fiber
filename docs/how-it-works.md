@@ -885,6 +885,8 @@ A recorded YouTube video goes through the same box as a live stream, as a **vide
 
 **Seeing it.** `/status` lists the runs with their state (queued with the place in line, running with how far the box has read, done, failed with the reason, cancelled) from `listRuns` (`web/lib/video-runs.ts`); `GET /api/videos` returns the same list. `/pipeline` draws both pipelines, "Live stream" and "Recorded video", as graphs.
 
+**Reading it.** `/videos` (`web/app/videos/page.tsx`, `listVideos` in `web/lib/videos.ts`) lists every row of `videos`, added links and channel uploads alike, as cards: open runs first, then newest first, with tabs by origin, a "With a transcript" filter, a title or channel search, and for an admin the same add form as `/status`. `/videos/[id]` shows one video: the YouTube player (the no-cookie embed with `enablejsapi=1`), pinned on wide screens, with the transcript under it. The transcript is `stream_segments` of the video's session shaped by `readableTurns` (`web/lib/video-transcript.ts`): consecutive segments of one voice form a turn, merged labels read as one voice, and long turns break into timed paragraphs. Clicking a time seeks the player by `postMessage` (`web/lib/youtube-player.ts`); while it plays, the paragraph being said is marked and kept in view until the reader scrolls. A Speakers panel gives each voice's share of the talk, first appearance and the proof of its name; a Claims tab lists the live claims evidenced by the video's spans, each with the second it was said (`videoClaimTimes`); About shows the description. A video without a transcript says why, and an admin can send a failed, cancelled or caption-less one to the GPU box from there. A transcript from YouTube captions has no speakers and reads as plain timed paragraphs.
+
 ---
 
 ### 4. The live path to the browser
@@ -1736,6 +1738,8 @@ Pages are async server components that query Postgres directly. Client component
 | `/people/[id]` | `app/people/[id]/page.tsx` | `id`; `tab` = `said` (default) or `about` (`:26`); filter params | `getEntity(id)`; 404 unless the entity is a person (`:23`); `SignalFeed` with scope `{speaker: id}` on the Said tab, `{entity: id}` on About (`:52`) | `EntityHeader`, Said/About tab links that keep the filter params (`:32-49`), `SignalFeed` with `keep={{tab}}` |
 | `/signals/[id]` | `app/signals/[id]/page.tsx` | `id` (must be a safe integer, `:15-16`) | `getSignal(id)` | Left column: `SignalCard detailed`, then an Article/Broadcast box (title links to `watch.href` or the article URL; source; published and ingested times in UTC; link; excerpt), then "N more claims from this article/broadcast" as `SignalCard`s. Right aside "In this claim": each tagged entity with `Avatar`, up to 2 `Roles`, and "Subject"/"Mentioned" (`:67-80`) |
 | `/status` | `app/status/page.tsx` | none | `sourceStatus()`, `streamSessions()`, `speechHealth()`, `llmCost(24)` (`:37`) | See §6 |
+| `/videos` | `app/videos/page.tsx` | `from`, `q`, `transcribed`, `show` | `listVideos()` | Video cards; admin add form. See Part 2 §3.7 |
+| `/videos/[id]` | `app/videos/[id]/page.tsx` | `tab` | `getVideo()`, `videoSegments()`, `speakersFor()`, `videoClaimTimes()`, `claimsByIds()` | Player, transcript, speakers, claims |
 | `/treasuries` | `app/treasuries/page.tsx` | none | `listTreasuries()` (coin `solana`) | See §6 |
 
 #### API routes
