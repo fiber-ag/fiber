@@ -1,7 +1,8 @@
 # stream
 
-One isolated YouTube service that runs on the GPU box and pushes clean data to Fiber. It captures YouTube live streams,
-transcribes them, separates and names speakers, and pushes the cleaned result to Fiber over HTTPS. Fiber's production
+One isolated YouTube service that runs on the GPU box and pushes clean data to Fiber. It captures YouTube live streams
+and recorded YouTube videos that Fiber queues, transcribes them, separates and names speakers, and pushes the cleaned
+result to Fiber over HTTPS. Live streams and video runs share five slots; videos take the slots streams leave free. Fiber's production
 database receives only clean data, and Fiber's pipeline turns that data into claims.
 
 | Package | Port | What it is |

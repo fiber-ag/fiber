@@ -170,6 +170,22 @@ The scripts never install cron lines. You add them by hand, in this order.
 4. Start yt-stream: `cd ~/yt-stream && docker compose up -d`, start its `run-speech.sh` and `run-ngrok.sh`.
 5. Put its three cron lines back, and verify its `/health`.
 
+## Video runs
+
+The box also runs recorded YouTube videos that Fiber queues (`fiber videos add URL`, or the Status page). Nothing is
+configured on the box for this: queued videos arrive in the plan and take the slots live streams leave free
+(`MAX_SLOTS`, default 5, and Fiber's `box_settings.slots`; the lower of the two is what runs).
+
+Deploy order matters once, when this first ships. Fiber first: its migration `042_video_links.sql` and the web app, so
+`/api/box/plan` offers `videos` and `/api/box/ingest` accepts a session with `kind: 'video'`. Then the box: the worker
+(its migrations `012_video_runs.sql` and `013_description_names.sql` run when it starts) and the speech service, which must
+be restarted to pick up whole-file diarization. An old worker ignores `videos` in the plan, and an old Fiber rejects a
+video session, so the other order fails loudly instead of quietly.
+
+To check: add one short video, watch `GET /box` list it under `running` with `kind: "video"`, and see it reach
+`done` on Fiber's Status page. A whole-file speaker pass holds the audio in memory and runs one recording at a time;
+recordings over 4 hours are refused.
+
 ## Where things are
 
 - Code: `~/projects/fiber` (the clone). Stack: `~/fiber-stream` (compose file, `.env`, `ngrok.yml`, scripts).
