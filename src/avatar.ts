@@ -313,6 +313,8 @@ export async function pendingAvatars(db: Db, opts: AvatarOptions = {}): Promise<
     `select e.id from entities e left join entity_profiles p on p.entity_id = e.id
      left join entity_avatars a on a.entity_id = e.id left join entity_images ei on ei.entity_id = e.id
      where e.type in ('person', 'org') and (p.source is null or p.source <> 'manual')
+       -- A card person's thumbnail photo is the publisher's own; no agent looks for another.
+       and not (p.source = 'card' and p.image_url is not null)
        and ($1::text[] is null or e.id = any($1))
        and (a.entity_id is null or $2
          or (a.status = 'none' and a.attempts < 3 and a.updated_at < now() - interval '30 days')
