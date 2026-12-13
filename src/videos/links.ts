@@ -31,13 +31,13 @@ export function youtubeVideoId(url: string): string | null {
 
 export const watchUrl = (videoId: string) => `https://www.youtube.com/watch?v=${videoId}`;
 
-export type AddResult = 'queued' | 'requeued' | 'already_fetched';
+export type AddResult = 'queued' | 'requeued' | 'already_fetched' | 'rerun';
 
 /**
  * Queues one link. Fiber looks nothing up on YouTube here: the row starts with the link as its title, and the box
  * reports the real title, channel and upload time with the session. A link already waiting keeps its place in the queue.
  */
-export async function addLink(db: Db, url: string, opts: { images?: boolean } = {}): Promise<{ videoId: string; result: AddResult }> {
+export async function addLink(db: Db, url: string, opts: { images?: boolean; rerun?: boolean } = {}): Promise<{ videoId: string; result: AddResult }> {
   const videoId = youtubeVideoId(url);
   if (!videoId) throw new Error('not a YouTube video URL');
   const images = opts.images ?? false;
@@ -46,16 +46,17 @@ export async function addLink(db: Db, url: string, opts: { images?: boolean } = 
      on conflict (video_id) do nothing returning video_id`, [videoId, LINKS_SOURCE, watchUrl(videoId), images]);
   if (made.rowCount) return { videoId, result: 'queued' };
   const { status } = (await db.query('select status from videos where video_id = $1', [videoId])).rows[0];
-  if (status === 'fetched') return { videoId, result: 'already_fetched' };
+  if (status === 'fetched' && !opts.rerun) return { videoId, result: 'already_fetched' };
   if (status === 'pending') {
     await db.query('update videos set images = $2 where video_id = $1', [videoId, images]);
     return { videoId, result: 'queued' };
   }
-  // A failed or cancelled one gets three fresh tries.
+  // A failed or cancelled one gets three fresh tries. So does a fetched one asked to run again (rerun): it keeps its
+  // session until the new run is fetched, which then retracts the old run's claims (applyVideoSession, web/lib/box.ts).
   await db.query(
     `update videos set origin = 'link', status = 'pending', attempts = 0, error = null, images = $2, requested_at = now() where video_id = $1`,
     [videoId, images]);
-  return { videoId, result: 'requeued' };
+  return { videoId, result: status === 'fetched' ? 'rerun' : 'requeued' };
 }
 
 /** Takes a waiting link out of the queue; the box stops its run when the plan no longer lists it. False when there is nothing to cancel. */

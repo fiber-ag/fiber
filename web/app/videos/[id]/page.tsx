@@ -236,6 +236,11 @@ export default async function VideoPage({ params, searchParams }: { params: Prom
             {v.state === "done" && <Fact label="Claims">{claims.length}</Fact>}
           </dl>
           {tab !== "transcript" && v.state !== "done" && <p className="border-t border-line px-4 py-2.5 text-[13px] text-ink-soft">{waitingLine(v)}.</p>}
+          {admin && v.state === "done" && v.by === "box" && (
+            <div className="border-t border-line px-4 py-3">
+              <VideoQueue videoId={v.videoId} label="Run again" rerun images={v.images} />
+            </div>
+          )}
         </section>
 
         {people.length > 0 && (

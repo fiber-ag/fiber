@@ -346,12 +346,25 @@ async function applyVideoSession(c: Db, s: IngestBatch["sessions"][number]): Pro
   if (!FINAL.includes(status) || FINAL.includes(prev ?? "")) return;
   const open = `video_id = $1 and source_id = $2 and status not in ('fetched', 'cancelled')`;
   if (fetched) {
+    // A video run again (fiber videos rerun) still holds its earlier session until this one is fetched.
+    const earlier = (await c.query(`select session_id from videos where ${open}`, [s.video_id, s.source_id])).rows[0]?.session_id as string | null | undefined;
     await c.query(
       `update videos set status = 'fetched', session_id = $3, error = null, title = coalesce($4, title), channel = coalesce($5, channel),
          description = coalesce($6, description), published_at = coalesce($7, published_at), duration_s = coalesce($8, duration_s)
        where ${open}`,
       [s.video_id, s.source_id, s.id, s.media?.title ?? null, s.media?.channel ?? null, s.media?.description ?? null, s.media?.published_at ?? null, s.media?.duration_s ?? null],
     );
+    // The new run replaces the old one: what was extracted from the old run's windows is retracted, and the new run's
+    // windows are argued afresh. The old session stays as a record and is never argued again (pendingWindows).
+    if (earlier && earlier !== s.id) {
+      await c.query(
+        `update claims set status = 'retracted'
+         where status = 'live' and call_id in (
+           select l.id from llm_calls l join episodes e on e.id::text = split_part(l.subject_id, ':', 1)
+           where l.step = 'arguments' and l.subject_kind = 'window' and e.stream_session_id = $1)`,
+        [earlier],
+      );
+    }
   } else if ((s.error_kind ?? "failed") === "failed") {
     await c.query(`update videos set status = 'error', attempts = attempts + 1, error = $3 where ${open}`, [s.video_id, s.source_id, (error ?? "the box reported an error").slice(0, 500)]);
   } else {
