@@ -44,6 +44,7 @@ function compareEntry(c: ClaimView) {
           <Avatar name={speaker.name} image={speaker.image} className="size-8 text-[11px]" />
           <div className="min-w-0">
             <p className="font-medium text-ink group-hover:underline">{speaker.name}</p>
+            {speaker.headline && <p className="text-[13px] text-ink-soft" data-speaker-headline>{speaker.headline}</p>}
             <time dateTime={c.first_said_at} className="text-[13px] text-ink-soft">
               {new Date(c.first_said_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}
             </time>

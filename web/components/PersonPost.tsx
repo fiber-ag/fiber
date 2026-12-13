@@ -53,6 +53,7 @@ export function PersonPost({ claim: c, about = [], compact = false, saved = fals
               ) : (
                 <span className="font-semibold text-ink">{speaker?.name ?? outlets[0]?.name ?? "Unnamed speaker"}</span>
               )}
+              {!talk && !compact && speaker?.headline && <span className="min-w-0 truncate text-[13.5px] text-ink-soft" data-speaker-headline>{speaker.headline}</span>}
               <span className="text-[13.5px] text-ink-faint">·</span>
               <Link href={`/claims/${c.id}`} className="text-[13.5px] text-ink-soft hover:underline">
                 <time dateTime={c.first_said_at} title={new Date(c.first_said_at).toUTCString()} suppressHydrationWarning>
