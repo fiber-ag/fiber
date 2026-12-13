@@ -1,7 +1,8 @@
 # proxy
 
 A small HTTP gateway. It speaks the Anthropic Messages API and routes each
-request, by alias, to `claude -p` (the Claude subscription) or an offline echo.
+request, by alias, to the Messages API on an API key, to `claude -p` (the Claude
+subscription), or to an offline echo.
 The backend is its only client. It has no auth, so it is reachable only on the
 compose network (and on host loopback 4002 in `backend/compose.local.yaml`).
 
@@ -40,8 +41,22 @@ Set in `proxy.yaml`. The alias is the model name.
 
 | Alias | Goes to | Needs |
 | --- | --- | --- |
-| `sonnet`, `opus`, `haiku` | `claude -p --model <alias>` | a login: the token in the container, `claude` itself outside |
+| `sonnet`, `opus`, `haiku` | the Messages API: `claude-sonnet-5-5`, `claude-opus-5-5`, `claude-haiku-5-5`; then `<alias>-cli` | `ANTHROPIC_API_KEY`, billed |
+| `sonnet-cli`, `opus-cli`, `haiku-cli` | `claude -p --model <tier>` | a login: the token in the container, `claude` itself outside |
 | `test` | echo | nothing |
+
+An alias's `fallbacks:` run in order when its own rail fails: no key, a refused key,
+no credit, a rate limit, an outage or a timeout. A request the provider calls
+invalid (a 400) does not fall back, since the next rail would hide the bug. The
+response's `X-LLM-Proxy-Provider` and `X-LLM-Proxy-Model` headers name what
+answered, and `X-LLM-Proxy-Warnings` says it fell back. A streamed call falls
+back only before its first event, and its headers name the first route.
+
+The `anthropic` provider reports what the call cost from the usage and its price
+table (`providers/anthropic_api.py`): real money, unlike the CLI's figure. The
+`sonnet` and `opus` aliases also ask for the API's own refusal fallback
+(`fallbacks: default` with the `server-side-fallback-2026-07-01` beta), which
+re-runs a declined call on another model inside the same call.
 
 You can also send `provider/model` directly, e.g. `claudecli/sonnet`. Ollama and
 the Qwen aliases were dropped when the proxy moved into the stack; the

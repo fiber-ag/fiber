@@ -7,6 +7,7 @@
 # It carries the Claude Code CLI, because the `claudecli` provider shells out to
 # `claude -p`. The login is CLAUDE_CODE_OAUTH_TOKEN, passed in by compose from .env
 # (make one with `claude setup-token`); nothing from the host's ~/.claude is mounted.
+# The `anthropic` provider reads ANTHROPIC_API_KEY, from the same .env.
 
 FROM python:3.12-slim
 

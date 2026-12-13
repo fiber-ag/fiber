@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from ..config import ProxyConfig
 from ..errors import UnknownProvider
+from .anthropic_api import AnthropicProvider
 from .base import Provider
 from .claude_cli import ClaudeCliProvider
 from .mock import MockProvider
 from .openai_api import OpenAIProvider
 
 _TYPES: dict[str, type[Provider]] = {
+    "anthropic": AnthropicProvider,
     "mock": MockProvider,
     "openai_compatible": OpenAIProvider,
     "claudecli": ClaudeCliProvider,

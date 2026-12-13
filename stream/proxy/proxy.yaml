@@ -20,6 +20,23 @@ server:
   i_know_this_is_exposed: ${LLM_PROXY_EXPOSED:-false}
 
 providers:
+  # The Messages API, paid by an API key: the main rail on the box. The key is
+  # ANTHROPIC_API_KEY, passed in by compose from .env. Unset or empty, every call
+  # fails here at once and the alias's fallback (the subscription) answers, so the
+  # stack runs the same with or without a key. The cost it reports is real money.
+  anthropic:
+    type: anthropic
+    api_key_env: ANTHROPIC_API_KEY
+    max_concurrency: 30
+    # A call that has not answered in two minutes is stuck: the box's calls take
+    # seconds. Times one retry, the worker (300 s) still sees the fallback answer.
+    timeout_s: 120
+    max_retries: 1
+    # Lets the aliases below ask for a server-side refusal fallback: a call the
+    # model declines is re-run on a model chosen by the API, inside the same call.
+    extra_headers:
+      anthropic-beta: server-side-fallback-2026-07-01
+
   # The Claude Code subscription, driven as `claude -p`. Needs Claude Code installed
   # and logged in: in the container, CLAUDE_CODE_OAUTH_TOKEN (from `claude
   # setup-token`) is the login. The cost it reports is counterfactual (what the call
@@ -53,17 +70,34 @@ providers:
     type: mock
 
 model_list:
+  # What the worker asks for. Each runs on the API key and, when that rail fails
+  # (no key, a refused key, no credit, rate limit, outage), on the subscription.
+  # A request the API calls invalid does not fall back: it would fail there too.
+  # `params.fallbacks: default` is the API's own refusal fallback (see the
+  # provider's beta header), not the entry's `fallbacks:` list of aliases.
+  # Haiku has no refusal fallback.
+  - model_name: sonnet
+    params: { model: anthropic/claude-sonnet-5-5, fallbacks: default }
+    fallbacks: [sonnet-cli]
+
+  - model_name: opus
+    params: { model: anthropic/claude-opus-5-5, fallbacks: default }
+    fallbacks: [opus-cli]
+
+  - model_name: haiku
+    params: { model: anthropic/claude-haiku-5-5 }
+    fallbacks: [haiku-cli]
+
   # Subscription rail. The model_id is passed verbatim to `claude --model`, so the
   # CLI's own short aliases work and track whatever is current for that tier. All
   # of these match the `claudecli/*` capability glob automatically.
-  # The alias IS the model name; nothing to decode.
-  - model_name: sonnet
+  - model_name: sonnet-cli
     params: { model: claudecli/sonnet }
 
-  - model_name: opus
+  - model_name: opus-cli
     params: { model: claudecli/opus }
 
-  - model_name: haiku
+  - model_name: haiku-cli
     params: { model: claudecli/haiku }
 
   # With the claudecli_web provider above:

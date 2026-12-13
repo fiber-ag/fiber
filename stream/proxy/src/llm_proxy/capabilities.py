@@ -32,6 +32,9 @@ _BASELINE: tuple[tuple[str, Capability], ...] = (
     ("claudecli/*", Capability(
         sampling="deny", thinking="none", tools="deny", images="allow",
         system="merge_into_first_user")),
+    # The Messages API on the current models: sampling parameters and a disabled
+    # thinking are 400s (Opus 5.5, Sonnet 5.5), and so is a trailing assistant turn.
+    ("anthropic/*", Capability(sampling="deny", thinking="always_on", prefill="deny")),
     ("*", Capability()),
 )
 
