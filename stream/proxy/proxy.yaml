@@ -78,8 +78,8 @@ model_list:
 # rather than a release. `sampling: deny` matters more than it looks: current Claude
 # models reject `temperature` with a 400, and many clients send it by default.
 capabilities:
-  # `claude -p` spawns a whole agent session: no tool-use API and no separate system
-  # field; the provider folds `system` into the prompt body. `tools: deny` here is the
+  # `claude -p` spawns a whole agent session: no tool-use API. The provider passes
+  # `system` as the session's `--system-prompt`, in place of the CLI's own. `tools: deny` here is the
   # Messages API's client-defined tools, which the CLI cannot take. The CLI's own
   # built-ins are the provider's `tools` list above.
   #

@@ -5,7 +5,7 @@ import { NameConfig } from "../contracts";
 import type { Queryable } from "../db";
 import { childLogger } from "../lib/logger";
 import { segmentsToLines } from "../pipeline/lines";
-import { selectNameWindow } from "../pipeline/naming";
+import { type NameAsked, selectNameWindow, worthAsking } from "../pipeline/naming";
 import type { Hub } from "../realtime/hub";
 import * as segments from "../repositories/segments";
 import * as speakers from "../repositories/speakers";
@@ -28,8 +28,9 @@ export interface NamerDeps {
 export function createNamer(deps: NamerDeps): Loop {
   const { db, hub, sessionId, llm, config } = deps;
   const prompt = { ...loadPrompt("name", config.name_prompt), model: config.name_model };
-  // Boundaries that pass with no new speech would each ask about the same window again; one answer per window.
-  let answeredT1: number | null = null;
+  // Boundaries that pass with no new speech would each ask about the same window again, and a window like the one that
+  // just named nobody would too: see worthAsking.
+  let asked: NameAsked | null = null;
 
   async function run(upTo: number): Promise<void> {
     try {
@@ -39,11 +40,13 @@ export function createNamer(deps: NamerDeps): Loop {
       const roster = await speakers.list(db, sessionId);
       const recent = (await segments.list(db, sessionId, { from, to: last.t1 })).filter((s) => s.t1 <= upTo);
       const window = selectNameWindow(segmentsToLines(recent), roster, config);
-      if (!window || window.t1 === answeredT1) return;
+      if (!window || !worthAsking(window, asked, config)) return;
+      // No login, or the usage limit: the tick is skipped and the window asked again once calls answer.
+      if (llm.paused?.()) return;
       const result = await runNaming({ db, llm, sessionId, prompt, floor: config.name_floor }, window, roster);
       hub.publish(sessionId, { type: "call", data: result.call });
       for (const speaker of result.named) hub.publish(sessionId, { type: "speaker", data: speaker });
-      if (result.call.error === null) answeredT1 = window.t1;
+      if (result.call.error === null) asked = { t1: window.t1, candidates: window.candidates, named: result.named.length > 0 };
     } catch (error) {
       log.error({ sessionId, err: error instanceof Error ? error.message : String(error) }, "naming tick failed");
     }

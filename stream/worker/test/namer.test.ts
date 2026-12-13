@@ -94,3 +94,34 @@ test("a stream-time run only names from lines that ended by its boundary", async
     expect(llm.requests[0]?.user).toContain("I'm Cathie Wood");
   });
 });
+
+test("after a call that named nobody the next tick is skipped, unless someone new is unnamed; a paused model is not called", async () => {
+  await inRollback(async (tx) => {
+    const hub = createHub(100);
+    const s = await sessions.create(tx, { sourceUrl: URL, sourceFile: null, config: {} });
+    await speakers.upsert(tx, s.id, { speakerId: "S2", firstSeenT: 0, lastSeenT: 4 });
+    await say(tx, s.id, 0, "nothing to go on", "S2");
+    const llm = fakeLlm(JSON.stringify({ proposals: [] }));
+    let paused = false;
+    const namer = createNamer({ db: tx, hub, sessionId: s.id, llm: { ...llm.client, paused: () => paused }, config: NameConfig.parse({ name_window_s: 180, name_interval_s: 60 }) });
+    await namer.tick();
+    expect(llm.requests).toHaveLength(1);
+    // 60 s on: the window is mostly the one that named nobody.
+    await say(tx, s.id, 60, "still nothing", "S2");
+    await namer.tick();
+    expect(llm.requests).toHaveLength(1);
+    // A new voice has no name: asked at once.
+    await speakers.upsert(tx, s.id, { speakerId: "S5", firstSeenT: 70, lastSeenT: 74 });
+    await say(tx, s.id, 70, "hello there", "S5");
+    await namer.tick();
+    expect(llm.requests).toHaveLength(2);
+    // 120 s past the last answer the window has moved on, but calls are paused: skipped, then asked once they answer.
+    await say(tx, s.id, 200, "and more", "S2");
+    paused = true;
+    await namer.tick();
+    expect(llm.requests).toHaveLength(2);
+    paused = false;
+    await namer.tick();
+    expect(llm.requests).toHaveLength(3);
+  });
+});

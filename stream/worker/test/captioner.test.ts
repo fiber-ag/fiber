@@ -124,3 +124,127 @@ test("the whole picture is kept for a crop that shows a person's name, and is th
     expect(rows.map((r) => r.kept)).toEqual([true, false]);
   });
 });
+
+const other = JSON.stringify({ kind: "other", name: null, title: null, text: "BRENT CRUDE" });
+const readings = async (tx: Queryable, sessionId: string) =>
+  (await tx.query<{ t: number; kind: string; name: string | null; called: boolean }>(
+    `select f.t, r.kind, r.name, r.call_id is not null as called from caption_readings r join caption_frames f on f.id = r.frame_id where r.session_id = $1 order by f.t`, [sessionId])).rows;
+
+test("a crop with too few letters to hold a name is not read, and text read often enough as no person is not read again", async () => {
+  await inRollback(async (tx) => {
+    const s = await sessions.create(tx, { sourceUrl: "https://www.youtube.com/watch?v=QB5BNdBFujE", sourceFile: null, config: {} });
+    const llm = fakeLlm(other);
+    const captioner = createCaptioner({ db: tx, hub: createHub(100), sessionId: s.id, llm: llm.client, config: CaptionConfig.parse({ caption_reuse_after: 2 }) });
+    // Read one at a time, so each read knows what the ones before it found.
+    const show = async (t: number, ocr: string) => {
+      captioner.onFrame(frame(t, ocr));
+      await captioner.finish();
+    };
+    await show(1, "85.08 5.10 5.66% LA");
+    expect(llm.requests).toHaveLength(0);
+    await show(2, "85.08 5.10 5.66% BRENT CRUDE");
+    await show(3, "84.90 4.92 5.48% BRENT CRUDE");
+    expect(llm.requests).toHaveLength(2);
+    // Read twice as no person's caption: the third sighting, at yet another price, is not read.
+    await show(4, "84.71 4.73 5.27% BRENT CRUDE");
+    expect(llm.requests).toHaveLength(2);
+    expect(await readings(tx, s.id)).toEqual([
+      { t: 1, kind: "other", name: null, called: false },
+      { t: 2, kind: "other", name: null, called: true },
+      { t: 3, kind: "other", name: null, called: true },
+      { t: 4, kind: "other", name: null, called: true },
+    ]);
+    // The reused reading points at the call it came from.
+    const { rows } = await tx.query<{ n: string }>(`select count(distinct call_id) n from caption_readings where session_id = $1`, [s.id]);
+    expect(Number(rows[0]?.n)).toBe(2);
+  });
+});
+
+test("a caption read once as a person is that person's caption when its text shows again, without another call", async () => {
+  await inRollback(async (tx) => {
+    const s = await sessions.create(tx, { sourceUrl: "https://www.youtube.com/watch?v=QB5BNdBFujE", sourceFile: null, config: {} });
+    await speakers.upsert(tx, s.id, { speakerId: "S3", firstSeenT: 5, lastSeenT: 80 });
+    await diarization.insertWindow(tx, s.id, { t0: 0, t1: 60, gpuMs: 1, matches: [], turns: [{ t0: 5, t1: 80, speaker_id: "S3" }] });
+    const llm = fakeLlm(arif);
+    const captioner = createCaptioner({ db: tx, hub: createHub(100), sessionId: s.id, llm: llm.client, config: CaptionConfig.parse({}) });
+    const whole = Buffer.from("the whole picture").toString("base64");
+    captioner.onFrame(frame(10, "ARIF HUSAIN T.ROWE PRICE CIO"));
+    captioner.onFrame(frame(20, ""));
+    await captioner.finish();
+    captioner.onFrame({ ...frame(30, "7,106.64 ARIF HUSAIN T.ROWE PRICE CIO"), frame_b64: whole });
+    captioner.onFrame(frame(40, ""));
+    await captioner.finish();
+
+    expect(llm.requests).toHaveLength(1);
+    expect((await readings(tx, s.id)).filter((r) => r.kind === "person")).toEqual([
+      { t: 10, kind: "person", name: "Arif Husain", called: true },
+      { t: 30, kind: "person", name: "Arif Husain", called: true },
+    ]);
+    expect((await captions.spansForSpeaker(tx, s.id, "S3")).map((x) => [x.t0, x.status]).sort()).toEqual([[10, "accepted"], [30, "accepted"]]);
+    // The reused person reading keeps its whole picture, as a read one does.
+    const kept = await tx.query<{ t: number }>(`select t from caption_frames where session_id = $1 and frame is not null`, [s.id]);
+    expect(kept.rows.map((r) => r.t)).toEqual([30]);
+  });
+});
+
+test("while model calls are paused a crop is left unread, with no failed call stored", async () => {
+  await inRollback(async (tx) => {
+    const s = await sessions.create(tx, { sourceUrl: "https://www.youtube.com/watch?v=QB5BNdBFujE", sourceFile: null, config: {} });
+    const llm = fakeLlm(arif);
+    const captioner = createCaptioner({ db: tx, hub: createHub(100), sessionId: s.id, llm: { ...llm.client, paused: () => true }, config: CaptionConfig.parse({}) });
+    captioner.onFrame(frame(10, "ARIF HUSAIN T.ROWE PRICE CIO"));
+    await captioner.finish();
+    expect(llm.requests).toHaveLength(0);
+    expect(await readings(tx, s.id)).toEqual([]);
+  });
+});
+
+test("a video run reads no caption while it is read, and at the end only those shown over a speaker still without a name", async () => {
+  await inRollback(async (tx) => {
+    const s = await sessions.create(tx, { sourceUrl: "https://www.youtube.com/watch?v=QB5BNdBFujE", sourceFile: null, config: {}, kind: "video" });
+    const llm = fakeLlm((request) => (request.user.includes("JANE DOE") ? JSON.stringify({ kind: "person", name: "Jane Doe", title: "Economist", text: "JANE DOE ECONOMIST" }) : arif));
+    const captioner = createCaptioner({ db: tx, hub: createHub(100), sessionId: s.id, llm: llm.client, config: CaptionConfig.parse({}), deferred: true });
+    const whole = Buffer.from("the whole picture").toString("base64");
+    captioner.onFrame({ ...frame(10, "ARIF HUSAIN T.ROWE PRICE CIO"), frame_b64: whole });
+    captioner.onFrame({ ...frame(30, "S&P 500 7,106.64"), frame_b64: whole });
+    captioner.onFrame({ ...frame(100, "JANE DOE ECONOMIST"), frame_b64: whole });
+    captioner.onFrame({ ...frame(130, "MARKETS WRAP TONIGHT"), frame_b64: whole });
+    captioner.onWindow();
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(llm.requests).toHaveLength(0);
+
+    // The whole-file pass: S1 speaks under the first caption and S2 under the second. The run's naming named S1.
+    await speakers.upsert(tx, s.id, { speakerId: "S1", firstSeenT: 5, lastSeenT: 40 });
+    await speakers.upsert(tx, s.id, { speakerId: "S2", firstSeenT: 95, lastSeenT: 125 });
+    await diarization.insertWindow(tx, s.id, { t0: 0, t1: 200, gpuMs: 1, matches: [], turns: [{ t0: 5, t1: 40, speaker_id: "S1" }, { t0: 95, t1: 125, speaker_id: "S2" }] });
+    const call = await tx.query<{ id: string }>(
+      `insert into llm_calls (session_id, step, prompt_version, model, window_t0, window_t1, input, latency_ms) values ($1, 'name-video', 'v2', 'sonnet', 0, 200, 'x', 1) returning id`, [s.id]);
+    await speakers.setName(tx, s.id, "S1", { name: "Arif Husain", role: null, confidence: 0.95, quote: "I'm Arif Husain", callId: Number(call.rows[0]!.id) });
+    await captioner.finish();
+
+    // Only the crop on screen while S2 talks is read; the one over S1, who has a name, is not.
+    expect(llm.requests).toHaveLength(1);
+    expect(await speakers.get(tx, s.id, "S2")).toMatchObject({ name: "Jane Doe", name_source: "caption" });
+    expect((await speakers.get(tx, s.id, "S1"))?.name_source).not.toBe("caption");
+    // Whole pictures were kept for the crops that could hold a name; only the person caption's is left.
+    const kept = await tx.query<{ t: number }>(`select t from caption_frames where session_id = $1 and frame is not null`, [s.id]);
+    expect(kept.rows.map((r) => r.t)).toEqual([100]);
+  });
+});
+
+test("a video run whose speakers all have names makes no vision call", async () => {
+  await inRollback(async (tx) => {
+    const s = await sessions.create(tx, { sourceUrl: "https://www.youtube.com/watch?v=QB5BNdBFujE", sourceFile: null, config: {}, kind: "video" });
+    const llm = fakeLlm(arif);
+    const captioner = createCaptioner({ db: tx, hub: createHub(100), sessionId: s.id, llm: llm.client, config: CaptionConfig.parse({}), deferred: true });
+    captioner.onFrame(frame(10, "ARIF HUSAIN T.ROWE PRICE CIO"));
+    await speakers.upsert(tx, s.id, { speakerId: "S1", firstSeenT: 5, lastSeenT: 40 });
+    await diarization.insertWindow(tx, s.id, { t0: 0, t1: 200, gpuMs: 1, matches: [], turns: [{ t0: 5, t1: 40, speaker_id: "S1" }] });
+    const call = await tx.query<{ id: string }>(
+      `insert into llm_calls (session_id, step, prompt_version, model, window_t0, window_t1, input, latency_ms) values ($1, 'name-video', 'v2', 'sonnet', 0, 200, 'x', 1) returning id`, [s.id]);
+    await speakers.setName(tx, s.id, "S1", { name: "Arif Husain", role: null, confidence: 0.95, quote: "I'm Arif Husain", callId: Number(call.rows[0]!.id) });
+    await captioner.finish();
+    expect(llm.requests).toHaveLength(0);
+    expect(await readings(tx, s.id)).toEqual([]);
+  });
+});

@@ -71,13 +71,13 @@ export function createSessionRunner(deps: {
     const steps: (() => Promise<void>)[] = [];
     // Detached like the loops: the spans still open are judged with the labels in force now. It can still name a
     // speaker, so the session is finishing until it is done.
-    if (captioner) {
-      steps.push(() =>
-        captioner
-          .finish({ cancel: opts.cancel })
-          .catch((error: unknown) => log.error({ sessionId, err: error instanceof Error ? error.message : String(error) }, "final caption pass failed")),
-      );
-    }
+    const captions = captioner
+      ? () =>
+          captioner
+            .finish({ cancel: opts.cancel })
+            .catch((error: unknown) => log.error({ sessionId, err: error instanceof Error ? error.message : String(error) }, "final caption pass failed"))
+      : null;
+    if (captions && !video) steps.push(captions);
     const own = loops.get(sessionId) ?? [];
     loops.delete(sessionId);
     for (const loop of own) {
@@ -91,11 +91,14 @@ export function createSessionRunner(deps: {
           .finally(() => loop.stop()),
       );
     }
+    // A video run reads its captions only for the speakers its naming left without a name, so they go after every loop
+    // but the last, which settles the turns (see the order of the loops in index.ts).
+    if (captions && video) steps.splice(Math.max(0, steps.length - 1), 0, captions);
     // Marked before the detached runs start, so the pusher's sweep never settles a session whose own final run is in flight.
     if (steps.length > 0) {
       finishing.add(sessionId);
       // A live session's final runs are independent and go side by side. A video run's whole naming happens here, so
-      // they go one after another, in the order given: captions are judged, then names are found, then the turns settle.
+      // they go one after another: names are found, captions name who is left, then the turns settle.
       const all = video
         ? steps.reduce<Promise<void>>((before, step) => before.then(step), Promise.resolve())
         : Promise.all(steps.map((step) => step()));
@@ -225,7 +228,7 @@ export function createSessionRunner(deps: {
     let captioner: Captioner | null;
     try {
       own = factories.map((factory) => factory({ db, hub, sessionId, config: session.config, kind: session.kind })).filter((loop): loop is Loop => loop !== null);
-      captioner = deps.captioners?.({ db, hub, sessionId, config: session.config }) ?? null;
+      captioner = deps.captioners?.({ db, hub, sessionId, config: session.config, kind: session.kind }) ?? null;
     } catch (error) {
       publishSession(await sessions.setStatus(db, sessionId, "degraded"));
       throw error;

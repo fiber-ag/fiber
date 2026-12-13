@@ -11,8 +11,9 @@ Two things about this adapter are non-obvious and both are load-bearing:
      X-LLM-Proxy-Cost-USD for information, never treated as spend.
 
 Capability-wise this is a poor cousin of the HTTP API: `claude -p` spawns a whole
-agent session per call, so there is no tool-use API, no separate system prompt, and
-seconds of startup latency. The session's built-in tools are the provider's `tools`
+agent session per call, so there is no tool-use API and there are seconds of startup
+latency. The request's system text replaces the CLI's own system prompt (see
+`session_args`). The session's built-in tools are the provider's `tools`
 list, none by default (see `tool_args`). The `claudecli/*` entry in capabilities.py says so, and
 rejects requests it cannot honour rather than silently degrading them.
 
@@ -78,20 +79,31 @@ def child_env(cfg: ProviderConfig) -> dict[str, str]:
     env = dict(os.environ)
     if cfg.neutralise_anthropic_key:
         env["ANTHROPIC_API_KEY"] = ""
+    # A call is a completion, not a coding session: the machine's CLAUDE.md files and
+    # auto-memory are no part of any prompt here. The CLI caches the whole prompt, so
+    # every call writes its own message to the cache; the 5 minute write is the cheap
+    # one, and the calls of a step come seconds apart.
+    env.update(
+        CLAUDE_CODE_DISABLE_CLAUDE_MDS="1",
+        CLAUDE_CODE_DISABLE_AUTO_MEMORY="1",
+        FORCE_PROMPT_CACHING_5M="1",
+    )
     return env
+
+
+def system_text(req: CanonRequest) -> str:
+    """The request's system text, which goes to the CLI as `--system-prompt`."""
+    return "\n\n".join(block.text for block in req.system if block.text)
 
 
 def flatten(req: CanonRequest) -> str:
     """Render the conversation as the single prompt string `claude -p` accepts.
 
-    There is no separate system field and no structured turn format here, so system
-    text is prepended and roles are marked inline. Lossy by construction — which is
-    why capabilities.py routes tool-using requests away from this provider.
+    There is no structured turn format here, so roles are marked inline. Lossy by
+    construction — which is why capabilities.py routes tool-using requests away from
+    this provider. The system text is not part of it: see `session_args`.
     """
     parts: list[str] = []
-    for block in req.system:
-        if block.text:
-            parts.append(block.text)
     for msg in req.messages:
         text = msg.text().strip()
         if not text:
@@ -232,16 +244,38 @@ def tool_args(tools: list[str], scratch: str | None = None) -> list[str]:
     and only over the directory that request's images were written to. The document
     in the picture is somebody else's text, so it has to be assumed to be trying to
     talk to the model; scoping the grant is what keeps "read your credentials and
-    put them in the transcription" from being something it can ask for. Verified:
-    with `Read(<scratch>/**)` the session refuses a path outside it."""
+    put them in the transcription" from being something it can ask for.
+
+    The rule is written `Read(//<scratch>/**)`: in a permission rule one leading slash
+    means "under the project", and only two mean a path from the filesystem root.
+    With one, the rule matched nothing, every Read was refused ("Claude requested
+    permissions to read from ... but you haven't granted it yet") and the model
+    answered without the picture. Verified 2026-12-13 on Claude Code 2.1.278: with
+    two the image is read, and a path outside the directory is still refused."""
     listed = list(tools)
     allowed = list(tools)
     if scratch is not None:
         listed.append("Read")
-        allowed.append(f"Read({scratch.rstrip('/')}/**)")
+        allowed.append(f"Read(//{scratch.strip('/')}/**)")
     if not listed:
         return ["--tools", ""]
     return ["--tools", ",".join(dict.fromkeys(listed)), "--allowedTools", ",".join(dict.fromkeys(allowed))]
+
+
+def session_args(req: CanonRequest) -> list[str]:
+    """What makes a `claude -p` session a bare completion.
+
+    Without these every call is a Claude Code session: its own coding-agent system
+    prompt (thousands of tokens the caller never wrote) rides on each one, the
+    machine's settings and MCP servers load, and the session is saved to disk. The
+    caller's system text replaces that prompt. A request with no system text keeps
+    the CLI's own, since an empty one is not a thing the CLI takes.
+    """
+    args = ["--no-session-persistence", "--setting-sources", "", "--strict-mcp-config"]
+    system = system_text(req)
+    if system:
+        args += ["--system-prompt", system]
+    return args
 
 
 def cli_args(
@@ -252,6 +286,7 @@ def cli_args(
     scratch: str | None = None,
 ) -> list[str]:
     args = [exe, "-p", "--output-format", output_format, "--model", req.model_id]
+    args += session_args(req)
     args += tool_args(tools or [], scratch)
     schema = output_schema(req)
     if schema is not None:
@@ -411,6 +446,7 @@ class ClaudeCliProvider(BlockingOnly):
         args = [
             exe, "-p", "--output-format", "stream-json", "--verbose",
             "--include-partial-messages", "--model", req.model_id,
+            *session_args(req),
             *tool_args(self.cfg.tools, scratch.name if paths else None),
         ]
         if schema is not None:

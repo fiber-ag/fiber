@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 
 import type { Speaker } from "../src/contracts";
 import type { Line } from "../src/pipeline/lines";
-import { judgeProposals, nameMap, renderNameWindow, resolveId, selectNameWindow } from "../src/pipeline/naming";
+import { judgeProposals, nameMap, type NameWindow, renderNameWindow, resolveId, selectNameWindow, worthAsking } from "../src/pipeline/naming";
 
 const speaker = (id: string, extra: Partial<Speaker> = {}): Speaker => ({
   speaker_id: id, first_seen_t: 0, last_seen_t: 0, talk_s: 0, merged_into: null,
@@ -107,4 +107,20 @@ test("a caption-named speaker (share below the floor) is not a candidate, a prop
   const judged = judgeProposals([{ speaker_id: "S1", name: "Arif Husain", role: null, confidence: 0.99, quote: "I'm Arif Husain." }], window, roster, 0.7);
   expect(judged.map((j) => [j.status, j.reason])).toEqual([["rejected", "S1 has a caption name"]]);
   expect(renderNameWindow(window, roster).split("\n")[1]).toBe("S1: Arif Husain, Economist (from caption)");
+});
+
+test("worthAsking: never the same window twice, and after an answer that named nobody only once the window has moved on or someone new is unnamed", () => {
+  const timing = { name_interval_s: 60, name_window_s: 180 };
+  const win = (t1: number, candidates: string[]): NameWindow => ({ lines: [], t0: t1 - 180, t1, present: candidates, candidates });
+  expect(worthAsking(win(60, ["S1"]), null, timing)).toBe(true);
+  const empty = { t1: 60, candidates: ["S1"], named: false };
+  expect(worthAsking(win(60, ["S1", "S2"]), empty, timing)).toBe(false);
+  // One interval on, the window is two thirds the one that named nobody: skipped. Two on, a third of it: asked.
+  expect(worthAsking(win(120, ["S1"]), empty, timing)).toBe(false);
+  expect(worthAsking(win(180, ["S1"]), empty, timing)).toBe(true);
+  // Someone new to name ends the wait, and so does an answer that named someone.
+  expect(worthAsking(win(120, ["S1", "S2"]), empty, timing)).toBe(true);
+  expect(worthAsking(win(120, ["S1"]), { ...empty, named: true }, timing)).toBe(true);
+  // A window no longer than the interval is asked every interval, as before.
+  expect(worthAsking(win(120, ["S1"]), empty, { name_interval_s: 60, name_window_s: 60 })).toBe(true);
 });

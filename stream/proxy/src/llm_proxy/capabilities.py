@@ -21,8 +21,9 @@ from .canon.request import CanonRequest
 
 # Ordered most-specific-first; the first glob that matches wins.
 _BASELINE: tuple[tuple[str, Capability], ...] = (
-    # `claude -p` spawns a whole agent session: no tool-use API and no separate system
-    # prompt. Rejecting is kinder than silently degrading.
+    # `claude -p` spawns a whole agent session: no tool-use API. Rejecting is kinder
+    # than silently degrading. The system text goes in as the session's own system
+    # prompt (claude_cli.session_args).
     #
     # Images are allowed, though the CLI takes no image block: the provider writes each
     # one to a temporary file and lets the session's own Read tool open it. That is a
