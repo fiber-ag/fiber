@@ -18,15 +18,17 @@ import {
   type NodeProps,
 } from "@xyflow/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { DATA_GAP, DATA_W, groupSize, layoutPipeline } from "@/lib/pipelines/layout";
-import type { Band, Entity, Pipeline, Step } from "@/lib/pipelines/types";
+import { DATA_GAP, DATA_H, groupSize, layoutPipeline, parentsOf } from "@/lib/pipelines/layout";
+import type { Band, Entity, Lane, Pipeline, Step } from "@/lib/pipelines/types";
 
 const BAND_LABEL: Record<Band, string> = { box: "On the GPU box", https: "Over HTTPS", fiber: "In Fiber" };
+const LANE_LABEL: Record<Lane, string> = { audio: "Audio", picture: "Picture", names: "Names" };
 
 type ProcessData = { step: Step; badge: string; selected: boolean; dim: boolean };
-type GroupData = { step: number; entities: Entity[]; selected: number | null; dim: boolean; onPick: (id: string) => void };
+type GroupData = { step: number; entities: Entity[]; stacked: boolean; selected: number | null; dim: boolean; onPick: (id: string) => void };
 type BandData = { band: Band };
-type FlowData = { lit: boolean; dim: boolean };
+type LaneData = { lane: Lane; optional: boolean };
+type FlowData = { lit: boolean; dim: boolean; centerY?: number };
 
 const hidden = "!size-1 !min-w-0 !border-0 !bg-transparent";
 
@@ -34,7 +36,7 @@ function ProcessNode({ data }: NodeProps<Node<ProcessData, "process">>) {
   const edge = data.step.role !== "step";
   return (
     <div
-      className={`flex h-[72px] w-[300px] cursor-pointer items-center gap-3 rounded-xl border bg-bg px-3.5 shadow-sm transition ${data.selected ? "border-accent ring-2 ring-accent/25" : "border-ink-faint/35 hover:border-ink-faint"} ${data.dim ? "opacity-35" : ""}`}
+      className={`relative flex h-[72px] w-[300px] cursor-pointer items-center gap-3 rounded-xl border bg-bg px-3.5 shadow-sm transition ${data.step.optional ? "border-dashed" : ""} ${data.selected ? "border-accent ring-2 ring-accent/25" : "border-ink-faint/35 hover:border-ink-faint"} ${data.dim ? "opacity-35" : ""}`}
     >
       <Handle type="target" position={Position.Top} className={hidden} isConnectable={false} />
       <span
@@ -46,20 +48,25 @@ function ProcessNode({ data }: NodeProps<Node<ProcessData, "process">>) {
         <span className="block truncate text-[14px] font-semibold text-ink">{data.step.title}</span>
         <span className="block truncate font-mono text-[11px] text-ink-faint">{data.step.runs}</span>
       </span>
-      <Handle type="source" position={Position.Right} className={hidden} isConnectable={false} />
+      {data.step.optional && (
+        <span className="absolute -top-2 right-3 rounded-full border border-line bg-bg px-1.5 text-[10px] font-semibold tracking-wide text-ink-soft uppercase" title={data.step.optional}>
+          Optional
+        </span>
+      )}
+      <Handle type="source" position={Position.Bottom} className={hidden} isConnectable={false} />
     </div>
   );
 }
 
-/** A step's outputs side by side in one frame; each card opens its own details. */
+/** A step's outputs in one frame, in a row or stacked inside a lane; each card opens its own details. */
 function GroupNode({ data }: NodeProps<Node<GroupData, "outputs">>) {
-  const { pad } = groupSize(data.entities.length);
+  const { pad, card } = groupSize(data.entities.length, data.stacked);
   return (
     <div
       style={{ padding: pad, gap: DATA_GAP }}
-      className={`flex rounded-xl transition-opacity ${data.entities.length > 1 ? "border border-line bg-bg/60" : ""} ${data.dim ? "opacity-35" : ""}`}
+      className={`flex rounded-xl transition-opacity ${data.stacked ? "flex-col" : ""} ${data.entities.length > 1 ? "border border-line bg-bg/60" : ""} ${data.dim ? "opacity-35" : ""}`}
     >
-      <Handle type="target" position={Position.Left} className={hidden} isConnectable={false} />
+      <Handle type="target" position={Position.Top} className={hidden} isConnectable={false} />
       {data.entities.map((e, j) => (
         <button
           key={j}
@@ -68,7 +75,7 @@ function GroupNode({ data }: NodeProps<Node<GroupData, "outputs">>) {
             ev.stopPropagation();
             data.onPick(`d${data.step}.${j}`);
           }}
-          style={{ width: DATA_W }}
+          style={{ width: card }}
           className={`nodrag h-[58px] shrink-0 cursor-pointer rounded-lg border bg-surface px-3 py-2 text-left transition ${e.updates ? "border-dashed" : ""} ${data.selected === j ? "border-accent ring-2 ring-accent/25" : "border-line hover:border-ink-faint"}`}
         >
           <span className="flex items-center gap-1.5">
@@ -100,8 +107,20 @@ function BandNode({ data, width, height }: NodeProps<Node<BandData, "band">>) {
   );
 }
 
+/** The name of a lane above its first step. */
+function LaneNode({ data }: NodeProps<Node<LaneData, "lane">>) {
+  return (
+    <span className="pointer-events-none flex items-center gap-1.5 text-[10.5px] font-semibold tracking-[0.14em] whitespace-nowrap text-ink-faint uppercase">
+      <span className="size-1.5 rounded-full bg-ink-faint" />
+      {LANE_LABEL[data.lane]}
+      {data.optional && <span className="font-normal">· optional</span>}
+    </span>
+  );
+}
+
 function FlowEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data }: EdgeProps<Edge<FlowData, "flow">>) {
-  const [path] = getSmoothStepPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, borderRadius: 14 });
+  // The layout says where a line between two steps turns, so it stays in the space between rows.
+  const [path] = getSmoothStepPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, borderRadius: 14, centerY: data?.centerY });
   const lit = !!data?.lit;
   return (
     <>
@@ -120,7 +139,7 @@ function FlowEdge({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targ
   );
 }
 
-const nodeTypes = { process: ProcessNode, outputs: GroupNode, band: BandNode };
+const nodeTypes = { process: ProcessNode, outputs: GroupNode, band: BandNode, lane: LaneNode };
 const edgeTypes = { flow: FlowEdge };
 
 function Markers() {
@@ -140,7 +159,7 @@ function Markers() {
   );
 }
 
-/** The pipeline as a flow diagram: processes and the data they hand on, top to bottom. A click opens the details. */
+/** The pipeline as a graph: processes and the data they hand on, top to bottom, with the box's lanes side by side. A click opens the details. */
 export function PipelineDiagram({ pipeline }: { pipeline: Pipeline }) {
   return (
     <ReactFlowProvider>
@@ -153,12 +172,18 @@ const badge = (s: Step, n: number) => (s.role === "in" ? "In" : s.role === "out"
 
 function Diagram({ pipeline }: { pipeline: Pipeline }) {
   const layout = useMemo(() => layoutPipeline(pipeline), [pipeline]);
+  const parents = useMemo(() => parentsOf(pipeline), [pipeline]);
   const [selected, setSelected] = useState<string | null>(null);
   const flow = useReactFlow();
+  // Steps are numbered as the graph reads: row by row, left to right.
   const numbers = useMemo(() => {
+    const at = (i: number) => layout.nodes[2 * i];
+    const order = pipeline.steps.map((_, i) => i).sort((a, b) => at(a).y - at(b).y || at(a).x - at(b).x);
+    const out: number[] = [];
     let n = 0;
-    return pipeline.steps.map((s) => (s.role === "step" ? ++n : n));
-  }, [pipeline]);
+    for (const i of order) out[i] = pipeline.steps[i].role === "step" ? ++n : n;
+    return out;
+  }, [pipeline, layout]);
 
   // A data card lives in its step's group node; lines light up around that node.
   const focus = selected?.startsWith("d") ? `g${/\d+/.exec(selected)![0]}` : selected;
@@ -175,8 +200,12 @@ function Diagram({ pipeline }: { pipeline: Pipeline }) {
       const m = id ? /^([pd])(\d+)(?:\.(\d+))?$/.exec(id) : null;
       const n = m && layout.nodes.find((x) => x.id === (m[1] === "p" ? `p${m[2]}` : `g${m[2]}`));
       if (!n || !center) return;
-      const dx = m[3] === undefined ? n.w / 2 : groupSize(pipeline.steps[n.step].produces.length).pad + Number(m[3]) * (DATA_W + DATA_GAP) + DATA_W / 2;
-      void flow.setCenter(n.x + dx + 160, n.y + n.h / 2, { zoom: Math.max(flow.getZoom(), 0.8), duration: 400 });
+      const stacked = !!pipeline.steps[n.step].lane;
+      const g = groupSize(pipeline.steps[n.step].produces.length, stacked);
+      const k = Number(m[3]);
+      const dx = m[3] === undefined || stacked ? n.w / 2 : g.pad + k * (g.card + DATA_GAP) + g.card / 2;
+      const dy = m[3] !== undefined && stacked ? g.pad + k * (DATA_H + DATA_GAP) + DATA_H / 2 : n.h / 2;
+      void flow.setCenter(n.x + dx + 160, n.y + dy, { zoom: Math.max(flow.getZoom(), 0.8), duration: 400 });
     },
     [flow, layout, pipeline],
   );
@@ -199,6 +228,14 @@ function Diagram({ pipeline }: { pipeline: Pipeline }) {
       draggable: false,
       zIndex: -1,
     })),
+    ...layout.lanes.map((l) => ({
+      id: `lane-${l.lane}`,
+      type: "lane",
+      position: { x: l.x, y: l.y },
+      data: { lane: l.lane, optional: pipeline.steps.filter((s) => s.lane === l.lane).every((s) => s.optional) },
+      selectable: false,
+      draggable: false,
+    })),
     ...layout.nodes.map((n) => {
       const step = pipeline.steps[n.step];
       const common = { id: n.id, position: { x: n.x, y: n.y }, width: n.w, height: n.h, draggable: false };
@@ -206,14 +243,15 @@ function Diagram({ pipeline }: { pipeline: Pipeline }) {
       const picked = selected?.startsWith(`d${n.step}.`) ? Number(selected.split(".")[1]) : null;
       return n.kind === "process"
         ? { ...common, type: "process", data: { step, badge: badge(step, numbers[n.step]), selected: selected === n.id, dim } }
-        : { ...common, type: "outputs", selectable: false, data: { step: n.step, entities: step.produces, selected: picked, dim, onPick: (id: string) => select(id === selected ? null : id) } };
+        : { ...common, type: "outputs", selectable: false, data: { step: n.step, entities: step.produces, stacked: !!step.lane, selected: picked, dim, onPick: (id: string) => select(id === selected ? null : id) } };
     }),
   ];
   const edges: Edge[] = layout.edges.map((e) => {
     const lit = !!focus && (e.source === focus || e.target === focus);
-    return { ...e, type: "flow", data: { lit, dim: !!focus && !lit } };
+    return { id: e.id, source: e.source, target: e.target, type: "flow", data: { lit, dim: !!focus && !lit, centerY: e.centerY } };
   });
-  const first = layout.nodes.filter((n) => n.step < 6).map((n) => ({ id: n.id }));
+  // Open on the top of the graph at a readable size; the rest is a scroll away.
+  const first = layout.nodes.filter((n) => n.y < 760).map((n) => ({ id: n.id }));
 
   return (
     <div className="relative min-h-0 flex-1 overflow-hidden rounded-xl border border-line bg-bg">
@@ -239,17 +277,17 @@ function Diagram({ pipeline }: { pipeline: Pipeline }) {
         <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="var(--line)" />
         <Controls showInteractive={false} position="bottom-left" />
       </ReactFlow>
-      {selected && <Details pipeline={pipeline} id={selected} numbers={numbers} onSelect={(id) => select(id, true)} onClose={() => setSelected(null)} />}
+      {selected && <Details pipeline={pipeline} parents={parents} id={selected} numbers={numbers} onSelect={(id) => select(id, true)} onClose={() => setSelected(null)} />}
       {!selected && (
         <p className="pointer-events-none absolute top-3 right-4 rounded-full border border-line bg-bg/90 px-3 py-1 text-[12px] text-ink-faint">
-          Click a step or a data shape for details · scroll to follow the flow
+          Click a step or a data shape for details · scroll to follow the flow down
         </p>
       )}
     </div>
   );
 }
 
-function Details({ pipeline, id, numbers, onSelect, onClose }: { pipeline: Pipeline; id: string; numbers: number[]; onSelect: (id: string) => void; onClose: () => void }) {
+function Details({ pipeline, parents, id, numbers, onSelect, onClose }: { pipeline: Pipeline; parents: number[][]; id: string; numbers: number[]; onSelect: (id: string) => void; onClose: () => void }) {
   const [, si, di] = /^[pd](\d+)(?:\.(\d+))?$/.exec(id) ?? [];
   const i = Number(si);
   const step = pipeline.steps[i];
@@ -258,7 +296,8 @@ function Details({ pipeline, id, numbers, onSelect, onClose }: { pipeline: Pipel
     const s = pipeline.steps[k];
     return s.role === "in" ? "Input" : s.role === "out" ? "Output" : `Step ${numbers[k]}`;
   };
-  const chips = (k: number) => pipeline.steps[k]?.produces.map((e, j) => <Chip key={j} onClick={() => onSelect(`d${k}.${j}`)} mono>{e.name}</Chip>);
+  const chips = (k: number) => pipeline.steps[k]?.produces.map((e, j) => <Chip key={`${k}.${j}`} onClick={() => onSelect(`d${k}.${j}`)} mono>{e.name}</Chip>);
+  const readers = parents.flatMap((ps, k) => (ps.includes(i) ? [k] : []));
   const firstOf = (name: string) => {
     for (const [k, s] of pipeline.steps.entries()) {
       const j = s.produces.findIndex((e) => e.name === name && !e.updates);
@@ -272,7 +311,10 @@ function Details({ pipeline, id, numbers, onSelect, onClose }: { pipeline: Pipel
       <div className="flex items-start justify-between gap-3 border-b border-line px-5 pt-4 pb-3">
         {di === undefined ? (
           <div className="min-w-0">
-            <p className="text-[11px] font-semibold tracking-[0.12em] text-ink-faint uppercase">{label(i)} · {BAND_LABEL[step.band]}</p>
+            <p className="text-[11px] font-semibold tracking-[0.12em] text-ink-faint uppercase">
+              {label(i)} · {BAND_LABEL[step.band]}
+              {step.lane ? ` · ${LANE_LABEL[step.lane]}` : ""}
+            </p>
             <h2 className="mt-1 text-[17px] font-semibold text-ink">{step.title}</h2>
             <p className="mt-1 font-mono text-[11.5px] leading-snug text-ink-faint">{step.runs}</p>
           </div>
@@ -293,8 +335,22 @@ function Details({ pipeline, id, numbers, onSelect, onClose }: { pipeline: Pipel
         {di === undefined ? (
           <>
             <p className="text-[14px] leading-relaxed text-ink-soft">{step.does}</p>
-            {i > 0 && <Group title="Takes">{chips(i - 1)}</Group>}
+            {step.optional && (
+              <p className="rounded-lg border border-dashed border-line px-3 py-2 text-[13px] leading-relaxed text-ink-soft">
+                <span className="font-semibold text-ink">Optional.</span> {step.optional}
+              </p>
+            )}
+            {parents[i].length > 0 && <Group title="Takes">{parents[i].map((k) => chips(k))}</Group>}
             <Group title="Produces">{chips(i)}</Group>
+            {readers.length > 0 && (
+              <Group title="Read by">
+                {readers.map((k) => (
+                  <Chip key={k} onClick={() => onSelect(`p${k}`)}>
+                    {pipeline.steps[k].title}
+                  </Chip>
+                ))}
+              </Group>
+            )}
           </>
         ) : (
           <>
@@ -327,9 +383,13 @@ function Details({ pipeline, id, numbers, onSelect, onClose }: { pipeline: Pipel
             <Group title="Made by">
               <Chip onClick={() => onSelect(`p${i}`)}>{step.title}</Chip>
             </Group>
-            {pipeline.steps[i + 1] && (
+            {readers.length > 0 && (
               <Group title="Read by">
-                <Chip onClick={() => onSelect(`p${i + 1}`)}>{pipeline.steps[i + 1].title}</Chip>
+                {readers.map((k) => (
+                  <Chip key={k} onClick={() => onSelect(`p${k}`)}>
+                    {pipeline.steps[k].title}
+                  </Chip>
+                ))}
               </Group>
             )}
           </>
