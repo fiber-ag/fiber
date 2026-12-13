@@ -343,8 +343,9 @@ export function thumbnailNames(speakers: Speaker[], lines: Line[], thumbnail: Th
     if (!person) continue;
     holder.set(s.speaker_id, person);
     if (s.name_source !== "transcript" && s.name_source !== "description") continue;
+    // The card confirms the name even when it changes nothing: the name becomes the thumbnail's, so Fiber may make the
+    // person and store the card's photo and role on them (a name heard only in speech never makes a person).
     const role = person.role ?? s.role;
-    if (s.name === person.name && s.role === role) continue;
     out.push({ speakerId: s.speaker_id, name: person.name, role, confidence: s.name_confidence ?? LAST_CONFIDENCE, quote: s.name_quote ?? "" });
   }
 
