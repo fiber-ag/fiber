@@ -226,8 +226,8 @@ export type FeedSort = "newest" | "reported";
 const KIND_SQL: Record<FeedKind, string> = {
   opinion: "c.kind = 'opinion'",
   prediction: `${KIND_COL} = 'prediction'`,
-  talk: `exists (select 1 from edges ev join spans sp on sp.id::text = ev.dst_id join episodes ep on ep.id = sp.episode_id
-    where ev.rel = 'evidenced_by' and ev.src_kind = 'claim' and ev.src_id = c.id::text and ev.retracted_at is null and ep.kind = 'stream')`,
+  talk: `exists (select 1 from edges ev join spans sp on sp.id = ev.dst_id::bigint join episodes ep on ep.id = sp.episode_id
+    where ev.rel = 'evidenced_by' and ev.src_kind = 'claim' and ev.dst_kind = 'span' and ev.src_id = c.id::text and ev.retracted_at is null and ep.kind = 'stream')`,
 };
 
 // News from the CoinGecko feed has a different publisher on each article.
@@ -246,8 +246,8 @@ export async function feedOutlets(db: pg.Pool = pool) {
   return rows.map((r) => ({ id: r.id, label: sourceName(r.source, r.url) })).sort((a,b) => a.label.localeCompare(b.label));
 }
 
-const REPORTS_SQL = `(select count(distinct ${OUTLET_SQL}) from edges ev join spans sp on sp.id::text = ev.dst_id join episodes ep on ep.id = sp.episode_id
-  where ev.rel = 'evidenced_by' and ev.src_kind = 'claim' and ev.src_id = c.id::text and ev.retracted_at is null)::int`;
+const REPORTS_SQL = `(select count(distinct ${OUTLET_SQL}) from edges ev join spans sp on sp.id = ev.dst_id::bigint join episodes ep on ep.id = sp.episode_id
+  where ev.rel = 'evidenced_by' and ev.src_kind = 'claim' and ev.dst_kind = 'span' and ev.src_id = c.id::text and ev.retracted_at is null)::int`;
 
 export type ClaimQuery = {
   cursor?: string | null;
@@ -300,9 +300,9 @@ export async function listClaims(q: ClaimQuery = {}) {
       and v.dst_kind = 'claim' and v.dst_id = c.id::text and v.retracted_at is null)`;
   }
   if (q.source || q.outlet || q.format) {
-    where += ` and exists (select 1 from edges ev join spans sp on sp.id::text = ev.dst_id join episodes ep on ep.id = sp.episode_id
+    where += ` and exists (select 1 from edges ev join spans sp on sp.id = ev.dst_id::bigint join episodes ep on ep.id = sp.episode_id
       join sources s on s.id = ep.source_id
-      where ev.rel = 'evidenced_by' and ev.src_kind = 'claim' and ev.src_id = c.id::text and ev.retracted_at is null ${q.source ? 'and ' + GROUP_SQL[q.source] : ''}
+      where ev.rel = 'evidenced_by' and ev.src_kind = 'claim' and ev.dst_kind = 'span' and ev.src_id = c.id::text and ev.retracted_at is null ${q.source ? 'and ' + GROUP_SQL[q.source] : ''}
         ${q.format ? 'and ep.kind = ' + arg(q.format) : ''}
         ${q.outlet ? 'and ' + OUTLET_SQL + ' = ' + arg(q.outlet) : ''})`;
   }

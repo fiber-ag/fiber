@@ -67,8 +67,8 @@ const ROWS = `
     select m.story_id, m.claim_id, m.first_said_at,
       case when ep.source_id = 'coingecko-news' then substring(ep.url from '://(?:www\\.)?([^/:]+)') else ep.source_id end as source_id
     from member m
-    left join edges ev on ev.rel = 'evidenced_by' and ev.src_kind = 'claim' and ev.src_id = m.claim_id::text and ev.retracted_at is null
-    left join spans sp on sp.id::text = ev.dst_id
+    left join edges ev on ev.rel = 'evidenced_by' and ev.src_kind = 'claim' and ev.dst_kind = 'span' and ev.src_id = m.claim_id::text and ev.retracted_at is null
+    left join spans sp on sp.id = ev.dst_id::bigint
       and not exists (select 1 from edges r where r.rel = 're_report_of' and r.src_kind = 'span' and r.src_id = sp.id::text and r.retracted_at is null)
     left join episodes ep on ep.id = sp.episode_id
   ), agg as (

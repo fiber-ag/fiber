@@ -83,8 +83,8 @@ export async function loadCard(db: Db | pg.PoolClient, id: string): Promise<Clai
      where e.rel = 'about' and e.src_kind = 'claim' and e.src_id = $1 and e.${ACTIVE} order by e.id`, [id]);
   const evidence = await db.query(
     `select s.id::text as span_id, ep.source_id, ep.title, s.said_at, e.meta from edges e
-     join spans s on s.id::text = e.dst_id join episodes ep on ep.id = s.episode_id
-     where e.rel = 'evidenced_by' and e.src_kind = 'claim' and e.src_id = $1 and e.${ACTIVE} order by s.said_at, s.id`, [id]);
+     join spans s on s.id = e.dst_id::bigint join episodes ep on ep.id = s.episode_id
+     where e.rel = 'evidenced_by' and e.src_kind = 'claim' and e.dst_kind = 'span' and e.src_id = $1 and e.${ACTIVE} order by s.said_at, s.id`, [id]);
   return {
     ...rows[0],
     entities: entities.rows.map((r) => r.name),

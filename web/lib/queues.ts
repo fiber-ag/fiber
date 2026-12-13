@@ -25,15 +25,15 @@ export const ELIGIBLE_SQL = `(
            and c.statement ~* '(0x[0-9a-f]{4}|unknown (new )?(wallet|address)|anonymous wallet|whale wallet|\\ma (whale|hacker|trader)\\M|labeled address)')
   and (
     not exists (
-    select 1 from edges ev join spans sp on sp.id::text = ev.dst_id
-    where ev.rel = 'evidenced_by' and ev.src_kind = 'claim' and ev.src_id = c.id::text and ev.retracted_at is null
+    select 1 from edges ev join spans sp on sp.id = ev.dst_id::bigint
+    where ev.rel = 'evidenced_by' and ev.src_kind = 'claim' and ev.dst_kind = 'span' and ev.src_id = c.id::text and ev.retracted_at is null
       and (
   exists (select 1 from episode_items ei join items it on it.id = ei.item_id join sources so on so.id = it.source_id
           where ei.episode_id = sp.episode_id and so.kind in ('rss', 'coingecko'))
   and (select coalesce(sum(length(x.text)), 0) from spans x where x.episode_id = sp.episode_id) < 300))
     or exists (
-    select 1 from edges ev join spans sp on sp.id::text = ev.dst_id
-    where ev.rel = 'evidenced_by' and ev.src_kind = 'claim' and ev.src_id = c.id::text and ev.retracted_at is null
+    select 1 from edges ev join spans sp on sp.id = ev.dst_id::bigint
+    where ev.rel = 'evidenced_by' and ev.src_kind = 'claim' and ev.dst_kind = 'span' and ev.src_id = c.id::text and ev.retracted_at is null
       and not (
   exists (select 1 from episode_items ei join items it on it.id = ei.item_id join sources so on so.id = it.source_id
           where ei.episode_id = sp.episode_id and so.kind in ('rss', 'coingecko'))

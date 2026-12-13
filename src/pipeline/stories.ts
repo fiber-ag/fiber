@@ -20,8 +20,8 @@ const REOPEN_WITHIN = '7 days';
 
 // Evidence of claim `c` from an episode built from a bare headline ('short') or from anything else ('full'): a claim merged with a headline re-report stays eligible on its full source.
 const evidence = (kind: 'short' | 'full') => `
-    select 1 from edges ev join spans sp on sp.id::text = ev.dst_id
-    where ev.rel = 'evidenced_by' and ev.src_kind = 'claim' and ev.src_id = c.id::text and ev.retracted_at is null
+    select 1 from edges ev join spans sp on sp.id = ev.dst_id::bigint
+    where ev.rel = 'evidenced_by' and ev.src_kind = 'claim' and ev.dst_kind = 'span' and ev.src_id = c.id::text and ev.retracted_at is null
       and ${kind === 'short' ? '' : 'not '}${SHORT_EPISODE_SQL('sp.episode_id')}`;
 
 // Over alias `c`, a claims row. The first three are the skeptic rules of the design; the last keeps out claims read from a bare headline.
@@ -48,7 +48,14 @@ const liveMember = (m: string) => `exists (select 1 from claims k where k.id = $
 
 async function pendingStoryClaims(db: Db, since: Date, limit: number | null): Promise<string[]> {
   const { rows } = await db.query(
-    `select c.id::text from claims c
+    `-- Each open story's entities, built once: counting them per (claim, story) pair ran ~100k subqueries a pass.
+     with story_entities as materialized (
+       select distinct s.id as story_id, s.created_at, a.dst_id as entity
+       from stories s
+       join edges m on m.rel = 'in_story' and m.dst_id = s.id::text and m.retracted_at is null and ${liveMember('m')}
+       join edges a on a.rel = 'about' and a.src_kind = 'claim' and a.src_id = m.src_id and a.retracted_at is null
+       where s.status = 'open')
+     select c.id::text from claims c
      left join lateral (
        select l.id, l.created_at, coalesce((l.output->>'none') = 'true', false) as none,
          (select count(*) from llm_calls n where n.step = 'story' and n.subject_kind = 'claim' and n.subject_id = c.id::text and n.prompt_version = $1
@@ -65,11 +72,9 @@ async function pendingStoryClaims(db: Db, since: Date, limit: number | null): Pr
          -- A claim answered none is asked again only a few times, and only when a later story shares several of its entities:
          -- one hub asset such as bitcoin is on most claims and would re-offer nearly all of them.
          or (ok.none and ok.nones <= $5 and exists (
-           select 1 from stories s
-           where s.status = 'open' and s.created_at > ok.created_at
-             and (select count(distinct a.dst_id) from edges m join edges a on a.rel = 'about' and a.src_kind = 'claim' and a.src_id = m.src_id and a.retracted_at is null
-                  where m.rel = 'in_story' and m.dst_id = s.id::text and m.retracted_at is null and ${liveMember('m')}
-                    and a.dst_id in (${about('c.id::text')})) >= $6)))
+           select 1 from story_entities se
+           where se.created_at > ok.created_at and se.entity in (${about('c.id::text')})
+           group by se.story_id having count(*) >= $6)))
      -- Claims never asked come first, so re-offers cannot starve today's claims; then oldest said first, so a story opens on its first claim.
      order by (ok.id is null) desc, c.first_said_at, c.id limit $4`, [STORY_PROMPT, since, MAX_ATTEMPTS, limit, MAX_REOFFERS, REOFFER_SHARED]);
   return rows.map((r) => r.id);
