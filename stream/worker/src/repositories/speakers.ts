@@ -12,7 +12,7 @@ interface Row {
   name_confidence: number | null;
   name_quote: string | null;
   name_call_id: string | null;
-  name_source: "transcript" | "caption" | "voiceprint" | "description" | null;
+  name_source: "transcript" | "caption" | "voiceprint" | "description" | "thumbnail" | null;
   name_frame_id: string | null;
   promo: boolean;
 }
@@ -57,7 +57,7 @@ export interface NewName {
   quote: string;
   callId: number;
   /** What proved the name: a transcript line (the default), or a recording's description. */
-  source?: "transcript" | "description";
+  source?: "transcript" | "description" | "thumbnail";
 }
 
 /**
@@ -73,6 +73,24 @@ export async function setName(db: Queryable, sessionId: string, speakerId: strin
        and (name is null or name_confidence < $5)
      returning ${COLUMNS}`,
     [sessionId, speakerId, input.name, input.role, input.confidence, input.quote, input.callId, input.source ?? "transcript"],
+  );
+  return rows[0] ? toSpeaker(rows[0]) : null;
+}
+
+/**
+ * Writes a name the thumbnail settled (see thumbnailNames): onto a voice with no name, or over a transcript or
+ * description name, whose spelling and role the thumbnail corrects. Never over a caption name, a known voice or a
+ * promo voice, or onto a label merged away. Null when nothing was written.
+ */
+export async function setThumbnailName(
+  db: Queryable, sessionId: string, speakerId: string, input: { name: string; role: string | null; confidence: number; quote: string },
+): Promise<Speaker | null> {
+  const { rows } = await db.query<Row>(
+    `update speakers set name = $3, role = $4, name_confidence = $5, name_quote = $6, name_source = 'thumbnail', name_frame_id = null
+     where session_id = $1 and speaker_id = $2 and merged_into is null and not promo
+       and (name_source is null or name_source in ('transcript', 'description'))
+     returning ${COLUMNS}`,
+    [sessionId, speakerId, input.name, input.role, input.confidence, input.quote],
   );
   return rows[0] ? toSpeaker(rows[0]) : null;
 }

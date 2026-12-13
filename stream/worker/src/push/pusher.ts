@@ -4,6 +4,7 @@ import { settleFinal } from "../ingest/settler";
 import { childLogger } from "../lib/logger";
 import { isRefusal } from "../lib/refusal";
 import * as captions from "../repositories/captions";
+import * as thumbnails from "../repositories/thumbnails";
 import * as outbox from "../repositories/outbox";
 import * as sessions from "../repositories/sessions";
 import * as speakers from "../repositories/speakers";
@@ -93,6 +94,8 @@ export function createPusher(deps: {
   const voicesSent = new Map<string, number>();
   // The same for the picture that named a speaker (the whole frame its caption was on, or the crop when that is all there is): the frame id Fiber has for each "session/speaker".
   const captionsSent = new Map<string, number>();
+  // Sessions whose thumbnail Fiber has; it is sent once, with the first batch after it was read.
+  const thumbnailsSent = new Set<string>();
 
   /** One pass at a time: a call during a pass gets that pass's result. */
   function pushOnce(): Promise<{ sent: number; failed: boolean }> {
@@ -188,6 +191,8 @@ export function createPusher(deps: {
             kind: "video", complete: last && current.complete, error_kind: last && !current.complete ? errorKindOf(current) : null,
             media: m && { title: m.title, channel: m.channel, channel_id: m.channel_id, description: m.description, published_at: m.published_at, duration_s: m.duration_s },
           };
+          const thumb = thumbnailsSent.has(sessionId) ? null : await thumbnails.get(db, sessionId);
+          if (thumb?.image && thumb.people.length > 0) extra.thumbnail = { jpeg_b64: thumb.image.toString("base64"), people: thumb.people };
           if (!last) {
             stage = current.status === "starting" ? "starting" : "live";
             ended = false;
@@ -236,6 +241,7 @@ export function createPusher(deps: {
         heartbeat = null;
         for (const v of voices) voicesSent.set(`${sessionId}/${v.speaker_id}`, v.n);
         for (const c of crops) captionsSent.set(`${sessionId}/${c.speaker_id}`, c.frame_id);
+        if (extra.thumbnail) thumbnailsSent.add(sessionId);
         if (aside) {
           await outbox.clearAside(db, sessionId);
           log.info({ sessionId }, "session no longer set aside");
@@ -256,6 +262,7 @@ export function createPusher(deps: {
           ) {
             await outbox.markFinal(db, sessionId);
             for (const sent of [voicesSent, captionsSent]) for (const key of sent.keys()) if (key.startsWith(`${sessionId}/`)) sent.delete(key);
+            thumbnailsSent.delete(sessionId);
           }
           break;
         }

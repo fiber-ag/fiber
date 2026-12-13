@@ -4,6 +4,11 @@ export type PlanVideo = { video_id: string; source_id: string; url: string; imag
 // `videos` is absent from a Fiber older than video runs.
 export type Plan = { slots: number; sources: { id: string; url: string; priority: number; enabled: boolean }[]; videos?: PlanVideo[] };
 export type BatchMedia = { title: string | null; channel: string | null; channel_id: string | null; description: string | null; published_at: string | null; duration_s: number | null };
+export type BatchThumbnail = {
+  jpeg_b64: string;
+  people: { name: string; role: string | null; handle: string | null; moderator: boolean; photo: BatchBox | null; card: BatchBox | null }[];
+};
+export type BatchBox = { x0: number; y0: number; x1: number; y1: number };
 export type KnownVoice = { name: string; role: string | null; embedding: number[]; n: number };
 export type IngestBatch = {
   box_id: string;
@@ -13,10 +18,12 @@ export type IngestBatch = {
     started_at: string | null; ended_at: string | null; error: string | null; asr_model: string | null;
     // Sent for a video run only: a live session's row is as it always was.
     kind?: "live" | "video"; complete?: boolean; error_kind?: "failed" | "blocked" | "stopped" | null; media?: BatchMedia | null;
+    // A video run's thumbnail and the people it prints, sent once, after the run was named.
+    thumbnail?: BatchThumbnail;
   }[];
   speakers: {
     session_id: string; speaker_id: string; merged_into: string | null; name: string | null; role: string | null;
-    name_source: "transcript" | "caption" | "voiceprint" | "description" | null; confidence: number | null; evidence: string | null; promo: boolean;
+    name_source: "transcript" | "caption" | "voiceprint" | "description" | "thumbnail" | null; confidence: number | null; evidence: string | null; promo: boolean;
   }[];
   // A speaker's voiceprint, sent when it changed; n is how many diarization windows it averages.
   voices: { session_id: string; speaker_id: string; n: number; embedding: number[] }[];

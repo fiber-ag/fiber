@@ -14,6 +14,7 @@ import { MEMORY_CONTEXT, assembleContext, contextTrace, lessonAgent } from './me
 import { createAgentEntities, rewriteNew } from './new-entities.ts';
 import { noiseOnce, type NoiseSummary } from './noise.ts';
 import { assignSpeakers } from './speaker.ts';
+import { adoptCards } from './cards.ts';
 import { matchVoices, storeVoiceprints } from './voiceprints.ts';
 import { FINAL_SQL, buildStreamEpisodes } from './streams.ts';
 import { discoverOnce } from '../topics/discover.ts';
@@ -295,6 +296,7 @@ export async function reextractOnce(
 
 export type StreamSummary = {
   spans: number; noise: NoiseSummary; voices: { matched: number; stored: number }; assigned: number; windows: number;
+  cards: { speakers: number; roles: number; photos: number; crops: number };
 };
 // calls, errors, filed and dropped count the arguments agent (articles and stream windows); cost_usd counts every stage.
 // reextract is set only when a subject was re-read.
@@ -376,6 +378,7 @@ export async function pipelineOnce(
     const noise = await noiseOnce(db, { run, limit });
     const voices = await matchVoices(db);
     const { assigned } = await assignSpeakers(db);
+    const cards = await adoptCards(db);
     const { stored } = await storeVoiceprints(db);
     sum.cost_usd += noise.cost_usd;
     let windows = 0;
@@ -385,7 +388,7 @@ export async function pipelineOnce(
       for (const w of pending) await argueAndCount(agent, { kind: 'window', id: w.windowId }, w);
       windows += pending.length;
     }
-    sum.streams = { spans: built.spans, noise, voices: { ...voices, stored }, assigned, windows };
+    sum.streams = { spans: built.spans, noise, voices: { ...voices, stored }, assigned, windows, cards };
   }
   const reextract = await reextractOnce(db, { limit, run, context });
   if (reextract.subjects) {

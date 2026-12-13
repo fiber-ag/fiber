@@ -1,4 +1,4 @@
-import { afterAll, expect, test } from "vitest";
+import { afterAll, afterEach, beforeEach, expect, test, vi } from "vitest";
 
 import { fakeLlm } from "../src/agents/__fakes__/fake-llm";
 import { type LiveEvent, VideoNameConfig } from "../src/contracts";
@@ -10,9 +10,13 @@ import * as names from "../src/repositories/names";
 import * as segments from "../src/repositories/segments";
 import * as sessions from "../src/repositories/sessions";
 import * as speakers from "../src/repositories/speakers";
+import * as thumbnails from "../src/repositories/thumbnails";
 import { inRollback } from "./db";
 
 afterAll(closePool);
+// No test reaches YouTube: a thumbnail download finds nothing unless a test hands in its own fetch.
+beforeEach(() => vi.stubGlobal("fetch", async () => new Response(null, { status: 404 })));
+afterEach(() => vi.unstubAllGlobals());
 
 type Tx = Parameters<typeof sessions.create>[0];
 const URL = "https://www.youtube.com/watch?v=QB5BNdBFujE";
@@ -123,5 +127,62 @@ test("a model failure names nobody and does not throw, so the run goes on to set
     expect((await speakers.list(tx, s.id)).map((r) => r.name)).toEqual([null, null]);
     const failed = (await calls.latest(tx, s.id, 5))[0]!;
     expect((await calls.get(tx, failed.id))?.error).toBe("proxy down");
+  });
+});
+
+const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(3000, 1)]);
+const thumbFetch = (async (url: string | URL | Request) => (String(url).includes("maxresdefault") ? new Response(JPEG) : new Response(null, { status: 404 }))) as typeof fetch;
+const box = { x0: 0.1, y0: 0.6, x1: 0.2, y1: 0.8 };
+const THUMB = JSON.stringify({ people: [
+  { name: "Ann Host", role: "Editor | The Daily", handle: "@annhost", moderator: true, photo: box, card: box },
+  { name: "Bob Guest", role: "CEO, Guestco", handle: null, moderator: false, photo: box, card: null },
+  { name: "Solo", role: null, handle: null, moderator: false, photo: null, card: null },
+] });
+
+test("a run's thumbnail is read once: its moderator is named from a line of theirs, and the last voice left by code", async () => {
+  await inRollback(async (tx) => {
+    const s = await sessions.create(tx, { sourceUrl: URL, sourceFile: null, config: {}, sourceId: "youtube-links", kind: "video" });
+    await sessions.setMedia(tx, s.id, { ...MEDIA, title: "Panel: the future", description: "A panel.", chapters: [], tags: [] });
+    for (const id of ["S1", "S2"]) await speakers.upsert(tx, s.id, { speakerId: id, firstSeenT: 0, lastSeenT: 60 });
+    await say(tx, s.id, 0, 20, "Welcome everyone joining me today is Bob Gest", "S1");
+    await say(tx, s.id, 20, 58, "Thanks for having me the market is wide open", "S2");
+    await sessions.markComplete(tx, s.id);
+    const naming = JSON.stringify({ proposals: [
+      { speaker_id: "S1", name: "Ann Host", role: "moderator", proof: "thumbnail", confidence: 0.9, quote: "Welcome everyone joining me today is Bob Gest" },
+    ] });
+    const llm = fakeLlm([THUMB, naming]);
+    const namer = createVideoNamer({ db: tx, hub: createHub(100), sessionId: s.id, llm: llm.client, config, fetch: thumbFetch });
+    await namer.flush();
+    expect(llm.requests).toHaveLength(2);
+    expect(llm.requests[0]?.images).toHaveLength(1);
+    expect(llm.requests[0]?.user).toContain("Panel: the future");
+    expect(llm.requests[1]?.user).toContain("## thumbnail\nAnn Host, Editor | The Daily (@annhost) [moderator]\nBob Guest, CEO, Guestco");
+    const roster = await speakers.list(tx, s.id);
+    expect(roster.map((r) => [r.speaker_id, r.name, r.role, r.name_source, r.name_confidence])).toEqual([
+      ["S1", "Ann Host", "Editor | The Daily", "thumbnail", 0.8],
+      ["S2", "Bob Guest", "CEO, Guestco", "thumbnail", 0.75],
+    ]);
+    const stored = await thumbnails.get(tx, s.id);
+    expect(stored?.image?.equals(JPEG)).toBe(true);
+    // "Solo" is one word: not a person the thumbnail can name.
+    expect(stored?.people.map((p) => [p.name, p.handle, p.moderator, p.photo])).toEqual([["Ann Host", "@annhost", true, box], ["Bob Guest", null, false, box]]);
+    // A second final run reads nothing again.
+    await createVideoNamer({ db: tx, hub: createHub(100), sessionId: s.id, llm: llm.client, config, fetch: thumbFetch }).flush();
+    expect(llm.requests.filter((r) => r.images?.length)).toHaveLength(1);
+  });
+});
+
+test("a video with no thumbnail is named as before, and a thumbnail read can be turned off", async () => {
+  await inRollback(async (tx) => {
+    const s = await videoRun(tx);
+    const llm = fakeLlm(answer);
+    await createVideoNamer({ db: tx, hub: createHub(100), sessionId: s.id, llm: llm.client, config }).flush();
+    expect(llm.requests).toHaveLength(1);
+    expect(await thumbnails.get(tx, s.id)).toEqual({ image: null, people: [], callId: null });
+    const s2 = await videoRun(tx);
+    const off = fakeLlm(answer);
+    await createVideoNamer({ db: tx, hub: createHub(100), sessionId: s2.id, llm: off.client, config: VideoNameConfig.parse({ thumbnail: false }), fetch: thumbFetch }).flush();
+    expect(off.requests).toHaveLength(1);
+    expect(await thumbnails.get(tx, s2.id)).toBeNull();
   });
 });

@@ -1,8 +1,8 @@
 import { expect, test } from "vitest";
 
-import type { Media, Speaker } from "../src/contracts";
+import type { Media, Speaker, ThumbnailPerson } from "../src/contracts";
 import type { Line } from "../src/pipeline/lines";
-import { chapterPeople, correctSpelling, judgeVideoProposals, listedPeople, personName, renderVideoWindow, talkOf, type VideoProposal } from "../src/pipeline/video-naming";
+import { bareName, chapterPeople, correctSpelling, judgeVideoProposals, listedPeople, onThumbnail, personName, renderVideoWindow, talkOf, thumbnailNames, type VideoProposal } from "../src/pipeline/video-naming";
 
 const media = (over: Partial<Media> = {}): Media => ({ title: null, channel: null, channel_id: null, description: null, chapters: [], tags: [], published_at: null, duration_s: null, ...over });
 const speaker = (id: string, over: Partial<Speaker> = {}): Speaker => ({
@@ -173,4 +173,91 @@ test("renderVideoWindow keeps the start, each speaker's first lines and the chap
   expect(text).toContain("left out");
   // A limit too small for even that still holds.
   expect(renderVideoWindow(m, [speaker("S1")], long, 3_000).length).toBeLessThanOrEqual(3_000);
+});
+
+// The Breakpoint panel "What Would It Take for the UK to Win in Tech": four cards, the moderator marked.
+const person = (name: string, role: string | null, moderator = false): ThumbnailPerson => ({ name, role, handle: null, moderator, photo: null, card: null });
+const PANEL = [
+  person("Sajid Javid", "Former Chancellor of the Exchequer"),
+  person("Sue Gray", "Baroness Gray of Tottenham"),
+  person("Ed Vaizey", "The Rt Hon. the Lord Vaizey of Didcot, House of Lords"),
+  person("Farhaj Mayan", "Co-Founder, Forma", true),
+];
+const panelLines = (): Line[] => [
+  line(0, 30, "S2", "we have Sir Sajid Baroness Sue Gray and Lord Ed Vasey"),
+  line(30, 60, "S1", "thank you it is a pleasure"),
+  line(60, 90, "S3", "I think the UK can win"),
+  line(90, 120, "S4", "I agree with Ed"),
+  line(120, 150, "S2", "Ed Vasey what would it take"),
+  line(150, 180, "S3", "skills and capital"),
+];
+
+test("bareName drops the honorifics before a name, and spelling is corrected through them", () => {
+  expect(bareName("Lord Ed Vaizey")).toBe("Ed Vaizey");
+  expect(bareName("The Rt Hon. Sajid Javid")).toBe("Sajid Javid");
+  // Two words are a name, whatever the first one is.
+  expect(bareName("Lord Vaizey")).toBe("Lord Vaizey");
+  expect(correctSpelling("Lord Ed Vasey", ["Ed Vaizey"])).toBe("Ed Vaizey");
+  expect(correctSpelling("Ross Kempsall", ["Ross Kempsell", "Boris Johnson"])).toBe("Ross Kempsell");
+  expect(onThumbnail("Sir Sajid Javid", PANEL)?.name).toBe("Sajid Javid");
+  expect(onThumbnail("Lord Ed Vasey", PANEL)?.name).toBe("Ed Vaizey");
+  expect(onThumbnail("Rishi Sunak", PANEL)).toBeNull();
+  expect(listedPeople(media(), PANEL)).toEqual(["Sajid Javid", "Sue Gray", "Ed Vaizey", "Farhaj Mayan"]);
+});
+
+test("the thumbnail's moderator is named from a line of theirs; nobody else on it is", () => {
+  const lines = panelLines();
+  const ctx = { lines, speakers: ["S1", "S2", "S3", "S4"].map((id) => speaker(id)), talk: talkOf(lines), media: media(), floor: 0.7, thumbnail: PANEL };
+  const quote = "we have Sir Sajid Baroness Sue Gray and Lord Ed Vasey";
+  const [mod, notTheirs, notMod, offThumb] = judgeVideoProposals([
+    prop({ speaker_id: "S2", name: "Farhaj Mayan", proof: "thumbnail", confidence: 0.9, quote }),
+    prop({ speaker_id: "S1", name: "Farhaj Mayan", proof: "thumbnail", confidence: 0.9, quote }),
+    prop({ speaker_id: "S3", name: "Ed Vaizey", proof: "thumbnail", confidence: 0.9, quote: "skills and capital" }),
+    prop({ speaker_id: "S4", name: "Rishi Sunak", proof: "thumbnail", confidence: 0.9, quote: "I agree with Ed" }),
+  ], ctx);
+  expect([mod!.status, mod!.name, mod!.role, mod!.confidence, mod!.source]).toEqual(["accepted", "Farhaj Mayan", "Co-Founder, Forma", 0.8, "thumbnail"]);
+  expect([notTheirs!.status, notTheirs!.reason]).toEqual(["rejected", "that line is not S1's"]);
+  expect([notMod!.status, notMod!.reason]).toEqual(["rejected", "Ed Vaizey is not the thumbnail's moderator; anyone else needs a quote"]);
+  expect([offThumb!.status, offThumb!.reason]).toEqual(["rejected", "that name is not on the thumbnail"]);
+  // A name heard in the transcript takes the thumbnail's spelling.
+  const [heard] = judgeVideoProposals([prop({ speaker_id: "S3", name: "Ed Vasey", proof: "quote", confidence: 0.85, quote: "Ed Vasey what would it take" })], ctx);
+  expect([heard!.status, heard!.name]).toEqual(["accepted", "Ed Vaizey"]);
+});
+
+test("thumbnailNames takes the thumbnail's spelling and role, then names the last voice on stage", () => {
+  const lines = panelLines();
+  const roster = [
+    speaker("S1", { name: "Sajid Javid", role: "guest", name_source: "transcript", name_confidence: 0.9, name_quote: "q1" }),
+    speaker("S2", { name: "Farhaj Mayan", role: "Co-Founder, Forma", name_source: "thumbnail", name_confidence: 0.8 }),
+    speaker("S3", { name: "Ed Vaizey", role: null, name_source: "transcript", name_confidence: 0.85, name_quote: "q3" }),
+    speaker("S4"),
+  ];
+  expect(thumbnailNames(roster, lines, PANEL)).toEqual([
+    { speakerId: "S1", name: "Sajid Javid", role: "Former Chancellor of the Exchequer", confidence: 0.9, quote: "q1" },
+    { speakerId: "S3", name: "Ed Vaizey", role: "The Rt Hon. the Lord Vaizey of Didcot, House of Lords", confidence: 0.85, quote: "q3" },
+    { speakerId: "S4", name: "Sue Gray", role: "Baroness Gray of Tottenham", confidence: 0.75,
+      quote: "The thumbnail shows 4 people, and the other voices on stage are S1 Sajid Javid, S2 Farhaj Mayan, S3 Ed Vaizey." },
+  ]);
+  // A caption name is never touched, but it holds its person.
+  const captioned = roster.map((s) => (s.speaker_id === "S1" ? { ...s, name_source: "caption" as const } : s));
+  expect(thumbnailNames(captioned, lines, PANEL).map((n) => n.speakerId)).toEqual(["S3", "S4"]);
+  // Two voices left: nothing is guessed.
+  const two = roster.map((s) => (s.speaker_id === "S3" ? speaker("S3") : s));
+  expect(thumbnailNames(two, lines, PANEL).map((n) => n.speakerId)).toEqual(["S1"]);
+  // A fifth voice on stage: the thumbnail does not show everyone, so the last voice is not named.
+  const five = [...lines, line(180, 230, "S5", "a question from the floor")];
+  expect(thumbnailNames([...roster, speaker("S5")], five, PANEL).map((n) => n.speakerId)).toEqual(["S1", "S3"]);
+  // A voice holding a name that is not on the thumbnail breaks the count.
+  const other = roster.map((s) => (s.speaker_id === "S1" ? { ...s, name: "Rishi Sunak" } : s));
+  expect(thumbnailNames(other, lines, PANEL).map((n) => n.speakerId)).toEqual(["S3"]);
+  expect(thumbnailNames(roster, lines, [])).toEqual([]);
+});
+
+test("renderVideoWindow lists the thumbnail's people", () => {
+  const out = renderVideoWindow(media({ title: "UK tech" }), [speaker("S2", { name: "Farhaj Mayan", name_source: "thumbnail" })], panelLines(), 10_000, [
+    { ...PANEL[3]!, handle: "@farhaj" }, PANEL[0]!,
+  ]);
+  expect(out).toContain("## thumbnail\nFarhaj Mayan, Co-Founder, Forma (@farhaj) [moderator]\nSajid Javid, Former Chancellor of the Exchequer\n\n## speakers");
+  expect(out).toContain("S2: Farhaj Mayan (from thumbnail)");
+  expect(renderVideoWindow(media(), [], panelLines(), 10_000)).not.toContain("## thumbnail");
 });

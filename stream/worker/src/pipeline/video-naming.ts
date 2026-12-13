@@ -1,4 +1,4 @@
-import type { Media, Speaker } from "../contracts";
+import type { Media, Speaker, ThumbnailPerson } from "../contracts";
 import { locateQuote } from "./evidence";
 import type { Line } from "./lines";
 import { fixed, type Judged, mentionsName, resolveId } from "./naming";
@@ -79,9 +79,9 @@ export function chapterPeople(media: Media): { t0: number; t1: number | null; na
   return chaptersOf(media).flatMap((c) => (c.person ? [{ t0: c.t0, t1: c.t1, name: c.person.name, role: c.person.role, line: c.line }] : []));
 }
 
-/** Everyone the publisher names in a form code can read: the people of the chapters, and tags that are a person's name. */
-export function listedPeople(media: Media): string[] {
-  const all = [...chapterPeople(media).map((c) => c.name), ...media.tags.flatMap((t) => personName(t) ?? [])];
+/** Everyone the publisher names in a form code can read: the thumbnail's people, the people of the chapters, and tags that are a person's name. */
+export function listedPeople(media: Media, thumbnail: ThumbnailPerson[] = []): string[] {
+  const all = [...thumbnail.map((p) => p.name), ...chapterPeople(media).map((c) => c.name), ...media.tags.flatMap((t) => personName(t) ?? [])];
   const seen = new Set<string>();
   return all.filter((name) => !seen.has(name.toLowerCase()) && seen.add(name.toLowerCase()));
 }
@@ -96,8 +96,18 @@ function editDistance(a: string, b: string): number {
   return row[b.length]!;
 }
 
+// Words said or printed before a name that are not part of it: "Lord Ed Vaizey", "Sir Sajid Javid", "the Rt Hon.".
+const HONORIFICS = new Set(["lord", "lady", "sir", "dame", "baroness", "baron", "dr", "dr.", "prof", "prof.", "professor", "mr", "mr.", "mrs", "mrs.", "ms", "ms.", "rep", "rep.", "sen", "sen.", "the", "rt", "rt.", "hon", "hon."]);
+
+/** The name without the honorifics in front of it. */
+export function bareName(name: string): string {
+  const parts = tidy(name).split(" ");
+  while (parts.length > 2 && HONORIFICS.has(parts[0]!.toLowerCase())) parts.shift();
+  return parts.join(" ");
+}
+
 const ends = (name: string): { first: string; last: string } | null => {
-  const parts = tidy(name).toLowerCase().split(" ");
+  const parts = bareName(name).toLowerCase().split(" ");
   return parts.length < 2 ? null : { first: parts[0]!, last: parts.at(-1)! };
 };
 
@@ -143,13 +153,13 @@ export interface VideoProposal {
   speaker_id: string;
   name: string;
   role: string | null;
-  /** What proves the name: a transcript line, a chapter line of the description, or the title of a one-voice talk. */
-  proof: "quote" | "chapter" | "sole";
+  /** What proves the name: a transcript line, a chapter line of the description, the title of a one-voice talk, or the line a thumbnail's moderator moderates with. */
+  proof: "quote" | "chapter" | "sole" | "thumbnail";
   confidence: number;
   quote: string;
 }
 
-export type JudgedVideo = Judged & { source: "transcript" | "description" };
+export type JudgedVideo = Judged & { source: "transcript" | "description" | "thumbnail" };
 
 // A chapter's speaker must hold at least this much of the talk in its range; a talk's one voice this much of all of it.
 const CHAPTER_SHARE = 0.5;
@@ -157,9 +167,23 @@ const SOLE_SHARE = 0.9;
 // How sure a name proved by the description is. Below a clear self-introduction, above being addressed by name.
 const CHAPTER_CONFIDENCE = 0.8;
 const SOLE_CONFIDENCE = 0.85;
+// The thumbnail's moderator, from a line of theirs that moderates; the last voice left for the last person the thumbnail shows.
+const MODERATOR_CONFIDENCE = 0.8;
+const LAST_CONFIDENCE = 0.75;
+// A voice with less of the talk than this is applause, a voice-over or a clip, not one of the people on stage.
+const STAGE_SHARE = 0.05;
 
 const percent = (share: number): string => `${Math.round(share * 100)}%`;
-const sameName = (a: string, b: string): boolean => tidy(a).toLowerCase() === tidy(b).toLowerCase();
+const sameName = (a: string, b: string): boolean => bareName(a).toLowerCase() === bareName(b).toLowerCase();
+
+/** The thumbnail person a name is, in the thumbnail's spelling; null when it is nobody on it, or could be two of them. */
+export function onThumbnail(name: string, thumbnail: ThumbnailPerson[]): ThumbnailPerson | null {
+  const exact = thumbnail.filter((p) => sameName(p.name, name));
+  if (exact.length === 1) return exact[0]!;
+  if (exact.length > 1) return null;
+  const spelt = correctSpelling(name, thumbnail.map((p) => p.name));
+  return thumbnail.find((p) => p.name === spelt) ?? null;
+}
 
 /** The people a title or description line names, read off its parts. */
 function peopleIn(line: string): string[] {
@@ -197,13 +221,14 @@ function saysAs(quote: string, name: string, listed: string[]): boolean {
  */
 export function judgeVideoProposals(
   proposals: VideoProposal[],
-  ctx: { lines: Line[]; speakers: Speaker[]; talk: Record<string, Talk>; media: Media; floor: number },
+  ctx: { lines: Line[]; speakers: Speaker[]; talk: Record<string, Talk>; media: Media; floor: number; thumbnail?: ThumbnailPerson[] },
 ): JudgedVideo[] {
   const { lines, speakers, talk, media, floor } = ctx;
+  const thumbnail = ctx.thumbnail ?? [];
   const present = new Set(lines.flatMap((l) => (l.speaker_id === null ? [] : [l.speaker_id])));
   const held = new Map(speakers.map((s) => [s.speaker_id, s.name === null ? null : (s.name_confidence ?? 0)]));
   const kept = new Map(speakers.filter(fixed).map((s) => [s.speaker_id, s.promo ? "is a promo voice" : s.name_source === "caption" ? "has a caption name" : "has a known voice"]));
-  const listed = listedPeople(media);
+  const listed = listedPeople(media, thumbnail);
   const chapters = chaptersOf(media);
   const written = [...(media.title ? [tidy(media.title)] : []), ...descriptionLines(media)];
   const allTalk = Object.values(talk).reduce((sum, t) => sum + t.total, 0);
@@ -211,7 +236,8 @@ export function judgeVideoProposals(
   const judged = proposals.map((p): JudgedVideo => {
     const id = p.speaker_id;
     const quote = tidy(p.quote);
-    const base = { speakerId: id, name: p.name, role: p.role, confidence: p.confidence, quote: p.quote, quoteVerified: false, source: p.proof === "quote" ? ("transcript" as const) : ("description" as const) };
+    const source = p.proof === "quote" ? ("transcript" as const) : p.proof === "thumbnail" ? ("thumbnail" as const) : ("description" as const);
+    const base = { speakerId: id, name: p.name, role: p.role, confidence: p.confidence, quote: p.quote, quoteVerified: false, source };
     const reject = (reason: string, over: Partial<JudgedVideo> = {}): JudgedVideo => ({ ...base, ...over, status: "rejected", reason });
     const accept = (over: Partial<JudgedVideo>): JudgedVideo => {
       const out = { ...base, ...over };
@@ -230,6 +256,17 @@ export function judgeVideoProposals(
       const name = correctSpelling(p.name, listed);
       if (!mentionsName(p.quote, p.name) && !mentionsName(p.quote, name) && !saysAs(p.quote, name, listed)) return reject("quote does not contain the name", { quoteVerified });
       return accept({ name, quoteVerified });
+    }
+
+    if (p.proof === "thumbnail") {
+      const person = onThumbnail(p.name, thumbnail);
+      if (!person) return reject("that name is not on the thumbnail");
+      if (!person.moderator) return reject(`${person.name} is not the thumbnail's moderator; anyone else needs a quote`);
+      const at = locateQuote(lines, p.quote);
+      if (!at) return reject("quote not in the transcript");
+      if (at.speaker_id !== id) return reject(`that line is not ${id}'s`, { quoteVerified: true });
+      if (p.confidence < floor) return reject(`confidence ${p.confidence.toFixed(2)} is below the floor ${floor.toFixed(2)}`, { quoteVerified: true });
+      return accept({ name: person.name, role: person.role ?? p.role, confidence: MODERATOR_CONFIDENCE, quoteVerified: true });
     }
 
     if (p.proof === "chapter") {
@@ -261,11 +298,11 @@ export function judgeVideoProposals(
   // The description cannot say which of two voices a name belongs to.
   const owners = new Map<string, Set<string>>();
   for (const j of judged) {
-    if (j.status !== "accepted" || j.source !== "description") continue;
+    if (j.status !== "accepted" || j.source === "transcript") continue;
     owners.set(j.name.toLowerCase(), (owners.get(j.name.toLowerCase()) ?? new Set()).add(j.speakerId));
   }
   return judged.map((j) =>
-    j.status === "accepted" && j.source === "description" && (owners.get(j.name.toLowerCase())?.size ?? 0) > 1
+    j.status === "accepted" && j.source !== "transcript" && (owners.get(j.name.toLowerCase())?.size ?? 0) > 1
       ? { ...j, status: "rejected", reason: `${j.name} was given to more than one speaker` }
       : j,
   );
@@ -280,13 +317,64 @@ const OPENING_S = 300;
 const FIRST_LINES = 3;
 const AROUND_CHAPTER_S = 60;
 
+export interface ThumbnailName {
+  speakerId: string;
+  name: string;
+  role: string | null;
+  confidence: number;
+  quote: string;
+}
+
+const named = (s: Speaker): boolean => s.merged_into === null && !s.promo && s.name !== null;
+
+/**
+ * What the thumbnail settles once the naming call is done, in code. A name already proved by the transcript or the
+ * description that is a person on the thumbnail takes the thumbnail's spelling and role. Then, when the thumbnail shows
+ * as many people as the video has voices on stage (each with at least 5% of the talk), every one of them but one holds a
+ * different thumbnail name and the last voice holds none, that voice is the last person. A caption name or a known voice
+ * is never changed, but counts as a voice that holds its name.
+ */
+export function thumbnailNames(speakers: Speaker[], lines: Line[], thumbnail: ThumbnailPerson[]): ThumbnailName[] {
+  if (thumbnail.length === 0) return [];
+  const out: ThumbnailName[] = [];
+  const holder = new Map<string, ThumbnailPerson>();
+  for (const s of speakers.filter(named)) {
+    const person = onThumbnail(s.name!, thumbnail);
+    if (!person) continue;
+    holder.set(s.speaker_id, person);
+    if (s.name_source !== "transcript" && s.name_source !== "description") continue;
+    const role = person.role ?? s.role;
+    if (s.name === person.name && s.role === role) continue;
+    out.push({ speakerId: s.speaker_id, name: person.name, role, confidence: s.name_confidence ?? LAST_CONFIDENCE, quote: s.name_quote ?? "" });
+  }
+
+  const talk = talkOf(lines);
+  const allTalk = Object.values(talk).reduce((sum, t) => sum + t.total, 0);
+  const rows = new Map(speakers.map((s) => [s.speaker_id, s]));
+  const stage = Object.keys(talk).sort(byId).filter((id) => !rows.get(id)?.promo && allTalk > 0 && talk[id]!.total / allTalk >= STAGE_SHARE);
+  if (stage.length !== thumbnail.length) return out;
+  const unnamed = stage.filter((id) => !rows.get(id)?.name);
+  const held = stage.flatMap((id) => (holder.has(id) ? [holder.get(id)!.name] : []));
+  // Every other voice on stage must hold a different person of the thumbnail; a name from anywhere else breaks the count.
+  if (unnamed.length !== 1 || held.length !== stage.length - 1 || new Set(held).size !== held.length) return out;
+  const left = thumbnail.filter((p) => !held.includes(p.name));
+  if (left.length !== 1) return out;
+  const person = left[0]!;
+  const others = stage.filter((id) => id !== unnamed[0]).map((id) => `${id} ${holder.get(id)!.name}`);
+  out.push({
+    speakerId: unnamed[0]!, name: person.name, role: person.role, confidence: LAST_CONFIDENCE,
+    quote: `The thumbnail shows ${thumbnail.length} people, and the other voices on stage are ${others.join(", ")}.`,
+  });
+  return out;
+}
+
 /** The lines with labels resolved to survivors, as the judge and the renderer need them. */
 export function resolveLines(lines: Line[], speakers: Speaker[]): Line[] {
   return lines.map((l) => (l.speaker_id === null ? l : { ...l, speaker_id: resolveId(speakers, l.speaker_id) }));
 }
 
 /** The user message: the sections agents/prompts/name-video names, in this order, never longer than maxChars. */
-export function renderVideoWindow(media: Media, roster: Speaker[], lines: Line[], maxChars: number): string {
+export function renderVideoWindow(media: Media, roster: Speaker[], lines: Line[], maxChars: number, thumbnail: ThumbnailPerson[] = []): string {
   const talk = talkOf(lines);
   const allTalk = Object.values(talk).reduce((sum, t) => sum + t.total, 0);
   const rows = new Map(roster.map((s) => [s.speaker_id, s]));
@@ -298,6 +386,7 @@ export function renderVideoWindow(media: Media, roster: Speaker[], lines: Line[]
     const who = `${id}: ${row.name}${row.role ? `, ${row.role}` : ""}`;
     if (row.name_source === "caption") return `${who} (from caption), ${share}`;
     if (row.name_source === "voiceprint") return `${who} (known voice), ${share}`;
+    if (row.name_source === "thumbnail") return `${who} (from thumbnail), ${share}`;
     return `${who} (confidence ${(row.name_confidence ?? 0).toFixed(2)}), ${share}`;
   });
   const chapters = chaptersOf(media);
@@ -312,6 +401,9 @@ export function renderVideoWindow(media: Media, roster: Speaker[], lines: Line[]
     `## description\n${description || "(none)"}`,
     ...(chapters.length > 0 ? [`## chapters\n${chapters.map((c) => `[${mmss(c.t0)}] ${c.title}`).join("\n")}`] : []),
     ...(media.tags.length > 0 ? [`## tags\n${media.tags.slice(0, TAGS_MAX).join(", ")}`] : []),
+    ...(thumbnail.length > 0
+      ? [`## thumbnail\n${thumbnail.map((p) => `${p.name}${p.role ? `, ${p.role}` : ""}${p.handle ? ` (${p.handle})` : ""}${p.moderator ? " [moderator]" : ""}`).join("\n")}`]
+      : []),
     `## speakers\n${speakers.join("\n") || "(none)"}`,
     "## transcript\n",
   ].join("\n\n");

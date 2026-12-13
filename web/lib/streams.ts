@@ -45,7 +45,7 @@ const SPEAKER_SELECT = `select sp.session_id, sp.label, sp.merged_into, sp.promo
     ${["name", "role", "entity_id", "method", "confidence", "evidence"].map((c) => `case when sp.retracted_at is null then sp.${c} end as ${c}`).join(", ")}
   from stream_speakers sp
   left join entity_images ei on ei.entity_id = sp.entity_id and sp.retracted_at is null
-  left join speaker_captions cap on cap.session_id = sp.session_id and cap.label = sp.label and sp.retracted_at is null and sp.method = 'caption'`;
+  left join speaker_captions cap on cap.session_id = sp.session_id and cap.label = sp.label and sp.retracted_at is null and sp.method in ('caption', 'thumbnail')`;
 
 /** Where the caption crop of a speaker is served; the frame id makes a new crop a new URL. */
 export const captionUrl = (sessionId: string, label: string, frame: string) => `/api/streams/caption/${sessionId}/${encodeURIComponent(label)}?f=${frame}`;

@@ -9,6 +9,7 @@ import * as outbox from "../src/repositories/outbox";
 import * as segments from "../src/repositories/segments";
 import * as sessions from "../src/repositories/sessions";
 import * as speakers from "../src/repositories/speakers";
+import * as thumbnails from "../src/repositories/thumbnails";
 import { inRollback } from "./db";
 
 afterAll(closePool);
@@ -859,5 +860,25 @@ test("a live session's batch says nothing about kind, and reads as before", asyn
     await pusherFor(tx, f.fiber).pushOnce();
     const sent = f.batches.flatMap((b) => b.sessions).find((x) => x.id === s.id)!;
     expect(Object.keys(sent).sort()).toEqual(["asr_model", "ended_at", "error", "id", "source_id", "started_at", "status", "video_id"]);
+  });
+});
+
+test("a video run's thumbnail and its people are pushed once, and a thumbnail that names nobody is not pushed", async () => {
+  await inRollback(async (tx) => {
+    const s = await makeVideo(tx);
+    const other = await makeVideo(tx);
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+    const people = [{ name: "Ann Host", role: "Editor", handle: "@annhost", moderator: true, photo: { x0: 0.1, y0: 0.5, x1: 0.2, y1: 0.7 }, card: null }];
+    const f = fake();
+    const pusher = pusherFor(tx, f.fiber);
+    await pusher.pushOnce();
+    expect(sentFor(f, s.id)[0]!.thumbnail).toBeUndefined();
+    await thumbnails.save(tx, s.id, { image: jpeg, people, callId: null });
+    await thumbnails.save(tx, other.id, { image: jpeg, people: [], callId: null });
+    f.batches.length = 0;
+    await pusher.pushOnce();
+    await pusher.pushOnce();
+    expect(sentFor(f, s.id).map((b) => b.thumbnail)).toEqual([{ jpeg_b64: jpeg.toString("base64"), people }, undefined]);
+    expect(sentFor(f, other.id).map((b) => b.thumbnail)).toEqual([undefined, undefined]);
   });
 });
