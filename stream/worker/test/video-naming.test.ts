@@ -58,6 +58,10 @@ test("correctSpelling takes the description's spelling only when exactly one lis
   expect(correctSpelling("Jon Ferro", ["Jonathan Ferro", "Lisa Abramowicz"])).toBe("Jonathan Ferro");
   expect(correctSpelling("Jon Ferro", ["Jonathan Ferro", "Maria Ferro"])).toBe("Jon Ferro");
   expect(correctSpelling("Ferro", ["Jonathan Ferro"])).toBe("Ferro");
+  // A short last name two letters off is another person, not a mishearing.
+  expect(correctSpelling("Michael Barr", ["Michael Burry"])).toBe("Michael Barr");
+  expect(correctSpelling("Michael Burr", ["Michael Burry"])).toBe("Michael Burry");
+  expect(correctSpelling("John Lee", ["John Lew"])).toBe("John Lee");
 });
 
 // S1 hosts throughout; S2 is the guest of the 1513..2400 chapter; S3 of the last one.
@@ -117,6 +121,14 @@ test("a sole proof needs one voice for nearly all the talk and a title that name
   expect(verdicts([prop({ speaker_id: "S1", name: "Raj Gokal", proof: "sole", quote: two.title! })], { lines: talk(95), media: two })).toEqual([["rejected", "that line does not name exactly one person"]]);
   expect(verdicts([prop({ speaker_id: "S1", name: "Raj Gokal", proof: "sole", quote: "Raj Gokal" })], { lines: talk(95), media: one })).toEqual([["rejected", "quote is not the title or a line of the description"]]);
   expect(verdicts([prop({ speaker_id: "S1", name: "Anatoly Yakovenko", proof: "sole", quote: title })], { lines: talk(95), media: one })).toEqual([["rejected", "that line names Raj Gokal"]]);
+  // A title that is about a person, with one voice commenting, does not say that voice is the person.
+  for (const about of ["Michael Saylor | Fed Decision", "Raj Gokal: Bitcoin Outlook", "Raj Gokal"]) {
+    expect(verdicts([prop({ speaker_id: "S1", name: about.includes("Saylor") ? "Michael Saylor" : "Raj Gokal", proof: "sole", quote: about })], { lines: talk(95), media: media({ title: about }) }))
+      .toEqual([["rejected", "that line does not present the person as the speaker"]]);
+  }
+  for (const by of ["Keynote with Raj Gokal", "Bitcoin Outlook w/ Raj Gokal", "Raj Gokal, Solana Labs", "Closing remarks by Raj Gokal", "Solana Labs (Raj Gokal)"]) {
+    expect(verdicts([prop({ speaker_id: "S1", name: "Raj Gokal", proof: "sole", quote: by })], { lines: talk(95), media: media({ title: by }) })).toEqual([["accepted", null]]);
+  }
   // A line of the description serves as well as the title.
   const described = media({ title: "Breakpoint keynote", description: "Day one.\nSpeaker: Raj Gokal (Solana Labs)" });
   expect(verdicts([prop({ speaker_id: "S1", name: "Raj Gokal", proof: "sole", quote: "Speaker: Raj Gokal (Solana Labs)" })], { lines: talk(95), media: described })).toEqual([["accepted", null]]);

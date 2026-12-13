@@ -371,6 +371,22 @@ test('a video session must belong to a queued video, and takes the upload time a
   });
 });
 
+test('a video session first pushed before the box looked the video up still takes the upload time as its clock', async () => {
+  await withSchema('box_video_late_media', async (db) => {
+    await queue(db);
+    // The pusher sends a session from the moment it is made: the first batch has no media yet.
+    await applyBatch(db as unknown as Pool, batch({ sessions: [vsession({ status: 'starting', media: null })] }));
+    assert.equal((await db.query('select started_at from stream_sessions')).rows[0].started_at.toISOString(), '2026-12-02T00:00:00.000Z');
+    await applyBatch(db as unknown as Pool, batch({ sessions: [vsession()] }));
+    assert.equal((await db.query('select started_at from stream_sessions')).rows[0].started_at.toISOString(), '2026-11-20T15:00:00.000Z');
+    await applyBatch(db as unknown as Pool, batch({ sessions: [vsession({ status: 'stopped', ended_at: '2026-12-02T00:20:00Z', complete: true })], turns: [turn(1)] }));
+    assert.equal((await db.query('select started_at from stream_sessions')).rows[0].started_at.toISOString(), '2026-11-20T15:00:00.000Z');
+    // A later batch without media does not move the clock back.
+    await applyBatch(db as unknown as Pool, batch({ sessions: [vsession({ status: 'stopped', complete: true, media: null })] }));
+    assert.equal((await db.query('select started_at from stream_sessions')).rows[0].started_at.toISOString(), '2026-11-20T15:00:00.000Z');
+  });
+});
+
 test('a video with no upload time is clocked from when it was requested', async () => {
   await withSchema('box_video_nodate', async (db) => {
     await queue(db);

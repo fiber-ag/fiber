@@ -343,7 +343,9 @@ export function createScheduler(deps: {
         const message = error instanceof Error ? error.message : String(error);
         backOffVideo(video.video_id);
         log.error({ videoId: video.video_id, err: message }, "video start failed");
-        if (sessionId) await sessions.setError(db, sessionId, message || "start failed").catch(() => undefined);
+        // Nothing of the video was read, so this is not one of its three tries: while speech is down or loading its
+        // models, a queue of videos must wait, not fail one after another.
+        if (sessionId) await sessions.setError(db, sessionId, message || "start failed", isRefusal(message) ? "blocked" : "stopped").catch(() => undefined);
       }
     }
     return decision;

@@ -169,7 +169,7 @@ export const VIDEO: Pipeline = {
       after: ["assign", "look-up"],
       title: "Name from the description",
       runs: "worker · one LLM call (Sonnet) at the end of the run",
-      does: "Shows the model the title, description, chapters and whole transcript once, and asks who each unnamed voice is. Code keeps a name only with proof: a transcript line that says it; a chapter that is one person's segment, where that voice does most of the talking and talks little elsewhere; or a title that names one person when one voice has 90% of the talk. A list of hosts proves nothing. Names take the publisher's spelling.",
+      does: "Shows the model the title, description, chapters and whole transcript once, and asks who each unnamed voice is. Code keeps a name only with proof: a transcript line that says it; a chapter that is one person's segment, where that voice does most of the talking and talks little elsewhere; or a title that presents one person as the speaker when one voice has 90% of the talk. A list of hosts proves nothing. Names take the publisher's spelling.",
       produces: [
         {
           ...NAME_PROPOSAL,

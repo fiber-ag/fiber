@@ -103,8 +103,9 @@ const ends = (name: string): { first: string; last: string } | null => {
 
 /**
  * A name as speech recognition heard it, in the publisher's spelling: taken only when exactly one listed person has the
- * same first name and a last name within two letters, or, failing that, is the only one with that last name and a
- * first name that is a short form of the other. Anything less sure leaves the name as it was.
+ * same first name and a last name within two letters (one letter for a last name under six letters, none under four:
+ * Barr is not Burry), or, failing that, is the only one with that last name and a first name that is a short form of
+ * the other. Anything less sure leaves the name as it was.
  */
 export function correctSpelling(name: string, listed: string[]): string {
   const said = ends(name);
@@ -113,7 +114,8 @@ export function correctSpelling(name: string, listed: string[]): string {
     const e = ends(l);
     return e ? [{ name: l, ...e }] : [];
   });
-  const close = people.filter((p) => p.first === said.first && editDistance(p.last, said.last) <= 2);
+  const letters = (a: string, b: string): number => (Math.max(a.length, b.length) < 4 ? 0 : Math.max(a.length, b.length) < 6 ? 1 : 2);
+  const close = people.filter((p) => p.first === said.first && editDistance(p.last, said.last) <= letters(p.last, said.last));
   if (close.length === 1) return close[0]!.name;
   if (close.length > 1) return name;
   const family = people.filter((p) => p.last === said.last);
@@ -161,7 +163,23 @@ const sameName = (a: string, b: string): boolean => tidy(a).toLowerCase() === ti
 
 /** The people a title or description line names, read off its parts. */
 function peopleIn(line: string): string[] {
-  return line.split(/\s+[-–—]\s+|[(),&|:]|\s+(?:and|with|w\/|x|feat\.?|ft\.?|vs\.?)\s+/i).flatMap((part) => personName(part) ?? []);
+  return line.split(/\s+[-–—]\s+|[(),&|:]|\s+(?:and|with|w\/|by|x|feat\.?|ft\.?|featuring|vs\.?)\s+/i).flatMap((part) => personName(part) ?? []);
+}
+
+/**
+ * Whether a title or description line presents the person as the one speaking: "with Raj Gokal", "by Raj Gokal",
+ * "Speaker: Raj Gokal", or the name beside a firm, "Raj Gokal (Solana Labs)", "Raj Gokal, Solana Labs", "Solana Labs
+ * (Raj Gokal)". A line that only has the name ("Michael Saylor | Fed Decision") may be about the person, with someone
+ * else talking.
+ */
+function presentsSpeaker(line: string, name: string): boolean {
+  const n = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+  return [
+    `(?:\\bwith|\\bw/|\\bby|\\bfeat\\.?|\\bft\\.?|\\bfeaturing|\\bspeaker:?|\\bhost:?|\\bguest:?|\\bkeynote:)\\s+${n}(?![\\p{L}])`,
+    `${n}\\s*\\(\\s*[^()\\s]`,
+    `${n},\\s*\\S`,
+    `\\(\\s*${n}\\s*(?:[-–—]|\\))`,
+  ].some((p) => new RegExp(p, "iu").test(line));
 }
 
 /** Whether the quote holds a name that the description's spelling corrects to `name`: "I'm John Farrow" for Jonathan Ferro. */
@@ -173,7 +191,7 @@ function saysAs(quote: string, name: string, listed: string[]): boolean {
 /**
  * The evidence check for a recording's names. Every proof is checked against what is stored: a quote must be a line
  * of the transcript that says the name, a chapter must be a chapter of this video whose range the speaker holds, and
- * a sole speaker must be nearly the only voice of a video whose title names one person. Names take the publisher's
+ * a sole speaker must be nearly the only voice of a video whose title presents one person as its speaker. Names take the publisher's
  * spelling where it is certain whose name was meant. One name proved from the description for two speakers proves
  * neither.
  */
@@ -236,6 +254,7 @@ export function judgeVideoProposals(
     const people = peopleIn(quote);
     if (people.length !== 1) return reject("that line does not name exactly one person", { quoteVerified: true });
     if (!sameName(p.name, people[0]!) && !sameName(correctSpelling(p.name, people), people[0]!)) return reject(`that line names ${people[0]}`, { quoteVerified: true });
+    if (!presentsSpeaker(quote, people[0]!)) return reject("that line does not present the person as the speaker", { quoteVerified: true });
     return accept({ name: people[0]!, confidence: SOLE_CONFIDENCE, quote, quoteVerified: true });
   });
 

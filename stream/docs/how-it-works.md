@@ -499,7 +499,8 @@ waits or diarizes, `health` events keep coming at least every 30 s with `phase` 
 
 **Complete or not.** A video session is `complete` only once that whole-file `diar.turns` is stored. A run that ends
 before it (a failed download, a stop) settles no turns and pushes none: half a transcript with no speakers is not worth
-filing. Its `error_kind` says why: `failed` (counts as one of Fiber's three tries), `blocked` (YouTube refused the box;
+filing. Its `error_kind` says why: `failed` (counts as one of Fiber's three tries; a start that fails because speech is
+down is `stopped`, not `failed`), `blocked` (YouTube refused the box;
 video runs are then held back 5 minutes, doubling to 2 hours, and no try is counted) or `stopped`.
 
 **Naming a recording** (`worker/src/ingest/video-namer.ts`, `pipeline/video-naming.ts`, prompt `name-video/v1`). One model
@@ -512,11 +513,11 @@ either side of each chapter start. Every proposal names its proof, and code chec
 | --- | --- | --- |
 | `quote` | the quote is a transcript line, contains the name, and confidence is 0.7 or more | `transcript`, the model's confidence |
 | `chapter` | the quote is a chapter of this video that reads as a person ("Katrina Dudley, Franklin Templeton"); that voice has at least half the talk in the chapter's range and talks more inside it than outside | `description`, 0.8 |
-| `sole` | one voice has 90% of all talk, and the quoted title or description line names exactly one person | `description`, 0.85 |
+| `sole` | one voice has 90% of all talk, and the quoted title or description line presents exactly one person as the speaker: "with" or "by" them, or the name beside a firm. A title that is only about a person ("Michael Saylor \| Fed Decision") proves nothing | `description`, 0.85 |
 
 A name is never taken from a list of hosts or guests alone. One name proved from the description for two voices names
 neither. A name the transcript misheard takes the publisher's spelling when exactly one listed person fits ("Jonathan
-Farrow" becomes "Jonathan Ferro"). A known voice and a caption name outrank this pass and are not asked about. Every
+Farrow" becomes "Jonathan Ferro"; a short last name must be closer, so "Barr" never becomes "Burry"). A known voice and a caption name outrank this pass and are not asked about. Every
 proposal is kept in `name_proposals` with its verdict.
 
 **What Fiber sees.** While a video runs, its session is pushed as `live` with no turns, and the heartbeat's `running[]`

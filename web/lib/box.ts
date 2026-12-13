@@ -290,10 +290,12 @@ async function applyVideoSession(c: Db, s: IngestBatch["sessions"][number]): Pro
      on conflict (id) do update set
        status = case when stream_sessions.status in ('stopped', 'error') then stream_sessions.status else excluded.status end,
        error = case when stream_sessions.status in ('stopped', 'error') then stream_sessions.error else excluded.error end,
-       started_at = coalesce(stream_sessions.started_at, excluded.started_at),
+       -- The box sends a session before it has looked the video up, so the upload time can arrive in a later batch
+       -- than the row: when it does it replaces the stand-in clock. No episode is built before the run is fetched.
+       started_at = coalesce($9::timestamptz, stream_sessions.started_at, excluded.started_at),
        ended_at = coalesce(stream_sessions.ended_at, excluded.ended_at),
        asr_model = excluded.asr_model`,
-    [s.id, s.source_id, s.video_id, status, s.media?.published_at ?? v.published_at ?? v.requested_at ?? s.started_at, s.ended_at, error, s.asr_model],
+    [s.id, s.source_id, s.video_id, status, s.media?.published_at ?? v.published_at ?? v.requested_at ?? s.started_at, s.ended_at, error, s.asr_model, s.media?.published_at ?? null],
   );
   if (!FINAL.includes(status) || FINAL.includes(prev ?? "")) return;
   const open = `video_id = $1 and source_id = $2 and status not in ('fetched', 'cancelled')`;

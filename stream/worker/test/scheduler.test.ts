@@ -643,7 +643,8 @@ test("a video run that dies young backs its video off for 60 s, and so does a st
     const failing = rig(tx, { failStart: true, plans: [{ slots: 2, sources: [], videos: [vid(V2)] }] });
     await failing.scheduler.tick();
     const rows = (await sessions.list(tx)).filter((s) => s.video_id === V2);
-    expect(rows.map((s) => [s.status, s.error, s.error_kind])).toEqual([["stopped", "speech down", "failed"]]);
+    // Nothing of the video was read, so this is not one of its three tries: an outage must not fail the whole queue.
+    expect(rows.map((s) => [s.status, s.error, s.error_kind])).toEqual([["stopped", "speech down", "stopped"]]);
   });
 });
 
