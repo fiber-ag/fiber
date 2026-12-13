@@ -26,12 +26,12 @@ export async function SpeechSources() {
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-line bg-surface px-4 py-3 text-[13px]" data-admin={admin ? "in" : enabled ? "out" : "off"}>
         {admin ? (
           <>
-            <span className="text-ink-soft">Signed in as admin: use the switches to turn speech on or off per source.</span>
+            <span className="text-ink-soft">Signed in as admin: use the switches to turn speech on or off per source, and add video runs below.</span>
             <AdminLogout />
           </>
         ) : enabled ? (
           <>
-            <span className="text-ink-soft">Sign in to change which sources the GPU box transcribes.</span>
+            <span className="text-ink-soft">Sign in to change which sources the GPU box transcribes, or to add a video run.</span>
             <AdminLogin />
           </>
         ) : (

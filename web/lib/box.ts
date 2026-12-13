@@ -44,7 +44,11 @@ export type IngestBatch = {
 };
 
 export type BoxHealth =
-  | { ok: true; boxId: string; ageS: number; slotsUsed: number | null; maxSlots: number | null; outboxDepth: number | null; version: string | null }
+  | {
+      ok: true; boxId: string; ageS: number; slotsUsed: number | null; maxSlots: number | null; outboxDepth: number | null; version: string | null;
+      /** Set while YouTube refuses the box's downloads and it holds video runs back: when it will try the next one. */
+      videosBlockedUntil: string | null;
+    }
   | { ok: false; error: string };
 
 export const BOX_STALE_S = 60;
@@ -62,6 +66,7 @@ export async function boxHealth(db: Db): Promise<BoxHealth> {
   return {
     ok: true, boxId: r.box_id, ageS: r.age, slotsUsed: num(p.slots_used), maxSlots: num(p.max_slots),
     outboxDepth: num(p.outbox_depth), version: typeof p.version === "string" ? p.version : null,
+    videosBlockedUntil: isDate(p.videos_blocked?.next_attempt_at) ? p.videos_blocked.next_attempt_at : null,
   };
 }
 

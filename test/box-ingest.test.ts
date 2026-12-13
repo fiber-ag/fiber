@@ -245,7 +245,7 @@ test('boxHealth reads the newest heartbeat and calls a silent box offline', asyn
     assert.deepEqual(await boxHealth(db), { ok: false, error: 'never heard from it' });
     await db.query(`insert into box_status (box_id, at, payload, received_at) values ('monash', now(), $1, now() - interval '5 s')`,
       [JSON.stringify({ slots_used: 1, max_slots: 5, outbox_depth: 210, version: '20c4305abc' })]);
-    assert.deepEqual(await boxHealth(db), { ok: true, boxId: 'monash', ageS: 5, slotsUsed: 1, maxSlots: 5, outboxDepth: 210, version: '20c4305abc' });
+    assert.deepEqual(await boxHealth(db), { ok: true, boxId: 'monash', ageS: 5, slotsUsed: 1, maxSlots: 5, outboxDepth: 210, version: '20c4305abc', videosBlockedUntil: null });
     await db.query(`update box_status set received_at = now() - interval '90 s'`);
     assert.deepEqual(await boxHealth(db), { ok: false, error: 'last heard 90 s ago' });
   });
