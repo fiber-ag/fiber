@@ -27,17 +27,11 @@ export const ELIGIBLE_SQL = `(
     not exists (
     select 1 from edges ev join spans sp on sp.id = ev.dst_id::bigint
     where ev.rel = 'evidenced_by' and ev.src_kind = 'claim' and ev.dst_kind = 'span' and ev.src_id = c.id::text and ev.retracted_at is null
-      and (
-  exists (select 1 from episode_items ei join items it on it.id = ei.item_id join sources so on so.id = it.source_id
-          where ei.episode_id = sp.episode_id and so.kind in ('rss', 'coingecko'))
-  and (select coalesce(sum(length(x.text)), 0) from spans x where x.episode_id = sp.episode_id) < 300))
+      and sp.episode_id in (select id from short_episodes))
     or exists (
     select 1 from edges ev join spans sp on sp.id = ev.dst_id::bigint
     where ev.rel = 'evidenced_by' and ev.src_kind = 'claim' and ev.dst_kind = 'span' and ev.src_id = c.id::text and ev.retracted_at is null
-      and not (
-  exists (select 1 from episode_items ei join items it on it.id = ei.item_id join sources so on so.id = it.source_id
-          where ei.episode_id = sp.episode_id and so.kind in ('rss', 'coingecko'))
-  and (select coalesce(sum(length(x.text)), 0) from spans x where x.episode_id = sp.episode_id) < 300))
+      and sp.episode_id not in (select id from short_episodes))
   )
 )`;
 
@@ -70,7 +64,15 @@ const unreviewed = (video: boolean) => `(select count(*) from llm_calls c
     and (select count(*) from llm_calls r where r.step = 'review' and r.subject_kind = 'call' and r.subject_id = c.id::text
       and r.prompt_version = '${video ? V.videoReview : V.review}') < ${TRIES})::int`;
 
-export const queuesSql = (maxAgeDays: number) => `select
+// src/pipeline/episodes.ts SHORT_EPISODE_SQL, once per query: ELIGIBLE_SQL reads it.
+export const SHORT_EPISODES = `short_episodes as materialized (select e.id from episodes e where (case
+  when exists (select 1 from episode_items ei join items it on it.id = ei.item_id join sources so on so.id = it.source_id
+               where ei.episode_id = e.id and so.kind in ('rss', 'coingecko'))
+  then (select coalesce(sum(length(x.text)), 0) from spans x where x.episode_id = e.id) < ${MIN_ARTICLE_CHARS}
+  else false end))`;
+
+export const queuesSql = (maxAgeDays: number) => `with ${SHORT_EPISODES}
+select
   -- src/videos/links.ts PLAN_VIDEOS_SQL: links waiting for the stream box
   (select count(*) from videos where status = 'pending' or (status = 'error' and attempts < ${TRIES}))::int as videos,
   -- src/gate.ts gateUntriaged

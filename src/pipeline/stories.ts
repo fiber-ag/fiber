@@ -22,9 +22,9 @@ const REOPEN_WITHIN = '7 days';
 const evidence = (kind: 'short' | 'full') => `
     select 1 from edges ev join spans sp on sp.id = ev.dst_id::bigint
     where ev.rel = 'evidenced_by' and ev.src_kind = 'claim' and ev.dst_kind = 'span' and ev.src_id = c.id::text and ev.retracted_at is null
-      and ${kind === 'short' ? '' : 'not '}${SHORT_EPISODE_SQL('sp.episode_id')}`;
+      and sp.episode_id ${kind === 'short' ? '' : 'not '}in (select id from short_episodes)`;
 
-// Over alias `c`, a claims row. The first three are the skeptic rules of the design; the last keeps out claims read from a bare headline.
+// Over alias `c`, a claims row, with the short_episodes CTE in scope. The first three are the skeptic rules of the design; the last keeps out claims read from a bare headline.
 export const ELIGIBLE_SQL = `(
   not (coalesce(c.target, '') in ('price', 'market-cap', 'volume') and c.certainty = 'certain' and c.prediction is null and c.condition is null)
   and not (coalesce(c.target, '') = 'flows' and c.certainty = 'certain' and coalesce(c.stance, 'neutral') = 'neutral'
@@ -48,8 +48,9 @@ const liveMember = (m: string) => `exists (select 1 from claims k where k.id = $
 
 async function pendingStoryClaims(db: Db, since: Date, limit: number | null): Promise<string[]> {
   const { rows } = await db.query(
-    `-- Each open story's entities, built once: counting them per (claim, story) pair ran ~100k subqueries a pass.
-     with story_entities as materialized (
+    `-- Short episodes and each open story's entities, built once a pass: per span and per (claim, story) pair they ran ~100k subqueries.
+     with short_episodes as materialized (select e.id from episodes e where ${SHORT_EPISODE_SQL('e.id')}),
+     story_entities as materialized (
        select distinct s.id as story_id, s.created_at, a.dst_id as entity
        from stories s
        join edges m on m.rel = 'in_story' and m.dst_id = s.id::text and m.retracted_at is null and ${liveMember('m')}
