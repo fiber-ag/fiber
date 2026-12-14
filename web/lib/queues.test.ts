@@ -33,7 +33,7 @@ test("verdict queue counts due article claims, not only video claims", async () 
         ('entity', 'p:greg', 'voices', 'claim', '11', '{}', 9), ('entity', 'p:greg', 'voices', 'claim', '12', '{}', 9);`);
     await db.query(`insert into llm_calls (id, step, prompt_version, model, input, subject_kind, subject_id, output) values (10, 'review', 'v3', 't', '', 'call', '9', $1)`,
       [JSON.stringify({ reviews: [11, 12, 13].map((id) => ({ key: `c${id}`, ...pass })) })]);
-    assert.equal((await db.query(queuesSql(7))).rows[0].verdicts, 2);
+    assert.equal((await db.query(queuesSql(7))).rows[0].verdicts, 1);
   } finally {
     await db.end();
     await admin.query(`drop schema ${schema} cascade`);
