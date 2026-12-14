@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { LogoSpinner } from "./LogoSpinner";
 
 export function ScrollTrigger({ onVisible }: { onVisible: () => void }) {
   const target = useRef<HTMLDivElement>(null);
@@ -54,7 +55,7 @@ export function InfiniteList({ initialIds, cursor, loadAction }: {
       {batch.rows.map(row => <Fragment key={row.id}>{row.content}</Fragment>)}
       {batch.next && status === "idle" && <ScrollTrigger onVisible={load} />}
       <div role="status" className="text-center text-sm text-ink-soft">
-        {status === "loading" && <p className="py-4">Loading…</p>}
+        {status === "loading" && <p className="flex items-center justify-center gap-2 py-4"><LogoSpinner size={20} label="" />Loading…</p>}
         {status === "failed" && <button onClick={load} className="py-4 text-accent hover:underline">Couldn’t load more. Retry</button>}
       </div>
     </>

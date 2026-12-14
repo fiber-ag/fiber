@@ -165,3 +165,108 @@ body {
     animation: none;
   }
 }
+
+/* Logo loader: a brush paints the ribbon stem first, then the crossbar, it catches a light sweep, then the paint lifts off in stroke order. */
+.logo-spinner {
+  --t: 2.2s;
+  --ease: cubic-bezier(0.65, 0, 0.35, 1);
+  position: relative;
+  display: inline-block;
+  width: var(--size);
+  height: calc(var(--size) * 1.1);
+  flex-shrink: 0;
+  vertical-align: middle;
+}
+
+.logo-spinner-stage {
+  position: absolute;
+  inset: 0 0 10% 0;
+  animation: logo-pop var(--t) var(--ease) infinite;
+}
+
+.logo-spinner-stage > span {
+  position: absolute;
+  inset: 0;
+  background: url("/fiber-logo.png") center / contain no-repeat;
+}
+
+.logo-spinner-ghost {
+  opacity: 0.12;
+  filter: grayscale(1);
+}
+
+.logo-spinner-ink {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.logo-spinner-ink path {
+  stroke-dasharray: 1 1;
+  stroke-dashoffset: 1;
+}
+
+.logo-brush-stem {
+  animation: logo-brush-stem var(--t) infinite;
+}
+
+.logo-brush-bar {
+  animation: logo-brush-bar var(--t) infinite;
+}
+
+.logo-spinner-stage > .logo-spinner-shine {
+  background: linear-gradient(115deg, transparent 42%, rgb(255 255 255 / 0.7) 50%, transparent 58%) 100% 0 / 300% 100% no-repeat;
+  mask: url("/fiber-logo.png") center / contain no-repeat;
+  animation: logo-shine var(--t) var(--ease) infinite;
+}
+
+.logo-spinner-shadow {
+  position: absolute;
+  bottom: 0;
+  left: 22%;
+  width: 56%;
+  height: 8%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(64 84 219 / 0.35), transparent);
+  animation: logo-shadow var(--t) var(--ease) infinite;
+}
+
+@keyframes logo-brush-stem {
+  0% { stroke-dashoffset: 1; animation-timing-function: cubic-bezier(0.5, 0, 0.3, 1); }
+  38%, 72% { stroke-dashoffset: 0; animation-timing-function: cubic-bezier(0.6, 0, 0.4, 1); }
+  92%, 100% { stroke-dashoffset: -1; }
+}
+
+@keyframes logo-brush-bar {
+  0%, 30% { stroke-dashoffset: 1; animation-timing-function: cubic-bezier(0.3, 0, 0.2, 1); }
+  50%, 76% { stroke-dashoffset: 0; animation-timing-function: cubic-bezier(0.6, 0, 0.4, 1); }
+  94%, 100% { stroke-dashoffset: -1; }
+}
+
+@keyframes logo-shine {
+  0%, 42% { background-position: 100% 0; }
+  74%, 100% { background-position: 0% 0; }
+}
+
+@keyframes logo-pop {
+  0% { transform: scale(0.9) rotate(-6deg); }
+  48% { transform: scale(1.05) rotate(1deg); }
+  60%, 72% { transform: scale(1) rotate(0); }
+  100% { transform: scale(0.92) rotate(4deg); }
+}
+
+@keyframes logo-shadow {
+  0%, 100% { transform: scaleX(0.6); opacity: 0.4; }
+  48%, 72% { transform: scaleX(1); opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .logo-spinner * {
+    animation: none !important;
+  }
+  .logo-spinner-ink path {
+    stroke-dashoffset: 0;
+  }
+}

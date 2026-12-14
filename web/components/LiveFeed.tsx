@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Avatar } from "./Avatar";
 import { ClaimItem } from "./ClaimItem";
 import type { SignalView } from "@/lib/types";
+import { LogoSpinner } from "./LogoSpinner";
 
 type Props = {
   initial: SignalView[];
@@ -113,7 +114,7 @@ export function LiveFeed({ initial, query, pageSize, afterId, owner }: Props) {
         ))}
       </div>
       <div ref={sentinel} className="py-6 text-center text-[13px] text-ink-faint">
-        {loading ? "Loading more claims…" : hasMore ? "" : "You're all caught up."}
+        {loading ? <span className="inline-flex items-center gap-2"><LogoSpinner size={20} label="" />Loading more claims…</span> : hasMore ? "" : "You're all caught up."}
       </div>
     </div>
   );
