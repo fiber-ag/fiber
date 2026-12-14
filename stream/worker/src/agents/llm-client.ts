@@ -38,6 +38,24 @@ export interface LlmResponse {
 /** Every model call goes through this. Tests hand in fakeLlm; nothing in a test reaches the proxy. */
 export interface LlmClient {
   complete(request: LlmRequest): Promise<LlmResponse>;
+  /**
+   * True while calls are failing for a reason another call will not fix: no login, or a usage limit reached. A caller
+   * that can do without its call (a caption crop, a naming tick) skips it, so an outage is not a failed row per call.
+   */
+  paused?(): boolean;
+}
+
+// What the proxy says when the login is gone, and when the account's usage limit is reached, with how long to hold off.
+// The first call after that is the probe: a success ends the pause, the same failure starts it again.
+const PAUSES: [RegExp, number][] = [
+  [/not logged in|failed to authenticate|oauth/i, 5 * 60_000],
+  [/hit your [^.]{0,40}limit|usage limit/i, 15 * 60_000],
+];
+
+/** How long calls should hold off after this failure; 0 for a failure of one call only. */
+export function pauseFor(error: unknown): number {
+  const message = error instanceof Error ? error.message : String(error);
+  return PAUSES.find(([pattern]) => pattern.test(message))?.[1] ?? 0;
 }
 
 const MessageBody = z.object({
@@ -60,6 +78,7 @@ export interface ProxyClientOptions {
   timeoutMs?: number;
   retryDelayMs?: number;
   sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
 }
 
 export function proxyLlmClient(options: ProxyClientOptions = {}): LlmClient {
@@ -119,18 +138,39 @@ export function proxyLlmClient(options: ProxyClientOptions = {}): LlmClient {
     };
   }
 
+  const now = options.now ?? Date.now;
+  let pausedUntil = 0;
+
+  async function attempt(request: LlmRequest): Promise<LlmResponse> {
+    try {
+      return await once(request);
+    } catch (error) {
+      // One retry for what the proxy itself calls transient; a typo'd alias or a missing login fails the same way every time.
+      const transient = error instanceof RetryableError || (error instanceof UpstreamError && isTransient(error));
+      if (!transient || pauseFor(error) > 0) throw error;
+      log.warn({ model: request.model, err: error instanceof Error ? error.message : String(error) }, "transient model failure, retrying once");
+      await sleep(retryDelayMs);
+      return once(request);
+    }
+  }
+
   return {
     async complete(request) {
       try {
-        return await once(request);
+        const response = await attempt(request);
+        if (pausedUntil > 0) log.info("model calls answer again: pause over");
+        pausedUntil = 0;
+        return response;
       } catch (error) {
-        // One retry for what the proxy itself calls transient; a typo'd alias or a missing login fails the same way every time.
-        const transient = error instanceof RetryableError || (error instanceof UpstreamError && isTransient(error));
-        if (!transient) throw error;
-        log.warn({ model: request.model, err: error instanceof Error ? error.message : String(error) }, "transient model failure, retrying once");
-        await sleep(retryDelayMs);
-        return once(request);
+        const ms = pauseFor(error);
+        if (ms > 0) {
+          // Said once per pause, loudly: every skipped call after this is silent.
+          if (now() >= pausedUntil) log.error({ err: error instanceof Error ? error.message : String(error), pauseS: ms / 1000 }, "model calls paused: the login or the usage limit needs a person");
+          pausedUntil = now() + ms;
+        }
+        throw error;
       }
     },
+    paused: () => now() < pausedUntil,
   };
 }

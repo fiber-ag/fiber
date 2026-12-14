@@ -29,6 +29,7 @@ services:
     ports:
       - "127.0.0.1:4002:4000"
     environment:
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       CLAUDE_CODE_OAUTH_TOKEN: ${CLAUDE_CODE_OAUTH_TOKEN:-}
 
 volumes:

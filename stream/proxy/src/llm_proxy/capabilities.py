@@ -21,8 +21,9 @@ from .canon.request import CanonRequest
 
 # Ordered most-specific-first; the first glob that matches wins.
 _BASELINE: tuple[tuple[str, Capability], ...] = (
-    # `claude -p` spawns a whole agent session: no tool-use API and no separate system
-    # prompt. Rejecting is kinder than silently degrading.
+    # `claude -p` spawns a whole agent session: no tool-use API. Rejecting is kinder
+    # than silently degrading. The system text goes in as the session's own system
+    # prompt (claude_cli.session_args).
     #
     # Images are allowed, though the CLI takes no image block: the provider writes each
     # one to a temporary file and lets the session's own Read tool open it. That is a
@@ -31,6 +32,9 @@ _BASELINE: tuple[tuple[str, Capability], ...] = (
     ("claudecli/*", Capability(
         sampling="deny", thinking="none", tools="deny", images="allow",
         system="merge_into_first_user")),
+    # The Messages API on the current models: sampling parameters and a disabled
+    # thinking are 400s (Opus 5.5, Sonnet 5.5), and so is a trailing assistant turn.
+    ("anthropic/*", Capability(sampling="deny", thinking="always_on", prefill="deny")),
     ("*", Capability()),
 )
 

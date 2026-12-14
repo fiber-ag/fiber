@@ -42,47 +42,13 @@ export function firstSentences(text: string, n = 3): string | null {
 
 const cap = (s: string | null | undefined) => (s ? s[0].toUpperCase() + s.slice(1) : null);
 
-// Hand-written entities pin meta.wikidata; search is the fallback for auto-seeded treasury companies.
-// A hit counts only when its label is the name and its description reads as an organisation,
-// so "MARA" does not become the Malaysian agency or "Silvia" the Colombian town.
-const ORG_HINT = /\b(company|corporation|firm|bank|exchange|business|holding|miner|mining|fund|manager|conglomerate|startup|provider|operator|developer|treasury)\b/i;
-
-export function pickHit(hits: { id: string; label?: string; description?: string }[], name: string): string | null {
-  const want = name.toLowerCase();
-  return hits.find((h) => h.label?.toLowerCase() === want && h.description && ORG_HINT.test(h.description))?.id ?? null;
-}
-
 const claim = (e: any, p: string): string | undefined => e.claims?.[p]?.[0]?.mainsnak?.datavalue?.value;
 
 /** An X account's avatar; `fallback=false` makes a missing one a 404, which the web avatar turns into initials. */
 export const xAvatar = (handle: string) => `https://unavatar.io/x/${encodeURIComponent(handle.replace(/^@/, ''))}?fallback=false`;
 
-/** Wikidata hits that are people (P31 = Q5) whose English label is the name, ignoring case. */
-export function humanCandidates(entities: any[], name: string, labels: Record<string, string> = {}): { id: string; description: string }[] {
-  const want = name.toLowerCase();
-  const named = (e: any, p: string) => (e.claims?.[p] ?? []).map((c: any) => labels[c.mainsnak?.datavalue?.value?.id]).filter(Boolean).slice(0, 3);
-  return entities
-    .filter((e) => (e.claims?.P31 ?? []).some((c: any) => c.mainsnak?.datavalue?.value?.id === 'Q5'))
-    .filter((e) => e.labels?.en?.value?.toLowerCase() === want)
-    .map((e) => {
-      const jobs = named(e, 'P106'), employers = named(e, 'P108');
-      return {
-        id: e.id as string,
-        description: [
-          (e.descriptions?.en?.value as string | undefined) ?? '(no description)',
-          jobs.length && `occupation: ${jobs.join(', ')}`,
-          employers.length && `employer: ${employers.join(', ')}`,
-        ].filter(Boolean).join('; '),
-      };
-    });
-}
-
-/** Ids of the occupations (P106) and employers (P108) the human hits name, for one label lookup. */
-export const jobIds = (entities: any[]) =>
-  [...new Set(entities.flatMap((e) => ['P106', 'P108'].flatMap((p) => (e.claims?.[p] ?? []).slice(0, 3).map((c: any) => c.mainsnak?.datavalue?.value?.id))))].filter(Boolean) as string[];
-
-/** What the transcript knows about a speaker: their role and the line that introduced them, plus claims they made. */
-export type SpeakerContext = { role: string | null; evidence: string | null; video: string | null; claims: string[] };
+/** What the transcript knows about a speaker: their role and the line that introduced them. */
+export type SpeakerContext = { role: string | null; evidence: string | null; video: string | null };
 
 /** A profile built from the broadcast alone, for a speaker no reference source has; NONE when it knows no role. */
 export function streamProfile(name: string, ctx: SpeakerContext, handle: string | null): Profile {
@@ -133,9 +99,9 @@ export function coinProfile(c: any): Profile {
 }
 
 async function fromWikidata(t: Target): Promise<Profile> {
-  const qid: string | null = t.meta.wikidata ?? (t.type === 'org'
-    ? pickHit((await getJson(`https://www.wikidata.org/w/api.php?action=wbsearchentities&format=json&language=en&limit=7&search=${encodeURIComponent(t.name)}`)).search ?? [], t.name)
-    : null);
+  // Only an item pinned by hand (registry/entities.json): a search by name finds namesakes, and its description and
+  // picture would stand in for what the sources said.
+  const qid: string | null = t.meta.wikidata ?? null;
   if (!qid) return NONE;
   const e = (await getJson(
     `https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&ids=${qid}&props=claims|descriptions|sitelinks&languages=en&sitefilter=enwiki`,
@@ -246,78 +212,23 @@ async function askLabels(db: Db, t: Target, p: Profile, run: RunClaude): Promise
   return kind.parse(output, t, text);
 }
 
-export const PERSON_MATCH_VERSION = 'person-match-v2';
-const PERSON_MATCH_PROMPT = new URL('../prompts/person-match/v2.md', import.meta.url);
-const PERSON_MATCH_SCHEMA = { type: 'object', additionalProperties: false, required: ['qid'], properties: { qid: { type: ['string', 'null'] } } };
-
 async function speakerContext(db: Db, id: string): Promise<SpeakerContext> {
-  const [spoke, said] = await Promise.all([
-    db.query(
-      `select sp.role, sp.evidence, ss.video_id from stream_speakers sp join stream_sessions ss on ss.id = sp.session_id
-       where sp.entity_id = $1 and sp.retracted_at is null
-       -- A role printed on a caption or a thumbnail card, or typed by a person, before one heard in the transcript.
-       order by (sp.role is null), (sp.method in ('human', 'caption', 'thumbnail')) desc, sp.updated_at desc limit 1`,
-      [id],
-    ),
-    db.query(
-      `select c.statement from edges e join claims c on c.id::text = e.dst_id and c.status = 'live'
-       where e.rel = 'voices' and e.src_kind = 'entity' and e.src_id = $1 and e.retracted_at is null order by c.first_said_at desc limit 3`,
-      [id],
-    ),
-  ]);
-  const r = spoke.rows[0];
-  return { role: r?.role ?? null, evidence: r?.evidence ?? null, video: r?.video_id ?? null, claims: said.rows.map((x) => x.statement) };
+  const r = (await db.query(
+    `select sp.role, sp.evidence, ss.video_id from stream_speakers sp join stream_sessions ss on ss.id = sp.session_id
+     where sp.entity_id = $1 and sp.retracted_at is null
+     -- A role printed on a caption or a thumbnail card, or typed by a person, before one heard in the transcript.
+     order by (sp.role is null), (sp.method in ('human', 'caption', 'thumbnail')) desc, sp.updated_at desc limit 1`,
+    [id],
+  )).rows[0];
+  return { role: r?.role ?? null, evidence: r?.evidence ?? null, video: r?.video_id ?? null };
 }
 
-/** The candidate a model picks as this person, from what the source said about them; null when none clearly fits. */
-async function matchPerson(db: Db, t: Target, ctx: SpeakerContext, candidates: { id: string; description: string }[], run: RunClaude) {
-  if (!ctx.role && !ctx.evidence && !ctx.claims.length) return null;
-  const input = [
-    `Name: ${t.name}`,
-    ctx.role && `Role: ${ctx.role}`,
-    ctx.evidence && `Introduced as: "${ctx.evidence}"`,
-    ctx.claims.length ? `Claims they made:\n${ctx.claims.map((c) => `- ${c}`).join('\n')}` : null,
-    `Candidates:\n${candidates.map((c) => `- ${c.id}: ${c.description}`).join('\n')}`,
-  ].filter(Boolean).join('\n');
-  const { output, meta } = await run({ system: await readFile(PERSON_MATCH_PROMPT, 'utf8'), schema: PERSON_MATCH_SCHEMA, user: input, model: 'haiku', thinking: false });
-  await db.query(
-    `insert into llm_calls (step, prompt_version, model, input, output, error, duration_ms, usage) values ($1, $2, $3, $4, $5, $6, $7, $8)`,
-    ['person-match', PERSON_MATCH_VERSION, meta.model, input, output === null ? null : JSON.stringify(output), meta.error, meta.duration_ms, meta.usage && { ...meta.usage, cost_usd: meta.cost_usd }],
-  );
-  const qid = (output as { qid?: unknown } | null)?.qid;
-  return typeof qid === 'string' && candidates.some((c) => c.id === qid) ? qid : null;
-}
-
-/**
- * A person's profile from several sources, each filling what the last lacked: Wikidata and Wikipedia (a pinned id,
- * else a name search the model disambiguates against the broadcast), then the X avatar, then the broadcast itself.
- */
-async function fromPerson(db: Db, t: Target, run: RunClaude): Promise<Profile> {
-  const ctx = await speakerContext(db, t.id);
+/** A person's profile: their pinned Wikidata item and its Wikipedia article, else what the broadcast said of them. */
+async function fromPerson(db: Db, t: Target): Promise<Profile> {
   const handle: string | null = t.meta.x_handle ?? null;
-  let qid: string | null = t.meta.wikidata ?? null;
-  if (!qid) {
-    const hits: { id: string }[] = (await getJson(
-      `https://www.wikidata.org/w/api.php?action=wbsearchentities&format=json&language=en&type=item&limit=7&search=${encodeURIComponent(t.name)}`,
-    )).search ?? [];
-    if (hits.length) {
-      const found = (await getJson(
-        `https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&ids=${hits.map((h) => h.id).join('|')}&props=claims|descriptions|labels&languages=en`,
-      )).entities ?? {};
-      const people = humanCandidates(Object.values(found), t.name).map((h) => found[h.id]);
-      const ids = jobIds(people).slice(0, 50);
-      const labels: Record<string, string> = {};
-      if (ids.length) {
-        const named = (await getJson(`https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&ids=${ids.join('|')}&props=labels&languages=en`)).entities ?? {};
-        for (const [id, e] of Object.entries<any>(named)) if (e.labels?.en?.value) labels[id] = e.labels.en.value;
-      }
-      const humans = humanCandidates(people, t.name, labels);
-      if (humans.length) qid = await matchPerson(db, t, ctx, humans, run);
-    }
-  }
-  const p = qid ? await fromWikidata({ ...t, meta: { ...t.meta, wikidata: qid } }) : NONE;
+  const p = t.meta.wikidata ? await fromWikidata(t) : NONE;
   if (p.source !== 'none') return !p.image_url && handle ? { ...p, image_url: xAvatar(handle) } : p;
-  return streamProfile(t.name, ctx, handle);
+  return streamProfile(t.name, await speakerContext(db, t.id), handle);
 }
 
 const SOURCE: Record<Exclude<EntityType, 'person'>, (t: Target) => Promise<Profile>> = {
@@ -332,11 +243,11 @@ export async function enrich(db: Db, opts: { all?: boolean; force?: boolean; ids
   const targets: Target[] = (await db.query(
     `select e.id, e.type, e.name, e.meta from entities e
      where ($1::text[] is null or e.id = any($1))
-       -- A role copied off a caption or a thumbnail card ('card') still waits for a reference profile.
-       and ($2 or not exists (select 1 from entity_profiles p where p.entity_id = e.id and p.source <> 'card'))
-       and not exists (select 1 from entity_profiles p where p.entity_id = e.id and p.source = 'manual')
+       and ($2 or not exists (select 1 from entity_profiles p where p.entity_id = e.id))
+       -- A person typed in by hand, or named by a caption or thumbnail card ('card'), is never looked up by name: what
+       -- the publisher printed beats a namesake a search finds.
+       and not exists (select 1 from entity_profiles p where p.entity_id = e.id and p.source in ('manual', 'card'))
        and ($3 or $1::text[] is not null
-            or exists (select 1 from entity_profiles p where p.entity_id = e.id and p.source = 'card')
             or exists (select 1 from signals s where s.speaker_entity_id = e.id)
             or exists (select 1 from signal_entities se where se.entity_id = e.id)
             or exists (select 1 from edges x where x.retracted_at is null
@@ -352,20 +263,16 @@ export async function enrich(db: Db, opts: { all?: boolean; force?: boolean; ids
     for (let t = queue.shift(); t; t = queue.shift()) {
       try {
         const run = opts.run ?? runClaude;
-        const p = t.type === 'person' ? await fromPerson(db, t, run) : await SOURCE[t.type](t);
+        const p = t.type === 'person' ? await fromPerson(db, t) : await SOURCE[t.type](t);
         const roles = p.source === 'none' ? [] : await askLabels(db, t, p, run);
         await db.query(
           `insert into entity_profiles (entity_id, source, headline, summary, image_url, url, website, roles)
            values ($1, $2, $3, $4, $5, $6, $7, $8)
-           -- A card profile keeps its role and photo where the lookup found none, and a miss leaves it as a broadcast
-           -- profile ('stream'), so it is not looked up again every pass.
            on conflict (entity_id) do update set
-             source = case when excluded.source = 'none' and entity_profiles.source = 'card' then 'stream' else excluded.source end,
-             headline = coalesce(excluded.headline, case when entity_profiles.source = 'card' then entity_profiles.headline end),
-             summary = excluded.summary,
-             image_url = coalesce(excluded.image_url, case when entity_profiles.source = 'card' then entity_profiles.image_url end),
+             source = excluded.source, headline = excluded.headline, summary = excluded.summary, image_url = excluded.image_url,
              url = excluded.url, website = excluded.website, roles = excluded.roles, fetched_at = now()
-           where entity_profiles.source <> 'manual'`,
+           -- A card may have been copied on while this lookup ran.
+           where entity_profiles.source not in ('manual', 'card')`,
           [t.id, p.source, p.headline, p.summary, p.image_url, p.url, p.website, JSON.stringify(roles)],
         );
         (p.source === 'none' ? missed : found).push(t.id);

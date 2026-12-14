@@ -356,6 +356,11 @@ export const CaptionConfig = z.object({
   // Measured 2026-12-07 on a crop with a name caption beside a "HUSAIN:" headline: sonnet read the person (6.4 s), haiku called it other (6.8 s).
   caption_model: z.string().min(1).default("sonnet"),
   caption_prompt: z.string().regex(/^v\d+$/).default("v1"),
+  // A crop whose OCR text has fewer letters than this outside its numbers is not read: a ticker, a clock, a logo.
+  // Measured 2026-12-13 on 16,743 read crops: 3,338 fell under 8 and none of them was a person caption (the shortest had 9).
+  caption_min_letters: z.number().int().nonnegative().default(8),
+  // Text read as not a person caption this many times is not read again in the session; see createCaptionMemo. 0 reads every crop.
+  caption_reuse_after: z.number().int().nonnegative().default(4),
 });
 export type CaptionConfig = z.infer<typeof CaptionConfig>;
 
@@ -425,6 +430,9 @@ export const CreateSessionBody = z
     config: SessionConfig.optional(),
     // Ties the session to one of Fiber's sources, so it is pushed there and counts against the box's slots.
     source_id: z.string().min(1).optional(),
+    // 'video': a recording run as Fiber's plan runs one (one speaker pass over the whole file, named once at the end),
+    // for a caller other than Fiber, such as yt-list. Never on a source: those come from the plan.
+    kind: SessionKind.optional(),
   })
   .refine((body) => (body.url === undefined) !== (body.file === undefined), { message: "exactly one of url or file" });
 export type CreateSessionBody = z.infer<typeof CreateSessionBody>;

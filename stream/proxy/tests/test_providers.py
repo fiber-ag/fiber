@@ -32,6 +32,7 @@ from llm_proxy.providers.claude_cli import (
     cli_args,
     failure_detail,
     flatten,
+    session_args,
     partial_text,
     write_images,
     starts_attempt,
@@ -308,7 +309,8 @@ STREAM_STUB = textwrap.dedent("""\
     assert args[args.index("--tools") + 1] == "", args
     assert args[args.index("--model") + 1] == "haiku", args
     prompt = sys.stdin.read()
-    assert prompt.startswith("Be terse."), prompt
+    assert "Be terse." not in prompt, prompt
+    assert args[args.index("--system-prompt") + 1] == "Be terse.", args
     print(json.dumps({"type": "system", "subtype": "init", "session_id": "sess_2"}))
     print(json.dumps({"type": "assistant", "message": {
         "content": [{"type": "text", "text": "proxy "}],
@@ -440,8 +442,9 @@ async def test_missing_binary_is_a_clear_error(monkeypatch, tmp_path):
     assert "not found on PATH" in str(exc.value)
 
 
-def test_flatten_folds_system_into_the_prompt():
-    """`claude -p` has no separate system field; it has to go into the body."""
+def test_system_text_is_the_session_s_system_prompt_not_part_of_the_body():
+    """Folded into the body, the caller's instructions sat under the CLI's own coding-agent
+    prompt, which every call then paid for."""
     req = canon_req(
         "claudecli", "opus",
         system=[TextBlock(text="Be terse.")],
@@ -452,8 +455,29 @@ def test_flatten_folds_system_into_the_prompt():
         ],
     )
     out = flatten(req)
-    assert out.startswith("Be terse.")
+    assert "Be terse." not in out
     assert "User: q1" in out and "Assistant: a1" in out
+    args = cli_args("claude", req, "json")
+    assert args[args.index("--system-prompt") + 1] == "Be terse."
+
+
+def test_a_session_is_a_bare_completion():
+    """No saved session, no machine settings, no MCP servers; and with no system text the
+    CLI keeps its own prompt, since it takes no empty one."""
+    args = cli_args("claude", canon_req("claudecli", "sonnet"), "json")
+    assert "--no-session-persistence" in args and "--strict-mcp-config" in args
+    assert args[args.index("--setting-sources") + 1] == ""
+    assert "--system-prompt" not in args
+    assert session_args(canon_req("claudecli", "sonnet", system=[TextBlock(text="a"), TextBlock(text="b")]))[-2:] == [
+        "--system-prompt", "a\n\nb",
+    ]
+
+
+def test_child_env_keeps_the_machine_s_memory_out_of_the_prompt():
+    env = child_env(ProviderConfig(type="claudecli"))
+    assert env["CLAUDE_CODE_DISABLE_CLAUDE_MDS"] == "1"
+    assert env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] == "1"
+    assert env["FORCE_PROMPT_CACHING_5M"] == "1"
 
 
 def test_flatten_single_turn_has_no_role_marker():
@@ -877,9 +901,11 @@ def test_read_is_granted_only_for_images_and_only_over_that_request_s_directory(
     """The picture is somebody else's text. A grant over the whole filesystem would
     make "read your credentials into the transcription" a thing it could ask for."""
     assert tool_args([]) == ["--tools", ""]
-    assert tool_args([], "/tmp/x") == ["--tools", "Read", "--allowedTools", "Read(/tmp/x/**)"]
-    # A trailing slash must not become `Read(/tmp/x//**)`, which matches nothing.
-    assert tool_args([], "/tmp/x/")[3] == "Read(/tmp/x/**)"
+    # Two leading slashes: a rule with one is read as a path under the project and matches nothing in /tmp,
+    # so every Read was refused and the model answered without the picture.
+    assert tool_args([], "/tmp/x") == ["--tools", "Read", "--allowedTools", "Read(//tmp/x/**)"]
+    # A trailing slash must not become `Read(//tmp/x//**)`, which matches nothing.
+    assert tool_args([], "/tmp/x/")[3] == "Read(//tmp/x/**)"
     assert tool_args(["WebSearch"], "/tmp/x") == [
-        "--tools", "WebSearch,Read", "--allowedTools", "WebSearch,Read(/tmp/x/**)",
+        "--tools", "WebSearch,Read", "--allowedTools", "WebSearch,Read(//tmp/x/**)",
     ]

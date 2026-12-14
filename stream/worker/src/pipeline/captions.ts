@@ -1,6 +1,68 @@
 import type { Reading } from "../agents/caption";
 import type { Speaker, Turn } from "../contracts";
 
+/**
+ * What a crop's OCR text says, for telling one caption from another: its letters alone. A token holding a digit is
+ * dropped first, so a ticker price that moves beside a caption does not make the caption a new one.
+ */
+export function captionKey(ocrText: string): string {
+  return ocrText.split(/\s+/).filter((token) => !/\d/.test(token)).join("").toLowerCase().replace(/[^\p{L}]+/gu, "");
+}
+
+/** What the model read in a crop, kept so the same text is not read again. */
+export interface KnownReading {
+  kind: Reading["kind"];
+  name: string | null;
+  title: string | null;
+  text: string | null;
+  callId: number;
+}
+
+export interface CaptionMemo {
+  /** The reading to reuse for this text, or null when the crop must be read. */
+  get(key: string): KnownReading | null;
+  put(key: string, reading: Pick<Reading, "kind" | "name" | "title" | "text">, callId: number): void;
+}
+
+/**
+ * One session's memory of what its caption texts were read as. Text once read as a person's caption is that caption
+ * from then on. Text read as anything else is read again until it has been so `reuseAfter` times: the model does not
+ * always see a name caption the first time, and one answer is not enough to stop looking. Measured on 16,743 crops of
+ * 2026-12-10 to 13 with the short-text rule: 44% fewer calls, 6 of 582 name readings lost. 0 turns it off.
+ */
+export function createCaptionMemo(reuseAfter: number, maxKeys = 20_000): CaptionMemo {
+  const seen = new Map<string, { person: KnownReading | null; other: KnownReading | null; n: number }>();
+  return {
+    get(key) {
+      if (reuseAfter <= 0) return null;
+      const entry = seen.get(key);
+      if (!entry) return null;
+      return entry.person ?? (entry.n >= reuseAfter ? entry.other : null);
+    },
+    put(key, reading, callId) {
+      if (reuseAfter <= 0) return;
+      // A day-long session stays far below this; past it the memory starts over rather than grow without end.
+      if (!seen.has(key) && seen.size >= maxKeys) seen.clear();
+      const entry = seen.get(key) ?? { person: null, other: null, n: 0 };
+      const known = { kind: reading.kind, name: reading.name, title: reading.title, text: reading.text, callId };
+      if (reading.kind === "person" && reading.name) entry.person ??= known;
+      else {
+        entry.other = known;
+        entry.n++;
+      }
+      seen.set(key, entry);
+    },
+  };
+}
+
+/** The crops on screen while one of `turns` is spoken. A crop stays up until the next one, for maxHoldS at most. `frames` in time order. */
+export function framesDuring<T extends { t: number }>(frames: T[], turns: { t0: number; t1: number }[], maxHoldS: number): T[] {
+  return frames.filter((frame, i) => {
+    const until = Math.min(frames[i + 1]?.t ?? Number.POSITIVE_INFINITY, frame.t + maxHoldS);
+    return turns.some((turn) => turn.t0 < until && turn.t1 > frame.t);
+  });
+}
+
 /** The span key for a name: case and spacing ignored. */
 export function nameKey(name: string): string {
   return name.toLowerCase().replace(/\s+/g, " ").trim();

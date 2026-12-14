@@ -61,7 +61,9 @@ The worker's environment (all set by `compose.yaml` from `.env`): `FIBER_URL`, `
    - `FIBER_URL`: from the Fiber side (the address of the Fiber web app, for example `https://fiber.ag`).
    - `BOX_INGEST_TOKEN`: from the Fiber side. It must equal `BOX_INGEST_TOKEN` in Fiber's production `.env`.
    - `BOX_ID` (`monash`) and `MAX_SLOTS` (`5`): the defaults are fine.
-   - `CLAUDE_CODE_OAUTH_TOKEN`: from `claude setup-token` on a logged-in machine. Without it, naming calls fail and are stored as failed.
+   - `ANTHROPIC_API_KEY`: an Anthropic API key. Every model call runs on it first and is billed to its Console account.
+   - `CLAUDE_CODE_OAUTH_TOKEN`: from `claude setup-token` on a logged-in machine. The fallback: a call runs on it when the key is
+     empty, refused, out of credit or rate limited. With neither set, model calls fail and are stored as failed.
    - `NGROK_DOMAIN`: the static domain of this stack's ngrok account.
 4. The speech environment: the `diarize` conda environment already has what speech needs, because it runs yt-stream's identical speech code today. `run-speech.sh` runs the code straight from the clone (`PYTHONPATH=$CLONE/stream/speech/src`) with that environment's python, and installs nothing. The scripts never run pip or conda. If a later commit adds a dependency, `auto-deploy.sh` logs `speech dependencies changed: install by hand, see README`. The owner then installs it by hand, with care, because other services share that environment.
 5. ngrok: the standalone binary is in `~/bin/ngrok` (not the snap). Then
@@ -185,6 +187,24 @@ video session, so the other order fails loudly instead of quietly.
 To check: add one short video, watch `GET /box` list it under `running` with `kind: "video"`, and see it reach
 `done` on Fiber's Status page. A whole-file speaker pass holds the audio in memory and runs one recording at a time;
 recordings over 4 hours are refused.
+
+## Video runs for other callers (yt-list)
+
+Another stack on the box can ask for a video run without going through Fiber: `POST /sessions` with the bearer and
+`{"url": "<YouTube URL>", "kind": "video", "config": {"captions": true}}`. The run gets the plan's video settings
+(one speaker pass over the whole file, named once at the end with the title, description, chapters and thumbnail).
+`captions` is the caller's choice and defaults to off. It is never pushed to Fiber, because it has no `source_id`.
+A `kind: "video"` body with a `source_id` is refused: those runs come from the plan.
+
+Such a run holds a slot like any session. While the box is attached it is refused with `409` and `Retry-After: 60` when no
+slot is free, so Fiber's live streams and queued videos go first. The caller then reads `GET /sessions/:id` until the
+status is `stopped` or `degraded` and `finishing` is false (naming, captions and settling run after the end). `complete: true` means the speaker pass landed and the snapshot's segments, words
+and speakers are the transcript. Otherwise `error` and `error_kind` (`failed`, `blocked` for a YouTube refusal,
+`stopped`) say why.
+
+yt-list's diarize worker reaches the worker as `http://fiber-stream-worker-1:8095` by joining the
+`fiber-stream_default` network, with `API_SHARED_SECRET` from `~/fiber-stream/.env` as its token. Renaming this
+compose project or its worker service breaks that address.
 
 ## Where things are
 

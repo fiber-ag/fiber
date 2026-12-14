@@ -594,7 +594,7 @@ test("a video run that ends without its speaker pass is a failed try; one YouTub
   });
 });
 
-test("a video run's final passes go one after another: captions, then each loop in order", async () => {
+test("a video run's final passes go one after another: its naming, then captions for who is left, then the last loop settles", async () => {
   await inRollback(async (tx) => {
     const order: string[] = [];
     const slow = (name: string, ms: number) => async () => {
@@ -614,7 +614,7 @@ test("a video run's final passes go one after another: captions, then each loop 
     await runner.start(created.id);
     await speech.done;
     await until(() => !runner.finishing(created.id));
-    expect(order).toEqual(["captions starts", "captions done", "names starts", "names done", "settle starts", "settle done"]);
+    expect(order).toEqual(["names starts", "names done", "captions starts", "captions done", "settle starts", "settle done"]);
     expect(kinds).toEqual(["video", "video"]);
   });
 });

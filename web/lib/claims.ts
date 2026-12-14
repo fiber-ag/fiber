@@ -25,7 +25,8 @@ export type ClaimView = {
   first_said_at: string;
   status: "live" | "merged" | "retracted";
   merged_into: string | null;
-  speakers: { entity_id: string | null; name: string; image: string | null }[];
+  /** headline: who the person is ("Co-Founder & CEO, Jito Labs"), from their profile; what gives the statement its weight. */
+  speakers: { entity_id: string | null; name: string; image: string | null; headline: string | null }[];
   voices: number;
   entities: { id: string; name: string; type: string; image: string | null; tradable: boolean }[];
   evidence: {
@@ -83,7 +84,8 @@ async function shape(db: pg.Pool, rows: Row[]): Promise<ClaimView[]> {
   const predictionIds = rows.filter((r) => r.kind === "prediction").map((r) => String(r.id));
   const [voices, about, evidence, links, incoming, moves, mergedFrom, events, reviews] = await Promise.all([
     db.query(
-      `select e.dst_id as claim_id, en.id, en.name, ei.image_url as image from edges e join entities en on en.id = e.src_id left join entity_images ei on ei.entity_id = en.id
+      `select e.dst_id as claim_id, en.id, en.name, ei.image_url as image, p.headline from edges e join entities en on en.id = e.src_id left join entity_images ei on ei.entity_id = en.id
+       left join entity_profiles p on p.entity_id = en.id and p.source <> 'none'
        where e.rel = 'voices' and e.src_kind = 'entity' and e.dst_kind = 'claim' and e.dst_id = any($1) and e.retracted_at is null
        order by e.id`, [ids]),
     db.query(
@@ -159,12 +161,12 @@ async function shape(db: pg.Pool, rows: Row[]): Promise<ClaimView[]> {
     const speakers: ClaimView["speakers"] = [];
     const seen = new Set<string>();
     for (const v of voiceBy.get(id) ?? []) {
-      if (!seen.has(v.id)) { seen.add(v.id); speakers.push({ entity_id: v.id, name: v.name, image: v.image ?? null }); }
+      if (!seen.has(v.id)) { seen.add(v.id); speakers.push({ entity_id: v.id, name: v.name, image: v.image ?? null, headline: v.headline ?? null }); }
     }
     if (!speakers.length) {
       for (const e of ev) {
         const name = e.speaker_name?.trim();
-        if (name && !seen.has(name)) { seen.add(name); speakers.push({ entity_id: null, name, image: null }); }
+        if (name && !seen.has(name)) { seen.add(name); speakers.push({ entity_id: null, name, image: null, headline: null }); }
       }
     }
     const entities = (aboutBy.get(id) ?? []).map((a) => ({ id: a.id, name: a.name, type: a.type, image: a.image ?? null, tradable: a.tradable }));

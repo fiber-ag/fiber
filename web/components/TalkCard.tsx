@@ -29,6 +29,7 @@ function Excerpt({ q, episodeId }: { q: TalkQuote; episodeId: string }) {
           )}
           <p className="text-[13px] text-ink-soft">
             {speaker?.entity_id ? <Link className="hover:underline" href={entityHref({ id: speaker.entity_id, type: idType(speaker.entity_id) })}>{label}</Link> : label}
+            {speaker?.headline && <span className="before:mx-1.5 before:content-['·']" data-speaker-headline>{speaker.headline}</span>}
           </p>
         </div>
         <SaveButton id={q.claim.id} label />

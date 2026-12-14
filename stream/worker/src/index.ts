@@ -28,7 +28,7 @@ const llm = proxyLlmClient();
 const { attached, missing } = attachment(config);
 const fiber = attached ? fiberClient({ url: config.FIBER_URL!, token: config.BOX_INGEST_TOKEN! }) : null;
 const runner = createSessionRunner({
-  db, hub, connect: wsSpeechConnector(config.SPEECH_URL), // The order matters to a video run, whose final runs go one after another: its names are found before its turns settle.
+  db, hub, connect: wsSpeechConnector(config.SPEECH_URL), // The order matters to a video run, whose final runs go one after another: its names are found, its captions are read for who is left (before the last loop), and then its turns settle.
   loops: [namerFactory(llm), videoNamerFactory(llm), settlerFactory()], captioners: captionerFactory(llm),
   // The voices Fiber knows are asked for once per session, when its first voiceprint arrives.
   matchers: fiber ? (ctx) => createVoiceMatcher({ ...ctx, load: () => fiber.voices() }) : undefined,

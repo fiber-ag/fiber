@@ -4,7 +4,7 @@ import { loadPrompt } from "../agents/prompts/registry";
 import { CaptionConfig, type CaptionFrameEvent } from "../contracts";
 import type { Queryable } from "../db";
 import { childLogger } from "../lib/logger";
-import { captionVerdict, type ClosedSpan, closeAt, judgeSpan, nameKey, type OpenSpan, pushReading, speechSeconds } from "../pipeline/captions";
+import { captionKey, captionVerdict, type ClosedSpan, closeAt, createCaptionMemo, framesDuring, judgeSpan, nameKey, type OpenSpan, pushReading, speechSeconds } from "../pipeline/captions";
 import { resolveId } from "../pipeline/naming";
 import type { Hub } from "../realtime/hub";
 import * as captions from "../repositories/captions";
@@ -18,6 +18,12 @@ const LOST_RACE = "speaker merged or named more strongly during the check";
 // their results are folded into spans in the order the frames came.
 const READS_AT_ONCE = 4;
 
+interface StoredFrame {
+  id: number;
+  t: number;
+  ocrText: string;
+}
+
 export interface Captioner {
   /** A crop whose text changed: stored, read, and folded into the caption spans. Returns at once; the work is queued. */
   onFrame(event: CaptionFrameEvent): void;
@@ -30,7 +36,7 @@ export interface Captioner {
   finish(opts?: { cancel?: boolean }): Promise<void>;
 }
 
-export type CaptionerFactory = (input: { db: Queryable; hub: Hub; sessionId: string; config: Record<string, unknown> }) => Captioner | null;
+export type CaptionerFactory = (input: { db: Queryable; hub: Hub; sessionId: string; config: Record<string, unknown>; kind?: "live" | "video" }) => Captioner | null;
 
 export interface CaptionerDeps {
   db: Queryable;
@@ -38,6 +44,13 @@ export interface CaptionerDeps {
   sessionId: string;
   llm: LlmClient;
   config: CaptionConfig;
+  /**
+   * A video run: its speakers exist only after the whole-file pass, and most are named from the title, the description
+   * or the transcript. So crops are only stored while the recording is read, and `finish`, which the runner calls after
+   * the run's naming, reads the ones on screen while a speaker still without a name talks. A run with nobody left
+   * unnamed makes no vision call.
+   */
+  deferred?: boolean;
 }
 
 /**
@@ -52,6 +65,9 @@ export function createCaptioner(deps: CaptionerDeps): Captioner {
   // Closed spans waiting for diarization to settle their range, oldest first.
   let pending: ClosedSpan[] = [];
   let cancelled = false;
+  const memo = createCaptionMemo(config.caption_reuse_after);
+  // A video run's crops, stored and not yet read.
+  const held: StoredFrame[] = [];
   let reading = 0;
   const waiting: (() => void)[] = [];
 
@@ -66,16 +82,91 @@ export function createCaptioner(deps: CaptionerDeps): Captioner {
     }
   }
 
-  /** Stores and reads one crop; null when it was skipped (a stop) or read nothing (a failed call). */
+  /**
+   * What a stored crop holds: from its text alone where that settles it, else from one vision call. Null when it was
+   * not read (model calls are paused) or read nothing (a failed call). `keepWhole` runs for a person's caption.
+   */
+  async function readStored(frame: StoredFrame, jpegB64: string, keepWhole: () => Promise<void>): Promise<Reading | null> {
+    const at = { t: frame.t, frameId: frame.id };
+    const key = captionKey(frame.ocrText);
+    if (frame.ocrText.trim() !== "") {
+      // Some text, but too few letters to hold a name: a ticker, a clock, a logo.
+      if (key.length < config.caption_min_letters) {
+        await captions.insertReading(db, sessionId, { frameId: frame.id, callId: null, kind: "other", name: null, title: null, text: frame.ocrText });
+        return { ...at, kind: "other", name: null, title: null, text: frame.ocrText };
+      }
+      const known = memo.get(key);
+      if (known) {
+        await captions.insertReading(db, sessionId, { frameId: frame.id, ...known });
+        if (known.kind === "person") await keepWhole();
+        return { ...at, kind: known.kind, name: known.name, title: known.title, text: known.text };
+      }
+      // No login, or the usage limit: the crop goes unread, as after a failed call, without a failed row for each.
+      if (llm.paused?.()) return null;
+    }
+    const { call, reading: result } = await readCaption({ db, llm, sessionId, prompt }, { id: frame.id, t: frame.t, ocrText: frame.ocrText, jpegB64 });
+    if (call) hub.publish(sessionId, { type: "call", data: call });
+    // A failed call read nothing: the crop is not used, so it cannot cut a span short.
+    if (call?.error) return null;
+    if (call) memo.put(key, result, call.id);
+    // Only a crop that shows a person's name can name a speaker, so only its whole picture is worth keeping.
+    if (result.kind === "person") await keepWhole();
+    return result;
+  }
+
+  /** Stores and reads one crop; null when it was skipped (a stop) or not read. */
   async function read(event: CaptionFrameEvent): Promise<Reading | null> {
     if (cancelled) return null;
     const frame = await captions.insertFrame(db, sessionId, { t: event.t, ocrText: event.ocr_text, image: Buffer.from(event.jpeg_b64, "base64") });
-    const { call, reading: result } = await readCaption({ db, llm, sessionId, prompt }, { id: frame.id, t: frame.t, ocrText: event.ocr_text, jpegB64: event.jpeg_b64 });
-    if (call) hub.publish(sessionId, { type: "call", data: call });
-    // Only a crop that shows a person's name can name a speaker, so only its whole picture is worth keeping.
-    if (event.frame_b64 && !call?.error && result.kind === "person") await captions.setWhole(db, frame.id, Buffer.from(event.frame_b64, "base64"));
-    // A failed call read nothing: the crop is not used, so it cannot cut a span short.
-    return call?.error ? null : result;
+    return readStored({ id: frame.id, t: frame.t, ocrText: event.ocr_text }, event.jpeg_b64, async () => {
+      if (event.frame_b64) await captions.setWhole(db, frame.id, Buffer.from(event.frame_b64, "base64"));
+    });
+  }
+
+  /** A video run's crop: stored, with its whole picture when it could hold a name, and read at the end if at all. */
+  async function hold(event: CaptionFrameEvent): Promise<void> {
+    if (cancelled) return;
+    const frame = await captions.insertFrame(db, sessionId, { t: event.t, ocrText: event.ocr_text, image: Buffer.from(event.jpeg_b64, "base64") });
+    if (event.frame_b64 && captionKey(event.ocr_text).length >= config.caption_min_letters) await captions.setWhole(db, frame.id, Buffer.from(event.frame_b64, "base64"));
+    held.push({ id: frame.id, t: frame.t, ocrText: event.ocr_text });
+  }
+
+  const fold = (result: Reading): void => {
+    const step = pushReading(open, result, config.caption_max_hold_s);
+    open = step.open;
+    if (step.closed) pending.push(step.closed);
+  };
+
+  /** The held crops on screen while a speaker still without a name talks, read and folded into spans in time order. */
+  async function readHeld(): Promise<void> {
+    const frames = [...held].sort((a, b) => a.t - b.t);
+    const last = frames.at(-1);
+    if (!last) return;
+    const roster = await speakers.list(db, sessionId);
+    const rows = new Map(roster.map((s) => [s.speaker_id, s]));
+    const turns = (await diarization.turnsInForce(db, sessionId, 0, last.t + config.caption_max_hold_s)).map((t) => ({ ...t, speaker_id: resolveId(roster, t.speaker_id) }));
+    // Only a speaker a caption could still name: no name yet, not a promo voice, and enough speech for a span to be judged.
+    const talk = speechSeconds(turns, 0, Number.POSITIVE_INFINITY);
+    const wanted = turns.filter((t) => {
+      const row = rows.get(t.speaker_id);
+      return !row?.name && !row?.promo && (talk[t.speaker_id] ?? 0) >= config.caption_min_speech_s;
+    });
+    const chosen = framesDuring(frames, wanted, config.caption_max_hold_s);
+    log.info({ sessionId, held: frames.length, read: chosen.length }, "reading the captions shown over unnamed speakers");
+    const results = await Promise.all(
+      chosen.map((frame) =>
+        slot(async () => {
+          if (cancelled) return null;
+          const image = await captions.frameImage(db, sessionId, frame.id);
+          // The whole picture is already stored; the ones not needed are dropped below.
+          return image ? readStored(frame, image.toString("base64"), async () => undefined) : null;
+        }).catch((error: unknown) => {
+          log.error({ sessionId, t: frame.t, err: error instanceof Error ? error.message : String(error) }, "caption read failed");
+          return null;
+        }),
+      ),
+    );
+    for (const result of results) if (result !== null) fold(result);
   }
 
   const enqueue = (work: () => Promise<void>): Promise<void> => {
@@ -127,6 +218,10 @@ export function createCaptioner(deps: CaptionerDeps): Captioner {
 
   return {
     onFrame(event) {
+      if (deps.deferred) {
+        void enqueue(() => hold(event));
+        return;
+      }
       // The read starts now, alongside others; folding it into the spans waits its turn.
       // Caught here, not when the fold step gets to it: a store that fails meanwhile must not surface as an unhandled
       // rejection, which would take the whole process down.
@@ -137,9 +232,7 @@ export function createCaptioner(deps: CaptionerDeps): Captioner {
       void enqueue(async () => {
         const reading = await result;
         if (reading === null) return;
-        const step = pushReading(open, reading, config.caption_max_hold_s);
-        open = step.open;
-        if (step.closed) pending.push(step.closed);
+        fold(reading);
         await judgeSettled();
       });
     },
@@ -149,6 +242,10 @@ export function createCaptioner(deps: CaptionerDeps): Captioner {
     async finish(opts = {}) {
       if (opts.cancel) cancelled = true;
       await enqueue(async () => {
+        if (deps.deferred) {
+          await readHeld();
+          await captions.dropUnusedWholes(db, sessionId);
+        }
         if (open !== null) {
           const latest = await diarization.latestWindow(db, sessionId);
           pending.push(closeAt(open, latest?.t1 ?? open.lastT, config.caption_max_hold_s));
@@ -162,9 +259,9 @@ export function createCaptioner(deps: CaptionerDeps): Captioner {
 
 /** Reads the session's caption settings; null means this session does not name from captions. */
 export function captionerFactory(llm: LlmClient): CaptionerFactory {
-  return ({ db, hub, sessionId, config }) => {
+  return ({ db, hub, sessionId, config, kind }) => {
     const parsed = CaptionConfig.parse(config);
     if (!parsed.captions) return null;
-    return createCaptioner({ db, hub, sessionId, llm, config: parsed });
+    return createCaptioner({ db, hub, sessionId, llm, config: parsed, deferred: kind === "video" });
   };
 }

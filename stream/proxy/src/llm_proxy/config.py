@@ -16,7 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .errors import ConfigError
 
-ProviderType = Literal["openai_compatible", "claudecli", "mock"]
+ProviderType = Literal["anthropic", "openai_compatible", "claudecli", "mock"]
 
 
 class ServerConfig(BaseModel):
@@ -39,6 +39,10 @@ class ProviderConfig(BaseModel):
     max_concurrency: int = 8
     timeout_s: int = 600
     extra_headers: dict[str, str] = Field(default_factory=dict)
+
+    # anthropic only. The SDK's own retries on 429, 5xx and connection errors,
+    # before the route's fallback runs.
+    max_retries: int = 2
 
     # openai_compatible only. Some compatible endpoints reject the field; set false
     # for those rather than losing usage on every call.

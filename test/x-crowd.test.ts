@@ -12,6 +12,7 @@ import {
   syncSeeds,
   upsertAuthor,
 } from '../src/x/crowd.ts';
+import { fetchKaitoLists } from '../src/x/kaito.ts';
 import type { XPost } from '../src/x/posts.ts';
 import { pollX, type Reader } from '../src/x/read.ts';
 import { withSchema } from './schema.ts';
@@ -294,6 +295,65 @@ test('growth adds top authors that pass the filter', async () => {
       },
     ]);
   });
+});
+
+test('kaito lists skip brand accounts and put VC people ahead of likes', async () => {
+  await withSchema('x_crowd_growth_kaito', async (db) => {
+    await seedXSource(db);
+    await seedTopic(db, 't:alpha', 'Alpha');
+    for (const [handle, likes] of [['okx', 900], ['analyst', 300], ['vc_partner', 50]] as const) {
+      await seedAuthor(db, { handle });
+      await seedTopicItem(db, { id: `it-${handle}`, handle, topicIds: ['t:alpha'], likes });
+    }
+    const kaito = { brand: new Set(['okx']), vc: new Set(['vc_partner']) };
+
+    const res = await growCrowd(db, { now: () => NOW_MS, env: {}, loadKaito: async () => kaito });
+
+    assert.deepEqual(res, { added: ['vc_partner', 'analyst'], skipped: 1 });
+  });
+});
+
+test('without kaito lists growth ranks by likes alone', async () => {
+  await withSchema('x_crowd_growth_no_kaito', async (db) => {
+    await seedXSource(db);
+    await seedTopic(db, 't:alpha', 'Alpha');
+    for (const [handle, likes] of [['okx', 900], ['vc_partner', 50]] as const) {
+      await seedAuthor(db, { handle });
+      await seedTopicItem(db, { id: `it-${handle}`, handle, topicIds: ['t:alpha'], likes });
+    }
+
+    const res = await growCrowd(db, { now: () => NOW_MS, env: {}, loadKaito: async () => null });
+
+    assert.deepEqual(res, { added: ['okx', 'vc_partner'], skipped: 0 });
+  });
+});
+
+test('fetchKaitoLists reads brand and VC handles, and a VC person is never a brand', async () => {
+  const files: Record<string, unknown> = {
+    'vc/vc_twitter_affiliations.json': [
+      { remarks: { twitter_username: '@Hosseeb' } },
+      { remarks: { twitter_username: 'justinsuntron' } },
+    ],
+    'crypto_companies/crypto_companies.json': [
+      { remarks: { twitter_handle: 'OKX' } },
+      { remarks: { twitter_handle: 'justinsuntron' } },
+      { remarks: { twitter_handle: '' } },
+    ],
+  };
+  const fetchFn = (async (url: string) => {
+    const file = url.split('/main/')[1];
+    return new Response(JSON.stringify(files[file] ?? [{ remarks: { twitter_handle: 'other_brand' } }]));
+  }) as unknown as typeof fetch;
+
+  const lists = await fetchKaitoLists(fetchFn);
+
+  assert.deepEqual([...lists.vc].sort(), ['hosseeb', 'justinsuntron']);
+  assert.deepEqual([...lists.brand].sort(), ['okx', 'other_brand']);
+});
+
+test('fetchKaitoLists fails on an HTTP error', async () => {
+  const fetchFn = (async () => new Response('nope', { status: 404 })) as unknown as typeof fetch;
+  await assert.rejects(fetchKaitoLists(fetchFn), /HTTP 404/);
 });
 
 test('at most 20 a day and 7 per topic', async () => {

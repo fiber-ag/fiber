@@ -6,8 +6,9 @@ import { stripTitles } from '../speakers.ts';
 
 // Code only. A speaker the box named from a caption or a video's thumbnail was named by what the publisher printed:
 // the name, the role under it and, on a thumbnail, the person's photo. Once the speaker is linked to a person, that card
-// is copied onto the person: the role becomes the profile's headline unless a reference profile or a person set one,
-// the thumbnail photo becomes the person's picture when they have none, and the card is cropped as the proof of the name.
+// is copied onto the person: the role becomes the profile's headline unless a person set one or the person is pinned to
+// a Wikidata item, the thumbnail photo becomes the person's picture when they have none, and the card is cropped as the
+// proof of the name. Enrichment never looks a card person up afterwards (src/enrich.ts).
 
 export type ImageBox = { x0: number; y0: number; x1: number; y1: number };
 type CardPerson = { name: string; role: string | null; photo: ImageBox | null; card: ImageBox | null };
@@ -59,10 +60,12 @@ async function cardRole(db: Db, entityId: string, role: string): Promise<boolean
   return (r.rowCount ?? 0) > 0;
 }
 
-/** The thumbnail photo as the person's picture, only when they have no picture at all. */
+/** The thumbnail photo as the person's picture, unless their profile or registry entry has one; an agent's guess gives way. */
 async function cardPhoto(db: Db, entityId: string, thumbnail: Buffer, box: ImageBox): Promise<boolean> {
-  const has = (await db.query('select image_url from entity_images where entity_id = $1', [entityId])).rows[0]?.image_url;
-  if (has) return false;
+  const has = (await db.query(
+    `select coalesce(p.image_url, e.meta->>'image') as image_url, p.source from entities e
+     left join entity_profiles p on p.entity_id = e.id where e.id = $1`, [entityId])).rows[0];
+  if (has?.image_url || has?.source === 'manual') return false;
   const crop = await cropBox(thumbnail, box, PHOTO_PAD, PHOTO_MAX);
   if (!crop) return false;
   const url = await savePhoto(db, entityId, {

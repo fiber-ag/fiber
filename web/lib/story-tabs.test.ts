@@ -10,7 +10,7 @@ function claim(id: string, at: string, o: { kind?: ClaimView["kind"]; speaker?: 
   return {
     id, statement: `statement ${id}`, kind: o.kind ?? "opinion", stance: null, certainty: "likely", condition: null, target: null,
     prediction: null, target_time: null, first_said_at: at, status: "live", merged_into: null,
-    speakers: o.speaker ? [{ entity_id: `p:${o.speaker.toLowerCase()}`, name: o.speaker, image: null }] : [],
+    speakers: o.speaker ? [{ entity_id: `p:${o.speaker.toLowerCase()}`, name: o.speaker, image: null, headline: null }] : [],
     voices: o.speaker ? 1 : 0, entities: [],
     evidence: (o.evidence ?? []).map((e, i) => ({
       span_id: `${id}-${i}`, quote: e.quote ?? "", attribution: "primary", said_at: e.at, t0: e.t0 ?? null,

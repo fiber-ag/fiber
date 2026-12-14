@@ -69,6 +69,28 @@ export function selectNameWindow(lines: Line[], speakers: Speaker[], cfg: NameWi
   return { lines: recent, t0: recent[0]!.t0, t1: last.t1, present, candidates };
 }
 
+/** The last naming call that answered: where its window ended, who it was asked about, and whether it named anyone. */
+export interface NameAsked {
+  t1: number;
+  candidates: string[];
+  named: boolean;
+}
+
+/**
+ * Whether this window is worth a call, given the last one that answered. The same window is never asked twice. After
+ * an answer that named nobody, the next call waits until its window overlaps the last one by a single interval: every
+ * line is still read, once fewer times. Someone new among the unnamed ends the wait at once.
+ * Measured 2026-12-13: 713 of 1,301 naming calls named nobody, and 485 of those followed another that had not either.
+ */
+export function worthAsking(window: NameWindow, last: NameAsked | null, cfg: { name_interval_s: number; name_window_s: number }): boolean {
+  if (last === null) return true;
+  if (window.t1 === last.t1) return false;
+  if (last.named) return true;
+  const asked = new Set(last.candidates);
+  if (window.candidates.some((id) => !asked.has(id))) return true;
+  return window.t1 >= last.t1 + Math.max(cfg.name_interval_s, cfg.name_window_s - cfg.name_interval_s);
+}
+
 /** The user message: the sections agents/prompts/name names, in this order. */
 export function renderNameWindow(window: NameWindow, speakers: Speaker[]): string {
   const rows = new Map(speakers.map((s) => [s.speaker_id, s]));

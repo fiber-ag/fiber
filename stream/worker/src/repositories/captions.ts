@@ -36,6 +36,17 @@ export async function setWhole(db: Queryable, frameId: number, frame: Buffer): P
   await db.query(`update caption_frames set frame = $2 where id = $1`, [frameId, frame]);
 }
 
+/** Drops the whole pictures kept for crops that were not read as a person's caption. Returns how many. */
+export async function dropUnusedWholes(db: Queryable, sessionId: string): Promise<number> {
+  const { rowCount } = await db.query(
+    `update caption_frames set frame = null
+     where session_id = $1 and frame is not null
+       and id not in (select frame_id from caption_readings where session_id = $1 and kind = 'person')`,
+    [sessionId],
+  );
+  return rowCount ?? 0;
+}
+
 /** The picture that proves a caption name: the whole frame when it was kept, else the crop; null when the frame is not this session's. */
 export async function proofImage(db: Queryable, sessionId: string, frameId: number): Promise<Buffer | null> {
   const { rows } = await db.query<{ image: Buffer }>(`select coalesce(frame, image) as image from caption_frames where session_id = $1 and id = $2`, [sessionId, frameId]);
