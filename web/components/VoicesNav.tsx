@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
 import { SECTIONS, currentSection, headerShellTheme, type VoicesTheme } from "@/lib/nav";
+import { DeveloperMenu } from "./DeveloperMenu";
 import { SearchField } from "./TopBar";
 
 const THEMES: Record<VoicesTheme, string> = {
@@ -44,7 +45,10 @@ export function VoicesNav({ theme }: { theme: VoicesTheme }) {
             </Link>
           ))}
         </nav>
-        <SearchField themed className="order-last w-full md:order-none md:ml-auto md:w-[230px] lg:w-[280px]" />
+        <div className="flex w-full min-w-0 items-center gap-2 md:ml-auto md:w-[348px] lg:w-[410px] lg:gap-4">
+          <SearchField themed className="flex-1 max-sm:[&_kbd]:hidden max-sm:[&_input]:pr-2" />
+          <DeveloperMenu />
+        </div>
       </div>
     </header>
   );

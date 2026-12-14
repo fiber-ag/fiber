@@ -4,6 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { developerLinks } from "./DeveloperMenu";
 import { Avatar } from "./Avatar";
 import { SECTIONS, currentSection, isUnder, type SectionId } from "@/lib/nav";
 import type { PersonRef } from "@/lib/people";
@@ -24,47 +25,13 @@ const icon = (d: string, size = "size-[15px]") => (
   </svg>
 );
 
-const I = {
-  live: "M12 12h.01M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8",
-  following: "M3 5h18M3 12h13M3 19h16",
-  people: "M3 21v-2a6 6 0 0 1 12 0v2M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M17 4q6 4 0 8M18 15q4 1 3 6",
-  videos: "M4 6h16v12H4zM10 9.5v5l4.5-2.5z",
-  x: "M4 4l16 16M20 4L4 20",
-  memory:
-    "M6 6a2 2 0 1 0 0 .01M18 6a2 2 0 1 0 0 .01M12 18a2 2 0 1 0 0 .01M7.5 7.5l3.5 9M16.5 7.5l-3.5 9M8 6h8",
-  monitor: "M4 5h16v11H4zM8 20h8M12 16v4",
-  status: "M3 12h4l3-8 4 16 3-8h4",
-  pipeline: "M6 5a2 2 0 1 0 0 .01M18 12a2 2 0 1 0 0 .01M6 19a2 2 0 1 0 0 .01M8 5h4a4 4 0 0 1 4 4v1M8 19h4a4 4 0 0 0 4-4v-1",
-  profiles:
-    "M4 5h16v14H4zM9 10a2 2 0 1 0 0 .01M7 16c.5-2 3.5-2 4 0M14 10h4M14 14h3",
-  database:
-    "M4 6c0-2 16-2 16 0v12c0 2-16 2-16 0zM4 6c0 2 16 2 16 0M4 12c0 2 16 2 16 0",
-  logs: "M5 4h14v16H5zM8 9l2 2-2 2M12 15h4",
-  agents:
-    "M12 3v3M8 9h8a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2zM10 13h.01M14 13h.01M3 13v2M21 13v2",
-};
-
 type Item = { href: string; label: string; icon: string };
 const SECTION_ICON: Record<SectionId, string> = {
-  voices: I.following,
+  voices: "M3 5h18M3 12h13M3 19h16",
   company: "M4 21V4h11v17M15 10h5v11M2 21h20M8 8h3M8 12h3M8 16h3",
-  people: I.people,
+  people: "M3 21v-2a6 6 0 0 1 12 0v2M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M17 4q6 4 0 8M18 15q4 1 3 6",
 };
 const MAIN: Item[] = SECTIONS.map((s) => ({ href: s.href, label: s.label, icon: SECTION_ICON[s.id] }));
-const DEV: Item[] = [
-  { href: "/monitor", label: "Monitor", icon: I.monitor },
-  { href: "/streams", label: "Streams", icon: I.live },
-  { href: "/videos", label: "Videos", icon: I.videos },
-  { href: "/x", label: "X", icon: I.x },
-  { href: "/pipeline", label: "Pipeline", icon: I.pipeline },
-  { href: "/agents", label: "Agents", icon: I.agents },
-  { href: "/status", label: "Status", icon: I.status },
-  { href: "/logs", label: "Logs", icon: I.logs },
-  { href: "/memory", label: "Memory", icon: I.memory },
-  { href: "/profiles", label: "Profiles", icon: I.profiles },
-  { href: "/database", label: "Database", icon: I.database },
-];
-
 const fade = (hidden: boolean) =>
   `whitespace-nowrap transition-opacity duration-200 motion-reduce:transition-none ${hidden ? "pointer-events-none opacity-0" : "opacity-100"}`;
 
@@ -139,7 +106,7 @@ export function Sidebar({ following: knownPeople, stories: knownStories }: { fol
       } catch {}
       return !m;
     });
-  const [devOpen, setDevOpen] = useState(() => DEV.some((i) => isUnder(path, i.href)));
+  const [devOpen, setDevOpen] = useState(() => developerLinks.some((i) => isUnder(path, i.href)));
 
   const body = (m: boolean) => (
     <div className="flex min-h-full flex-col gap-5 px-3 pt-3 pb-4">
@@ -260,7 +227,7 @@ export function Sidebar({ following: knownPeople, stories: knownStories }: { fol
             inert={!(m || devOpen)}
             aria-label="Developer tools"
           >
-            {DEV.map((item) => (
+            {developerLinks.map((item) => (
               <Row
                 key={item.href}
                 item={item}
