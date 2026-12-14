@@ -16,7 +16,7 @@ test("deeper views keep the owning section active", () => {
   for (const path of ["/people", "/people/p:ann", "/voices/p:ann"]) assert.equal(currentSection(path)?.label, "People", path);
   for (const path of ["/peoplex", "/monitor", "/search", "/saved", "/following", "/talks", "/predictions"])
     assert.equal(currentSection(path), null, path);
-  assert.equal(headerShellTheme("/compare"), "dark");
+  assert.equal(headerShellTheme("/compare"), "white");
   assert.equal(headerShellTheme("/voices/p%3Aann"), "warm");
   assert.equal(headerShellTheme("/voices/p:ann/edit"), null);
 });

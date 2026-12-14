@@ -15,5 +15,5 @@ export default function Loading() {
     </div>
   );
   if (!theme) return <Page>{content}</Page>;
-  return <div className={`min-h-screen p-8 ${theme === "dark" ? "bg-[#121619] [--bg:#1b2624] [--line:#31363a]" : "bg-white"}`}>{content}</div>;
+  return <div className={`min-h-screen p-8 ${theme === "warm" ? "bg-[#fbfaf7]" : "bg-white"}`}>{content}</div>;
 }

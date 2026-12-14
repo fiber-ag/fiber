@@ -9,7 +9,6 @@ import { SearchField } from "./TopBar";
 
 const THEMES: Record<VoicesTheme, string> = {
   white: "bg-white [--nav-ink:#171923] [--nav-muted:#737681] [--nav-edge:#e6e6eb] [--nav-well:#f5f6f8] [--nav-accent:#4054db]",
-  dark: "bg-[#121619] [color-scheme:dark] [--nav-ink:#faf9f6] [--nav-muted:#a1a8ac] [--nav-edge:#31363a] [--nav-well:#252b30] [--nav-accent:#b6efcd]",
   warm: "bg-[#fbfaf7] [--nav-ink:#171923] [--nav-muted:#737681] [--nav-edge:#dfddd8] [--nav-well:#eeece7] [--nav-accent:#674db0]",
 };
 

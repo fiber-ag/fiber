@@ -4,7 +4,7 @@
   /* White paper and ink: a white page, faint neutral greys for raised and sunk surfaces, a teal-black ink, hairline rules
      and no shadows.
      Bullish and bearish are the only colours on a page, muted so they read as marks in the margin, not alarms. */
-  color-scheme: light;
+  color-scheme: only light;
   --bg: #ffffff;
   --canvas: #f3f4f1;
   --surface: #f6f6f5;
