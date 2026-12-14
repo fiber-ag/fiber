@@ -1,12 +1,11 @@
 import Link from "next/link";
-import { CompanyList } from "./CompanyList";
-import { Portrait } from "@/components/Portrait";
+import { Directory } from "./Directory";
 import { listVoices } from "@/lib/claims";
 import { editable } from "@/lib/profile-edit";
 
 export const dynamic = "force-dynamic";
 
-type Params = { tab?: string; q?: string; page?: string };
+type Params = { tab?: string; q?: string };
 
 export default async function PeoplePage({ searchParams }: { searchParams: Promise<Params> }) {
   const sp = await searchParams;
@@ -20,20 +19,15 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
   ];
   const active = tabs.find((t) => t.id === sp.tab) ?? tabs[0];
   const companies = active.id === "companies";
-  const pageSize = companies ? 25 : 30;
   const shown = companies
     ? active.entries.sort((a, b) => b.about - a.about || b.said - a.said || a.name.localeCompare(b.name))
     : active.entries.sort(
         (a, b) => Number(!!b.image) - Number(!!a.image) || b.said - a.said || b.about - a.about || a.name.localeCompare(b.name),
       );
-  const pages = Math.ceil(shown.length / pageSize);
-  const page = Math.min(pages || 1, Math.max(1, Math.trunc(Number(sp.page)) || 1));
-  const visible = shown.slice((page - 1) * pageSize, page * pageSize);
-  function href(tab: string, n = 1, query = q) {
+  function href(tab: string, query = q) {
     const params = new URLSearchParams();
     if (tab) params.set("tab", tab);
     if (query) params.set("q", query);
-    if (n > 1) params.set("page", String(n));
     return params.size ? `/people?${params}` : "/people";
   }
   return (
@@ -86,63 +80,27 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
             </Link>
           ))}
         </nav>
-        {companies ? (
-          <CompanyList companies={visible} />
-        ) : (
-          <ul className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4 xl:grid-cols-5">
-            {visible.map((person) => {
-              const role = person.roles[0];
-              return (
-                <li key={person.id}>
-                  <Link
-                    href={`/people/${encodeURIComponent(person.id)}`}
-                    prefetch={false}
-                    className="group block h-full overflow-hidden rounded-[14px] border border-[#e3e5ec] transition-colors hover:border-accent"
-                  >
-                    <Portrait person={person} />
-                    <div className="p-3 sm:p-4">
-                      <h2 className="text-[15px] font-semibold leading-tight tracking-tight group-hover:text-accent sm:text-[17px]">
-                        {person.name}
-                      </h2>
-                      {role?.org && <p className="mt-1.5 line-clamp-2 text-sm text-ink-soft">{role.org}</p>}
-                      <p className="mt-1 line-clamp-2 text-[13px] leading-snug text-[#686c79]">
-                        {role?.title ||
-                          person.headline ||
-                          (person.said
-                            ? `${person.said} tracked claim${person.said === 1 ? "" : "s"}`
-                            : `${person.about} mention${person.about === 1 ? "" : "s"}`)}
-                      </p>
-                    </div>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        )}
+        <Directory
+          key={href(active.id)}
+          companies={companies}
+          entries={shown.map(({ id, name, image, about, said, roles, headline, latest }) => ({
+            id, name, image, about, said,
+            roles: companies ? [] : roles.slice(0, 1),
+            headline: companies ? null : headline,
+            latest: companies ? latest : "",
+          }))}
+        />
         {!shown.length && (
           <p className="py-8 text-ink-soft">
             {q ? (
               <>
                 No matches for “{q}”.{" "}
-                <Link href={href(active.id, 1, "")} className="text-accent">
+                <Link href={href(active.id, "")} className="text-accent">
                   Clear filter
                 </Link>
               </>
             ) : "No entries yet."}
           </p>
-        )}
-        {pages > 1 && (
-          <nav aria-label="People pages" className="mt-7 flex items-center gap-4 text-sm font-medium text-accent">
-            {page > 1 && <Link href={href(active.id, page - 1)}>← Previous</Link>}
-            <span className="text-ink-soft">
-              Page {page} of {pages}
-            </span>
-            {page < pages && (
-              <Link className="ml-auto" href={href(active.id, page + 1)}>
-                Next →
-              </Link>
-            )}
-          </nav>
         )}
       </div>
     </div>

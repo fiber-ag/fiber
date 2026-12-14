@@ -2,7 +2,7 @@ import Link from "next/link";
 import { Avatar } from "@/components/Avatar";
 import type { Voice } from "@/lib/claims";
 
-export function CompanyList({ companies }: { companies: Voice[] }) {
+export function CompanyList({ companies }: { companies: Pick<Voice, "id" | "name" | "image" | "about" | "latest">[] }) {
   return (
     <ul className="divide-y divide-line">
       {companies.map((c) => (

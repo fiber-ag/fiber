@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { InfiniteList } from "@/components/InfiniteList";
 import { Avatar } from "@/components/Avatar";
 import { Menu } from "@/components/Menu";
 import { FollowButton } from "@/components/Prefs";
@@ -38,6 +39,22 @@ function Highlight({ pair }: { pair: Comparison }) {
   );
 }
 
+async function voiceBatch(following: boolean, topic: string | null, people: string[], cursor: string | null) {
+  const page = following && !people.length
+    ? { claims: [], next_cursor: null }
+    : await listClaims({ kind: "opinion", latestByPerson: !following, speakers: following ? people : undefined, entity: topic, limit: 20, cursor });
+  const feed = page.claims.flatMap((c) => {
+    const speaker = following ? c.speakers.find((s) => s.entity_id && people.includes(s.entity_id)) : undefined;
+    return voicePost(c, speaker?.entity_id ?? undefined) ?? [];
+  });
+  if (!following) {
+    const priority = (post: (typeof feed)[number]) =>
+      Number(people.includes(post.person.id)) * 4 + Number(!!post.quote) * 2 + Number(!!post.claim.stance);
+    feed.sort((a, b) => priority(b) - priority(a));
+  }
+  return { feed, next: page.next_cursor };
+}
+
 export default async function HomePage({ searchParams }: { searchParams: Promise<Params> }) {
   const sp = await searchParams;
   const params = new URLSearchParams();
@@ -48,29 +65,16 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
   const topic = params.get("topic");
   const prefs = await readPrefs();
   const following = tab === "following";
-  const [page, pairs, people, topics] = await Promise.all([
-    following && !prefs.people.length
-      ? { claims: [], next_cursor: null }
-      : listClaims({
-          kind: "opinion",
-          latestByPerson: !following,
-          speakers: following ? prefs.people : undefined,
-          entity: topic,
-          limit: 20,
-          cursor: params.get("cursor"),
-        }),
+  const [{ feed, next }, pairs, people, topics] = await Promise.all([
+    voiceBatch(following, topic, prefs.people, params.get("cursor")),
     comparisons(),
     listVoices(["person"]),
     listTopics({ limit: 10 }),
   ]);
-  const feed = page.claims.flatMap((c) => {
-    const speaker = following ? c.speakers.find((s) => s.entity_id && prefs.people.includes(s.entity_id)) : undefined;
-    return voicePost(c, speaker?.entity_id ?? undefined) ?? [];
-  });
-  if (!tab) {
-    const priority = (post: (typeof feed)[number]) =>
-      Number(prefs.people.includes(post.person.id)) * 4 + Number(!!post.quote) * 2 + Number(!!post.claim.stance);
-    feed.sort((a, b) => priority(b) - priority(a));
+  async function moreVoices(cursor: string) {
+    "use server";
+    const { feed, next } = await voiceBatch(following, topic, (await readPrefs()).people, cursor);
+    return { rows: feed.map(post => ({ id: post.claim.id, content: <VoiceRow post={post} /> })), next };
   }
   const suggestions = people
     .filter((p) => p.said && !prefs.people.includes(p.id))
@@ -82,11 +86,10 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     ...(params.has("cursor") ? [] : featured),
     ...feed.filter((p) => !featured.some((f) => f.claim.id === p.claim.id)),
   ];
-  function href(view: string, id: string | null, cursor?: string) {
+  function href(view: string, id: string | null) {
     const q = new URLSearchParams();
     if (view) q.set("tab", view);
     if (id) q.set("topic", id);
-    if (cursor) q.set("cursor", cursor);
     return q.size ? `/?${q}` : "/";
   }
   return (
@@ -128,7 +131,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           {posts.map((post) => (
             <VoiceRow key={post.claim.id} post={post} />
           ))}
-          {!posts.length && (
+          {!posts.length && !next && (
             <div className="py-10 text-ink-soft">
               {following && !prefs.people.length ? "Follow people to see their opinions here." : "No matching views here."}{" "}
               <Link href={following ? "/people" : "/"} className="text-accent hover:underline">
@@ -136,10 +139,9 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
               </Link>
             </div>
           )}
-          {page.next_cursor && (
-            <Link className="block py-6 font-medium text-accent hover:underline" href={href(tab, topic, page.next_cursor)}>
-              More voices →
-            </Link>
+          {next && (
+            <InfiniteList key={JSON.stringify([tab, topic, next, following && prefs.people])}
+              cursor={next} initialIds={posts.map(p => p.claim.id)} loadAction={moreVoices} />
           )}
         </section>
         <aside className="space-y-8 max-lg:hidden lg:sticky lg:top-24 lg:self-start">

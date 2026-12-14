@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { InfiniteList } from "@/components/InfiniteList";
 import { Avatar } from "@/components/Avatar";
 import { listStories, topicsHref, type StoryRowView } from "@/lib/stories";
 import { storyHref } from "@/lib/story-tabs";
@@ -52,6 +53,12 @@ function Story({ story, featured = false }: { story: StoryRowView; featured?: bo
   );
 }
 
+async function moreStories(cursor: string) {
+  "use server";
+  const { stories, next } = await listStories({ list: "all", cursor, limit: 12 });
+  return { rows: stories.map(story => ({ id: story.id, content: <Story story={story} /> })), next };
+}
+
 export default async function TopicsPage({ searchParams }: { searchParams: Promise<Params> }) {
   const { q, after, list } = await searchParams;
   const query = (Array.isArray(q) ? q[0] : q)?.trim();
@@ -69,17 +76,12 @@ export default async function TopicsPage({ searchParams }: { searchParams: Promi
         {lead && <Story story={lead} featured />}
         {rest.length > 0 && (
           <section>
-            <h2 className="mt-9 border-b border-[#e7e8ed] pb-3 text-lg font-semibold">{cursor ? "Older stories" : "Latest stories"}</h2>
+            <h2 className="mt-9 border-b border-[#e7e8ed] pb-3 text-lg font-semibold">Latest stories</h2>
             {rest.map(story => <Story key={story.id} story={story} />)}
+            {next && <InfiniteList key={next} cursor={next} initialIds={stories.map(s => s.id)} loadAction={moreStories} />}
           </section>
         )}
         {!stories.length && <p>{cursor ? "No more stories." : "No stories yet."}</p>}
-        {(cursor || next) && (
-          <nav aria-label="Story pages" className="mt-6 flex text-sm font-medium text-[#4054db]">
-            {cursor && <Link href="/topics">← Latest stories</Link>}
-            {next && <Link className="ml-auto" href={topicsHref(next)}>Older stories →</Link>}
-          </nav>
-        )}
       </div>
     </div>
   );
