@@ -21,7 +21,7 @@ function claim(name: string, side: "bullish" | "bearish", topic = "Bitcoin"): Cl
     status: "live",
     merged_into: null,
     voices: 1,
-    speakers: [{ entity_id: speaker, name, image: null }],
+    speakers: [{ entity_id: speaker, name, image: null, headline: null }],
     entities: [{ id: topic, name: topic, type: "asset", image: null, tradable: true }],
     evidence: [
       {
