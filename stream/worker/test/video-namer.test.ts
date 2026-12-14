@@ -6,6 +6,7 @@ import { closePool } from "../src/db";
 import { createVideoNamer, videoNamerFactory } from "../src/ingest/video-namer";
 import { createHub } from "../src/realtime/hub";
 import * as calls from "../src/repositories/calls";
+import * as cards from "../src/repositories/cards";
 import * as names from "../src/repositories/names";
 import * as segments from "../src/repositories/segments";
 import * as sessions from "../src/repositories/sessions";
@@ -184,5 +185,73 @@ test("a video with no thumbnail is named as before, and a thumbnail read can be 
     await createVideoNamer({ db: tx, hub: createHub(100), sessionId: s2.id, llm: off.client, config: VideoNameConfig.parse({ thumbnail: false }), fetch: thumbFetch }).flush();
     expect(off.requests).toHaveLength(1);
     expect(await thumbnails.get(tx, s2.id)).toBeNull();
+  });
+});
+
+
+test("a title card shown before the talk names its one speaker: read once, then by when it showed", async () => {
+  await inRollback(async (tx) => {
+    const s = await sessions.create(tx, { sourceUrl: URL, sourceFile: null, config: {}, sourceId: "youtube-links", kind: "video" });
+    await sessions.setMedia(tx, s.id, { ...MEDIA, title: "The Changing World Order", description: null, chapters: [], tags: [] });
+    await speakers.upsert(tx, s.id, { speakerId: "S1", firstSeenT: 10, lastSeenT: 300 });
+    await say(tx, s.id, 10, 24, "Thank you Your Excellencies and thank you Sarah", "S1");
+    await say(tx, s.id, 24, 300, "I have been coming to Abu Dhabi for over thirty years", "S1");
+    await sessions.markComplete(tx, s.id);
+    await cards.insertFrame(tx, s.id, { t: 0, ocrText: "The Changing World Order Ray Dalio Founder & Mentor", frame: JPEG });
+    await cards.insertFrame(tx, s.id, { t: 9, ocrText: "", frame: null });
+    const card = JSON.stringify({ people: [{ name: "Ray Dalio", role: "Founder & Mentor, Bridgewater Associates", handle: null, moderator: false, photo: box, card: box }] });
+    const llm = fakeLlm([card, JSON.stringify({ proposals: [] })]);
+    await createVideoNamer({ db: tx, hub: createHub(100), sessionId: s.id, llm: llm.client, config }).flush();
+    expect(llm.requests).toHaveLength(2);
+    expect(llm.requests[0]?.images).toHaveLength(1);
+    expect(llm.requests[0]?.user).toBe('frame at 0:00 of the video "The Changing World Order"');
+    expect(llm.requests[1]?.user).toContain("## thumbnail\nRay Dalio, Founder & Mentor, Bridgewater Associates");
+    const [s1] = await speakers.list(tx, s.id);
+    expect([s1?.name, s1?.role, s1?.name_source, s1?.name_confidence]).toEqual(["Ray Dalio", "Founder & Mentor, Bridgewater Associates", "thumbnail", 0.75]);
+    expect(s1?.name_quote).toBe("The card at 0:00 prints Ray Dalio, and S1 holds 100% of the first 60 s of talk after it.");
+    expect((await cards.printed(tx, s.id)).map((c) => [c.t, c.people.map((p) => p.name)])).toEqual([[0, ["Ray Dalio"]]]);
+    // A second final run reads no card again; cards can be turned off.
+    await createVideoNamer({ db: tx, hub: createHub(100), sessionId: s.id, llm: llm.client, config }).flush();
+    expect(llm.requests.filter((r) => r.images?.length)).toHaveLength(1);
+    const off = fakeLlm(JSON.stringify({ proposals: [] }));
+    await createVideoNamer({ db: tx, hub: createHub(100), sessionId: s.id, llm: off.client, config: VideoNameConfig.parse({ cards: false }) }).flush();
+    expect(off.requests.filter((r) => r.images?.length)).toHaveLength(0);
+  });
+});
+
+test("a panel card names every voice: first names the host says take the card's spelling, the moderator is the last left", async () => {
+  await inRollback(async (tx) => {
+    const s = await sessions.create(tx, { sourceUrl: URL, sourceFile: null, config: {}, sourceId: "youtube-links", kind: "video" });
+    await sessions.setMedia(tx, s.id, { ...MEDIA, title: "Trade, Tech & Geo Economics", description: null, chapters: [], tags: [] });
+    for (const id of ["S1", "S2", "S3", "S4"]) await speakers.upsert(tx, s.id, { speakerId: id, firstSeenT: 10, lastSeenT: 300 });
+    await say(tx, s.id, 10, 30, "Hi guys and welcome to this panel discussion James I wanted to start with you", "S1");
+    await say(tx, s.id, 30, 90, "Yeah sure this is bigger than shale", "S2");
+    await say(tx, s.id, 90, 100, "Interesting and Harney I want to bring you in here", "S1");
+    await say(tx, s.id, 100, 160, "We see the same thing across our clients", "S3");
+    await say(tx, s.id, 160, 170, "And Salima I want to bring you in", "S1");
+    await say(tx, s.id, 170, 230, "When I think about Stargate I think AI chips", "S4");
+    await sessions.markComplete(tx, s.id);
+    await cards.insertFrame(tx, s.id, { t: 0, ocrText: "Global Risks on the Rise Kate Moderator James Smith Harney Patel Salima Khan", frame: JPEG });
+    const card = JSON.stringify({ people: [
+      { name: "Kate Moderator", role: "Anchor, Bloomberg", handle: null, moderator: true, photo: box, card: box },
+      { name: "James Smith", role: "JP Morgan", handle: null, moderator: false, photo: box, card: box },
+      { name: "Harney Patel", role: "BNY", handle: null, moderator: false, photo: box, card: box },
+      { name: "Salima Khan", role: "HSBC", handle: null, moderator: false, photo: box, card: box },
+    ] });
+    const naming = JSON.stringify({ proposals: [
+      { speaker_id: "S2", name: "James", role: null, proof: "quote", confidence: 0.78, quote: "Hi guys and welcome to this panel discussion James I wanted to start with you" },
+      { speaker_id: "S3", name: "Harney", role: null, proof: "quote", confidence: 0.75, quote: "Interesting and Harney I want to bring you in here" },
+      { speaker_id: "S4", name: "Salima", role: null, proof: "quote", confidence: 0.78, quote: "And Salima I want to bring you in" },
+    ] });
+    const llm = fakeLlm([card, naming]);
+    await createVideoNamer({ db: tx, hub: createHub(100), sessionId: s.id, llm: llm.client, config }).flush();
+    expect(llm.requests[1]?.user).toContain("Kate Moderator, Anchor, Bloomberg [moderator]");
+    const roster = await speakers.list(tx, s.id);
+    expect(roster.map((r) => [r.speaker_id, r.name, r.role, r.name_source])).toEqual([
+      ["S1", "Kate Moderator", "Anchor, Bloomberg", "thumbnail"],
+      ["S2", "James Smith", "JP Morgan", "thumbnail"],
+      ["S3", "Harney Patel", "BNY", "thumbnail"],
+      ["S4", "Salima Khan", "HSBC", "thumbnail"],
+    ]);
   });
 });

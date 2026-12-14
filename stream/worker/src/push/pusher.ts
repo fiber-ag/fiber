@@ -4,6 +4,7 @@ import { settleFinal } from "../ingest/settler";
 import { childLogger } from "../lib/logger";
 import { isRefusal } from "../lib/refusal";
 import * as captions from "../repositories/captions";
+import * as cards from "../repositories/cards";
 import * as thumbnails from "../repositories/thumbnails";
 import * as outbox from "../repositories/outbox";
 import * as sessions from "../repositories/sessions";
@@ -96,6 +97,8 @@ export function createPusher(deps: {
   const captionsSent = new Map<string, number>();
   // Sessions whose thumbnail Fiber has; it is sent once, with the first batch after it was read.
   const thumbnailsSent = new Set<string>();
+  // Sessions whose cards Fiber has; they go once, on the run's last batch, when every card the namer read is stored.
+  const cardsSent = new Set<string>();
 
   /** One pass at a time: a call during a pass gets that pass's result. */
   function pushOnce(): Promise<{ sent: number; failed: boolean }> {
@@ -193,6 +196,8 @@ export function createPusher(deps: {
           };
           const thumb = thumbnailsSent.has(sessionId) ? null : await thumbnails.get(db, sessionId);
           if (thumb?.image && thumb.people.length > 0) extra.thumbnail = { jpeg_b64: thumb.image.toString("base64"), people: thumb.people };
+          const shown = last && !cardsSent.has(sessionId) ? await cards.printed(db, sessionId) : [];
+          if (shown.length > 0) extra.cards = shown.map((c) => ({ t: c.t, jpeg_b64: c.image.toString("base64"), people: c.people }));
           if (!last) {
             stage = current.status === "starting" ? "starting" : "live";
             ended = false;
@@ -242,6 +247,7 @@ export function createPusher(deps: {
         for (const v of voices) voicesSent.set(`${sessionId}/${v.speaker_id}`, v.n);
         for (const c of crops) captionsSent.set(`${sessionId}/${c.speaker_id}`, c.frame_id);
         if (extra.thumbnail) thumbnailsSent.add(sessionId);
+        if (extra.cards) cardsSent.add(sessionId);
         if (aside) {
           await outbox.clearAside(db, sessionId);
           log.info({ sessionId }, "session no longer set aside");
@@ -263,6 +269,7 @@ export function createPusher(deps: {
             await outbox.markFinal(db, sessionId);
             for (const sent of [voicesSent, captionsSent]) for (const key of sent.keys()) if (key.startsWith(`${sessionId}/`)) sent.delete(key);
             thumbnailsSent.delete(sessionId);
+            cardsSent.delete(sessionId);
           }
           break;
         }

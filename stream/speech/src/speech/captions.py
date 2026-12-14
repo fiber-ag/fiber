@@ -6,12 +6,13 @@ import json
 import logging
 import re
 import threading
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
 import numpy as np
 
-from speech.events import CaptionFrame, Region
+from speech.events import CaptionFrame, CardFrame, Region
 
 log = logging.getLogger(__name__)
 
@@ -140,7 +141,7 @@ class CaptionGate:
 
 
 class CaptionFeed(Protocol):
-    def take(self, upto_t: float) -> list[CaptionFrame]: ...
+    def take(self, upto_t: float) -> list[CaptionFrame | CardFrame]: ...
 
     def finish(self, timeout: float | None = None) -> bool:
         """The source has ended: hand on what is still being read before the session ends. False when it timed out."""
@@ -150,6 +151,19 @@ class CaptionFeed(Protocol):
 def _frame(t: float, text: str, jpeg: bytes, whole: bytes | None = None) -> CaptionFrame:
     b64 = lambda data: base64.b64encode(data).decode("ascii")  # noqa: E731
     return CaptionFrame(t=t, ocr_text=text, jpeg_b64=b64(jpeg), frame_b64=None if whole is None else b64(whole))
+
+
+@dataclass
+class CardReading:
+    """
+    How a feed of whole pictures reads them for printed cards: every picture up to lead_s, then one every every_s.
+
+    The gate is its own, apart from the caption band's: the whole picture's text changes on its own clock.
+    """
+
+    gate: CaptionGate
+    lead_s: float
+    every_s: float
 
 
 # Crops in a row that fail to read before the feed gives up.
@@ -175,15 +189,21 @@ class LiveCaptionFeed:
     the whole picture too.
     """
 
-    def __init__(self, gate: CaptionGate, region: Region, masks: list[Region], backlog: int = 64, whole: bool = False) -> None:
+    def __init__(
+        self, gate: CaptionGate, region: Region, masks: list[Region], backlog: int = 64, whole: bool = False, cards: CardReading | None = None
+    ) -> None:
         self._gate = gate
+        # Cards are read off the whole picture, so only a feed given whole pictures can read them.
+        self._cards = cards if whole else None
+        self._last_card_t: float | None = None
+        self._last_card_thumb: np.ndarray | None = None
         self._region = region
         self._masks = masks
         self._whole = whole
         self._backlog = backlog
         self._lock = threading.Condition()
         self._queue: list[tuple[float, np.ndarray]] = []
-        self._ready: list[CaptionFrame] = []
+        self._ready: list[CaptionFrame | CardFrame] = []
         self._busy = False
         self._closed = False
         self._last_thumb: np.ndarray | None = None
@@ -200,7 +220,7 @@ class LiveCaptionFeed:
             self._queue.append((t, rgb))
             self._lock.notify_all()
 
-    def take(self, upto_t: float) -> list[CaptionFrame]:
+    def take(self, upto_t: float) -> list[CaptionFrame | CardFrame]:
         with self._lock:
             out = [f for f in self._ready if f.t <= upto_t]
             self._ready = [f for f in self._ready if f.t > upto_t]
@@ -220,6 +240,11 @@ class LiveCaptionFeed:
         picture = rgb if self._whole else None
         if picture is not None:
             rgb = cut(picture, self._region)
+        self._read_crop(t, rgb, picture)
+        if picture is not None and self._cards is not None:
+            self._read_card(t, picture)
+
+    def _read_crop(self, t: float, rgb: np.ndarray, picture: np.ndarray | None) -> None:
         crop = mask(rgb, self._region, self._masks) if self._masks else rgb
         thumb = _thumb(crop)
         if self._last_thumb is not None and float(np.abs(thumb - self._last_thumb).mean()) / 255 < SAME_PIXELS:
@@ -229,6 +254,23 @@ class LiveCaptionFeed:
         if sent is not None:
             with self._lock:
                 self._ready.append(_frame(*sent, whole=None if picture is None else encode_jpeg(picture, WHOLE_QUALITY)))
+
+    def _read_card(self, t: float, picture: np.ndarray) -> None:
+        """The whole picture, read when it is due and looks new; sent when its words changed."""
+        cards = self._cards
+        assert cards is not None
+        if t > cards.lead_s and self._last_card_t is not None and t - self._last_card_t < cards.every_s:
+            return
+        self._last_card_t = t
+        thumb = _thumb(picture)
+        if self._last_card_thumb is not None and float(np.abs(thumb - self._last_card_thumb).mean()) / 255 < SAME_PIXELS:
+            return
+        self._last_card_thumb = thumb
+        sent = cards.gate.offer(t, picture)
+        if sent is not None:
+            at, text, jpeg = sent
+            with self._lock:
+                self._ready.append(CardFrame(t=at, ocr_text=text, frame_b64=base64.b64encode(jpeg).decode("ascii")))
 
     def _run(self) -> None:
         while True:
@@ -272,8 +314,8 @@ class ReplayCaptionFeed:
     def finish(self, timeout: float | None = None) -> bool:
         return True
 
-    def take(self, upto_t: float) -> list[CaptionFrame]:
-        out: list[CaptionFrame] = []
+    def take(self, upto_t: float) -> list[CaptionFrame | CardFrame]:
+        out: list[CaptionFrame | CardFrame] = []
         while self._rows and self._rows[0]["t"] <= upto_t:
             row = self._rows.pop(0)
             path = self._directory / "frames" / row["file"]

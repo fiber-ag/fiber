@@ -174,7 +174,7 @@ const LAST_CONFIDENCE = 0.75;
 const STAGE_SHARE = 0.05;
 
 const percent = (share: number): string => `${Math.round(share * 100)}%`;
-const sameName = (a: string, b: string): boolean => bareName(a).toLowerCase() === bareName(b).toLowerCase();
+export const sameName = (a: string, b: string): boolean => bareName(a).toLowerCase() === bareName(b).toLowerCase();
 
 /** The thumbnail person a name is, in the thumbnail's spelling; null when it is nobody on it, or could be two of them. */
 export function onThumbnail(name: string, thumbnail: ThumbnailPerson[]): ThumbnailPerson | null {
@@ -183,6 +183,19 @@ export function onThumbnail(name: string, thumbnail: ThumbnailPerson[]): Thumbna
   if (exact.length > 1) return null;
   const spelt = correctSpelling(name, thumbnail.map((p) => p.name));
   return thumbnail.find((p) => p.name === spelt) ?? null;
+}
+
+/**
+ * The printed person a name is: as onThumbnail, or, for a name of one word ("James", as a host says it), the one person
+ * printed with that first name. Two printed people of that first name make it nobody.
+ */
+export function onRoster(name: string, roster: ThumbnailPerson[]): ThumbnailPerson | null {
+  const found = onThumbnail(name, roster);
+  if (found) return found;
+  const parts = bareName(name).toLowerCase().split(" ");
+  if (parts.length !== 1 || parts[0]!.length < 2) return null;
+  const firsts = roster.filter((p) => bareName(p.name).toLowerCase().split(" ")[0] === parts[0]);
+  return firsts.length === 1 ? firsts[0]! : null;
 }
 
 /** The people a title or description line names, read off its parts. */
@@ -339,7 +352,7 @@ export function thumbnailNames(speakers: Speaker[], lines: Line[], thumbnail: Th
   const out: ThumbnailName[] = [];
   const holder = new Map<string, ThumbnailPerson>();
   for (const s of speakers.filter(named)) {
-    const person = onThumbnail(s.name!, thumbnail);
+    const person = onRoster(s.name!, thumbnail);
     if (!person) continue;
     holder.set(s.speaker_id, person);
     if (s.name_source !== "transcript" && s.name_source !== "description") continue;

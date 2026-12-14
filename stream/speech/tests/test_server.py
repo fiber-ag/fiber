@@ -371,3 +371,21 @@ def test_probe_says_when_youtube_refused_the_lookup(tmp_path: Path):
         response = client.get("/probe", params={"url": "https://youtube.com/watch?v=abc123"})
     assert response.status_code == 200
     assert response.json() == {"live": False, "video_id": None, "title": None, "blocked": True}
+
+
+def test_a_recording_with_cards_on_reads_its_whole_pictures_for_cards():
+    from speech.events import SessionConfig, StartMessage
+    from speech.server import live_captions
+
+    class Reader:
+        def read(self, rgb):
+            return ""
+
+    on = live_captions(StartMessage(session_id="c1", url="https://y/v", config=SessionConfig(cards=True, card_lead_s=60, card_every_s=5)), Reader)
+    off = live_captions(StartMessage(session_id="c2", url="https://y/v"), Reader)
+    try:
+        assert on._cards is not None and (on._cards.lead_s, on._cards.every_s) == (60, 5)
+        assert off._cards is None
+    finally:
+        on.close()
+        off.close()

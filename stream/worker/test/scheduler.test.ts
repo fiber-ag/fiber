@@ -568,9 +568,9 @@ test("a queued video is started as a video run, read from the top with one whole
     expect(r.started).toHaveLength(3);
     const [, one, two] = await Promise.all(r.started.map((id) => sessionOf(tx, id)));
     expect([one!.kind, one!.source_id, one!.source_url, one!.video_id, one!.priority]).toEqual(["video", "youtube-links", "https://www.youtube.com/watch?v=" + V1, V1, null]);
-    expect(one!.config).toEqual({ live_edge: false, extract: false, diar_mode: "whole", captions: false, name: false });
-    // Reading the picture for name captions is on only where the operator asked for it.
-    expect(two!.config).toMatchObject({ captions: true, diar_mode: "whole" });
+    expect(one!.config).toEqual({ live_edge: false, extract: false, diar_mode: "whole", captions: false, cards: false, name: false });
+    // Reading the picture for name captions and cards is on only where the operator asked for it.
+    expect(two!.config).toMatchObject({ captions: true, cards: true, diar_mode: "whole" });
     // The next pass starts nothing more, and probes no video.
     await r.scheduler.tick();
     expect(r.started).toHaveLength(3);
