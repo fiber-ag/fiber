@@ -5,7 +5,7 @@ import { notFound } from "next/navigation";
 import { cache } from "react";
 import { ClaimCard } from "@/components/ClaimCard";
 import { AdminLogin } from "@/components/SpeechControls";
-import { VideoCancel, VideoQueue, VideoRunsRefresh } from "@/components/VideoRunControls";
+import { VideoCancel, VideoQueue, VideoRemove, VideoRunsRefresh } from "@/components/VideoRunControls";
 import { SeekButton, VideoSpeakers, VideoTranscript, type VideoPerson, type VideoTurn } from "@/components/VideoView";
 import { ADMIN_COOKIE, adminToken, isAdmin } from "@/lib/admin";
 import { claimsByIds } from "@/lib/claims";
@@ -58,6 +58,7 @@ function Waiting({ v, admin }: { v: VideoDetail; admin: boolean }) {
         </p>
       )}
       {admin && again && <VideoQueue videoId={v.videoId} label="Try again" />}
+      {admin && again && <VideoRemove videoId={v.videoId} then="/videos" />}
       {!admin && again && adminToken() && (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[13px] text-ink-soft">
           <span>Only an admin can do that.</span>

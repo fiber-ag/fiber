@@ -149,6 +149,33 @@ export function VideoCancel({ videoId, running }: { videoId: string; running: bo
   );
 }
 
+/** Deletes a cancelled or failed run that never gave a transcript, so it leaves the videos page; `then` is where to go after. */
+export function VideoRemove({ videoId, then }: { videoId: string; then?: string }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function remove() {
+    if (!window.confirm("Remove this video from Fiber? It can be added again from its link.")) return;
+    setBusy(true);
+    const r = await post(`/api/videos/${encodeURIComponent(videoId)}/remove`, {});
+    setBusy(false);
+    setError(r.error);
+    if (r.error) return;
+    if (then) router.push(then);
+    else router.refresh();
+  }
+
+  return (
+    <span className="inline-flex items-center gap-2" data-video-remove>
+      {error && <span className="text-[12px] text-bear">{error}</span>}
+      <button type="button" disabled={busy} onClick={remove} className="text-[13px] text-bear hover:underline disabled:opacity-50">
+        Remove
+      </button>
+    </span>
+  );
+}
+
 /** Reloads the server-rendered list while a run is waiting or running; the box reports every 15 s. */
 export function VideoRunsRefresh({ everyS = 15 }: { everyS?: number }) {
   const router = useRouter();

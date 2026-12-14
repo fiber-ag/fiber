@@ -5,7 +5,7 @@ import type { BoxHealth } from "@/lib/box";
 import { pool } from "@/lib/db";
 import { formatAgo } from "@/lib/format";
 import { listRuns, MAX_ATTEMPTS, type RunState, type VideoRun } from "@/lib/video-runs";
-import { VideoAddForm, VideoCancel, VideoRetry, VideoRunsRefresh } from "./VideoRunControls";
+import { VideoAddForm, VideoCancel, VideoRemove, VideoRetry, VideoRunsRefresh } from "./VideoRunControls";
 
 const LABEL: Record<RunState, string> = { queued: "Queued", running: "Running", done: "Done", failed: "Failed", cancelled: "Cancelled" };
 const TONE: Record<RunState, string> = { queued: "text-ink-soft", running: "text-ink", done: "text-bull", failed: "text-bear", cancelled: "text-ink-faint" };
@@ -112,7 +112,12 @@ export async function VideoRuns({ box }: { box: BoxHealth }) {
                     )}
                   </div>
                   {admin && (r.state === "queued" || r.state === "running") && <VideoCancel videoId={r.videoId} running={r.state === "running"} />}
-                  {admin && (r.state === "failed" || r.state === "cancelled") && <VideoRetry videoId={r.videoId} images={r.images} />}
+                  {admin && (r.state === "failed" || r.state === "cancelled") && (
+                    <span className="inline-flex items-center gap-3">
+                      <VideoRetry videoId={r.videoId} images={r.images} />
+                      <VideoRemove videoId={r.videoId} />
+                    </span>
+                  )}
                 </li>
               );
             })}
