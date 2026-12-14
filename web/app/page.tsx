@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { InfiniteList } from "@/components/InfiniteList";
 import { Avatar } from "@/components/Avatar";
+import { OpposingViews } from "@/components/OpposingViews";
 import { Menu } from "@/components/Menu";
 import { FollowButton } from "@/components/Prefs";
 import { TrendingTopics } from "@/components/TrendingTopics";
@@ -9,7 +10,7 @@ import { VoiceRow } from "@/components/VoicePost";
 import { listClaims, listVoices } from "@/lib/claims";
 import { listTopics } from "@/lib/people";
 import { readPrefs } from "@/lib/prefs-server";
-import { compareHref, comparisons, timelineHref, voicePost, type Comparison } from "@/lib/voices";
+import { compareHref, comparisons, timelineHref, voicePost } from "@/lib/voices";
 
 export const dynamic = "force-dynamic";
 
@@ -18,27 +19,6 @@ const tabs = [
   ["following", "Following"],
 ] as const;
 type Params = Record<string, string | string[] | undefined>;
-
-function Highlight({ pair }: { pair: Comparison }) {
-  return (
-    <Link
-      href={compareHref(pair.topic.id)}
-      className="group block rounded-[18px] bg-[#eef1ff] p-6 text-[#222953] transition-colors hover:bg-[#e4e9ff]"
-    >
-      <p className="font-mono text-xs font-semibold tracking-widest text-[#475bd3] uppercase">Opposing views</p>
-      <h2 className="my-3 text-xl leading-tight font-semibold tracking-tight">What’s next for {pair.topic.name}?</h2>
-      <div className="flex items-center text-sm">
-        {[pair.bullish, pair.bearish].map(({ person }) => (
-          <Avatar key={person.id} {...person} className="-mr-2 size-10 border-2 border-white text-xs" />
-        ))}
-        <span className="ml-5">
-          {pair.bullish.person.name} and {pair.bearish.person.name}
-        </span>
-      </div>
-      <div className="mt-4 text-sm font-semibold text-[#4054db] group-hover:underline">Compare views ↗</div>
-    </Link>
-  );
-}
 
 async function voiceBatch(following: boolean, topic: string | null, people: string[], cursor: string | null) {
   const page = following && !people.length
@@ -81,7 +61,14 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     .filter((p) => p.said && !prefs.people.includes(p.id))
     .sort((a, b) => Number(!!b.image) - Number(!!a.image) || b.said - a.said)
     .slice(0, 5);
-  const pair = topic ? pairs.find((p) => p.topic.id === topic) : pairs[0];
+  const eligible = topic ? pairs.filter(p => p.topic.id === topic) : pairs;
+  const slides = eligible.map(({ topic, bullish, bearish }) => ({
+    href: compareHref(topic.id),
+    topic: topic.name,
+    speakers: [bullish.person, bearish.person].map(({ id, name, image }) => ({ id, name, image })),
+  }));
+  const startedAt = Date.now();
+  const pair = eligible[0];
   const featured = !tab && pair ? [pair.bullish, pair.bearish].filter((p) => p.claim.kind === "opinion" && p.quote) : [];
   const posts = [
     ...(params.has("cursor") ? [] : featured),
@@ -99,11 +86,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
         <section className="min-w-0 lg:border-r lg:border-line lg:pr-12">
           <div className="flex items-center justify-between">
             <h1 className="text-3xl leading-tight font-semibold tracking-tight">Voices</h1>
-            {pair && (
-              <Link href={compareHref(pair.topic.id)} className="text-sm font-medium text-accent lg:hidden">
-                Compare {pair.topic.name} ↗
-              </Link>
-            )}
+            {pair && <OpposingViews key={topic} slides={slides} startedAt={startedAt} compact />}
           </div>
           <div className="flex flex-wrap items-center justify-between gap-x-4 border-b border-line">
             <nav aria-label="Voices" className="flex gap-5 sm:gap-7 text-sm">
@@ -146,7 +129,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           )}
         </section>
         <aside className="space-y-5 max-lg:hidden lg:sticky lg:top-24 lg:max-h-[calc(100dvh-7rem)] lg:self-start lg:overflow-y-auto">
-          {pair && <Highlight pair={pair} />}
+          {pair && <OpposingViews key={topic} slides={slides} startedAt={startedAt} />}
           <TrendingTopics />
           {!!suggestions.length && (
             <section className="min-w-0">
