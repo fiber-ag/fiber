@@ -1,6 +1,6 @@
 import { Avatar } from "./Avatar";
 
-type Person = { id: string; name: string; image: string | null };
+type Person = { name: string; image: string | null };
 
 export function Portrait({ person, size = "card" }: { person: Person; size?: "card" | "profile" | "small" }) {
   const shape = {

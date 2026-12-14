@@ -130,6 +130,11 @@ const COPIED = ['about', 'evidenced_by', 'refers_to', 'supports', 'attacks'];
  */
 export async function mergePair(tx: pg.PoolClient, callId: string | null, survivor: ClaimCard, loser: ClaimCard, kind: 'same' | 're_report'): Promise<string[]> {
   const rels = kind === 'same' ? [...COPIED, 'voices'] : COPIED;
+  // A re-report relays the survivor's own speaker. When only the re-report names that person ("Anthropic's CEO" against
+  // "Dario Amodei"), the person's voice joins, or the claim files as said by no one. Only a speaker the re-report quotes
+  // (reported) joins: one saying it in their own words there is the relayer, such as an anchor reading the news.
+  const naming = kind === 're_report' && !(await tx.query(
+    `select 1 from edges where rel = 'voices' and dst_kind = 'claim' and dst_id = $1 and src_id like 'p:%' and ${ACTIVE}`, [survivor.id])).rowCount;
   const copied = await tx.query(
     `insert into edges (src_kind, src_id, rel, dst_kind, dst_id, confidence, meta, call_id)
      select src_kind, case when src_kind = 'claim' and src_id = $1 then $2 else src_id end,
@@ -137,11 +142,13 @@ export async function mergePair(tx: pg.PoolClient, callId: string | null, surviv
             confidence, jsonb_build_object('merged_from', $1::text) || meta, $3
      from edges
      -- Voices that reached the loser through an earlier merge are independent speakers, so they travel even on a re-report.
-     where ${ACTIVE} and (rel = any($4) or (rel = 'voices' and meta ? 'merged_from'))
+     where ${ACTIVE} and (rel = any($4) or (rel = 'voices' and (meta ? 'merged_from' or ($5 and src_id like 'p:%' and exists (
+       select 1 from edges q where q.rel = 'evidenced_by' and q.src_kind = 'claim' and q.src_id = $1 and q.retracted_at is null
+         and q.meta->>'speaker_id' = edges.src_id and q.meta->>'attribution' = 'reported')))))
        and ((src_kind = 'claim' and src_id = $1) or (dst_kind = 'claim' and dst_id = $1))
        and not (src_kind = 'claim' and dst_kind = 'claim' and src_id in ($1, $2) and dst_id in ($1, $2))
      on conflict (src_kind, src_id, rel, dst_kind, dst_id) where retracted_at is null do nothing returning id`,
-    [loser.id, survivor.id, callId, rels]);
+    [loser.id, survivor.id, callId, rels, naming]);
   // One story per claim: the survivor's story wins, and the loser's only carries over when the survivor has none.
   await tx.query(
     `insert into edges (src_kind, src_id, rel, dst_kind, dst_id, confidence, meta, call_id)

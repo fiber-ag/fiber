@@ -5,6 +5,7 @@ import { Portrait } from "@/components/Portrait";
 import { FollowButton } from "@/components/Prefs";
 import { Source } from "@/components/VoicePost";
 import { claimsByIds, listClaims, type ClaimView } from "@/lib/claims";
+import { entityHref, idType } from "@/lib/format";
 import { kindLabel, groupTalks } from "@/lib/posts";
 import { readPrefs } from "@/lib/prefs-server";
 import { getEntity } from "@/lib/queries";
@@ -177,8 +178,11 @@ function Claim({
   person: { id: string; name: string; image: string | null } | null;
   subtitle?: string | null;
 }) {
-  const post = voicePost(claim, person?.id);
-  const speaker = person ?? post?.person;
+  // Others' claims about this person: an org or an unresolved name still says who spoke.
+  const voice = person?.id ?? claim.speakers.find((s) => s.entity_id?.startsWith("p:"))?.entity_id ?? claim.speakers[0]?.entity_id;
+  const post = voicePost(claim, voice ?? undefined);
+  const named = person ? null : claim.speakers[0];
+  const speaker = person ?? post?.person ?? (named && { ...named, id: null });
   const role = person ? subtitle : post?.person.headline;
   const tone = claim.kind === "opinion" ? "text-amber-800" : claim.kind === "prediction" ? "text-violet-700" : "text-slate-600";
   return (
@@ -187,9 +191,13 @@ function Claim({
         <div className="flex items-center gap-3">
           <Portrait person={speaker} size="small" />
           <div>
-            <Link href={`/people/${encodeURIComponent(speaker.id)}`} className="font-semibold hover:underline">
-              {speaker.name}
-            </Link>
+            {speaker.id ? (
+              <Link href={entityHref({ id: speaker.id, type: idType(speaker.id) })} className="font-semibold hover:underline">
+                {speaker.name}
+              </Link>
+            ) : (
+              <span className="font-semibold">{speaker.name}</span>
+            )}
             {role && <p className="text-sm text-[#686c79]">{role}</p>}
           </div>
         </div>
