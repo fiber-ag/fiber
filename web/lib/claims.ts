@@ -270,6 +270,7 @@ export type ClaimQuery = {
   kind?: FeedKind | null;
   /** Only claims first said within this many days. */
   days?: number | null;
+  recordings?: boolean;
   latestByPerson?: boolean;
   sort?: FeedSort;
   db?: pg.Pool;
@@ -304,10 +305,11 @@ export async function listClaims(q: ClaimQuery = {}) {
     where += ` and not exists (select 1 from edges v where v.rel = 'voices' and v.src_kind = 'entity' and v.src_id = ${arg(q.excludeSpeaker)}
       and v.dst_kind = 'claim' and v.dst_id = c.id::text and v.retracted_at is null)`;
   }
-  if (q.source || q.outlet || q.format) {
+  if (q.source || q.outlet || q.format || q.recordings) {
     where += ` and exists (select 1 from edges ev join spans sp on sp.id = ev.dst_id::bigint join episodes ep on ep.id = sp.episode_id
       join sources s on s.id = ep.source_id
       where ev.rel = 'evidenced_by' and ev.src_kind = 'claim' and ev.dst_kind = 'span' and ev.src_id = c.id::text and ev.retracted_at is null ${q.source ? 'and ' + GROUP_SQL[q.source] : ''}
+        ${q.recordings ? "and (ep.kind = 'stream' or ep.source_id like '%-yt')" : ''}
         ${q.format ? 'and ep.kind = ' + arg(q.format) : ''}
         ${q.outlet ? 'and ' + OUTLET_SQL + ' = ' + arg(q.outlet) : ''})`;
   }

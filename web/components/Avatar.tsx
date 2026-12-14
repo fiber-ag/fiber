@@ -4,16 +4,16 @@ import Image from "next/image";
 import { useEffect, useState } from "react";
 import { initials } from "@/lib/format";
 
-type Props = { name: string; image: string | null; fallback?: string; person?: boolean; portrait?: boolean; className?: string };
+type Props = { name: string; image: string | null; fallback?: string; person?: boolean; portrait?: boolean; fallbackClassName?: string; className?: string };
 
 /** A portrait fills a circle; a logo sits inside a light tile so dark marks stay visible in the dark theme. */
-export function Avatar({ name, image, fallback, person = true, portrait = false, className = "size-10 text-[13px]" }: Props) {
+export function Avatar({ name, image, fallback, person = true, portrait = false, fallbackClassName, className = "size-10 text-[13px]" }: Props) {
   const [failed, setFailed] = useState(false);
   useEffect(() => { setFailed(false); }, [image]);
   const shape = portrait ? "" : person ? "rounded-full" : "rounded-lg";
   if (!image || failed) {
     return (
-      <div className={`grid shrink-0 place-items-center bg-sunk font-semibold text-ink-soft ${shape} ${className}`}>
+      <div className={fallbackClassName ?? `grid shrink-0 place-items-center bg-sunk font-semibold text-ink-soft ${shape} ${className}`}>
         {fallback ?? initials(name)}
       </div>
     );

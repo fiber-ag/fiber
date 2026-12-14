@@ -1,11 +1,11 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { headerShellTheme } from "@/lib/nav";
+import { usesReaderHeader } from "@/lib/nav";
 import { Page } from "@/components/Page";
 
 export default function Loading() {
-  const theme = headerShellTheme(usePathname());
+  const reader = usesReaderHeader(usePathname());
   const content = (
     <div role="status" aria-label="Loading" className="mx-auto max-w-[1080px] animate-pulse">
       <div className="mb-5 h-8 w-56 rounded-md bg-line" />
@@ -14,6 +14,6 @@ export default function Loading() {
       </div>
     </div>
   );
-  if (!theme) return <Page>{content}</Page>;
-  return <div className={`min-h-screen p-8 ${theme === "warm" ? "bg-[#fbfaf7]" : "bg-white"}`}>{content}</div>;
+  if (!reader) return <Page>{content}</Page>;
+  return <div className="min-h-screen bg-white p-8">{content}</div>;
 }

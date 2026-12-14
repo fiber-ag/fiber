@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ClaimView } from "./claims.ts";
+import { groupTalks } from "./posts.ts";
 import { pairViews, voicePost } from "./voices.ts";
 
 function claim(name: string, side: "bullish" | "bearish", topic = "Bitcoin"): ClaimView {
@@ -81,4 +82,22 @@ test("a comparison needs two people with opposing stances on one instrument with
   ]) {
     assert.deepEqual(pairViews([up, other]), []);
   }
+});
+
+test("speaker sessions include direct videos and exclude other speakers and secondhand coverage", () => {
+  const c = claim("Sam", "bullish");
+  const e = c.evidence[0];
+  const person = { id: "p:Sam", name: "Sam" };
+  const video = { ...e, episode: { ...e.episode, id: "2", kind: "article", source_id: "studio-yt" } };
+  const sessions = groupTalks([{ ...c, evidence: [e, video] }], person);
+  assert.deepEqual(
+    sessions.map((s) => s.id),
+    ["1", "2"],
+  );
+  assert.equal(sessions[1].quotes[0].claim.evidence[0].episode.id, "2");
+  assert.equal(sessions[0].quotes[0].url, "https://example.org/watch?v=1&t=47");
+  for (const change of [{ attribution: "reported" }, { speaker_id: "p:Jo" }, { re_report_of: "4" }]) {
+    assert.deepEqual(groupTalks([{ ...c, evidence: [{ ...e, ...change }] }], person), []);
+  }
+  assert.equal(groupTalks([{ ...c, evidence: [video] }]).length, 0);
 });

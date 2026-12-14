@@ -1,103 +1,141 @@
 import Link from "next/link";
-import { Avatar } from "@/components/Avatar";
-import { Box, PageTabs } from "@/components/Page";
-import { FollowButton } from "@/components/Prefs";
-import { formatAgo } from "@/lib/format";
-import { claimContext, listVoices, type ClaimContext, type Voice } from "@/lib/claims";
+import { Portrait } from "@/components/Portrait";
+import { listVoices } from "@/lib/claims";
+import { readPrefs } from "@/lib/prefs-server";
 import { editable } from "@/lib/profile-edit";
 
 export const dynamic = "force-dynamic";
 
-/** Speaking: people who made claims, most claims first. In the news: people only named in others' claims. */
-const TABS = {
-  speaking: { label: "Said something", pick: (e: Voice) => e.said > 0, rank: (e: Voice) => e.said },
-  news: { label: "Mentioned by others", pick: (e: Voice) => e.said === 0, rank: (e: Voice) => e.about },
-} as const;
-type TabId = keyof typeof TABS;
+const pageSize = 30;
+type Params = { tab?: string; q?: string; page?: string };
 
-function VoiceRow({ person: e, tab, context }: { person: Voice; context?: ClaimContext; tab: TabId }) {
-  const role = e.roles[0];
-  const subtitle = role ? `${role.title}${role.org ? ` · ${role.org}` : ""}` : e.headline || (context?.topic ? `Latest topic · ${context.topic}` : null);
-  const n = TABS[tab].rank(e);
-  const href = `/${tab === "speaking" ? "voices" : "people"}/${encodeURIComponent(e.id)}`;
-  return (
-    <li className="flex gap-3 px-4 py-4 transition-colors hover:bg-surface sm:px-5">
-      <Link href={href} className="shrink-0">
-        <Avatar name={e.name} image={e.image} className="size-9 text-[12px]" />
-      </Link>
-      <div className="min-w-0 flex-1">
-        <div className="flex items-start gap-2">
-          <Link href={href} className="group min-w-0 flex-1">
-            <p className="truncate text-[15px] leading-5 font-semibold text-ink group-hover:underline">{e.name}</p>
-            {subtitle && <p className="truncate text-[13.5px] text-ink-soft">{subtitle}</p>}
-          </Link>
-          <FollowButton id={e.id} name={e.name} size="sm" />
-        </div>
-        <Link href={href} className="mt-1.5 line-clamp-2 text-[15px] leading-[1.5] text-ink">{tab === "news" && <span className="font-medium">About {e.name} · {context?.outlet && `${context.outlet} · `}</span>}{e.latest}</Link>
-        <p className="mt-1 text-[13px] text-ink-soft" suppressHydrationWarning>
-          {n} statement{n === 1 ? "" : "s"} {tab === "speaking" ? "made" : "about them"} · {formatAgo(e.lastAt, Date.now())}
-        </p>
-      </div>
-    </li>
-  );
-}
-
-/** People: everyone who made a claim, ranked by how much they say, to follow from the list or find by name. */
-export default async function PeoplePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+export default async function PeoplePage({ searchParams }: { searchParams: Promise<Params> }) {
   const sp = await searchParams;
-  const tab: TabId = sp.tab === "news" ? "news" : "speaking";
-  const rawQ = Array.isArray(sp.q) ? sp.q[0] : sp.q;
-  const q = rawQ?.trim().slice(0, 100) || null;
-  const people = await listVoices(["person"]);
-  const { pick, rank } = TABS[tab];
-  const named = q ? people.filter((p) => p.name.toLowerCase().includes(q.toLowerCase())) : people;
-  const shown = named.filter(pick).sort((a, b) => rank(b) - rank(a) || Date.parse(b.lastAt) - Date.parse(a.lastAt));
-  const context = await claimContext(shown.map(e => e.latestId));
-  const tabs = (Object.keys(TABS) as TabId[]).map((id) => {
-    const p = new URLSearchParams({ ...(id === "news" && { tab: id }), ...(q && { q }) }).toString();
-    return { href: p ? `/people?${p}` : "/people", label: `${TABS[id].label} ${named.filter(TABS[id].pick).length}`, on: id === tab };
-  });
-
+  const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 100) : "";
+  const [people, prefs] = await Promise.all([listVoices(["person"]), readPrefs()]);
+  const named = people.filter((p) => p.name.toLowerCase().includes(q.toLowerCase()));
+  const tabs = [
+    { id: "", label: "Speakers", people: named.filter((p) => p.said > 0) },
+    { id: "following", label: "Following", people: named.filter((p) => prefs.people.includes(p.id)) },
+    { id: "news", label: "Mentioned by others", people: named.filter((p) => !p.said) },
+  ];
+  const active = tabs.find((t) => t.id === sp.tab) ?? tabs[0];
+  const shown = active.people.sort(
+    (a, b) => Number(!!b.image) - Number(!!a.image) || b.said - a.said || b.about - a.about || a.name.localeCompare(b.name),
+  );
+  const pages = Math.ceil(shown.length / pageSize);
+  const page = Math.min(pages || 1, Math.max(1, Math.trunc(Number(sp.page)) || 1));
+  function href(tab: string, n = 1, query = q) {
+    const params = new URLSearchParams();
+    if (tab) params.set("tab", tab);
+    if (query) params.set("q", query);
+    if (n > 1) params.set("page", String(n));
+    return params.size ? `/people?${params}` : "/people";
+  }
   return (
-    <div className="min-h-screen bg-white [--accent:#4054db] [--ink:#171923]">
-      <div className="mx-auto max-w-[1000px] px-5 py-8 sm:px-10">
-        <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-[38px] leading-tight font-semibold tracking-tight">People</h1>
+    <div className="min-h-screen bg-white text-[#171923] [--accent:#4054db]">
+      <div className="mx-auto max-w-[1490px] px-4 py-8 sm:px-[4%] sm:py-11">
+        <div className="flex flex-wrap items-center gap-4">
+          <h1 className="text-[36px] leading-tight font-semibold tracking-tight">People</h1>
           {editable() && (
-            <Link href="/profiles" className="text-[13px] font-medium text-accent hover:underline">
+            <Link href="/profiles" className="text-sm text-accent hover:underline">
               Edit profiles
             </Link>
           )}
-          <form action="/people" role="search" className="relative ml-auto w-full sm:w-[300px]">
-            {tab === "news" && <input type="hidden" name="tab" value="news" />}
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" className="pointer-events-none absolute top-1/2 left-3 size-[15px] -translate-y-1/2 text-ink-soft" aria-hidden>
-              <path d="M21 21l-5-5M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0" />
-            </svg>
+          <form action="/people" role="search" className="relative w-full sm:ml-auto sm:w-[290px]">
+            {active.id && <input type="hidden" name="tab" value={active.id} />}
             <input
               type="search"
               name="q"
-              defaultValue={q ?? ""}
-              placeholder="Filter people"
-              aria-label="Filter people"
-              className="h-9 w-full rounded-lg border border-line bg-bg pr-3 pl-9 text-[16px] text-ink sm:text-[14px] placeholder:text-ink-soft focus:border-ink-faint focus:outline-none"
+              key={q}
+              defaultValue={q}
+              placeholder="Filter by name"
+              aria-label="Filter by name"
+              className="h-10 w-full rounded-lg border border-line pl-3 pr-11 outline-none focus:border-accent"
             />
+            <button aria-label="Find people" className="absolute inset-y-0 right-0 grid w-10 place-items-center text-ink-soft">
+              <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <circle cx="10" cy="10" r="7" />
+                <path d="m15 15 6 6" />
+              </svg>
+            </button>
           </form>
         </div>
-        <PageTabs tabs={tabs} label="People" />
-        {tab === "news" && <p className="mb-4 text-sm text-ink-soft">These people have been mentioned but have no statements yet. Following adds their own future statements to your feed.</p>}
-        <Box className="max-w-[920px]">
-          {shown.length === 0 ? (
-            <p className="py-10 text-center text-[15px] text-ink-soft">{q ? <>No one named “{q}” in this list.{" "}
-                <Link className="text-accent hover:underline" href={tab === "news" ? "/people?tab=news" : "/people"}>Clear</Link>{" · "}
-                <Link className="text-accent hover:underline" href={`/search?q=${encodeURIComponent(q)}`}>Search all of Fiber →</Link></> : "No one here yet."}</p>
-          ) : (
-            <ul className="divide-y divide-line">
-              {shown.map((e) => (
-                <VoiceRow key={e.id} person={e} tab={tab} context={context.get(e.latestId)} />
-              ))}
-            </ul>
-          )}
-        </Box>
+        <p className="mt-2 text-base text-ink-soft">Explore speakers, their recorded sessions and what they’ve said.</p>
+        <nav aria-label="People" className="mt-6 flex flex-wrap gap-x-5 border-b border-line sm:gap-x-8">
+          {tabs.map((t) => (
+            <Link
+              key={t.id}
+              href={href(t.id)}
+              aria-current={active === t ? "page" : undefined}
+              className={`flex items-center gap-2 border-b-2 py-3 text-sm font-medium sm:text-base ${active === t ? "border-accent text-accent" : "border-transparent text-[#686c79] hover:text-ink"}`}
+            >
+              {t.label}
+              <span className="rounded-full bg-[#f2f3f6] px-2 text-xs leading-5 tabular-nums">{t.people.length}</span>
+            </Link>
+          ))}
+        </nav>
+        <ul className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-5 lg:grid-cols-4 xl:grid-cols-5">
+          {shown.slice((page - 1) * pageSize, page * pageSize).map((person) => {
+            const role = person.roles[0];
+            return (
+              <li key={person.id}>
+                <Link
+                  href={`/people/${encodeURIComponent(person.id)}`}
+                  prefetch={false}
+                  className="group block h-full overflow-hidden rounded-[14px] border border-[#e3e5ec] transition-colors hover:border-accent"
+                >
+                  <Portrait person={person} />
+                  <div className="p-3 sm:p-4">
+                    <h2 className="text-[15px] font-semibold leading-tight tracking-tight group-hover:text-accent sm:text-[17px]">
+                      {person.name}
+                    </h2>
+                    {role?.org && <p className="mt-1.5 line-clamp-2 text-sm text-ink-soft">{role.org}</p>}
+                    <p className="mt-1 line-clamp-2 text-[13px] leading-snug text-[#686c79]">
+                      {role?.title ||
+                        person.headline ||
+                        (person.said
+                          ? `${person.said} tracked claim${person.said === 1 ? "" : "s"}`
+                          : `${person.about} mention${person.about === 1 ? "" : "s"}`)}
+                    </p>
+                  </div>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+        {!shown.length && (
+          <p className="py-8 text-ink-soft">
+            {q ? (
+              <>
+                No matches for “{q}”.{" "}
+                <Link href={href(active.id, 1, "")} className="text-accent">
+                  Clear filter
+                </Link>
+              </>
+            ) : (
+              <>
+                Follow someone from their profile to see them here.{" "}
+                <Link href="/people" className="text-accent">
+                  Browse speakers →
+                </Link>
+              </>
+            )}
+          </p>
+        )}
+        {pages > 1 && (
+          <nav aria-label="People pages" className="mt-7 flex items-center gap-4 text-sm font-medium text-accent">
+            {page > 1 && <Link href={href(active.id, page - 1)}>← Previous</Link>}
+            <span className="text-ink-soft">
+              Page {page} of {pages}
+            </span>
+            {page < pages && (
+              <Link className="ml-auto" href={href(active.id, page + 1)}>
+                Next →
+              </Link>
+            )}
+          </nav>
+        )}
       </div>
     </div>
   );

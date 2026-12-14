@@ -22,10 +22,6 @@ export function currentSection(path: string): Section | null {
   return SECTIONS.find((s) => [s.href, ...s.holds].some((base) => isUnder(path, base))) ?? null;
 }
 
-export type VoicesTheme = "white" | "warm";
-
-export function headerShellTheme(path: string): VoicesTheme | null {
-  if (path === "/compare" || SECTIONS.some((s) => s.href === path)) return "white";
-  if (/^\/voices\/[^/]+$/.test(path)) return "warm";
-  return null;
+export function usesReaderHeader(path: string): boolean {
+  return path === "/compare" || SECTIONS.some(s => s.href === path) || /^\/(people|voices)\/[^/]+$/.test(path);
 }

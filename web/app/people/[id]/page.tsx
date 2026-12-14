@@ -1,186 +1,218 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Avatar } from "@/components/Avatar";
-import { ClaimFeed } from "@/components/ClaimFeed";
 import { EntityAbout, hasAbout } from "@/components/EntityHeader";
-import { Box, Empty, Label, Page, PageTabs, PageTitle, SPLIT, SubTitle } from "@/components/Page";
-import { PersonPost } from "@/components/PersonPost";
-import { PredictionItem } from "@/components/PredictionList";
+import { Portrait } from "@/components/Portrait";
 import { FollowButton } from "@/components/Prefs";
-import { TalkCard } from "@/components/TalkCard";
+import { Source } from "@/components/VoicePost";
 import { claimsByIds, listClaims, type ClaimView } from "@/lib/claims";
-import { groupTalks, reminderHref, talkTopics, topicsOf, type Talk } from "@/lib/posts";
-import { hitRateLine, hitRates, listSpeakerPredictions, MIN_SETTLED } from "@/lib/predictions";
+import { kindLabel, groupTalks } from "@/lib/posts";
 import { readPrefs } from "@/lib/prefs-server";
 import { getEntity } from "@/lib/queries";
-import type { EntityDetail } from "@/lib/types";
+import { voicePost } from "@/lib/voices";
 
 export const dynamic = "force-dynamic";
 
 type Props = {
   params: Promise<{ id: string }>;
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
+  searchParams: Promise<{ tab?: string; cursor?: string; session?: string }>;
 };
 
-const TAB_IDS = ["said", "about", "predictions", "saved"] as const;
-type TabId = (typeof TAB_IDS)[number];
+const date = new Intl.DateTimeFormat("en-US", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+const clock = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
 
-const roleLine = (e: EntityDetail) =>
-  e.profile?.roles.length ? e.profile.roles.map((r) => (r.org ? `${r.title} of ${r.org}` : r.title)).join(" · ") : (e.profile?.headline ?? null);
+async function recordedClaims(id: string) {
+  const claims: ClaimView[] = [];
+  let cursor: string | null = null;
+  do {
+    const page = await listClaims({ speakers: [id], recordings: true, limit: 200, cursor });
+    claims.push(...page.claims);
+    cursor = page.next_cursor;
+  } while (cursor);
+  return claims;
+}
 
-const monthYear = (date: string) => new Date(`${date}T00:00:00Z`).toLocaleDateString("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
-
-/** The rail beside the latest talk: what it covered, then the soonest open prediction with a calendar reminder. */
-function Rail({ name, talk, revisit }: { name: string; talk: Talk | null; revisit: ClaimView | null }) {
-  const topics = talk ? talkTopics(talk).slice(0, 5) : [];
+export default async function PersonPage({ params, searchParams }: Props) {
+  const id = decodeURIComponent((await params).id);
+  const person = await getEntity(id);
+  if (!person || person.type !== "person") notFound();
+  const sp = await searchParams;
+  const base = `/people/${encodeURIComponent(id)}`;
+  const role = person.profile?.roles[0];
+  const subtitle = role ? [role.title, role.org].filter(Boolean).join(", ") : person.profile?.headline;
+  const [recordings, initial] = await Promise.all([
+    recordedClaims(id),
+    listClaims({
+      ...(sp.tab === "about" ? { entity: id, excludeSpeaker: id } : { speakers: [id] }),
+      kind: sp.tab === "opinion" ? "opinion" : sp.tab === "predictions" ? "prediction" : null,
+      limit: 20,
+      cursor: typeof sp.cursor === "string" ? sp.cursor : null,
+    }),
+  ]);
+  const sessions = groupTalks(recordings, person);
+  const selected = sessions.find((s) => s.id === sp.session);
+  const mentionsOnly = !selected && !sp.tab && !sp.cursor && !initial.claims.length;
+  const page = mentionsOnly ? await listClaims({ entity: id, excludeSpeaker: id, limit: 20 }) : initial;
+  const about = !selected && (sp.tab === "about" || mentionsOnly);
+  const tab = about ? "about" : sp.tab === "opinion" || sp.tab === "saved" || sp.tab === "predictions" ? sp.tab : "";
+  const sessionHref = (key: string) => `${base}?session=${key}#claims`;
+  const tabs = [
+    { id: "", label: "All claims", href: base + "?tab=said#claims" },
+    { id: "opinion", label: "Opinions", href: base + "?tab=opinion#claims" },
+    ...sessions.map((s) => ({ id: s.id, label: s.title, href: sessionHref(s.id) })),
+    { id: "about", label: "About", href: base + "?tab=about#claims" },
+  ];
+  const claims = selected
+    ? selected.quotes.map((q) => q.claim)
+    : tab === "saved"
+      ? (await claimsByIds((await readPrefs()).saved)).filter((c) => c.speakers.some((p) => p.entity_id === id))
+      : page.claims;
+  const cursor = !selected && tab !== "saved" ? page.next_cursor : null;
   return (
-    <aside className="space-y-4">
-      {topics.length > 0 && (
-        <Box className="px-5 pt-4 pb-4">
-          <SubTitle>Topics in this talk</SubTitle>
-          <ul className="mt-1 divide-y divide-line">
-            {topics.map((t) => (
-              <li key={t.id} className="py-3 last:pb-0">
-                <Link href={`/topics/${encodeURIComponent(t.id)}`} className="group block">
-                  <p className="text-[14.5px] font-medium text-ink group-hover:underline">{t.name}</p>
-                  <p className="mt-0.5 line-clamp-2 text-[13.5px] leading-snug text-ink-soft">{t.quote}</p>
-                </Link>
-              </li>
+    <div className="min-h-screen bg-white text-[#171923] [--accent:#4054db]">
+      <div className="mx-auto max-w-[960px] px-4 py-7 sm:px-10 sm:py-11">
+        <Link href="/people" className="inline-flex items-center gap-2 text-sm font-medium text-[#686c79] hover:text-accent">
+          <svg className="size-4" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7">
+            <path d="m10 3-5 5 5 5" />
+          </svg>
+          People
+        </Link>
+        <div className="mt-6 flex flex-wrap items-center gap-4 sm:gap-6">
+          <Portrait person={person} size="profile" />
+          <div className="min-w-[140px] flex-1">
+            <h1 className="text-3xl leading-tight font-semibold tracking-tight sm:text-[38px]">{person.name}</h1>
+            {subtitle && <p className="mt-1 text-base text-[#606574] sm:text-lg">{subtitle}</p>}
+            {person.xHandle && (
+              <a
+                href={`https://x.com/${person.xHandle}`}
+                target="_blank"
+                rel="noreferrer"
+                className="mt-1 inline-block text-accent hover:underline"
+              >
+                @{person.xHandle}
+              </a>
+            )}
+          </div>
+          <FollowButton id={id} name={person.name} />
+        </div>
+        {!!sessions.length && (
+          <section className="mt-10">
+            <h2 className="mb-4 text-xl font-semibold tracking-tight">Sessions</h2>
+            <ul className="divide-y divide-line overflow-hidden rounded-[14px] border border-line">
+              {sessions.map((s) => (
+                <li key={s.id} className="grid gap-3 p-5 sm:grid-cols-[130px_1fr_auto] sm:gap-6">
+                  <div className="flex gap-2 text-sm text-[#686c79] sm:block">
+                    <div>{date.format(new Date(s.at))}</div>
+                    <div>{clock.format(new Date(s.at))} UTC</div>
+                  </div>
+                  <div>
+                    <a
+                      className="text-sm font-medium text-accent hover:underline"
+                      href={s.quotes[0].url}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {s.title} ↗
+                    </a>
+                    <p className="mt-1 line-clamp-2 font-medium">{s.quotes[0].claim.statement}</p>
+                    <p className="mt-1 text-sm text-[#686c79]">
+                      {s.quotes.length} tracked claim{s.quotes.length === 1 ? "" : "s"}
+                    </p>
+                  </div>
+                  <Link
+                    className="self-center justify-self-start rounded-lg border border-line px-3 py-2 text-sm font-medium hover:border-accent hover:text-accent"
+                    href={sessionHref(s.id)}
+                  >
+                    View details ›
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        <section id="claims" className="mt-11 scroll-mt-32">
+          <h2 className="text-xl font-semibold tracking-tight">Tracked claims</h2>
+          <nav aria-label="Tracked claims" className="mb-6 mt-3 flex flex-wrap gap-x-6 border-b border-line">
+            {tabs.map((t) => (
+              <Link
+                key={t.id}
+                href={t.href}
+                aria-current={(selected?.id ?? tab) === t.id ? "page" : undefined}
+                className="max-w-full border-b-2 border-transparent py-3 wrap-anywhere text-[15px] font-medium text-[#686c79] hover:text-ink aria-[current=page]:border-accent aria-[current=page]:text-accent"
+              >
+                {t.label}
+              </Link>
             ))}
-          </ul>
-        </Box>
-      )}
-      {revisit?.target_time && (
-        <Box className="p-5">
-          <Label>Prediction to revisit</Label>
-          <h2 className="mt-3 mb-1.5 text-[17px] font-medium tracking-[-0.01em] text-ink">{monthYear(revisit.target_time)}</h2>
-          <Link href={`/claims/${revisit.id}`} className="block text-[14.5px] leading-[1.55] text-ink-soft hover:text-ink">
-            {revisit.statement}
-          </Link>
-          <a
-            href={reminderHref(revisit.target_time, `Revisit ${name}'s prediction`, revisit.statement)}
-            download={`fiber-reminder-${revisit.id}.ics`}
-            className="mt-3 inline-flex h-7 items-center gap-1.5 rounded-lg bg-accent-chip px-2.5 text-[13px] font-medium text-accent hover:bg-sunk"
-          >
-            Add to calendar
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" className="size-[13px]" aria-hidden>
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-          </a>
-        </Box>
-      )}
-    </aside>
+          </nav>
+          {about && hasAbout(person) && (
+            <div className="mb-6">
+              <EntityAbout entity={person} />
+            </div>
+          )}
+          {about && <h3 className="mb-4 font-semibold">What others said about {person.name}</h3>}
+          <div className="space-y-4">
+            {claims.map((claim) => (
+              <Claim key={claim.id} claim={claim} person={about ? null : person} subtitle={subtitle} />
+            ))}
+          </div>
+          {!claims.length && <p className="text-ink-soft">{about ? "No mentions yet." : "No claims in this view."}</p>}
+          {cursor && (
+            <Link
+              href={`${base}?${new URLSearchParams({ tab, cursor })}#claims`}
+              className="mt-6 block font-medium text-accent"
+            >
+              Earlier statements →
+            </Link>
+          )}
+        </section>
+      </div>
+    </div>
   );
 }
 
-/** A person: what they said (talk quotes grouped per recording, then every claim), what was said about them, their predictions and the clips the reader saved. */
-export default async function PersonPage({ params, searchParams }: Props) {
-  const id = decodeURIComponent((await params).id);
-  const entity = await getEntity(id);
-  if (!entity || entity.type !== "person") notFound();
-  const raw = (await searchParams).tab;
-  const tab: TabId = TAB_IDS.includes(raw as TabId) ? (raw as TabId) : "said";
-  const first = entity.name.split(/\s+/)[0];
-  const base = `/people/${encodeURIComponent(id)}`;
-  const today = new Date().toISOString().slice(0, 10);
-
-  const [prefs, talkFeed, predictionFeed] = await Promise.all([
-    readPrefs(),
-    listClaims({ speakers: [id], kind: "talk", limit: 200 }),
-    listClaims({ speakers: [id], kind: "prediction", limit: 200 }),
-  ]);
-  const talks = groupTalks(talkFeed.claims);
-  const revisit =
-    predictionFeed.claims.filter((c) => c.target_time && c.target_time >= today).sort((a, b) => a.target_time!.localeCompare(b.target_time!))[0] ?? null;
-
-  const query = new URLSearchParams(tab === "about" ? { entity: id, excludeSpeaker: id } : tab === "predictions" ? { speaker: id, kind: "prediction" } : { speaker: id });
-  const [feed, rate, predictions, saved] = await Promise.all([
-    tab === "saved" ? null : listClaims({ ...(tab === "about" ? { entity: id, excludeSpeaker: id } : { speakers: [id] }), kind: tab === "predictions" ? "prediction" : null }),
-    tab === "predictions" ? hitRates([id]).then((r) => r.get(id)!) : null,
-    tab === "predictions" ? listSpeakerPredictions(id) : [],
-    tab === "saved" ? claimsByIds(prefs.saved) : [],
-  ]);
-  const clips = saved.filter((c) => c.speakers.some((s) => s.entity_id === id));
-  const role = roleLine(entity);
-  const subjects = tab === "said" ? (feed?.claims ?? []).flatMap(topicsOf) : [];
-  const recurring = [...Map.groupBy(subjects, t => t.id).values()]
-    .filter(group => group.length > 1).sort((a, b) => b.length - a.length).slice(0, 3).map(group => group[0]);
-  const tabs = [
-    { id: "said", label: "Statements" },
-    { id: "about", label: "About" },
-  ].map((t) => ({ href: t.id === "said" ? base : `${base}?tab=${t.id}`, label: t.label, on: t.id === tab }));
-  const hasRail = !!(talks[0] && talkTopics(talks[0]).length) || !!revisit?.target_time;
-
+function Claim({
+  claim,
+  person,
+  subtitle,
+}: {
+  claim: ClaimView;
+  person: { id: string; name: string; image: string | null } | null;
+  subtitle?: string | null;
+}) {
+  const post = voicePost(claim, person?.id);
+  const speaker = person ?? post?.person;
+  const tone = claim.kind === "opinion" ? "text-amber-800" : claim.kind === "prediction" ? "text-violet-700" : "text-slate-600";
   return (
-    <Page>
-      <header className="flex flex-wrap items-center gap-x-4 gap-y-3">
-        <Avatar name={entity.name} image={entity.image} className="size-14 text-[18px] sm:size-16 sm:text-[20px]" />
-        <div className="min-w-[200px] flex-1">
-          <PageTitle>{entity.name}</PageTitle>
-          {recurring.length > 0 && (
-            <div className="mt-1 flex flex-wrap gap-x-3 text-sm text-ink-soft">
-              Recent topics
-              {recurring.map(t => <Link className="text-accent hover:underline" key={t.id} href={`/topics/${encodeURIComponent(t.id)}`}>{t.name}</Link>)}
-            </div>
-          )}
-          {role && <p className="mt-1 text-[15px] leading-snug text-ink-soft">{role}</p>}
+    <article className="rounded-[14px] border border-[#dedfe5] bg-[#fcfcfd] p-5 sm:p-6">
+      {speaker && (
+        <div className="flex items-center gap-3">
+          <Portrait person={speaker} size="small" />
+          <div>
+            <Link href={`/people/${encodeURIComponent(speaker.id)}`} className="font-semibold hover:underline">
+              {speaker.name}
+            </Link>
+            {person && subtitle && <p className="text-sm text-[#686c79]">{subtitle}</p>}
+          </div>
         </div>
-        <Link href={`/voices/${encodeURIComponent(id)}`} className="font-medium text-accent hover:underline">View timeline →</Link>
-        <FollowButton id={id} name={entity.name} />
-      </header>
-      <PageTabs tabs={tabs} label={`${entity.name} sections`} />
-      <div className={hasRail ? SPLIT : "grid max-w-[960px] gap-6"}>
-        <div className="min-w-0 space-y-4">
-          {tab === "said" && talks.map((t) => <TalkCard key={t.id} talk={t} />)}
-
-          {tab === "about" && hasAbout(entity) && (
-            <Box className="p-5 [&_h2]:text-[11.5px] [&_p]:text-[15px] [&_a]:text-[14px]">
-              <EntityAbout entity={entity} />
-            </Box>
-          )}
-
-          {tab === "predictions" && rate && (
-            <Box className="p-5">
-              <Label>Prediction record</Label>
-              <p className="mt-2 text-[16px] text-ink">{hitRateLine(rate)}</p>
-              <p className="mt-1 text-[13px] text-ink-soft">Eligible forecasts from talks, X and articles count. Accuracy appears after {MIN_SETTLED} confirmed or disproved results.</p>
-              {predictions.length > 0 && (
-                <ul className="mt-3 divide-y divide-line overflow-hidden rounded-lg border border-line">
-                  {predictions.map((p) => (
-                    <PredictionItem key={p.claim_id} p={p} showSpeaker={false} />
-                  ))}
-                </ul>
-              )}
-            </Box>
-          )}
-
-          {tab === "about" && <SubTitle>What others said about {first}</SubTitle>}
-          {feed && (
-            <ClaimFeed
-              key={query.toString()}
-              layout={tab === "said" ? "profile" : "list"}
-              shown={tab === "said" ? talks.flatMap((talk) => talk.quotes.map((quote) => quote.claim.id)) : predictions.map(p => p.claim_id)}
-              initial={feed.claims}
-              cursor={feed.next_cursor}
-              query={query.toString()}
-              post
-              empty={<Empty>{tab === "about" ? "No separate mentions by other people yet." : "Nothing on record here yet."} <Link href="/people" className="text-accent hover:underline">Find people →</Link></Empty>}
-            />
-          )}
-
-          {tab === "saved" &&
-            (clips.length ? (
-              <div className="divide-y divide-line rounded-xl border border-line bg-bg">
-                {clips.map((c) => (
-                  <PersonPost key={c.id} claim={c} about={[id]} saved />
-                ))}
-              </div>
-            ) : (
-              <Empty>Save a statement or recording from {first} to find it here. <Link href={base} className="text-accent hover:underline">Latest statements →</Link></Empty>
-            ))}
-        </div>
-        {hasRail && <Rail name={entity.name} talk={talks[0] ?? null} revisit={revisit} />}
+      )}
+      <Link
+        href={`/claims/${claim.id}`}
+        className="mt-4 block text-[17px] leading-[1.45] tracking-[-0.01em] hover:underline sm:text-[19px]"
+      >
+        {claim.statement}
+      </Link>
+      {post?.quote && (
+        <blockquote className="mt-3 border-l-[3px] border-[#dcdfe8] pl-3 text-base leading-relaxed text-[#606574]">
+          “{post.quote}”
+        </blockquote>
+      )}
+      <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-sm text-[#606574]">
+        <span className={`flex items-center gap-1.5 font-medium ${tone}`}>
+          <span className="size-1.5 rounded-full bg-current" />
+          {kindLabel(claim)}
+        </span>
+        <time dateTime={claim.first_said_at}>{date.format(new Date(claim.first_said_at))}</time>
+        {post ? <Source post={post} /> : <Link href={`/claims/${claim.id}`}>View evidence →</Link>}
       </div>
-    </Page>
+    </article>
   );
 }

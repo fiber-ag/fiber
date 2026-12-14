@@ -30,7 +30,7 @@ export function voicePost(claim: ClaimView, personId?: string) {
 }
 
 export type VoicePost = NonNullable<ReturnType<typeof voicePost>>;
-export const timelineHref = (id: string) => `/voices/${encodeURIComponent(id)}`;
+export const timelineHref = (id: string) => `/people/${encodeURIComponent(id)}`;
 export const compareHref = (id: string) => `/compare?topic=${encodeURIComponent(id)}`;
 
 export type Comparison = {

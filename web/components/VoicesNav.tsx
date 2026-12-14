@@ -4,22 +4,17 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { SECTIONS, currentSection, headerShellTheme, type VoicesTheme } from "@/lib/nav";
+import { SECTIONS, currentSection, usesReaderHeader } from "@/lib/nav";
 import { DeveloperMenu } from "./DeveloperMenu";
 import { SearchField } from "./TopBar";
 
-const THEMES: Record<VoicesTheme, string> = {
-  white: "bg-white [--nav-ink:#171923] [--nav-muted:#737681] [--nav-edge:#e6e6eb] [--nav-well:#f5f6f8] [--nav-accent:#4054db]",
-  warm: "bg-[#fbfaf7] [--nav-ink:#171923] [--nav-muted:#737681] [--nav-edge:#dfddd8] [--nav-well:#eeece7] [--nav-accent:#674db0]",
-};
-
-export function VoicesNav({ theme }: { theme: VoicesTheme }) {
+export function VoicesNav() {
   const path = usePathname();
   const section = currentSection(path)?.id;
 
   return (
     <header
-      className={`sticky top-0 z-40 border-b border-[var(--nav-edge)] px-4 text-[var(--nav-ink)] sm:px-[4%] ${THEMES[theme]}`}
+      className="sticky top-0 z-40 border-b border-[var(--nav-edge)] bg-white px-4 text-[var(--nav-ink)] sm:px-[4%] [--nav-ink:#171923] [--nav-muted:#686c79] [--nav-edge:#e6e6eb] [--nav-well:#f5f6f8] [--nav-accent:#4054db]"
     >
       <div className="flex min-h-[76px] flex-wrap items-center gap-x-2 gap-y-2 py-3 md:flex-nowrap md:gap-x-5 lg:gap-x-8">
         <Link
@@ -55,11 +50,10 @@ export function VoicesNav({ theme }: { theme: VoicesTheme }) {
 }
 
 export function NavigationShell({ sidebar, children }: { sidebar: ReactNode; children: ReactNode }) {
-  const theme = headerShellTheme(usePathname());
-  if (theme) {
+  if (usesReaderHeader(usePathname())) {
     return (
       <div className="min-h-dvh w-full">
-        <VoicesNav theme={theme} />
+        <VoicesNav />
         <main className="min-w-0 w-full">{children}</main>
       </div>
     );
