@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Avatar } from "@/components/Avatar";
-import { CompanyDirectory } from "./CompanyDirectory";
+import { redirect } from "next/navigation";
 import { ClaimItem } from "@/components/ClaimItem";
 import { Panel, Tabs } from "@/components/Column";
 import { SPLIT } from "@/components/Page";
@@ -106,7 +106,12 @@ function Empty() {
  */
 export default async function ExplorePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { tab: raw, q, page } = await searchParams;
-  if (!raw) return <CompanyDirectory query={typeof q === "string" ? q.trim().slice(0, 100) : ""} page={Number(page)} />;
+  if (!raw) {
+    const params = new URLSearchParams({ tab: "companies" });
+    if (typeof q === "string") params.set("q", q);
+    if (typeof page === "string") params.set("page", page);
+    redirect(`/people?${params}`);
+  }
   const tab: TabId = raw === "crypto" || raw === "companies" ? raw : "trending";
   const [day, board] = await Promise.all([signalsInWindow(), marketBoard().catch(() => [])]);
   const prices = new Map(board.map((t) => [`cg:${t.id}`, t]));

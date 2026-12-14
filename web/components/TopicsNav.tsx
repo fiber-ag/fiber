@@ -4,25 +4,24 @@ import { PageTabs, PageTitle } from "./Page";
 import { PageRail } from "./Rail";
 
 const LISTS: { id: StoryList; label: string }[] = [
-  { id: "trending", label: "Trending" },
+  { id: "trending", label: "Trending stories" },
   { id: "following", label: "My stories" },
   { id: "all", label: "All stories" },
 ];
 
-/**
- * The Topics title and its story lists. The legacy market board (/companies) and source feeds (/stories) keep their
- * links at the end of the tabs on their own pages only; the story lists carry none, and name Topics only for screen
- * readers, so the tabs sit at the top and stay put between lists.
- */
-export function TopicsNav({ on }: { on: StoryList | "board" | "feeds" }) {
+export function TopicsNav({ on }: { on: StoryList | "board" | "feeds" | "explore" | "tracked" }) {
   const legacy = on === "board" || on === "feeds";
   const more = (here: boolean) => `shrink-0 text-[13.5px] hover:text-ink ${here ? "text-ink underline underline-offset-4" : "text-ink-soft"}`;
   return (
     <>
-      {legacy ? <PageTitle>{on === "board" ? "Markets" : "Browse by source"}</PageTitle> : <div className="-mt-5"><h1 className="sr-only">Topics</h1></div>}
+      {legacy ? <PageTitle>{on === "board" ? "Markets" : "Browse by source"}</PageTitle> : <h1 className="text-[36px] leading-tight font-semibold tracking-tight">Topics</h1>}
       <PageTabs
-        label="Story lists"
-        tabs={LISTS.map((l) => ({ href: storyListHref(l.id), label: l.label, on: l.id === on }))}
+        label="Topics"
+        tabs={[
+          { href: "/topics", label: "Explore", on: on === "explore" },
+          { href: "/topics?list=tracked", label: "Following", on: on === "tracked" },
+          ...LISTS.map((l) => ({ href: storyListHref(l.id), label: l.label, on: l.id === on })),
+        ]}
         end={
           legacy && (
             <>

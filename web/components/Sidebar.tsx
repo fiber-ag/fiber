@@ -28,7 +28,7 @@ const icon = (d: string, size = "size-[15px]") => (
 type Item = { href: string; label: string; icon: string };
 const SECTION_ICON: Record<SectionId, string> = {
   voices: "M3 5h18M3 12h13M3 19h16",
-  company: "M4 21V4h11v17M15 10h5v11M2 21h20M8 8h3M8 12h3M8 16h3",
+  topics: "M10 3 6 21M18 3l-4 18M3 9h18M2 15h18",
   people: "M3 21v-2a6 6 0 0 1 12 0v2M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M17 4q6 4 0 8M18 15q4 1 3 6",
 };
 const MAIN: Item[] = SECTIONS.map((s) => ({ href: s.href, label: s.label, icon: SECTION_ICON[s.id] }));
@@ -189,7 +189,7 @@ export function Sidebar({ following: knownPeople, stories: knownStories }: { fol
             );
           })}
           <Link
-            href={follows ? "/topics?list=following" : "/topics"}
+            href={follows ? "/topics?list=following" : "/topics?list=trending"}
             title={m ? (follows ? "All followed stories" : "Find stories") : undefined}
             className="flex items-center gap-2.5 overflow-hidden rounded-md px-3 py-[6px] text-[14px] text-ink-faint hover:bg-surface hover:text-ink"
           >

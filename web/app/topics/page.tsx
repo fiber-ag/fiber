@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Landing } from "@/components/Landing";
-import { Empty, Page } from "@/components/Page";
+import { TopicDirectory } from "./TopicDirectory";
+import { Empty } from "@/components/Page";
 import { TrackButton } from "@/components/Prefs";
 import { StoryRows } from "@/components/StoryRow";
 import { TopicsNav } from "@/components/TopicsNav";
@@ -17,13 +18,30 @@ const one = (sp: Params, k: string) => (Array.isArray(sp[k]) ? sp[k][0] : sp[k])
 
 const more = "font-medium text-accent hover:underline";
 
-/** Topics: the stories people are talking about, as Trending, the ones this reader follows, or all of them. */
+function TopicsLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="min-h-screen bg-white text-[#171923] [--accent:#4054db] [--accent-chip:#eef1ff] [--ink:#171923]">
+      <div className="mx-auto max-w-[1232px] px-4 py-8 sm:px-10 sm:py-11 [&_nav[aria-label=Topics]_a]:font-medium [&_nav[aria-label=Topics]_a[aria-current=page]]:text-accent [&_nav[aria-label=Topics]_a[aria-current=page]]:border-accent">{children}</div>
+    </div>
+  );
+}
+
 export default async function TopicsPage({ searchParams }: { searchParams: Promise<Params> }) {
   const sp = await searchParams;
-  // Topics was a topic finder; its old search links (/topics?q=) now go to the search that finds topics and stories.
   const q = one(sp, "q")?.trim();
+  const view = one(sp, "list");
+  if (!view || view === "tracked") {
+    const n = Number(one(sp, "page"));
+    const page = Number.isSafeInteger(n) && n > 0 ? n : 1;
+    return (
+      <TopicsLayout>
+        <TopicsNav on={view === "tracked" ? "tracked" : "explore"} />
+        <TopicDirectory query={q?.slice(0,100) ?? ""} page={page} following={view === "tracked"} />
+      </TopicsLayout>
+    );
+  }
   if (q) redirect(`/search?${new URLSearchParams({ q })}`);
-  const list = parseStoryList(one(sp, "list"));
+  const list = parseStoryList(view);
   const cursor = one(sp, "after");
   const prefs = await readPrefs();
   const query: StoryQuery =
@@ -40,15 +58,15 @@ export default async function TopicsPage({ searchParams }: { searchParams: Promi
   const landing = list === "trending" && page.stories.length ? await landingStories(page.stories) : null;
   if (landing) {
     return (
-      <Page>
+      <TopicsLayout>
         <TopicsNav on={list} />
         <Landing stories={landing} followed={followed} asOf={Date.now()} />
-      </Page>
+      </TopicsLayout>
     );
   }
 
   return (
-    <Page>
+    <TopicsLayout>
       <TopicsNav on={list} />
 
       {tracked.length > 0 && (
@@ -109,6 +127,6 @@ export default async function TopicsPage({ searchParams }: { searchParams: Promi
           {page.next && <Link href={storyListHref(list, page.next)} className={more}>Older stories</Link>}
         </nav>
       )}
-    </Page>
+    </TopicsLayout>
   );
 }

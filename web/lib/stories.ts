@@ -223,13 +223,10 @@ export type StoryList = (typeof STORY_LISTS)[number];
 export const parseStoryList = (raw: string | null | undefined): StoryList =>
   STORY_LISTS.includes(raw as StoryList) ? (raw as StoryList) : "trending";
 
-/** The Topics link for a list, and for the page after `cursor`; Trending is the bare /topics. */
 export function storyListHref(list: StoryList, cursor: string | null = null): string {
-  const p = new URLSearchParams();
-  if (list !== "trending") p.set("list", list);
+  const p = new URLSearchParams({ list });
   if (cursor && list !== "trending") p.set("after", cursor);
-  const q = p.toString();
-  return q ? `/topics?${q}` : "/topics";
+  return `/topics?${p}`;
 }
 
 /**

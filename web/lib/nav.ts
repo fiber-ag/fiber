@@ -1,4 +1,4 @@
-export type SectionId = "voices" | "company" | "people";
+export type SectionId = "voices" | "topics" | "people";
 export type Section = {
   id: SectionId;
   href: string;
@@ -7,9 +7,9 @@ export type Section = {
 };
 
 export const SECTIONS: readonly Section[] = [
-  { id: "voices", href: "/", label: "Voices", holds: ["/compare", "/claims", "/topics", "/stories"] },
-  { id: "company", href: "/companies", label: "Company", holds: [] },
-  { id: "people", href: "/people", label: "People", holds: ["/voices"] },
+  { id: "voices", href: "/", label: "Voices", holds: ["/compare", "/claims"] },
+  { id: "topics", href: "/topics", label: "Topics", holds: ["/stories"] },
+  { id: "people", href: "/people", label: "People", holds: ["/voices", "/companies"] },
 ];
 
 /** Whether `path` is `base` or a page under it; "/" matches only itself. */
@@ -23,5 +23,5 @@ export function currentSection(path: string): Section | null {
 }
 
 export function usesReaderHeader(path: string): boolean {
-  return path === "/compare" || SECTIONS.some(s => s.href === path) || /^\/(people|voices)\/[^/]+$/.test(path);
+  return path === "/compare" || path === "/companies" || SECTIONS.some(s => s.href === path) || /^\/(people|voices)\/[^/]+$/.test(path);
 }

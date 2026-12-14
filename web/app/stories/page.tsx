@@ -36,7 +36,7 @@ export default async function StoriesPage({ searchParams }: { searchParams: Prom
           <Tabs tabs={tabs} label="Story feeds" />
           {feed && <div className="flex flex-wrap justify-between gap-2 text-sm text-ink-soft">
             <span>{filter.source === "live" ? "Recorded broadcasts" : "Individual reports"}</span>
-            <Link className="text-accent hover:underline" href={filter.q ? `/topics?list=all&q=${encodeURIComponent(filter.q)}` : "/topics"}>Browse grouped stories →</Link>
+            <Link className="text-accent hover:underline" href={filter.q ? `/topics?list=all&q=${encodeURIComponent(filter.q)}` : "/topics?list=trending"}>Browse grouped stories →</Link>
           </div>}
           {filter.q && (
             <p className="flex items-center gap-2 text-[13.5px] text-ink-soft">

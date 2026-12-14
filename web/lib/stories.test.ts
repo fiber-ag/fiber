@@ -236,7 +236,7 @@ test("a list comes from its URL value, Trending by default", () => {
   assert.equal(parseStoryList("all"), "all");
   assert.equal(parseStoryList(null), "trending");
   assert.equal(parseStoryList("discover"), "trending");
-  assert.equal(storyListHref("trending", "2026-12-10T10:00:00Z|4"), "/topics", "Trending has one page");
+  assert.equal(storyListHref("trending", "2026-12-10T10:00:00Z|4"), "/topics?list=trending", "Trending has one page");
   assert.equal(storyListHref("all"), "/topics?list=all");
   assert.equal(parseStoryList(new URL(`http://x${storyListHref("following", "2026-12-10T10:00:00.5Z|4")}`).searchParams.get("list")), "following");
   assert.equal(new URL(`http://x${storyListHref("following", "2026-12-10T10:00:00.5Z|4")}`).searchParams.get("after"), "2026-12-10T10:00:00.5Z|4");

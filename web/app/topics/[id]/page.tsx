@@ -103,7 +103,7 @@ export default async function TopicPage({ params, searchParams }: { params: Prom
         {source && <Link href={withParam(base, scoped, "source", null)} className={link}>Clear source</Link>}
         {days !== 0 && <Link href={withParam(base, scoped, "days", "0")} className={link}>Reset dates</Link>}
         {story && <Link href={withParam(base, here, "story", "all")} className={link}>All stories</Link>}
-        <Link href={tab === "latest" ? "/topics" : `${base}?tab=latest&days=0`} className={link}>{tab === "latest" ? "Explore stories" : "See all mentions"}</Link>
+        <Link href={tab === "latest" ? "/topics?list=trending" : `${base}?tab=latest&days=0`} className={link}>{tab === "latest" ? "Explore stories" : "See all mentions"}</Link>
       </span>
     </Empty>
   );
