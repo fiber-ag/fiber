@@ -22,13 +22,14 @@ export async function insertItem(
   authorId: string | null = null,
   xHandle: string | null = null,
   likes: number | null = null,
+  xMeta: Record<string, unknown> | null = null,
 ) {
   // An authored post's title is the author label ("Name on X"); triage inspects the body alone.
   const mentions = match(authorId || xHandle ? item.body : `${item.title}\n${item.body}`);
   const res = await client.query(
-    `insert into items (id, source_id, url, title, body, published_at, triage, stream_session_id, author_id, x_handle, likes)
-     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) on conflict (id) do nothing`,
-    [id, sourceId, item.url, item.title, item.body, item.published_at, mentions.length ? 'in' : 'out', sessionId, authorId, xHandle, likes],
+    `insert into items (id, source_id, url, title, body, published_at, triage, stream_session_id, author_id, x_handle, likes, x_meta)
+     values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) on conflict (id) do nothing`,
+    [id, sourceId, item.url, item.title, item.body, item.published_at, mentions.length ? 'in' : 'out', sessionId, authorId, xHandle, likes, xMeta ? JSON.stringify(xMeta) : null],
   );
   if (res.rowCount) {
     await client.query(
@@ -202,20 +203,43 @@ async function pollTreasury(db: Db) {
 }
 
 const DEFAULT_X_EVERY_MS = 3_600_000;
+const DEFAULT_X_VIP_EVERY_MS = 900_000;
 let xAt = 0;
+let xVipAt = 0;
 let xInFlight: Promise<void> | null = null;
+
+function parseEveryMs(raw: string | undefined, fallback: number): number {
+  const trimmed = raw?.trim();
+  const parsed = trimmed ? Number(trimmed) : fallback;
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+}
 
 function startPollX(db: Db, now: () => number, env: NodeJS.ProcessEnv = process.env): Promise<void> | null {
   if (!env.APIFY_TOKEN?.trim() || xInFlight) return null;
-  const rawEvery = env.FIBER_X_EVERY_MS?.trim();
-  const parsedEvery = rawEvery ? Number(rawEvery) : DEFAULT_X_EVERY_MS;
-  const everyMs = Number.isFinite(parsedEvery) && parsedEvery >= 0 ? parsedEvery : DEFAULT_X_EVERY_MS;
+  const everyMs = parseEveryMs(env.FIBER_X_EVERY_MS, DEFAULT_X_EVERY_MS);
+  const vipEveryMs = parseEveryMs(env.FIBER_X_VIP_EVERY_MS, DEFAULT_X_VIP_EVERY_MS);
   const current = now();
-  if (current - xAt < everyMs) return null;
-  xAt = current;
+  const runFull = current - xAt >= everyMs;
+  const runVip = !runFull && current - xVipAt >= vipEveryMs;
+  if (!runFull && !runVip) return null;
+  if (runFull) {
+    xAt = current;
+    xVipAt = current;
+  } else {
+    xVipAt = current;
+  }
   const task = (async () => {
+    if (!runFull) {
+      try {
+        const r = await pollX(db, { now, env, tier: 'vip' });
+        console.log(`x vip: ${r.runs} runs, stored ${r.stored}, dropped ${r.dropped}${r.capped ? ' (cap reached)' : ''}`);
+      } catch (err) {
+        console.log(`x vip: failed: ${(err as Error).message}`);
+      }
+      return;
+    }
     try {
-      const r = await pollX(db, { now, env });
+      const r = await pollX(db, { now, env, tier: 'all' });
       console.log(`x: ${r.runs} runs, stored ${r.stored}, dropped ${r.dropped}${r.capped ? ' (cap reached)' : ''}`);
     } catch (err) {
       console.log(`x: failed: ${(err as Error).message}`);

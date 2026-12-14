@@ -148,7 +148,15 @@ export async function searchTopicsOnce(
   const topicMax = envInt(env, 'FIBER_X_TOPIC_MAX', DEFAULT_X_TOPIC_MAX, 1);
 
   const nowMs = now();
-  if (await topicPassRanToday(db, nowMs)) {
+  const rawTopicEvery = env.FIBER_X_TOPIC_EVERY_MS?.trim();
+  const topicEveryMs = rawTopicEvery ? Number(rawTopicEvery) : null;
+  if (topicEveryMs !== null && Number.isFinite(topicEveryMs) && topicEveryMs > 0) {
+    const recent = (await db.query(
+      `select exists (select 1 from x_runs where pass = 'topic' and started_at > $1) as ran`,
+      [new Date(nowMs - topicEveryMs)],
+    )).rows[0].ran as boolean;
+    if (recent) return { topics: 0, stored: 0, dropped: 0, capped: false };
+  } else if (await topicPassRanToday(db, nowMs)) {
     return { topics: 0, stored: 0, dropped: 0, capped: false };
   }
 
@@ -241,9 +249,10 @@ export async function searchTopicsOnce(
     let topicDropped = skipped.length;
     for (const post of posts) {
       const handle = normHandle(post.handle);
+      const searchableText = post.quoted?.text ? `${post.text}\n${post.quoted.text}` : post.text;
       if (
         (post.kind === 'post' || post.kind === 'quote') &&
-        topicMatch(post.text).length > 0 &&
+        topicMatch(searchableText).length > 0 &&
         !removedHandles.has(handle) &&
         passesAccountFilter(post.author, nowMs)
       ) {
@@ -272,6 +281,7 @@ export async function searchTopicsOnce(
               authorId,
               handle,
               post.likes,
+              post.meta ?? null,
             );
             if (r.inserted) topicStored++;
             await upsertAuthor(client, post);

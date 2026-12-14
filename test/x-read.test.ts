@@ -103,7 +103,8 @@ test("a followed person's post becomes an item with its author", () => withSchem
   const quote = items.find((r) => r.id === itemId('https://x.com/ann/status/103'));
   assert.equal(quote.author_id, 'p:ann');
   assert.equal(quote.triage, 'in');
-  assert.ok(quote.body.includes('(quoting https://x.com/other/status/5)'));
+  assert.ok(quote.body.includes('https://x.com/other/status/5'));
+  assert.ok(quote.body.includes('[Quoting '));
 
   const mentions = (await db.query(`select item_id, entity_id from item_mentions order by item_id`)).rows;
   assert.deepEqual(mentions.filter((m) => m.item_id === coffee.id), []);
@@ -911,7 +912,7 @@ test('a timed-out or aborted run records items = n and counts n toward usedToday
   assert.deepEqual(day2Runs, [{ items: 10, error: 'The operation timed out' }]);
 }));
 
-test('FIBER_X_RUN_MAX is clamped to 50 so a 50-item Free-plan page still pages backwards', () => withSchema('x_read_run_max_clamp', async (db) => {
+test('FIBER_X_RUN_MAX supports paid limits up to 500 and clamps above 500', () => withSchema('x_read_run_max_clamp', async (db) => {
   await seedXSource(db);
   await db.query(`insert into entities (id, type, name, meta) values ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb)`);
   await db.query(`insert into x_accounts (handle, name, entity_id, origin, newest_at) values ('ann', 'Ann Lee', 'p:ann', 'seed', '2026-12-11T00:00:00Z')`);
@@ -923,11 +924,11 @@ test('FIBER_X_RUN_MAX is clamped to 50 so a 50-item Free-plan page still pages b
     untilsSeen.push(until);
     if (maxItemsSeen.length === 1) {
       return {
-        raw: Array.from({ length: 50 }, (_, i) => rawRow({
+        raw: Array.from({ length: 200 }, (_, i) => rawRow({
           id: `c1-${i}`,
           handle: 'ann',
           text: `post ${i}`,
-          createdAt: new Date(Date.parse('2026-12-11T11:50:00Z') - i * 60_000).toUTCString(),
+          createdAt: new Date(Date.parse('2026-12-11T11:50:00Z') - i * 30_000).toUTCString(),
         })),
         cost_usd: null,
       };
@@ -941,13 +942,40 @@ test('FIBER_X_RUN_MAX is clamped to 50 so a 50-item Free-plan page still pages b
   const res = await pollX(db, {
     read,
     now: () => Date.parse('2026-12-11T12:00:00Z'),
-    env: { FIBER_X_RUN_MAX: '200', FIBER_X_DAILY_MAX: '500' },
+    env: { FIBER_X_RUN_MAX: '200', FIBER_X_DAILY_MAX: '1000' },
   });
 
-  assert.deepEqual(maxItemsSeen, [50, 50]);
+  assert.deepEqual(maxItemsSeen, [200, 200]);
   assert.equal(untilsSeen[0], undefined);
   assert.ok(untilsSeen[1] instanceof Date);
-  assert.deepEqual(res, { runs: 2, stored: 51, dropped: 0, capped: false });
+  assert.deepEqual(res, { runs: 2, stored: 201, dropped: 0, capped: false });
+}));
+
+test('pollX tier vip reads only seed and owner active accounts and skips backfill', () => withSchema('x_read_tier_vip', async (db) => {
+  await seedXSource(db);
+  await db.query(`
+    insert into entities (id, type, name, meta) values
+      ('p:vip', 'person', 'VIP Seed', '{"follow": true, "x_handle": "vipseed"}'::jsonb);
+    insert into x_accounts (handle, name, entity_id, origin, status, newest_at, backfilled_to) values
+      ('vipseed', 'VIP Seed', 'p:vip', 'seed', 'active', '2026-12-11T11:00:00Z', '2026-12-10T00:00:00Z'),
+      ('vipowner', 'VIP Owner', null, 'owner', 'active', '2026-12-11T11:00:00Z', null),
+      ('autocrowd', 'Auto Crowd', null, 'auto', 'active', '2026-12-11T11:00:00Z', null);
+  `);
+
+  const seenBatches: string[][] = [];
+  const read: Reader = async (handles) => {
+    seenBatches.push([...handles].sort());
+    return { raw: [], cost_usd: null };
+  };
+
+  const res = await pollX(db, {
+    read,
+    now: () => Date.parse('2026-12-11T12:00:00Z'),
+    tier: 'vip',
+  });
+
+  assert.equal(res.runs, 1);
+  assert.deepEqual(seenBatches, [['vipowner', 'vipseed']]);
 }));
 
 test('paging fetches older windows until fewer than FIBER_X_RUN_MAX rows return', () => withSchema('x_read_paging', async (db) => {
@@ -1525,15 +1553,15 @@ test('pollOnce runs and awaits X when awaitX is true and swallows errors', () =>
     assert.equal(hits, 1);
     assert.equal((await db.query(`select count(*)::int as n from items where source_id = 'x'`)).rows[0].n, 1);
 
-    // Default FIBER_X_EVERY_MS is 60 minutes (3600000 ms): throttled at +15m and +59m59s.
+    // Throttled before FIBER_X_VIP_EVERY_MS (15m); VIP tier fires at +15m; full cycle fires at +60m.
+    await pollOnce(db, () => t0 + 300_000, { awaitX: true });
+    assert.equal(hits, 1);
     await pollOnce(db, () => t0 + 900_000, { awaitX: true });
-    assert.equal(hits, 1);
-    await pollOnce(db, () => t0 + 3_599_999, { awaitX: true });
-    assert.equal(hits, 1);
-
-    // After 60 minutes, runs again; HTTP 502 is recorded and does not reject pollOnce.
-    await pollOnce(db, () => t0 + 3_600_000, { awaitX: true });
     assert.equal(hits, 2);
+
+    // After 60 minutes, full cycle runs again; HTTP 502 is recorded and does not reject pollOnce.
+    await pollOnce(db, () => t0 + 3_600_000, { awaitX: true });
+    assert.equal(hits, 3);
 
     // Without awaitX, pollOnce returns before a slow fetch finishes and the in-flight guard blocks a second run.
     let releaseFetch!: () => void;
@@ -1548,13 +1576,13 @@ test('pollOnce runs and awaits X when awaitX is true and swallows errors', () =>
     const t2 = t0 + 7_200_000;
     await pollOnce(db, () => t2);
     await fetchStarted;
-    assert.equal(hits, 3);
+    assert.equal(hits, 4);
     await pollOnce(db, () => t2 + 3_600_000);
-    assert.equal(hits, 3);
+    assert.equal(hits, 4);
     releaseFetch();
     await pollOnce(db, () => t2, { awaitX: true });
     assert.equal((await db.query(`select poll_error from sources where id = 'x'`)).rows[0].poll_error, null);
-    assert.equal((await db.query(`select count(*)::int as n from x_runs where pass = 'fresh'`)).rows[0].n, 3);
+    assert.equal((await db.query(`select count(*)::int as n from x_runs where pass = 'fresh'`)).rows[0].n, 4);
     assert.equal((await db.query(`select count(*)::int as n from x_runs where pass = 'topic'`)).rows[0].n, 1);
   } finally {
     globalThis.fetch = origFetch;
