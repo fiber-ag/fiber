@@ -103,7 +103,7 @@ export default async function TopicPage({ params, searchParams }: { params: Prom
         {source && <Link href={withParam(base, scoped, "source", null)} className={link}>Clear source</Link>}
         {days !== 0 && <Link href={withParam(base, scoped, "days", "0")} className={link}>Reset dates</Link>}
         {story && <Link href={withParam(base, here, "story", "all")} className={link}>All stories</Link>}
-        <Link href={tab === "latest" ? "/topics?list=trending" : `${base}?tab=latest&days=0`} className={link}>{tab === "latest" ? "Explore stories" : "See all mentions"}</Link>
+        <Link href={tab === "latest" ? "/topics" : `${base}?tab=latest&days=0`} className={link}>{tab === "latest" ? "Explore stories" : "See all mentions"}</Link>
       </span>
     </Empty>
   );
@@ -124,7 +124,6 @@ export default async function TopicPage({ params, searchParams }: { params: Prom
             {" · "}{s.claims} statement{s.claims === 1 ? "" : "s"} · {window}
           </> : `No speakers on record ${days ? "in the " + window : "yet"}`}
         </p>
-        <p>Following includes future stories in <Link className={link} href="/topics?list=following">My stories →</Link></p>
       </div>
 
       <PageTabs label={`${entity.name} views`} tabs={TABS.map((t) => ({ href: withParam(base, { ...here, mentions: null }, "tab", t.id), label: t.label, on: t.id === tab }))} />

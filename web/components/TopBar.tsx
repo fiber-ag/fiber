@@ -54,7 +54,7 @@ export function TopBar({ q }: { q?: string | null }) {
     <div className="sticky top-12 z-30 flex h-14 items-center gap-4 border-b border-line bg-bg px-4 sm:px-6 lg:top-0">
       <SearchField q={q} className="flex-1 sm:max-w-[480px]" />
       <Link
-        href="/topics?list=trending"
+        href="/topics"
         aria-label="Browse stories"
         className="ml-auto flex min-h-9 min-w-9 shrink-0 items-center justify-center gap-2 text-[14px] text-ink-soft hover:text-ink"
       >

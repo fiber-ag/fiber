@@ -215,18 +215,8 @@ async function shape(db: pg.Pool, rows: Record<string, any>[], follows: Follows 
 
 const RANK: Record<Momentum, number> = { heating: 0, new: 1, steady: 2, cooling: 3, quiet: 4 };
 
-/** The three story lists under Topics. */
-export const STORY_LISTS = ["trending", "following", "all"] as const;
-export type StoryList = (typeof STORY_LISTS)[number];
-
-/** A list from a URL value; anything else is Trending. */
-export const parseStoryList = (raw: string | null | undefined): StoryList =>
-  STORY_LISTS.includes(raw as StoryList) ? (raw as StoryList) : "trending";
-
-export function storyListHref(list: StoryList, cursor: string | null = null): string {
-  const p = new URLSearchParams({ list });
-  if (cursor && list !== "trending") p.set("after", cursor);
-  return `/topics?${p}`;
+export function topicsHref(cursor?: string | null): string {
+  return cursor ? `/topics?${new URLSearchParams({ after: cursor })}` : "/topics";
 }
 
 /**

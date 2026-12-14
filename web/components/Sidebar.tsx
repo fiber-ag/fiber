@@ -8,7 +8,7 @@ import { developerLinks } from "./DeveloperMenu";
 import { Avatar } from "./Avatar";
 import { SECTIONS, currentSection, isUnder, type SectionId } from "@/lib/nav";
 import type { PersonRef } from "@/lib/people";
-import { useFollowed, usePrefs, type Ref } from "./Prefs";
+import { useFollowed, type Ref } from "./Prefs";
 
 const icon = (d: string, size = "size-[15px]") => (
   <svg
@@ -86,8 +86,6 @@ export function Sidebar({ following: knownPeople, stories: knownStories }: { fol
   const following = useFollowed("people", knownPeople);
   // A followed story that merged opens its survivor, which another followed id may open too: each story once.
   const stories = [...new Map(useFollowed("stories", knownStories).map((r) => [r.href ?? `/stories/${r.id}`, r.name])).entries()];
-  const [prefs] = usePrefs();
-  const follows = stories.length > 0 || prefs.topics.length > 0;
   const [open, setOpen] = useState(false);
   useEffect(() => setOpen(false), [path]);
   const [mini, setMini] = useState(false);
@@ -189,12 +187,12 @@ export function Sidebar({ following: knownPeople, stories: knownStories }: { fol
             );
           })}
           <Link
-            href={follows ? "/topics?list=following" : "/topics?list=trending"}
-            title={m ? (follows ? "All followed stories" : "Find stories") : undefined}
+            href="/topics"
+            title={m ? "Find stories" : undefined}
             className="flex items-center gap-2.5 overflow-hidden rounded-md px-3 py-[6px] text-[14px] text-ink-faint hover:bg-surface hover:text-ink"
           >
-            {icon(follows ? "M5 12h14M13 6l6 6-6 6" : "M12 5v14M5 12h14")}
-            <span className={fade(m)}>{follows ? "All followed stories" : "Find stories"}</span>
+            {icon("M12 5v14M5 12h14")}
+            <span className={fade(m)}>Find stories</span>
           </Link>
         </div>
       </nav>

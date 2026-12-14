@@ -75,7 +75,7 @@ async function SearchIdeas({ q, voices }: { q: string | null; voices: Voice[] })
         <Label>Try a person or a question</Label>
         {speaker && <Link href={search(speaker.name)} className={link}>{speaker.name} →</Link>}
         {topics[0] && <Link href={search(topics[0].name)} className={link}>What are people saying about {topics[0].name}? →</Link>}
-        <Link href="/topics?list=trending" className={link}>Browse trending stories →</Link>
+        <Link href="/topics" className={link}>Browse stories →</Link>
       </Box>
     </div>
   );

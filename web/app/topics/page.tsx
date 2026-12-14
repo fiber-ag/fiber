@@ -1,132 +1,86 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Landing } from "@/components/Landing";
-import { TopicDirectory } from "./TopicDirectory";
-import { Empty } from "@/components/Page";
-import { TrackButton } from "@/components/Prefs";
-import { StoryRows } from "@/components/StoryRow";
-import { TopicsNav } from "@/components/TopicsNav";
-import { landingStories } from "@/lib/landing-data";
-import { topicsByIds } from "@/lib/people";
-import { readPrefs } from "@/lib/prefs-server";
-import { followedStories, listStories, parseStoryList, storyListHref, type StoryQuery } from "@/lib/stories";
+import { Avatar } from "@/components/Avatar";
+import { listStories, topicsHref, type StoryRowView } from "@/lib/stories";
+import { storyHref } from "@/lib/story-tabs";
 
 export const dynamic = "force-dynamic";
 
 type Params = Record<string, string | string[] | undefined>;
-const one = (sp: Params, k: string) => (Array.isArray(sp[k]) ? sp[k][0] : sp[k]) ?? null;
 
-const more = "font-medium text-accent hover:underline";
-
-function TopicsLayout({ children }: { children: React.ReactNode }) {
+function Byline({ story }: { story: StoryRowView }) {
+  const names = story.voices.slice(0, 2).map(v => v.name);
+  const others = story.people - names.length;
+  if (!names.length) return <span>{story.sources} {story.sources === 1 ? "source" : "sources"}</span>;
   return (
-    <div className="min-h-screen bg-white text-[#171923] [--accent:#4054db] [--accent-chip:#eef1ff] [--ink:#171923]">
-      <div className="mx-auto max-w-[1232px] px-4 py-8 sm:px-10 sm:py-11 [&_nav[aria-label=Topics]_a]:font-medium [&_nav[aria-label=Topics]_a[aria-current=page]]:text-accent [&_nav[aria-label=Topics]_a[aria-current=page]]:border-accent">{children}</div>
-    </div>
+    <span className="flex items-center gap-2.5">
+      <span aria-hidden className="flex -space-x-1.5">
+        {story.voices.slice(0, 3).map(v => (
+          <Avatar key={v.id} name={v.name} image={v.image} className="size-7 text-[10px] ring-2 ring-white" />
+        ))}
+      </span>
+      <span>{names.join(others ? ", " : " and ")}{others > 0 && ` and ${others} more`}</span>
+    </span>
+  );
+}
+
+function Story({ story, featured = false }: { story: StoryRowView; featured?: boolean }) {
+  const topic = story.tags[0];
+  const Heading = featured ? "h2" : "h3";
+  return (
+    <article className={featured
+      ? "relative rounded-2xl border border-[#dce1fc] bg-[#f4f6ff] p-5 sm:p-8"
+      : "relative border-b border-[#e7e8ed] py-6 sm:pr-12"}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-[#666d7c]">
+        {featured && <span className="font-semibold text-[#4054db]">In focus</span>}
+        {topic && <Link href={`/topics/${encodeURIComponent(topic.id)}`} className="relative z-10 font-medium hover:underline">{topic.name}</Link>}
+        {story.latestAt && <time dateTime={story.latestAt}>{new Date(story.latestAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}</time>}
+      </div>
+      <Heading className={featured
+        ? "mt-3 max-w-[680px] text-balance text-[26px] leading-[1.18] font-semibold tracking-tight sm:text-[34px]"
+        : "mt-1.5 text-xl leading-snug font-semibold tracking-tight sm:text-[22px]"}>
+        <Link href={storyHref(story.id)} className="after:absolute after:inset-0 after:rounded-xl hover:text-[#4054db]">
+          {story.question || story.title}
+        </Link>
+      </Heading>
+      {featured && story.headline && <p className="mt-3 max-w-[680px] leading-relaxed text-[#50576a]">{story.headline}</p>}
+      <div className={`flex flex-wrap items-center justify-between gap-4 text-sm text-[#606779] ${featured ? "mt-6" : "mt-3"}`}>
+        <Byline story={story} />
+        {featured && <span aria-hidden className="font-semibold text-[#4054db]">Read story →</span>}
+      </div>
+    </article>
   );
 }
 
 export default async function TopicsPage({ searchParams }: { searchParams: Promise<Params> }) {
-  const sp = await searchParams;
-  const q = one(sp, "q")?.trim();
-  const view = one(sp, "list");
-  if (!view || view === "tracked") {
-    const n = Number(one(sp, "page"));
-    const page = Number.isSafeInteger(n) && n > 0 ? n : 1;
-    return (
-      <TopicsLayout>
-        <TopicsNav on={view === "tracked" ? "tracked" : "explore"} />
-        <TopicDirectory query={q?.slice(0,100) ?? ""} page={page} following={view === "tracked"} />
-      </TopicsLayout>
-    );
-  }
-  if (q) redirect(`/search?${new URLSearchParams({ q })}`);
-  const list = parseStoryList(view);
-  const cursor = one(sp, "after");
-  const prefs = await readPrefs();
-  const query: StoryQuery =
-    list === "trending" ? { list } : list === "all" ? { list, cursor } : { list, stories: prefs.stories, topics: prefs.topics, cursor };
-  const [page, followed, tracked] = await Promise.all([
-    listStories(query),
-    followedStories(prefs.stories),
-    list === "following" ? topicsByIds(prefs.topics) : [],
-  ]);
-  const nothingFollowed = list === "following" && !followed.length && !tracked.length;
-  const suggestion = nothingFollowed ? (await listStories()).stories[0] : undefined;
-  const subject = suggestion?.tags[0];
-  // Trending with stories is the front page; its windows end when its counts were read.
-  const landing = list === "trending" && page.stories.length ? await landingStories(page.stories) : null;
-  if (landing) {
-    return (
-      <TopicsLayout>
-        <TopicsNav on={list} />
-        <Landing stories={landing} followed={followed} asOf={Date.now()} />
-      </TopicsLayout>
-    );
-  }
+  const { q, after, list } = await searchParams;
+  const query = (Array.isArray(q) ? q[0] : q)?.trim();
+  if (query) redirect(`/search?${new URLSearchParams({ q: query })}`);
+  const cursor = Array.isArray(after) ? after[0] : after;
+  if (list) redirect(topicsHref(list === "all" ? cursor : null));
 
+  const { stories, next } = await listStories({ list: "all", cursor, limit: 12 });
+  const lead = cursor ? undefined : stories.find(s => s.question && s.people >= 2) ?? stories[0];
+  const rest = stories.filter(s => s !== lead);
   return (
-    <TopicsLayout>
-      <TopicsNav on={list} />
-
-      {tracked.length > 0 && (
-        <div className="mb-4 flex flex-wrap items-center gap-2">
-          <span className="mr-1 text-[13px] text-ink-soft">Topics you follow</span>
-          {tracked.map((t) => (
-            <span key={t.id} className="inline-flex items-center gap-1.5 rounded-full border border-line py-0.5 pr-0.5 pl-3 text-[13px]">
-              <Link href={`/topics/${encodeURIComponent(t.id)}`} className="text-ink hover:underline">
-                <span aria-hidden className="text-ink-faint">#</span>
-                {t.name}
-              </Link>
-              <TrackButton compact id={t.id} name={t.name} />
-            </span>
-          ))}
-        </div>
-      )}
-
-      <div>
-        {page.stories.length ? (
-          list === "following" ? (
-            <div className="space-y-5">
-              {tracked.length > 0 && <p className="text-sm text-ink-soft">Topics include future stories. A story you unfollow can still appear through a topic.</p>}
-              {[true, false].map(direct => {
-                const group = page.stories.filter(s => Boolean(s.reason?.followed) === direct);
-                return group.length ? (
-                  <section key={String(direct)}>
-                    <h2 className="mb-2 font-medium">{direct ? "Following directly" : "From your topics"}</h2>
-                    <StoryRows stories={group} followed={followed} why />
-                  </section>
-                ) : null;
-              })}
-            </div>
-          ) : <StoryRows stories={page.stories} followed={followed} />
-        ) : nothingFollowed ? (
-          <div className="space-y-4">
-            <h2 className="font-medium">Follow a story for updates</h2>
-            {suggestion && <StoryRows stories={[suggestion]} followed={[]} />}
-            {subject && <div className="flex flex-wrap items-center gap-3 text-sm">
-              <TrackButton id={subject.id} name={subject.name} />
-              <span>Include future stories about {subject.name}.</span>
-            </div>}
-            <Link href={storyListHref("trending")} className={more}>See what is trending →</Link>
-          </div>
-        ) : list === "trending" ? (
-          <Empty>
-            No story has enough sources to trend right now. <Link href={storyListHref("all")} className={more}>See all stories</Link>
-          </Empty>
-        ) : (
-          <Empty>
-            {cursor ? "No more stories." : list === "following" ? "Nothing yet from what you follow." : "No stories yet."}
-          </Empty>
+    <div className="min-h-screen bg-white text-[#171923]">
+      <div className="mx-auto max-w-[900px] px-5 py-8 sm:px-10 sm:py-11">
+        <h1 className="mb-6 text-4xl font-semibold tracking-tight">Topics</h1>
+        {lead && <Story story={lead} featured />}
+        {rest.length > 0 && (
+          <section>
+            <h2 className="mt-9 border-b border-[#e7e8ed] pb-3 text-lg font-semibold">{cursor ? "Older stories" : "Latest stories"}</h2>
+            {rest.map(story => <Story key={story.id} story={story} />)}
+          </section>
+        )}
+        {!stories.length && <p>{cursor ? "No more stories." : "No stories yet."}</p>}
+        {(cursor || next) && (
+          <nav aria-label="Story pages" className="mt-6 flex text-sm font-medium text-[#4054db]">
+            {cursor && <Link href="/topics">← Latest stories</Link>}
+            {next && <Link className="ml-auto" href={topicsHref(next)}>Older stories →</Link>}
+          </nav>
         )}
       </div>
-
-      {(cursor || page.next) && (
-        <nav aria-label="More stories" className="mt-4 flex items-center justify-between text-[14px]">
-          {cursor ? <Link href={storyListHref(list)} className={more}>Newest</Link> : <span />}
-          {page.next && <Link href={storyListHref(list, page.next)} className={more}>Older stories</Link>}
-        </nav>
-      )}
-    </TopicsLayout>
+    </div>
   );
 }

@@ -262,7 +262,7 @@ export function StoryRows({ stories, followed, why = false }: { stories: StoryRo
 }
 
 /** A rail card of stories: title, then who is talking. */
-export function StoryRail({ title, stories, href = "/topics?list=trending" }: { title: string; stories: StoryRowView[]; href?: string }) {
+export function StoryRail({ title, stories, href = "/topics" }: { title: string; stories: StoryRowView[]; href?: string }) {
   return (
     <Box className="px-5 pt-4 pb-4">
       <div className="flex items-baseline justify-between gap-3">
