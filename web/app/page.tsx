@@ -25,7 +25,7 @@ function Highlight({ pair }: { pair: Comparison }) {
       className="group block rounded-[18px] bg-[#eef1ff] p-6 text-[#222953] transition-colors hover:bg-[#e4e9ff]"
     >
       <p className="font-mono text-xs font-semibold tracking-widest text-[#475bd3] uppercase">Opposing views</p>
-      <h2 className="my-4 text-[26px] leading-tight font-semibold tracking-tight">What’s next for {pair.topic.name}?</h2>
+      <h2 className="my-3 text-xl leading-tight font-semibold tracking-tight">What’s next for {pair.topic.name}?</h2>
       <div className="flex items-center text-sm">
         {[pair.bullish, pair.bearish].map(({ person }) => (
           <Avatar key={person.id} {...person} className="-mr-2 size-10 border-2 border-white text-xs" />
@@ -34,7 +34,7 @@ function Highlight({ pair }: { pair: Comparison }) {
           {pair.bullish.person.name} and {pair.bearish.person.name}
         </span>
       </div>
-      <div className="mt-5 font-semibold text-[#4054db] group-hover:underline">Compare views ↗</div>
+      <div className="mt-4 text-sm font-semibold text-[#4054db] group-hover:underline">Compare views ↗</div>
     </Link>
   );
 }
@@ -97,7 +97,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
       <div className="mx-auto grid max-w-[1232px] gap-7 px-5 py-8 sm:px-10 lg:grid-cols-[minmax(0,1.85fr)_minmax(300px,1fr)] lg:gap-10">
         <section className="min-w-0 lg:border-r lg:border-line lg:pr-12">
           <div className="flex items-center justify-between">
-            <h1 className="text-[38px] leading-tight font-semibold tracking-tight">Voices</h1>
+            <h1 className="text-3xl leading-tight font-semibold tracking-tight">Voices</h1>
             {pair && (
               <Link href={compareHref(pair.topic.id)} className="text-sm font-medium text-accent lg:hidden">
                 Compare {pair.topic.name} ↗
@@ -105,13 +105,13 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
             )}
           </div>
           <div className="flex flex-wrap items-center justify-between gap-x-4 border-b border-line">
-            <nav aria-label="Voices" className="flex gap-5 sm:gap-7 sm:text-base">
+            <nav aria-label="Voices" className="flex gap-5 sm:gap-7 text-sm">
               {tabs.map(([key, label]) => (
                 <Link
                   key={key}
                   href={href(key, topic)}
                   aria-current={tab === key ? "page" : undefined}
-                  className={`border-b-2 py-4 font-medium ${tab === key ? "border-accent text-accent" : "border-transparent text-[#686c79] hover:text-ink"}`}
+                  className={`border-b-2 py-3 font-medium ${tab === key ? "border-accent text-accent" : "border-transparent text-[#686c79] hover:text-ink"}`}
                 >
                   {label}
                 </Link>
@@ -148,20 +148,20 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
           {pair && <Highlight pair={pair} />}
           {!!suggestions.length && (
             <section className="min-w-0">
-              <h2 className="mb-4 text-xl font-semibold tracking-tight">People to follow</h2>
+              <h2 className="mb-2 text-lg font-semibold tracking-tight">People to follow</h2>
               {suggestions.map((p) => (
-                <div key={p.id} className="flex items-center justify-between gap-3 py-3">
+                <div key={p.id} className="flex items-center justify-between gap-3 py-2.5">
                   <Link href={timelineHref(p.id)} className="flex min-w-0 items-center gap-3 hover:underline">
-                    <Avatar name={p.name} image={p.image} className="size-11 text-sm" />
+                    <Avatar name={p.name} image={p.image} className="size-10 text-sm" />
                     <div className="min-w-0">
-                      <p className="truncate text-base font-semibold">{p.name}</p>
-                      <p className="truncate text-sm text-[#686c79]">{p.roles[0]?.org || p.headline || `${p.said} statements`}</p>
+                      <p className="truncate text-[15px] font-semibold">{p.name}</p>
+                      <p className="truncate text-[13px] text-[#686c79]">{p.roles[0]?.org || p.headline || `${p.said} statements`}</p>
                     </div>
                   </Link>
                   <FollowButton id={p.id} name={p.name} size="sm" />
                 </div>
               ))}
-              <Link className="mt-3 block font-medium text-accent hover:underline" href="/people">
+              <Link className="mt-3 block text-sm font-medium text-accent hover:underline" href="/people">
                 Browse people →
               </Link>
             </section>

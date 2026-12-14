@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { InfiniteList } from "@/components/InfiniteList";
 import { Avatar } from "@/components/Avatar";
+import { listTopics } from "@/lib/people";
 import { listStories, topicsHref, type StoryRowView } from "@/lib/stories";
 import { storyHref } from "@/lib/story-tabs";
 
@@ -30,7 +31,7 @@ function Story({ story, featured = false }: { story: StoryRowView; featured?: bo
   const Heading = featured ? "h2" : "h3";
   return (
     <article className={featured
-      ? "relative rounded-2xl border border-[#dce1fc] bg-[#f4f6ff] p-5 sm:p-8"
+      ? "relative rounded-2xl border border-[#dce1fc] bg-[#f4f6ff] p-5 sm:p-6"
       : "relative border-b border-[#e7e8ed] py-6 sm:pr-12"}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-[#666d7c]">
         {featured && <span className="font-semibold text-[#4054db]">In focus</span>}
@@ -38,8 +39,8 @@ function Story({ story, featured = false }: { story: StoryRowView; featured?: bo
         {story.latestAt && <time dateTime={story.latestAt}>{new Date(story.latestAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}</time>}
       </div>
       <Heading className={featured
-        ? "mt-3 max-w-[680px] text-balance text-[26px] leading-[1.18] font-semibold tracking-tight sm:text-[34px]"
-        : "mt-1.5 text-xl leading-snug font-semibold tracking-tight sm:text-[22px]"}>
+        ? "mt-3 max-w-[680px] text-balance text-[22px] leading-tight font-semibold tracking-tight sm:text-[26px]"
+        : "mt-1.5 text-lg leading-snug font-semibold tracking-tight sm:text-[19px]"}>
         <Link href={storyHref(story.id)} className="after:absolute after:inset-0 after:rounded-xl hover:text-[#4054db]">
           {story.question || story.title}
         </Link>
@@ -66,17 +67,48 @@ export default async function TopicsPage({ searchParams }: { searchParams: Promi
   const cursor = Array.isArray(after) ? after[0] : after;
   if (list) redirect(topicsHref(list === "all" ? cursor : null));
 
-  const { stories, next } = await listStories({ list: "all", cursor, limit: 12 });
+  const [{ stories, next }, trending] = await Promise.all([
+    listStories({ list: "all", cursor, limit: 12 }),
+    listTopics({ days: 7, limit: 4 }),
+  ]);
   const lead = cursor ? undefined : stories.find(s => s.question && s.people >= 2) ?? stories[0];
   const rest = stories.filter(s => s !== lead);
   return (
     <div className="min-h-screen bg-white text-[#171923]">
       <div className="mx-auto max-w-[900px] px-5 py-8 sm:px-10 sm:py-11">
-        <h1 className="mb-6 text-4xl font-semibold tracking-tight">Topics</h1>
+        <h1 className="mb-5 text-3xl font-semibold tracking-tight">Topics</h1>
+        {trending.length > 0 && (
+          <nav aria-label="Trending topics" className="mb-6">
+            <div className="mb-3 flex items-center justify-between gap-3">
+              <h2 className="text-base font-semibold tracking-tight">Trending topics</h2>
+              <span className="text-xs text-ink-soft">Past 7 days</span>
+            </div>
+            <ul className="grid grid-cols-2 gap-2 md:grid-cols-4">
+              {trending.map(topic => (
+                <li key={topic.id}>
+                  <Link
+                    href={`/topics/${encodeURIComponent(topic.id)}?days=7`}
+                    className="flex h-full items-center gap-2 rounded-[12px] border border-line px-2.5 py-3 transition-colors hover:border-accent hover:text-accent"
+                  >
+                    {topic.image ? (
+                      <Avatar name={topic.name} image={topic.image} person={false} className="size-8 text-xs" />
+                    ) : (
+                      <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-lg bg-accent-chip font-semibold text-accent">#</span>
+                    )}
+                    <span className="min-w-0">
+                      <span className="block text-sm leading-tight font-semibold wrap-anywhere">{topic.name}</span>
+                      <span className="mt-0.5 block text-xs text-ink-soft">{topic.people} {topic.people === 1 ? "voice" : "voices"}</span>
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        )}
         {lead && <Story story={lead} featured />}
         {rest.length > 0 && (
           <section>
-            <h2 className="mt-9 border-b border-[#e7e8ed] pb-3 text-lg font-semibold">Latest stories</h2>
+            <h2 className="mt-7 border-b border-[#e7e8ed] pb-3 text-lg font-semibold">Latest stories</h2>
             {rest.map(story => <Story key={story.id} story={story} />)}
             {next && <InfiniteList key={next} cursor={next} initialIds={stories.map(s => s.id)} loadAction={moreStories} />}
           </section>

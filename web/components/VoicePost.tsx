@@ -5,15 +5,15 @@ import { Avatar } from "./Avatar";
 
 const date = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 
-export function Speaker({ post }: { post: VoicePost }) {
+export function Speaker({ post, compact = false }: { post: VoicePost; compact?: boolean }) {
   const { person, claim } = post;
   return (
     <div className="flex items-center justify-between gap-2">
       <Link className="group flex min-w-0 items-center gap-3.5" href={timelineHref(person.id)}>
-        <Avatar {...person} className="size-12 text-base sm:size-14" />
+        <Avatar {...person} className={compact ? "size-10 text-sm sm:size-11" : "size-12 text-base sm:size-14"} />
         <div className="min-w-0">
-          <div className="text-lg font-semibold tracking-tight group-hover:underline sm:text-xl">{person.name}</div>
-          <div className="text-sm opacity-70">
+          <div className={`font-semibold tracking-tight group-hover:underline ${compact ? "text-base" : "text-lg sm:text-xl"}`}>{person.name}</div>
+          <div className={compact ? "text-[13px] text-ink-soft" : "text-sm opacity-70"}>
             {date.format(new Date(post.at))} ·{" "}
             {claim.kind === "prediction"
               ? post.quote
@@ -29,11 +29,13 @@ export function Speaker({ post }: { post: VoicePost }) {
   );
 }
 
-export function Words({ post }: { post: VoicePost }) {
+export function Words({ post, compact = false }: { post: VoicePost; compact?: boolean }) {
   return (
     <Link
       href={`/claims/${post.claim.id}`}
-      className="my-4 block font-[Georgia,serif] text-[23px] leading-[1.3] tracking-[-0.015em] wrap-anywhere hover:underline decoration-1 underline-offset-4 sm:text-[28px]"
+      className={`block font-[Georgia,serif] tracking-[-0.015em] wrap-anywhere decoration-1 underline-offset-4 hover:underline ${
+        compact ? "my-3 text-lg leading-snug sm:text-[20px]" : "my-4 text-[23px] leading-[1.3] sm:text-[28px]"
+      }`}
     >
       {post.quote ? <>“{post.quote}”</> : post.claim.statement}
     </Link>
@@ -57,10 +59,10 @@ export function VoiceRow({ post }: { post: VoicePost }) {
   const stance = claim.stance;
   const topics = topicsOf(claim).sort((a, b) => Number(b.id === stance?.entity_id) - Number(a.id === stance?.entity_id));
   return (
-    <article className="border-b border-line py-6 sm:py-7">
-      <Speaker post={post} />
-      <Words post={post} />
-      <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
+    <article className="border-b border-line py-5">
+      <Speaker post={post} compact />
+      <Words post={post} compact />
+      <div className="flex flex-wrap items-center gap-2 text-[13px] font-medium">
         {topics.slice(0, stance && stance.value !== "neutral" ? 1 : 2).map((t) => (
           <Link
             key={t.id}
