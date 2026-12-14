@@ -12,14 +12,17 @@ const PASS = { grounded: true, faithful: true, entities: true, target: true, no_
 
 type Seed = { id: number; kind: string; prediction?: object | null; target?: string | null; pass?: boolean; source?: string | null; attribution?: string; speaker?: string | null };
 // One video window call (id 7) whose claims are reviewed by call 8 (review v3).
+// A forecast whose date has passed: the only kind of claim a verdict is spent on.
+const DUE = { kind: 'prediction', prediction: { type: 'event', resolves_if: 'Firedancer launches on mainnet by 2025-01-31', threshold: null, target_time: '2025-01-31' }, target: '2025-01-31' };
 const SEEDS: Seed[] = [
-  { id: 1, kind: 'fact' },
+  { id: 1, ...DUE },
   { id: 2, kind: 'prediction', prediction: { type: 'price', asset: 'cg:solana', threshold: { direction: 'up', value: 200, unit: 'usd' }, target_time: '2025-01-31' }, target: '2025-01-31' },
   { id: 3, kind: 'opinion' },
   { id: 4, kind: 'prediction', prediction: { type: 'event', resolves_if: 'Firedancer ships', threshold: null, target_time: null } },
-  { id: 5, kind: 'fact', pass: false },
-  { id: 6, kind: 'fact', source: null, speaker: null },
-  { id: 7, kind: 'fact', attribution: 'reported' },
+  { id: 5, ...DUE, pass: false },
+  { id: 6, ...DUE, source: null, speaker: null },
+  { id: 7, ...DUE, attribution: 'reported' },
+  { id: 8, kind: 'fact' },
 ];
 
 async function seed(db: Db, claims: Seed[] = SEEDS) {
@@ -63,7 +66,7 @@ const page = (body: string): typeof fetch => async () =>
 const TRUE_FD = { verdict: 'true', evidence_url: 'https://example.com/fd', evidence_quote: 'Firedancer launched on mainnet', reason: 'the launch was reported' };
 const verdicts = (db: Db) => db.query(`select claim_id::int, verdict, method, reason, evidence_url, call_id is not null as has_call from claim_verdicts order by claim_id, id`).then((r) => r.rows);
 
-test('opinions, undated predictions, failed reviews and unknown speakers are never due', () => withSchema('verdicts_due', async (db) => {
+test('facts, opinions, undated predictions, failed reviews and unknown speakers are never due', () => withSchema('verdicts_due', async (db) => {
   await seed(db);
   const due = await dueClaims(db, 20);
   assert.deepEqual(due.map((c) => c.id), ['1', '2']);
@@ -85,7 +88,7 @@ test('a speaker merged in from another claim does not make a claim due', () => w
   assert.deepEqual((await dueClaims(db, 20)).map((c) => c.id), ['1', '2']);
 }));
 
-test('news facts and past-due news predictions with a known speaker are due', () => withSchema('verdicts_due_news', async (db) => {
+test('a past-due news prediction with a known speaker is due, and a news fact is not', () => withSchema('verdicts_due_news', async (db) => {
   await seed(db, []);
   await db.query(`
     insert into sources (id, kind, url, tier) values ('rss', 'rss', 'https://example.com/feed', 1);
@@ -112,7 +115,7 @@ test('news facts and past-due news predictions with a known speaker are due', ()
   await db.query(`insert into llm_calls (id, step, prompt_version, model, input, subject_kind, subject_id, output) values (10, 'review', 'v3', 't', '', 'call', '9', $1)`,
     [JSON.stringify({ reviews: news.map((c) => ({ key: `c${c.id}`, ...PASS })) })]);
   const due = await dueClaims(db, 20);
-  assert.deepEqual(due.map((c) => [c.id, c.kind, c.speaker]), [['11', 'fact', 'Greg Osuri'], ['12', 'prediction', 'Greg Osuri']]);
+  assert.deepEqual(due.map((c) => [c.id, c.kind, c.speaker]), [['12', 'prediction', 'Greg Osuri']]);
 }));
 
 test('verdictsOnce settles a price prediction in code', () => withSchema('verdicts_price', async (db) => {
@@ -170,7 +173,7 @@ test('agent verdict whose page cannot be fetched is unresolved', () => withSchem
 }));
 
 test('an unresolved answer or one without a url or quote fetches nothing', () => withSchema('verdicts_nofetch', async (db) => {
-  await seed(db, [{ id: 1, kind: 'fact' }, { id: 11, kind: 'fact' }]);
+  await seed(db, [{ id: 1, ...DUE }, { id: 11, ...DUE }]);
   let fetched = 0;
   const fetch = (async () => { fetched++; return new Response('x'); }) as typeof globalThis.fetch;
   const answers = [
@@ -233,7 +236,7 @@ test('price prediction on an asset without coingecko id is unresolved', () => wi
 }));
 
 test('a claim whose agent verdict fails three times is no longer due', () => withSchema('verdicts_cap_agent', async (db) => {
-  await seed(db, [{ id: 1, kind: 'fact' }]);
+  await seed(db, [{ id: 1, ...DUE }]);
   const run: RunClaude = async () => ({ output: null, meta: { ...meta(0.03), error: 'transport down' } });
   const errors: number[] = [];
   for (let i = 0; i < 4; i++) errors.push((await verdictsOnce(db, { run, fetch: page('x') })).errors);

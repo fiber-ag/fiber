@@ -144,7 +144,7 @@ select
        and not exists (select 1 from claim_verdicts x where x.claim_id = c.id)
        and (select count(*) from llm_calls l where l.step = 'verdict' and l.subject_kind = 'claim' and l.subject_id = c.id::text and l.error is not null)
          + (select count(*) from verdict_failures f where f.claim_id = c.id) < ${TRIES}
-       and (c.kind = 'fact' or (c.kind = 'prediction' and c.target_time < (now() at time zone 'utc')::date)))::int as verdicts,
+       and c.kind = 'prediction' and c.target_time < (now() at time zone 'utc')::date)::int as verdicts,
   (select count(*) from proposals where status = 'pending')::int as clean`;
 
 export type QueueRow = { id: string; stage: string; waiting: number; drains: string };
