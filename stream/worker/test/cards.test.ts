@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import type { Speaker, ThumbnailPerson } from "../src/contracts";
 import { cardSpans, cardTimeNames, chooseCards, nameLike, type PrintedCard, printedRoster } from "../src/pipeline/cards";
 import type { Line } from "../src/pipeline/lines";
-import { onRoster, thumbnailNames } from "../src/pipeline/video-naming";
+import { heardAs, judgeVideoProposals, onRoster, talkOf, thumbnailNames } from "../src/pipeline/video-naming";
 import type { CardFrame } from "../src/repositories/cards";
 
 const person = (name: string, role: string | null = null, moderator = false): ThumbnailPerson => ({ name, role, handle: null, moderator, photo: null, card: null });
@@ -109,5 +109,49 @@ test("a panel card: first names said by the host take the card's spelling, and t
     ["S3", "Harney Patel", "BNY", 0.78],
     ["S4", "Salima Khan", "HSBC", 0.78],
     ["S1", "Kate Moderator", "Anchor, Bloomberg", 0.75],
+  ]);
+});
+
+// c2HqoBQAUNE, 2026-12-14: the card prints Hani Kablawi and Selim Kervanci; the host says "Harney" and "Salima".
+const PANEL = [person("Alex Dooler", "Reporter, Bloomberg News", true), person("James Roddy", "JPMorgan"), person("Hani Kablawi", "BNY"), person("Selim Kervanci", "HSBC")];
+
+test("heardAs takes a misheard first name to the one printed person it is close to", () => {
+  expect(heardAs("Harney", PANEL)?.name).toBe("Hani Kablawi");
+  expect(heardAs("Salima", PANEL)?.name).toBe("Selim Kervanci");
+  expect(heardAs("James", PANEL)?.name).toBe("James Roddy");
+  expect(heardAs("Alec", PANEL)?.name).toBe("Alex Dooler");
+  // Another first letter, too far, too short, or two as close: nobody.
+  expect(heardAs("Johnny", PANEL)).toBeNull();
+  expect(heardAs("Seriously", PANEL)).toBeNull();
+  expect(heardAs("Al", PANEL)).toBeNull();
+  expect(heardAs("Sara", [person("Sarah Lee"), person("Sara Cole")])?.name).toBe("Sara Cole");
+  expect(heardAs("Dona", [person("Dana Lee"), person("Dina Cole")])).toBeNull();
+  expect(onRoster("Salima", PANEL)?.name).toBe("Selim Kervanci");
+});
+
+test("a quote that hands over to a misheard first name proves the printed person, not a word that opens a sentence", () => {
+  const lines = [
+    line(10, 30, "S1", "Hi guys and welcome to this panel discussion. James, I wanted to start with you"),
+    line(30, 90, "S2"), line(90, 100, "S1", "Interesting. And Harney, I want to bring you in here."), line(100, 160, "S3"),
+    line(160, 170, "S1", "Hand it over to the audience now."), line(170, 230, "S4"),
+  ];
+  const ctx = { lines, speakers: ["S1", "S2", "S3", "S4"].map((id) => speaker(id)), talk: talkOf(lines), floor: 0.7, thumbnail: PANEL,
+    media: { title: "Panel", channel: null, channel_id: null, description: null, chapters: [], tags: [], published_at: null, duration_s: null } };
+  const judged = judgeVideoProposals([
+    { speaker_id: "S3", name: "Hani Kablawi", role: null, proof: "quote", confidence: 0.8, quote: "Interesting. And Harney, I want to bring you in here." },
+    { speaker_id: "S4", name: "Hani Kablawi", role: null, proof: "quote", confidence: 0.8, quote: "Hand it over to the audience now." },
+  ], ctx);
+  expect(judged.map((j) => [j.speakerId, j.name, j.status, j.reason])).toEqual([
+    ["S3", "Hani Kablawi", "accepted", null],
+    ["S4", "Hani Kablawi", "rejected", "quote does not contain the name"],
+  ]);
+});
+
+test("the panel of c2HqoBQAUNE: misheard first names take the card's people, and every voice is named", () => {
+  const named = (id: string, name: string) => speaker(id, { name, name_source: "transcript", name_confidence: 0.78, name_quote: `q ${id}` });
+  const speakers = [speaker("S1", { name: "Alex Dooler", name_source: "thumbnail", name_confidence: 0.8 }), named("S2", "James"), named("S3", "Harney"), speaker("S4")];
+  const lines = [line(10, 30, "S1"), line(30, 90, "S2"), line(90, 150, "S3"), line(150, 210, "S4")];
+  expect(thumbnailNames(speakers, lines, PANEL).map((n) => [n.speakerId, n.name, n.role])).toEqual([
+    ["S2", "James Roddy", "JPMorgan"], ["S3", "Hani Kablawi", "BNY"], ["S4", "Selim Kervanci", "HSBC"],
   ]);
 });

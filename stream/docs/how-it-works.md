@@ -528,7 +528,9 @@ uses as it uses the thumbnail. Then a card of one person names by its timing (`c
 evidence saying so), unless that voice says the person's name in it (a host introducing a guest), already holds someone
 else, or the person is held by another voice; one voice given two people, or one person given two voices, names neither.
 A one-word name from the transcript ("James", as a host says it) is the printed person of that first name when exactly one
-has it. Fiber gets the cards that print someone on the run's last batch (`cards: [{t, jpeg_b64, people}]`, table
+has it. A first name misheard (`heardAs`: "Harney" for Hani, "Salima" for Selim) is the printed person whose first name
+is closest, with the same first letter, at most half its letters apart, and nobody printed as close; a quote that hands
+over to such a word, capitalised and not opening its sentence, proves that printed person's name. Fiber gets the cards that print someone on the run's last batch (`cards: [{t, jpeg_b64, people}]`, table
 `video_cards`) and takes a card speaker's photo and proof crop from the card that printed them. A replay reads no cards.
 
 **Naming a recording** (`worker/src/ingest/video-namer.ts`, `pipeline/video-naming.ts`, prompt `name-video/v2`). One model
