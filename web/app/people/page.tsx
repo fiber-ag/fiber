@@ -19,7 +19,7 @@ function VoiceRow({ person: e, tab, context }: { person: Voice; context?: ClaimC
   const role = e.roles[0];
   const subtitle = role ? `${role.title}${role.org ? ` · ${role.org}` : ""}` : e.headline || (context?.topic ? `Latest topic · ${context.topic}` : null);
   const n = TABS[tab].rank(e);
-  const href = `/people/${encodeURIComponent(e.id)}`;
+  const href = `/${tab === "speaking" ? "voices" : "people"}/${encodeURIComponent(e.id)}`;
   return (
     <li className="flex gap-3 px-4 py-4 transition-colors hover:bg-surface sm:px-5">
       <Link href={href} className="shrink-0">

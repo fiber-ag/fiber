@@ -127,6 +127,7 @@ export default async function PersonPage({ params, searchParams }: Props) {
           )}
           {role && <p className="mt-1 text-[15px] leading-snug text-ink-soft">{role}</p>}
         </div>
+        <Link href={`/voices/${encodeURIComponent(id)}`} className="font-medium text-accent hover:underline">View timeline →</Link>
         <FollowButton id={id} name={entity.name} />
       </header>
       <PageTabs tabs={tabs} label={`${entity.name} sections`} />

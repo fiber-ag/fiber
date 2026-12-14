@@ -5,7 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Avatar } from "./Avatar";
-import { SECTIONS, currentSection, isUnder } from "@/lib/nav";
+import { SECTIONS, currentSection, isUnder, type SectionId } from "@/lib/nav";
 import type { PersonRef } from "@/lib/people";
 import { useFollowed, usePrefs, type Ref } from "./Prefs";
 
@@ -49,16 +49,18 @@ const I = {
 };
 
 type Item = { href: string; label: string; icon: string };
-const SECTION_ICON: Record<string, string> = {
-  "/": I.topics,
-  "/following": I.following,
-  "/people": I.people,
-  "/talks": I.talks,
-  "/predictions": I.predictions,
-  "/saved": I.saved,
+const SECTION_ICON: Record<SectionId, string> = {
+  voices: I.people,
+  compare: "M4 4v16M20 4v16M8 8h8M8 16h8M10 6 8 8l2 2M14 14l2 2-2 2",
+  topics: I.topics,
+  feed: I.following,
+  people: I.people,
+  talks: I.talks,
+  predictions: I.predictions,
+  saved: I.saved,
 };
 /** The reader's own sections: the people they follow, topics, talks, predictions and what they saved. */
-const MAIN: Item[] = SECTIONS.map((s) => ({ href: s.href, label: s.label, icon: SECTION_ICON[s.href] }));
+const MAIN: Item[] = SECTIONS.map((s) => ({ href: s.href, label: s.label, icon: SECTION_ICON[s.id] }));
 const DEV: Item[] = [
   { href: "/monitor", label: "Monitor", icon: I.monitor },
   { href: "/streams", label: "Streams", icon: I.live },
