@@ -46,11 +46,10 @@ export async function listPosts(db: Db, f: PostFilter, limit: number): Promise<{
               (a.handle is not null and a.status <> 'removed') as crowd,
               exists (select 1 from episode_items ei where ei.item_id = i.id) as read,
               (select count(distinct ed.src_id)::int
-                 from episode_items ei
-                 join spans s on s.episode_id = ei.episode_id and s.text = i.body
+                 from spans s
                  join edges ed on ed.rel = 'evidenced_by' and ed.dst_kind = 'span' and ed.dst_id = s.id::text and ed.retracted_at is null
                  join claims c on c.id::text = ed.src_id and c.status = 'live'
-                where ei.item_id = i.id) as claims,
+                where s.item_id = i.id) as claims,
               coalesce((select json_agg(json_build_object('id', e.id, 'name', e.name) order by e.name)
                  from item_mentions m join entities e on e.id = m.entity_id
                 where m.item_id = i.id and e.type = 'topic'), '[]') as topics

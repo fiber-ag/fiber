@@ -7,7 +7,7 @@ export const KINDS = ["announcement", "metric", "roadmap", "opinion", "fact"] as
 export type Kind = (typeof KINDS)[number];
 export type Polarity = "bullish" | "bearish" | "neutral" | "none";
 export type EntityType = "asset" | "person" | "org" | "topic";
-export type SourceKind = "rss" | "stream" | "coingecko" | "treasury" | "video";
+export type SourceKind = "rss" | "stream" | "coingecko" | "treasury" | "video" | "x";
 export type Status = "ok" | "unverified" | "duplicate";
 export type Attribution = "primary" | "reported";
 

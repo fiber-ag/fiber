@@ -98,14 +98,11 @@ async function shape(db: pg.Pool, rows: Row[]): Promise<ClaimView[]> {
     db.query(
       `select e.src_id as claim_id, e.meta, s.id as span_id, to_char(s.said_at at time zone 'UTC', ${ISO}) as said_at, s.t0,
               ep.id as episode_id, ep.kind, ep.source_id, coalesce(v.title, ep.title) as title,
-              case when ep.source_id = 'x' then coalesce((
-                select i.url from episode_items ei join items i on i.id = ei.item_id
-                where ei.episode_id = ep.id and i.body = s.text
-                order by abs(extract(epoch from i.published_at - s.said_at)), i.id limit 1
-              ), ep.url) else ep.url end as url,
+              coalesce(xi.url, ep.url) as url,
               (select r.dst_id from edges r where r.rel = 're_report_of' and r.src_kind = 'span' and r.src_id = e.dst_id
                  and r.retracted_at is null order by r.id limit 1) as re_report_of
        from edges e join spans s on s.id::text = e.dst_id join episodes ep on ep.id = s.episode_id
+       left join items xi on xi.id = s.item_id
        left join videos v on v.session_id::text = ep.stream_session_id
        where e.rel = 'evidenced_by' and e.src_kind = 'claim' and e.dst_kind = 'span' and e.src_id = any($1) and e.retracted_at is null
        order by s.said_at, s.id`, [ids]),
@@ -217,11 +214,12 @@ const CLAIM_COLS = `c.id, c.statement, ${KIND_COL} as kind, c.stance, c.stance_e
 
 /** The SQL test for a claim having evidence in a source group, mirroring `sourceGroup` in sources.ts. */
 const GROUP_SQL: Record<SourceGroup, string> = {
+  x: "s.kind = 'x'",
   live: "s.kind = 'stream'",
   treasury: "s.kind = 'treasury'",
   videos: "s.kind = 'video'",
   macro: "s.kind = 'rss' and s.about is not null",
-  crypto: "s.kind not in ('stream', 'treasury', 'video') and not (s.kind = 'rss' and s.about is not null)",
+  crypto: "s.kind not in ('x', 'stream', 'treasury', 'video') and not (s.kind = 'rss' and s.about is not null)",
 };
 
 /** A feed tab: claims of one kind, or claims said in a recorded talk or stream. */
@@ -253,7 +251,7 @@ export async function feedOutlets(db: pg.Pool = pool) {
   return rows.map((r) => ({ id: r.id, label: sourceName(r.source, r.url) })).sort((a,b) => a.label.localeCompare(b.label));
 }
 
-const REPORTS_SQL = `(select count(distinct ${OUTLET_SQL}) from edges ev join spans sp on sp.id = ev.dst_id::bigint join episodes ep on ep.id = sp.episode_id
+const REPORTS_SQL = `(select count(distinct case when ep.source_id = 'x' then coalesce('x:' || sp.person_id, 'x:' || sp.id::text) else ${OUTLET_SQL} end) from edges ev join spans sp on sp.id = ev.dst_id::bigint join episodes ep on ep.id = sp.episode_id
   where ev.rel = 'evidenced_by' and ev.src_kind = 'claim' and ev.dst_kind = 'span' and ev.src_id = c.id::text and ev.retracted_at is null)::int`;
 
 export type ClaimQuery = {
@@ -261,7 +259,7 @@ export type ClaimQuery = {
   limit?: number;
   source?: SourceGroup | null;
   outlet?: string;
-  format?: "article" | "stream";
+  format?: "article" | "stream" | "x";
   excludeSpeaker?: string;
   story?: string | null;
   q?: string | null;

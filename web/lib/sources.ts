@@ -1,9 +1,10 @@
 import type { SourceKind } from "./types.ts";
 
-export const SOURCE_GROUPS = ["crypto", "macro", "live", "treasury", "videos"] as const;
+export const SOURCE_GROUPS = ["x", "crypto", "macro", "live", "treasury", "videos"] as const;
 export type SourceGroup = (typeof SOURCE_GROUPS)[number];
 
 export const SOURCE_GROUP_LABEL: Record<SourceGroup, string> = {
+  x: "X",
   crypto: "News",
   macro: "Macro & regulators",
   live: "Live",
@@ -14,6 +15,7 @@ export const SOURCE_GROUP_LABEL: Record<SourceGroup, string> = {
 /** A source row's feed group. Publisher feeds (central banks, regulators, statistics agencies) carry `about`, the
  *  entity that publishes them; every other RSS or CoinGecko feed is crypto news. */
 export function sourceGroup(s: { kind: SourceKind; about: string | null }): SourceGroup {
+  if (s.kind === "x") return "x";
   if (s.kind === "stream") return "live";
   if (s.kind === "treasury") return "treasury";
   // Links an operator added for the stream box to run (the youtube-links source).
