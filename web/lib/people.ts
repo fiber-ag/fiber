@@ -47,7 +47,7 @@ export async function topicsByIds(ids: string[], db: pg.Pool = pool): Promise<To
  * the name, `days` the window, and `relatedTo` keeps only topics named in the same claims as that one.
  */
 export async function listTopics(
-  f: { ids?: string[]; q?: string | null; days?: number | null; relatedTo?: string | null; limit?: number } = {},
+  f: { ids?: string[]; q?: string | null; days?: number | null; relatedTo?: string | null; limit?: number; offset?: number } = {},
   db: pg.Pool = pool,
 ): Promise<Topic[]> {
   const params: unknown[] = [Math.min(Math.max(f.limit ?? 24, 1), 200)];
@@ -77,7 +77,7 @@ export async function listTopics(
        select topic_id, person_id, max(at) as at from hits group by 1, 2
      ), ranked as (
        select topic_id, bool_or(exact) as exact, count(distinct claim_id)::int as claims, count(distinct person_id)::int as people, max(at) as at
-       from hits group by 1 order by exact desc, people desc, claims desc, at desc, topic_id limit $1
+       from hits group by 1 order by exact desc, people desc, claims desc, at desc, topic_id limit $1 offset ${arg(f.offset ?? 0)}
      )
      select t.id, t.name, t.type, ei.image_url as image, r.claims, r.people, to_char(r.at at time zone 'UTC', ${ISO}) as last_at,
        (select coalesce(json_agg(json_build_object('id', p.id, 'name', p.name, 'image', pi.image_url) order by pp.at desc), '[]')

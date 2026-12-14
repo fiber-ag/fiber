@@ -20,8 +20,9 @@ export const DEFAULT_X_ACTOR = 'kaitoeasyapi~twitter-x-data-tweet-scraper-pay-pe
 export const DEFAULT_X_BACKFILL_DAILY_MAX = 1000;
 export const DEFAULT_X_BACKFILL_DAYS = 30;
 export const DEFAULT_X_RUN_MAX = 50;
-// Apify's Free plan caps every run at 50 items; clamping keeps a 50-item page treated as full so paging still runs.
-export const MAX_X_RUN_MAX = 50;
+// Default stays at 50 for Apify's Free plan, while paid plans can raise FIBER_X_RUN_MAX up to 500.
+export const MAX_X_RUN_MAX = 500;
+export type XPollTier = 'all' | 'vip' | 'crowd';
 export const DEFAULT_X_WINDOW_DAYS = 7;
 
 const MAX_BATCH_HANDLES = 15;
@@ -322,6 +323,7 @@ async function readWindow(
               account.entity_id,
               account.handle,
               post.likes,
+              post.meta ?? null,
             );
             if (r.inserted) {
               pageStored++;
@@ -553,10 +555,11 @@ async function runBackfillPass(ctx: PollContext, accounts: CrowdAccount[]): Prom
 
 export async function pollX(
   db: Db,
-  opts?: { read?: Reader; now?: () => number; env?: NodeJS.ProcessEnv },
+  opts?: { read?: Reader; now?: () => number; env?: NodeJS.ProcessEnv; tier?: XPollTier },
 ): Promise<{ runs: number; stored: number; dropped: number; capped: boolean }> {
   const now = opts?.now ?? Date.now;
   const env = opts?.env ?? process.env;
+  const tier: XPollTier = opts?.tier ?? 'all';
   const actor = env.FIBER_X_ACTOR?.trim() || DEFAULT_X_ACTOR;
   const budget = xBudget(env);
   const monthlyMax = envInt(env, 'FIBER_X_MONTHLY_MAX', DEFAULT_X_MONTHLY_MAX, 0);
@@ -582,6 +585,13 @@ export async function pollX(
 
   await syncSeeds(db);
 
+  const tierWhere =
+    tier === 'vip'
+      ? `a.status = 'active' and a.origin in ('seed', 'owner')`
+      : tier === 'crowd'
+        ? `(a.status = 'active' and a.origin = 'auto') or (a.status = 'dormant' and (a.read_at is null or a.read_at < $1))`
+        : `a.status = 'active' or (a.status = 'dormant' and (a.read_at is null or a.read_at < $1))`;
+
   const accountRows: {
     handle: string;
     name: string | null;
@@ -597,10 +607,9 @@ export async function pollX(
             xa.name as author_name
      from x_accounts a
      left join x_authors xa on xa.handle = a.handle
-     where a.status = 'active'
-        or (a.status = 'dormant' and (a.read_at is null or a.read_at < $1))
+     where ${tierWhere}
      order by a.newest_at asc nulls first, a.handle asc`,
-    [todayStart],
+    tier === 'vip' ? [] : [todayStart],
   )).rows;
 
   const accounts: CrowdAccount[] = [];
@@ -665,7 +674,7 @@ export async function pollX(
   };
 
   await runFreshPass(ctx, accounts);
-  await runBackfillPass(ctx, accounts);
+  if (tier !== 'vip') await runBackfillPass(ctx, accounts);
 
   const capError =
     ctx.state.capReason === 'monthly'

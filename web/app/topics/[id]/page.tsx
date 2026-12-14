@@ -25,7 +25,6 @@ const link = "text-[14px] font-medium text-accent hover:underline";
 const TABS = [
   { id: null, label: "Compare" },
   { id: "latest", label: "Latest" },
-  { id: "talks", label: "Talks" },
 ] as const;
 
 function compareEntry(c: ClaimView) {
@@ -126,7 +125,6 @@ export default async function TopicPage({ params, searchParams }: { params: Prom
             {" · "}{s.claims} statement{s.claims === 1 ? "" : "s"} · {window}
           </> : `No speakers on record ${days ? "in the " + window : "yet"}`}
         </p>
-        <p>Following includes future stories in <Link className={link} href="/topics?list=following">My stories →</Link></p>
       </div>
 
       <PageTabs label={`${entity.name} views`} tabs={TABS.map((t) => ({ href: withParam(base, { ...here, mentions: null }, "tab", t.id), label: t.label, on: t.id === tab }))} />

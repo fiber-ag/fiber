@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Avatar } from "./Avatar";
 import { entityHref, formatAgo, idType, sourceName } from "@/lib/format";
 import { METHOD_LABEL, nameFlags, proofLine, resolveSpeaker, speakerKey, type FeedSpeaker, type FeedTurn, type BoxState, type SessionQuality } from "@/lib/stream-feed";
+import { LogoSpinner } from "./LogoSpinner";
 
 type Props = {
   initialTurns: FeedTurn[];
@@ -134,7 +135,7 @@ export function StreamFeed({ initialTurns, initialSpeakers, sources, source, sin
             <TurnCard key={t.id} turn={t} speakers={speakers} source={names.get(t.sourceId) ?? t.sourceId} now={now} fresh={fresh.has(t.id)} />
           ))}
           <div ref={sentinel} className="py-6 text-center text-[13px] text-ink-faint">
-            {loading ? "Loading…" : hasMore ? "" : "That's everything."}
+            {loading ? <span className="inline-flex items-center gap-2"><LogoSpinner size={20} label="" />Loading…</span> : hasMore ? "" : "That's everything."}
           </div>
         </div>
       )}

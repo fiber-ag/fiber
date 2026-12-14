@@ -134,7 +134,7 @@ export default async function VideoPage({ params, searchParams }: { params: Prom
           ← All videos
         </Link>
         {/* Pinned on wide screens so the transcript scrolls under the picture it belongs to. */}
-        <div data-player-dock className="mt-1 bg-canvas lg:sticky lg:top-0 lg:z-[5] lg:pt-2 lg:pb-3">
+        <div data-player-dock className="mt-1 bg-canvas lg:sticky lg:top-[var(--header-height)] lg:z-[5] lg:pt-2 lg:pb-3">
           <div className="lg:max-w-[calc(42vh*16/9)]">
             <div className="aspect-video w-full overflow-hidden rounded-xl border border-line bg-ink">
               <iframe
@@ -218,7 +218,7 @@ export default async function VideoPage({ params, searchParams }: { params: Prom
         </div>
       </div>
 
-      <aside className="space-y-5 lg:sticky lg:top-6 lg:max-h-[calc(100dvh-3rem)] lg:self-start lg:overflow-y-auto">
+      <aside className="space-y-5 lg:sticky lg:top-24 lg:max-h-[calc(100dvh-7.5rem)] lg:self-start lg:overflow-y-auto">
         <section className="rounded-xl border border-line bg-bg" data-video-run>
           <h2 className="border-b border-line px-4 py-2.5 text-[12px] font-semibold tracking-wider text-ink-faint uppercase">Run</h2>
           <dl className="divide-y divide-line">

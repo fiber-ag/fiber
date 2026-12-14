@@ -86,10 +86,10 @@ export async function argumentsAgent(
 }
 
 export const MAX_ATTEMPTS = 3;
-export const DEFAULT_X_ARGUE_PER_PASS = 25;
+export const DEFAULT_X_ARGUE_PER_PASS: number | null = null;
 export const X_REARGUE_DAYS = 14;
 
-export function xArguePerPass(env: NodeJS.ProcessEnv = process.env): number {
+export function xArguePerPass(env: NodeJS.ProcessEnv = process.env): number | null {
   const raw = env.FIBER_X_ARGUE_PER_PASS?.trim();
   if (!raw) return DEFAULT_X_ARGUE_PER_PASS;
   const n = Number(raw);
@@ -131,18 +131,13 @@ export async function loadEpisodeInput(db: Db, episodeId: string): Promise<Episo
   return { episode: { ...episode, ...(author ? { author } : {}) }, spans, candidates };
 }
 
-// An episode whose items come from source 'x' (one author's posts), argued with X_PROMPT and exempt from maxAgeDays.
-const X_EPISODE_SQL = (ep: string) =>
-  `exists (select 1 from episode_items ei join items it on it.id = ei.item_id where ei.episode_id = ${ep} and it.source_id = 'x')`;
-
-// Episodes not yet argued at their prompt version ($1). Articles enforce maxAgeDays ($3); X post episodes skip the age
-// cutoff on their first read, and on a prompt-version change only re-argue episodes created in the last X_REARGUE_DAYS.
+// Episodes not yet argued at their prompt version ($1). Articles enforce maxAgeDays ($3); X post episodes (kind = 'x')
+// skip the age cutoff on their first read, and on a prompt-version change only re-argue episodes created in the last X_REARGUE_DAYS.
 // An episode built from a bare headline is never argued again: a new prompt version must not re-extract what the spec says not to extract.
 const pendingEpisodesSql = (scope: 'article' | 'x') => `
      from episodes e
-     where e.kind = 'article' and exists (select 1 from spans s where s.episode_id = e.id)
-       and not ${SHORT_EPISODE_SQL('e.id')}
-       and ${scope === 'x' ? '' : 'not '}${X_EPISODE_SQL('e.id')}
+     where e.kind = '${scope}' and exists (select 1 from spans s where s.episode_id = e.id)
+       ${scope === 'article' ? `and not ${SHORT_EPISODE_SQL('e.id')}` : ''}
        and not exists (select 1 from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text and c.prompt_version = $1 and c.error is null)
        and (select count(*) from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text and c.prompt_version = $1) < $2
        ${scope === 'article'
@@ -278,8 +273,7 @@ export async function reextractOnce(
         // A window of a fetched video uses VIDEO_PROMPT; an X post episode uses X_PROMPT, matching the pending queries.
         const video = kind === 'window' && (await db.query(
           `select 1 from videos v join episodes e on e.stream_session_id = v.session_id::text where e.id = $1`, [ep])).rowCount! > 0;
-        const x = kind === 'episode' && (await db.query(
-          `select 1 from episodes e where e.id = $1 and ${X_EPISODE_SQL('e.id')}`, [ep])).rowCount! > 0;
+        const x = kind === 'episode' && input.episode.kind === 'x';
         const a = await argue(db, agents[video ? 'video' : x ? 'x' : kind], { kind, id: r.subject_id }, input, run, context);
         sum.calls++;
         sum.cost_usd += a.cost_usd;
@@ -356,13 +350,13 @@ export async function pipelineOnce(
       }
       sum.episodes += (await buildXEpisodes(db)).episodes;
     }
-    // Articles use `version` / `prompt` (the CLI --prompt override) and maxAgeDays; X episodes always use X_PROMPT, capped
-    // at FIBER_X_ARGUE_PER_PASS per pass (and by `limit` when smaller).
+    // X episodes run first (always using X_PROMPT, uncapped unless FIBER_X_ARGUE_PER_PASS or --limit is set),
+    // followed by articles using `version` / `prompt` and maxAgeDays.
     const xCap = xArguePerPass();
-    const xLimit = limit === null ? xCap : Math.min(limit, xCap);
+    const xLimit = xCap === null ? limit : limit === null ? xCap : Math.min(limit, xCap);
     for (const [scope, v, p, age, scopeLimit] of [
-      ['article', version, prompt, maxAgeDays, limit],
       ['x', X_PROMPT, undefined, null, xLimit],
+      ['article', version, prompt, maxAgeDays, limit],
     ] as const) {
       const agent = await argumentsAgent(v, p);
       // `concurrency` workers pull from one queue. Episodes argued side by side do not see each other's new claims in their

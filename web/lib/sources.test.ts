@@ -10,13 +10,14 @@ const rows: { id: string; kind: SourceKind; about?: string }[] = JSON.parse(
 );
 
 test("every registry source falls in its feed group", () => {
-  const groups: Record<SourceGroup, string[]> = { crypto: [], macro: [], live: [], treasury: [], videos: [] };
+  const groups: Record<SourceGroup, string[]> = { x: [], crypto: [], macro: [], live: [], treasury: [], videos: [] };
   for (const r of rows) groups[sourceGroup({ kind: r.kind, about: r.about ?? null })].push(r.id);
   for (const g of Object.values(groups)) g.sort();
   assert.deepEqual(groups, {
+    x: ["x"],
     crypto: [
       "bankless-yt", "blockworks-yt", "coindesk-yt", "coingecko-news", "esma", "goldman-sachs-yt", "jupiter-yt", "lightspeed-yt",
-      "solana-foundation-yt", "x",
+      "solana-foundation-yt",
     ],
     macro: ["bea", "bls-cpi", "bls-eci", "bls-empsit", "bls-jolts", "bls-ppi", "boe", "boj", "ecb-press", "fed-press", "fed-speeches", "sec-press"],
     live: [
@@ -30,7 +31,7 @@ test("every registry source falls in its feed group", () => {
 
 test("source param accepts the groups and the old news/live values", () => {
   assert.deepEqual(
-    ["crypto", "macro", "live", "treasury", "videos", "news", "stream", "bogus", null].map(parseSourceGroup),
-    ["crypto", "macro", "live", "treasury", "videos", "crypto", "live", null, null],
+    ["x", "crypto", "macro", "live", "treasury", "videos", "news", "stream", "bogus", null].map(parseSourceGroup),
+    ["x", "crypto", "macro", "live", "treasury", "videos", "crypto", "live", null, null],
   );
 });

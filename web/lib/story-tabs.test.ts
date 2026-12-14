@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Brief } from "../../src/brief-types.ts";
 import type { ClaimView } from "./claims.ts";
-import { opinionsOf, parseStoryTab, peekOf, predictionsOf, sourcesOf, storyHref, STORY_TABS, timelineOf, timelineWindow, sourceGroups } from "./story-tabs.ts";
+import { storySpeakers } from "./voices.ts";
+import { opinionsOf, parseStoryTab, peekOf, timelineUpdates, sourcesOf, storyHref, STORY_TABS, timelineOf, timelineWindow, sourceGroups } from "./story-tabs.ts";
 
 type Ev = { episode: string; url?: string; kind?: string; source?: string; at: string; quote?: string; t0?: number | null; relays?: string };
 
@@ -23,13 +24,32 @@ function claim(id: string, at: string, o: { kind?: ClaimView["kind"]; speaker?: 
 
 const brief = (views: Brief["views"]): Brief => ({ headline: "H", timeline: [], views, open_questions: [] });
 
-test("each tab has its own link, Overview the bare story", () => {
-  assert.deepEqual(STORY_TABS.map((t) => t.label), ["Overview", "Views", "Timeline", "Forecasts", "Sources"]);
+test("each tab has its own link, People on the bare story", () => {
+  assert.deepEqual(STORY_TABS.map((t) => t.label), ["People", "Context", "Timeline", "Sources"]);
   assert.equal(parseStoryTab("timeline"), "timeline");
-  assert.equal(parseStoryTab("nope"), "overview");
-  assert.equal(parseStoryTab(null), "overview");
+  assert.equal(parseStoryTab("nope"), "opinions");
+  assert.equal(parseStoryTab(null), "opinions");
   assert.equal(storyHref("7", "sources"), "/stories/7?tab=sources");
+  assert.equal(storyHref("7", "overview"), "/stories/7?tab=overview");
   assert.equal(storyHref("7"), "/stories/7");
+});
+
+test("speaker cards group matching evidence and prefer direct opinions to relays", () => {
+  const at = "2026-12-09T10:00:00.000000Z";
+  const make = (id: string, speaker: string) => {
+    const c = claim(id, at, { speaker, evidence: [{ episode: id, at, quote: "My view." }] });
+    c.evidence[0].speaker_id = c.speakers[0].entity_id!;
+    return c;
+  };
+  const relay = make("1", "Ann");
+  relay.evidence[0].re_report_of = "other";
+  const wrong = make("2", "Bob");
+  wrong.evidence[0].speaker_id = "p:ann";
+  const groups = storySpeakers([relay, wrong, make("3", "Ann")]);
+  assert.deepEqual(groups.map(posts => posts.map(p => p.claim.id)), [["3", "1"]]);
+  assert.equal(groups[0][0].quote, "My view.");
+  assert.equal(groups[0][1].quote, undefined);
+  assert.deepEqual(storySpeakers([wrong, claim("4", at)]), []);
 });
 
 test("Opinions groups the brief's views by issue with who said each cited claim, in their own quoted words and where", () => {
@@ -57,14 +77,21 @@ test("Opinions groups the brief's views by issue with who said each cited claim,
   assert.deepEqual(unsorted.others.map((o) => o.claim), ["3", "2", "1"], "with no brief every voice shows, newest first");
 });
 
-test("Timeline runs oldest first under each day; Predictions keeps only predictions", () => {
+test("Timeline runs oldest first under each day and includes predictions", () => {
   const claims = [
     claim("3", "2026-12-10T09:00:00.000000Z", { kind: "prediction" }),
     claim("1", "2026-12-09T23:00:00.000000Z"),
     claim("2", "2026-12-10T08:00:00.000000Z", { kind: "fact" }),
   ];
   assert.deepEqual(timelineOf(claims).map((d) => [d.day, d.said.map((s) => s.claim)]), [["2026-12-09", ["1"]], ["2026-12-10", ["2", "3"]]]);
-  assert.deepEqual(predictionsOf(claims).map((c) => c.id), ["3"]);
+});
+
+test("timeline groups only adjacent statements from one speaker, time and source", () => {
+  const at = "2026-12-10T09:00:00.000000Z";
+  const items = ["Ann", "Ann", "Bob", "Bob", "Bob"].map((speaker, i) =>
+    claim(String(i), i === 4 ? at.replace("09:", "10:") : at, { speaker, evidence: [{ episode: i < 3 ? "a" : "b", at }] }));
+  const updates = timelineUpdates(timelineOf(items)[0].said);
+  assert.deepEqual(updates.map(group => group.map(a => a.claim)), [["0", "1"], ["2"], ["3"], ["4"]]);
 });
 
 test("Sources lists each link once across a recording's windows, earliest first, at its first cited moment, and marks pure relays", () => {

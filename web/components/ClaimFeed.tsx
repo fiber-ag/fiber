@@ -7,6 +7,7 @@ import { TalkCard, talkDate } from "./TalkCard";
 import { ClaimCard } from "./ClaimCard";
 import { PersonPost } from "./PersonPost";
 import type { ClaimView } from "@/lib/claims";
+import { LogoSpinner } from "./LogoSpinner";
 
 /**
  * Resolved claims for `query` in the order the query sorts them; the next page loads from /api/claims as the reader
@@ -98,7 +99,7 @@ export function ClaimFeed({ initial, cursor, query, post = false, empty, shown =
         </div>
       )}
       <div ref={sentinel} className="py-6 text-center text-[13px] text-ink-faint">
-        {failed ? <button className="text-accent" onClick={() => setFailed(false)}>Couldn’t load more. Try again</button> : loading ? "Loading more statements…" : next ? "" : "You're all caught up."}
+        {failed ? <button className="text-accent" onClick={() => setFailed(false)}>Couldn’t load more. Try again</button> : loading ? <span className="inline-flex items-center gap-2"><LogoSpinner size={20} label="" />Loading more statements…</span> : next ? "" : "You're all caught up."}
       </div>
     </div>
   );

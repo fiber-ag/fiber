@@ -2,20 +2,19 @@ import type { Brief } from "../../src/brief-types.ts";
 import type { ClaimView } from "./claims.ts";
 import { sourceName, withStart } from "./format.ts";
 
-/** A story page's tabs, in order; each is its own link (`?tab=`), Overview the bare story URL. */
+/** A story page's tabs, in order; each is its own link (`?tab=`), people on the bare story URL. */
 export const STORY_TABS = [
-  { id: "overview", label: "Overview" },
-  { id: "opinions", label: "Views" },
+  { id: "opinions", label: "People" },
+  { id: "overview", label: "Context" },
   { id: "timeline", label: "Timeline" },
-  { id: "predictions", label: "Forecasts" },
   { id: "sources", label: "Sources" },
 ] as const;
 export type StoryTab = (typeof STORY_TABS)[number]["id"];
 
 export const parseStoryTab = (raw: string | null | undefined): StoryTab =>
-  STORY_TABS.some((t) => t.id === raw) ? (raw as StoryTab) : "overview";
+  STORY_TABS.some((t) => t.id === raw) ? (raw as StoryTab) : "opinions";
 
-export const storyHref = (id: string, tab: StoryTab = "overview") => (tab === "overview" ? `/stories/${id}` : `/stories/${id}?tab=${tab}`);
+export const storyHref = (id: string, tab: StoryTab = "opinions") => (tab === "opinions" ? `/stories/${id}` : `/stories/${id}?tab=${tab}`);
 
 /** Where a piece of evidence was said or published, linked to the second for a recording. */
 export type SourceLink = { name: string; title: string; url: string; at: string; kind: string };
@@ -163,8 +162,21 @@ export function peekOf(ids: string[], byId: ReadonlyMap<string, ClaimView>, arti
   return { sources, claims: claims.map((c) => ({ id: c.id, statement: c.statement })) };
 }
 
-/** The story's prediction claims, newest first. */
-export const predictionsOf = (claims: ClaimView[]) => newestFirst(claims).filter((c) => c.kind === "prediction");
+export function timelineUpdates(items: Attributed[]) {
+  const groups: Attributed[][] = [];
+  for (const item of items) {
+    const group = groups.at(-1);
+    const prev = group?.[0];
+    if (group && prev && item.source?.url && item.source.url === prev.source?.url &&
+        item.at === prev.at && item.speaker?.entity_id === prev.speaker?.entity_id &&
+        item.speaker?.name === prev.speaker?.name) {
+      group.push(item);
+    } else {
+      groups.push([item]);
+    }
+  }
+  return groups;
+}
 
 /** One original report or recording behind the story, once however many claims cite it. */
 export type StorySource = SourceLink & { claims: string[]; relayed: boolean; firsthand: boolean };

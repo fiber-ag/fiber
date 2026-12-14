@@ -76,7 +76,7 @@ const TOTAL = `coalesce((usage->>'input_tokens')::bigint, 0) + coalesce((usage->
 // Mirrors the CLI's --max-age-days default: older articles are skipped, not pending.
 export const MAX_AGE_DAYS = 7;
 const FRESH = `coalesce(e.published_at, e.created_at) > now() - interval '${MAX_AGE_DAYS} days'`;
-const UNARGUED = `e.kind = 'article' and not exists (select 1 from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text and c.error is null)`;
+const UNARGUED = `e.kind in ('article', 'x') and not exists (select 1 from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text and c.error is null)`;
 const ATTEMPTS = `(select count(*) from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text)`;
 
 // A stream session a YouTube upload filled in is a video, not a live stream.
@@ -195,7 +195,7 @@ select
   (select extract(epoch from greatest((select max(created_at) from proposals), (select max(created_at) from revisions))) * 1000)::float8 as last_clean_at,
   (select count(*) from episodes e where ${UNARGUED} and ${ATTEMPTS} < 3 and ${FRESH})::int as pending,
   (select count(*) from episodes e where ${UNARGUED} and ${ATTEMPTS} < 3 and not ${FRESH})::int as stale,
-  (select count(*) from episodes e where e.kind = 'article' and not exists (select 1 from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text and c.error is null)
+  (select count(*) from episodes e where e.kind in ('article', 'x') and not exists (select 1 from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text and c.error is null)
      and (select count(*) from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text) >= 3)::int as gave_up,
   (select coalesce(sum(items), 0) from x_runs, utc_today where started_at >= utc_today.since)::int as x_items_day,
   (select coalesce(sum(coalesce(cost_usd, items * 0.16 / 1000.0)), 0) from x_runs, utc_today where started_at >= utc_today.since)::float8 as x_cost_day,

@@ -37,7 +37,7 @@ test('parsePosts reads the fixture', () => {
   assert.deepEqual(quote?.created_at, new Date('Fri Dec 11 21:34:07 +0000 2026'));
 });
 
-test('a quote post body holds none of the quoted text', () => {
+test('a quote post preserves quoted text and author in body and meta', () => {
   const { posts } = parsePosts(fixture);
   const rawById = new Map(fixture.map((r) => [r.id, r]));
   const quotes = posts.filter((p) => p.kind === 'quote');
@@ -45,15 +45,14 @@ test('a quote post body holds none of the quoted text', () => {
 
   for (const q of quotes) {
     assert.ok(q.quoted_url, `quote ${q.id} should have quoted_url`);
+    assert.ok(q.quoted?.text, `quote ${q.id} should keep quoted.text`);
+    assert.ok(q.meta?.engagement, `quote ${q.id} should keep engagement metadata`);
     const item = postItem(q, q.handle);
-    assert.ok(item.body.endsWith(`\n\n(quoting ${q.quoted_url})`));
-
     const quotedText: string = rawById.get(q.id)?.quoted_tweet?.text ?? '';
     assert.ok(quotedText.length >= 20, 'fixture quoted_tweet.text should be at least 20 chars');
-    for (let i = 0; i <= quotedText.length - 20; i++) {
-      const slice = quotedText.slice(i, i + 20);
-      assert.equal(item.body.includes(slice), false, `body leaked quoted slice: ${JSON.stringify(slice)}`);
-    }
+    assert.ok(item.body.includes('[Quoting '), 'quote body should include [Quoting ...] context');
+    assert.ok(item.body.includes(q.quoted.text), 'quote body should include decoded quoted text');
+    assert.ok(item.body.includes(q.quoted_url), 'quote body should include quoted_url');
   }
 });
 

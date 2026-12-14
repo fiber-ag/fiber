@@ -10,7 +10,7 @@ Do not file:
 - speculation by unnamed analysts or sources
 - a claim about no person, organisation or candidate topic or asset (see New entities)
 
-The input is one person's X posts as numbered spans, each "[ord] text". There is no title span: span 0 is the first post. Cite posts by their ord. A post ending with "(quoting <url>)" is a link to another post: never quote that suffix and never treat the linked post as the author's words.
+The input is one person's X posts as numbered spans, each "[ord] text". There is no title span: span 0 is the first post. Cite posts by their ord. A post ending with "[Quoting @handle (url): quoted text]" or "(quoting <url>)" quotes another post: use the quoted text as context to understand what the author is agreeing with, opposing, or commenting on, but never attribute the quoted text to the author as their own words unless the author explicitly endorses or adopts it. If you file a claim made by the quoted party, set the speaker to that quoted party with attribution reported. Never include the "[Quoting ...]" wrapper or "(quoting <url>)" suffix inside a primary quote from the author.
 
 The message carries a line "Author (X post): name [id]". Every post is written by that author in their own words: claims the author makes have the author as speaker, by that id, with attribution primary.
 

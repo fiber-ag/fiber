@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { makePool } from "../../src/db/pool.ts";
 import { migrate } from "../../src/db/migrate.ts";
-import { activityOf, followedStories, getStory, listStories, parseStoryList, storyListHref } from "./stories.ts";
+import { activityOf, followedStories, getStory, listStories, topicsHref } from "./stories.ts";
 import { peekOf } from "./story-tabs.ts";
 
 const TRENDING = { list: "trending" } as const;
@@ -231,15 +231,10 @@ test("heating stories lead the list, then by heat", () =>
     assert.deepEqual(rows.map((s) => s.title), ["Cooler but heating", "Hotter but cooling"]);
   }));
 
-test("a list comes from its URL value, Trending by default", () => {
-  assert.equal(parseStoryList("following"), "following");
-  assert.equal(parseStoryList("all"), "all");
-  assert.equal(parseStoryList(null), "trending");
-  assert.equal(parseStoryList("discover"), "trending");
-  assert.equal(storyListHref("trending", "2026-12-10T10:00:00Z|4"), "/topics", "Trending has one page");
-  assert.equal(storyListHref("all"), "/topics?list=all");
-  assert.equal(parseStoryList(new URL(`http://x${storyListHref("following", "2026-12-10T10:00:00.5Z|4")}`).searchParams.get("list")), "following");
-  assert.equal(new URL(`http://x${storyListHref("following", "2026-12-10T10:00:00.5Z|4")}`).searchParams.get("after"), "2026-12-10T10:00:00.5Z|4");
+test("Topics pages use just the story cursor", () => {
+  assert.equal(topicsHref(), "/topics");
+  const cursor = "2026-12-10T10:00:00.5Z|4";
+  assert.equal(new URL(topicsHref(cursor), "http://x").searchParams.get("after"), cursor);
 });
 
 const ent = (db: ReturnType<typeof makePool>, id: string, type: string, name: string) =>

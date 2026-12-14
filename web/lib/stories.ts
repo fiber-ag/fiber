@@ -215,21 +215,8 @@ async function shape(db: pg.Pool, rows: Record<string, any>[], follows: Follows 
 
 const RANK: Record<Momentum, number> = { heating: 0, new: 1, steady: 2, cooling: 3, quiet: 4 };
 
-/** The three story lists under Topics. */
-export const STORY_LISTS = ["trending", "following", "all"] as const;
-export type StoryList = (typeof STORY_LISTS)[number];
-
-/** A list from a URL value; anything else is Trending. */
-export const parseStoryList = (raw: string | null | undefined): StoryList =>
-  STORY_LISTS.includes(raw as StoryList) ? (raw as StoryList) : "trending";
-
-/** The Topics link for a list, and for the page after `cursor`; Trending is the bare /topics. */
-export function storyListHref(list: StoryList, cursor: string | null = null): string {
-  const p = new URLSearchParams();
-  if (list !== "trending") p.set("list", list);
-  if (cursor && list !== "trending") p.set("after", cursor);
-  const q = p.toString();
-  return q ? `/topics?${q}` : "/topics";
+export function topicsHref(cursor?: string | null): string {
+  return cursor ? `/topics?${new URLSearchParams({ after: cursor })}` : "/topics";
 }
 
 /**

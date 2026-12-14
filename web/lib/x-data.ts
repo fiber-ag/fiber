@@ -2,7 +2,7 @@
 import type { Db } from "./box.ts";
 
 export const X_PAGE = 50;
-export const X_TABS = ["posts", "topics", "crowd", "runs"] as const;
+export const X_TABS = ["topics", "posts", "people", "spend"] as const;
 export type XTab = (typeof X_TABS)[number];
 
 /** Where a post sits in the pipeline: dropped at triage, waiting for an episode, or read for claims. */
@@ -46,11 +46,10 @@ export async function listPosts(db: Db, f: PostFilter, limit: number): Promise<{
               (a.handle is not null and a.status <> 'removed') as crowd,
               exists (select 1 from episode_items ei where ei.item_id = i.id) as read,
               (select count(distinct ed.src_id)::int
-                 from episode_items ei
-                 join spans s on s.episode_id = ei.episode_id and s.text = i.body
+                 from spans s
                  join edges ed on ed.rel = 'evidenced_by' and ed.dst_kind = 'span' and ed.dst_id = s.id::text and ed.retracted_at is null
                  join claims c on c.id::text = ed.src_id and c.status = 'live'
-                where ei.item_id = i.id) as claims,
+                where s.item_id = i.id) as claims,
               coalesce((select json_agg(json_build_object('id', e.id, 'name', e.name) order by e.name)
                  from item_mentions m join entities e on e.id = m.entity_id
                 where m.item_id = i.id and e.type = 'topic'), '[]') as topics
@@ -251,4 +250,97 @@ export async function listRuns(db: Db, limit: number): Promise<{ runs: RunRow[];
     })),
     spend: { todayItems: s.today_items, todayUsd: s.today_usd, monthItems: s.month_items, monthUsd: s.month_usd },
   };
+}
+
+/** The day in plain numbers, over the last 24 hours so it never reads zero just after UTC midnight. */
+export type XSummary = {
+  accounts: number;
+  accountsAdded: number;
+  readRuns: number;
+  readPosts: number;
+  topicsLive: number;
+  topicsNew: number;
+  topicsSearched: number;
+  searchPosts: number;
+  postsStored: number;
+  people: number;
+  claims: number;
+  predictions: number;
+  todayUsd: number;
+  monthUsd: number;
+  billUsd: number | null;
+  warning: string | null;
+  lastRunAt: string | null;
+};
+
+export async function xSummary(db: Db): Promise<XSummary> {
+  const r = (
+    await db.query(
+      `with day as (select now() - interval '24 hours' as since,
+                           date_trunc('day', now() at time zone 'utc') at time zone 'utc' as today,
+                           date_trunc('month', now() at time zone 'utc') at time zone 'utc' as month)
+       select
+         (select count(*) from x_accounts where status = 'active')::int as accounts,
+         (select count(*) from x_accounts, day where added_at >= day.since)::int as accounts_added,
+         (select count(*) from x_runs, day where started_at >= day.since and pass is distinct from 'topic')::int as read_runs,
+         (select coalesce(sum(items), 0) from x_runs, day where started_at >= day.since and pass is distinct from 'topic')::int as read_posts,
+         (select count(*) from entities where type = 'topic' and coalesce(meta->>'status', 'live') <> 'retracted')::int as topics_live,
+         (select count(*) from entities, day where type = 'topic' and created_at >= day.since)::int as topics_new,
+         (select count(*) from x_runs, day where pass = 'topic' and started_at >= day.since and cardinality(handles) > 0)::int as topics_searched,
+         (select coalesce(sum(items), 0) from x_runs, day where pass = 'topic' and started_at >= day.since)::int as search_posts,
+         (select count(*) from items, day where x_handle is not null and ingested_at >= day.since)::int as posts_stored,
+         (select count(distinct x_handle) from items, day where x_handle is not null and ingested_at >= day.since)::int as people,
+         (select count(distinct c.id)
+            from claims c
+            join edges ed on ed.src_kind = 'claim' and ed.src_id = c.id::text and ed.rel = 'evidenced_by' and ed.dst_kind = 'span' and ed.retracted_at is null
+            join spans s on s.id::text = ed.dst_id
+            join episodes e on e.id = s.episode_id, day
+           where c.status = 'live' and c.created_at >= day.since and e.source_id = 'x')::int as claims,
+         (select count(*) from speaker_predictions where source_kind = 'x' and counts)::int as predictions,
+         (select coalesce(sum(cost_usd), 0) from x_runs, day where started_at >= day.today)::float8 as today_usd,
+         (select coalesce(sum(cost_usd), 0) from x_runs, day where started_at >= day.month)::float8 as month_usd,
+         (select actual_usd::float8 from x_usage_checks order by checked_at desc limit 1) as bill_usd,
+         (select warning from x_usage_checks order by checked_at desc limit 1) as warning,
+         (select max(started_at) from x_runs) as last_run_at`,
+    )
+  ).rows[0];
+  return {
+    accounts: r.accounts, accountsAdded: r.accounts_added, readRuns: r.read_runs, readPosts: r.read_posts,
+    topicsLive: r.topics_live, topicsNew: r.topics_new, topicsSearched: r.topics_searched, searchPosts: r.search_posts,
+    postsStored: r.posts_stored, people: r.people, claims: r.claims, predictions: r.predictions,
+    todayUsd: r.today_usd, monthUsd: r.month_usd, billUsd: r.bill_usd, warning: r.warning?.trim() || null,
+    lastRunAt: r.last_run_at ? new Date(r.last_run_at).toISOString() : null,
+  };
+}
+
+export type HotPost = { id: string; url: string; handle: string; name: string | null; body: string; likes: number | null; at: string };
+export type HotTopic = XTopicRow & { top: HotPost[] };
+
+/** Topics people posted about this week, busiest first, each with its most-liked posts. */
+export async function hotTopics(db: Db, limit = 12, perTopic = 3): Promise<HotTopic[]> {
+  const topics = (await listTopics(db)).filter((t) => t.posts7d > 0 && t.status !== "retracted").slice(0, limit);
+  if (topics.length === 0) return [];
+  const { rows } = await db.query(
+    `select t.id as topic_id, p.*
+       from unnest($1::text[]) as t(id)
+       cross join lateral (
+         select i.id, i.url, i.x_handle as handle, coalesce(a.name, xa.name) as name, i.body, i.likes,
+                coalesce(i.published_at, i.ingested_at) as at
+           from item_mentions m join items i on i.id = m.item_id
+           left join x_accounts a on a.handle = i.x_handle
+           left join x_authors xa on xa.handle = i.x_handle
+          where m.entity_id = t.id and i.x_handle is not null
+            and coalesce(i.published_at, i.ingested_at) >= now() - interval '7 days'
+          order by i.likes desc nulls last, at desc
+          limit $2
+       ) p`,
+    [topics.map((t) => t.id), perTopic],
+  );
+  const by = new Map<string, HotPost[]>();
+  for (const r of rows) {
+    const list = by.get(r.topic_id) ?? [];
+    list.push({ id: r.id, url: r.url, handle: r.handle, name: r.name, body: r.body, likes: r.likes, at: new Date(r.at).toISOString() });
+    by.set(r.topic_id, list);
+  }
+  return topics.map((t) => ({ ...t, top: by.get(t.id) ?? [] }));
 }

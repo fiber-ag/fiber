@@ -8,7 +8,7 @@ export type Point = { at: number; price: number };
 const streamWindows: MoveWindow[] = ['15m', '1h', '24h'];
 const feedWindows: MoveWindow[] = ['1h', '24h', '7d'];
 
-export type ClaimKind = 'stream' | 'article' | 'post';
+export type ClaimKind = 'stream' | 'article' | 'post' | 'x';
 
 export function claimStart(kind: ClaimKind, firstSaidAt: Date): number | null {
   const said = firstSaidAt.getTime();

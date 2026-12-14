@@ -77,7 +77,19 @@ select
   (select count(*) from videos where status = 'pending' or (status = 'error' and attempts < ${TRIES}))::int as videos,
   -- src/gate.ts gateUntriaged
   (select count(*) from items i join sources s on s.id = i.source_id
-     where i.triage = 'out' and i.story_of is null and s.kind in ('rss', 'coingecko') and i.published_at is not null
+     where i.triage = 'out' and i.story_of is null
+       and (
+         s.kind in ('rss', 'coingecko')
+         or (
+           s.kind = 'x'
+           and length(btrim(i.body)) >= 40
+           and (
+             coalesce(i.likes, 0) >= 20
+             or exists (select 1 from x_accounts xa where xa.handle = i.x_handle and xa.origin in ('seed', 'owner') and xa.status <> 'removed')
+           )
+         )
+       )
+       and i.published_at is not null
        and i.published_at > now() - interval '${maxAgeDays} days'
        and not exists (select 1 from llm_calls c where c.item_id = i.id and c.step = 'gate' and c.prompt_version = '${V.gate}' and c.error is null)
        and (select count(*) from llm_calls c where c.item_id = i.id and c.step = 'gate' and c.prompt_version = '${V.gate}' and c.error is not null) < ${TRIES})::int as gate,

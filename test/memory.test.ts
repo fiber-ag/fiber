@@ -8,7 +8,7 @@ import type { RunClaude } from '../src/llm.ts';
 import { writeSet } from '../src/pipeline/evals.ts';
 import { argumentsMessage } from '../src/pipeline/arguments.ts';
 import { buildArticleEpisodes } from '../src/pipeline/episodes.ts';
-import { addLesson, assembleContext, contextBlock, contextTrace, listLessons, mineLessons, parseScope, setLessonStatus } from '../src/pipeline/memory.ts';
+import { addLesson, assembleContext, contextBlock, contextTrace, lessonAgent, listLessons, mineLessons, parseScope, setLessonStatus, X_LESSON_AGENT } from '../src/pipeline/memory.ts';
 import { reviewOnce } from '../src/pipeline/review.ts';
 import { loadEpisodeInput, pipelineOnce } from '../src/pipeline/run.ts';
 import { ARTICLE_SQL, GOOD_DRAFT, meta, withSchema } from './schema.ts';
@@ -257,3 +257,10 @@ test('a call with context renders the block and records what went in; without co
   const off = (await db.query(`select context from llm_calls where step = 'arguments' and prompt_version = 'v6'`)).rows;
   assert.deepEqual(off.map((r) => r.context), [null, null], 'context off records nothing');
 }));
+
+test('lessonAgent isolates x-* prompts into arguments-x', () => {
+  assert.equal(lessonAgent('arguments', 'x-v1'), X_LESSON_AGENT);
+  assert.equal(lessonAgent('arguments', 'video-v1'), 'arguments-video');
+  assert.equal(lessonAgent('arguments', 'v6'), 'arguments');
+  assert.equal(lessonAgent('review', 'x-v1'), 'review');
+});

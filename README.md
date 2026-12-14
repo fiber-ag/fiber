@@ -1,24 +1,44 @@
-# Fiber
+<p align="center">
+  <a href="https://fiber.ag"><img src="docs/banner.png" alt="Fiber: market intelligence from what people say, measured against what markets did next" width="100%"></a>
+</p>
 
-Market intelligence from what people say. Fiber reads news feeds, central-bank and regulator releases, and live broadcasts, extracts verified claims, and tags each one with the markets and tokens it is about. Then it measures what those markets did next, using CoinGecko data and Solana DEX pools.
+<p align="center">
+  <a href="https://fiber.ag"><b>Live demo</b></a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="#how-the-coingecko-api-is-used">CoinGecko API</a> ·
+  <a href="#how-solana-is-used">Solana</a> ·
+  <a href="#getting-started">Setup</a> ·
+  <a href="docs/how-it-works.md">How it works</a>
+</p>
 
-Built for the CoinGecko Long Tail hackathon (Analytics, Data & Media track).
+<h1 align="center">Fiber</h1>
+
+<p align="center">
+  Built for the <b>CoinGecko Long Tail hackathon</b>, Analytics, Data &amp; Media track.<br>
+  Market data by <a href="https://www.coingecko.com/">CoinGecko</a>.
+</p>
+
+Fiber reads news feeds, central-bank and regulator releases, and live broadcasts, extracts verified claims, and tags each one with the markets and tokens it is about. Then it measures what those markets did next, using CoinGecko data and Solana DEX pools.
+
+![Fiber home: the trending story, statements per day and who is talking](docs/screenshots/home.png)
 
 ## Contents
 
 - [Overview](#overview)
+- [Screenshots](#screenshots)
 - [Architecture](#architecture)
 - [Getting started](#getting-started)
 - [Configuration](#configuration)
 - [Running Fiber](#running-fiber)
-- [Data sources](#data-sources)
+- [How the CoinGecko API is used](#how-the-coingecko-api-is-used)
+- [How Solana is used](#how-solana-is-used)
 - [Accuracy rules](#accuracy-rules)
 - [Performance](#performance)
 - [Testing](#testing)
 - [Deployment](#deployment)
 - [Repository layout](#repository-layout)
 - [Documentation](#documentation)
-- [Project status](#project-status)
+- [What we built during the hackathon](#what-we-built-during-the-hackathon)
 
 ## Overview
 
@@ -31,6 +51,17 @@ Fiber provides:
 - **Moves after claims.** The price move of each tagged market over fixed windows, next to a benchmark.
 - **Claim resolution.** Repeated claims are merged, re-reports are linked, and related claims are grouped into events and stories.
 - **SOL treasuries.** Treasury value changes split into SOL added or removed versus SOL's price move.
+
+## Screenshots
+
+| | |
+|---|---|
+| ![Feed of claims with speakers, sources and tags](docs/screenshots/claims.png) | ![Stories with moves after claims and bull versus bear tallies](docs/screenshots/stories.png) |
+| **Feed.** Each claim quotes its source and names the speaker. | **Stories.** Moves after claims and bull versus bear tallies, priced from CoinGecko. |
+
+![Solana market page with SOL/USDC Orca pool candles and CoinGecko stats](docs/screenshots/solana.png)
+
+**Solana market page.** Daily candles from the SOL/USDC Orca pool through CoinGecko's onchain API, with CoinGecko market stats beside them.
 
 ## Architecture
 
@@ -118,9 +149,7 @@ Other commands, all under `pnpm fiber <command>`:
 | `treasury`, `stream`, `videos`, `verdicts` | Source-specific jobs |
 | `enrich`, `avatars`, `images`, `profile` | Entity profiles and images |
 
-## Data sources
-
-### CoinGecko API
+## How the CoinGecko API is used
 
 CoinGecko data is the measuring stick for every claim. Every number Fiber shows comes from code over CoinGecko responses. The AI never writes a number.
 
@@ -140,7 +169,7 @@ Fiber was built and tested with an Analyst (Pro) key. `COINGECKO_API_PLAN=demo` 
 
 Responses are cached in Postgres (`coingecko_cache`). Pages never call CoinGecko while rendering. Data is attributed to CoinGecko wherever it is shown.
 
-### Solana
+## How Solana is used
 
 - **Solana onchain prices.** Each Solana token in the registry has its mint address and a pinned DEX pool. Moves after a claim about JUP, BONK or SOL itself come from that pool's onchain OHLCV, benchmarked against SOL.
 - **Solana sectors.** Macro claims (rates, inflation, liquidity) are measured against SOL and the Solana ecosystem category, so you see what a Fed remark did to Solana and not only to BTC.
@@ -244,8 +273,14 @@ Every push to `main` that changes code runs `.github/workflows/deploy.yml`. It r
 - [Speech service](speech/README.md) covers the transcription host.
 - `docs/superpowers/specs/` and `docs/superpowers/plans/` hold the design specs and plans for each feature.
 
-## Project status
+## What we built during the hackathon
 
-The repository started on 2026-12-03. Everything here was built from then on, including the ingest pipeline, livestream transcription, the market classifier, Solana pool pinning, the price moves and the SOL treasury page.
+The repository started on 2026-12-03, inside the 1 to 15 December build window. All code was written from then on; the git history has every commit. That includes:
 
-Screenshots: TODO. Add 2 to 4 screenshots (feed card with tags and moves, market tally, SOL treasury split).
+- The ingest loops for news feeds, CoinGecko news, central-bank and regulator releases, treasury transactions and live broadcasts.
+- Speech-to-text with speaker separation for live streams and YouTube videos.
+- Claim extraction with verbatim grounding, review and the market classifier.
+- Claim resolution into events and stories, with story briefs.
+- Solana pool pinning and the price moves after each claim.
+- The SOL treasury value split.
+- The web app at [fiber.ag](https://fiber.ag) and its push-to-deploy pipeline.

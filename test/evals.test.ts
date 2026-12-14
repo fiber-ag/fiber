@@ -247,3 +247,74 @@ test('evalArguments for arguments-video runs video-v1 and scores with v3', () =>
     { stage: 'arguments-video', prompt_version: 'video-v1', judge_version: 'v3', n: 2 },
   ]);
 }));
+
+test('seedArgumentsSet and evalArguments support arguments-x stage with x-v1 prompt', () => withSchema('evals_arguments_x', async (db) => {
+  await db.query(`
+    insert into sources (id, kind, url, tier) values ('x', 'x', 'https://x.com', 2);
+    insert into entities (id, type, name) values
+      ('p:ann', 'person', 'Ann Lee'),
+      ('cg:solana', 'asset', 'Solana');
+    insert into items (id, source_id, url, title, body, published_at, triage, author_id, x_handle, likes) values
+      ('x1', 'x', 'https://x.com/ann/status/1', 'Ann Lee on X', 'Solana will process most global stablecoin volume.', '2026-12-10T10:00:00Z', 'in', 'p:ann', 'ann', 120);
+    insert into episodes (id, source_id, kind, url, title, published_at) values
+      (1, 'x', 'x', 'https://x.com/ann/status/1', 'Ann Lee on X', '2026-12-10T10:00:00Z');
+    insert into episode_items (episode_id, item_id) values (1, 'x1');
+    insert into spans (id, episode_id, ord, text, char_start, char_end, said_at, person_id, person_evidence, person_confidence, item_id) values
+      (1, 1, 0, 'Solana will process most global stablecoin volume.', 15, 65, '2026-12-10T10:00:00Z', 'p:ann', 'x post author', 1, 'x1');
+    insert into span_mentions (span_id, entity_id, alias) values (1, 'cg:solana', 'Solana');
+  `);
+  await db.query(
+    `insert into llm_calls (step, subject_kind, subject_id, prompt_version, model, input, output) values
+      ('arguments', 'episode', '1', 'x-v1', 'sonnet', 'x', $1::jsonb)`,
+    [JSON.stringify({
+    claims: [{
+      key: 'c1',
+      statement: 'Ann Lee says Solana will process most global stablecoin volume.',
+      kind: 'opinion',
+      stance: { value: 'bullish', entity_id: 'cg:solana' },
+      certainty: 'likely',
+      condition: null,
+      target: 'adoption',
+      prediction: null,
+      about: ['cg:solana'],
+      evidence: [{ span: 0, quote: 'Solana will process most global stablecoin volume.', speaker: { entity_id: 'p:ann', name: 'Ann Lee', role: null }, attribution: 'primary' }],
+    }],
+    links: [],
+    new_entities: [],
+  })]);
+
+  const dir = pathToFileURL(`${await mkdtemp(join(tmpdir(), 'fiber-eval-x-'))}/`);
+  const xEvalRun: RunClaude = async (req) => {
+    if (req.system.includes('fact-checking editor')) {
+      return { output: { reviews: [{ key: 'c1', grounded: true, faithful: true, entities: true, target: true, prediction: true, no_outlet: true, speaker: true, kind: true, certainty: true, note: '' }] }, meta: meta(0.01) };
+    }
+    return {
+      output: {
+        claims: [{
+          key: 'c1',
+          statement: 'Ann Lee says Solana will process most global stablecoin volume.',
+          kind: 'opinion',
+          stance: { value: 'bullish', entity_id: 'cg:solana' },
+          certainty: 'likely',
+          condition: null,
+          target: 'adoption',
+          prediction: null,
+          about: ['cg:solana'],
+          evidence: [{ span: 0, quote: 'Solana will process most global stablecoin volume.', speaker: { entity_id: 'p:ann', name: 'Ann Lee', role: null }, attribution: 'primary' }],
+        }],
+        links: [],
+        new_entities: [],
+      },
+      meta: meta(0.02),
+    };
+  };
+
+  const set = await seedArgumentsSet(db, { stage: 'arguments-x', run: xEvalRun, dir });
+  assert.equal(set.examples.length, 1);
+  assert.equal(set.examples[0].key, 'e1');
+
+  const res = await evalArguments(db, { stage: 'arguments-x', run: xEvalRun, dir });
+  assert.equal(res.stage, 'arguments-x');
+  assert.equal(res.prompt_version, 'x-v1');
+  assert.equal(res.scores.pass, 1);
+}));

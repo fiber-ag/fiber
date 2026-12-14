@@ -59,10 +59,16 @@ export async function setLessonStatus(db: Db, id: string, status: 'retired' | 'p
   return r.rowCount === 1;
 }
 
-// Video windows (prompt video-*) keep their own lessons: their criteria (speaker, kind) mean nothing to the article
-// and live-stream prompts, and an article lesson means nothing to a recorded talk.
+// Video windows (prompt video-*) and X post batches (prompt x-*) keep their own lessons so article outlet rules do not
+// leak into talks or X posts.
 export const VIDEO_LESSON_AGENT = 'arguments-video';
-export const lessonAgent = (step: string, promptVersion: string) => (step === 'arguments' && promptVersion.startsWith('video-') ? VIDEO_LESSON_AGENT : step);
+export const X_LESSON_AGENT = 'arguments-x';
+export const lessonAgent = (step: string, promptVersion: string) =>
+  step === 'arguments' && promptVersion.startsWith('video-')
+    ? VIDEO_LESSON_AGENT
+    : step === 'arguments' && promptVersion.startsWith('x-')
+      ? X_LESSON_AGENT
+      : step;
 
 // A fail on grounded or faithful is about one article's text; the rest are habits about a subject.
 const EPISODE_CRITERIA: readonly Criterion[] = ['grounded', 'faithful'];
@@ -70,7 +76,7 @@ const EPISODE_CRITERIA: readonly Criterion[] = ['grounded', 'faithful'];
 // Turns each failing verdict of a production review into one lesson for the agent it reviewed. Reviews of eval work, and
 // of episodes or windows in the eval sets, never become lessons, so the eval never grades an agent on notes about its own answers.
 // Idempotent: one lesson per (reviewed call, claim key).
-const EVAL_SETS = ['arguments', 'arguments-video'] as const;
+const EVAL_SETS = ['arguments', 'arguments-video', 'arguments-x'] as const;
 
 export async function mineLessons(db: Db, { dir }: { dir?: URL } = {}): Promise<{ created: number; skipped: number }> {
   const evalKeys = new Set((await Promise.all(EVAL_SETS.map((stage) =>

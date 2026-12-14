@@ -10,6 +10,15 @@ const PROMPT = new URL('../prompts/gate/v1.md', import.meta.url);
 const WIDE_PROMPT = new URL('../prompts/gate/v3.md', import.meta.url);
 const BODY_CHARS = 1200;
 const MAX_ATTEMPTS = 3;
+export const DEFAULT_X_GATE_MIN_LIKES = 20;
+export const X_GATE_MIN_CHARS = 40;
+
+export function xGateMinLikes(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env.FIBER_X_GATE_MIN_LIKES?.trim();
+  if (!raw) return DEFAULT_X_GATE_MIN_LIKES;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 0 ? n : DEFAULT_X_GATE_MIN_LIKES;
+}
 
 export const GATE_SCHEMA = {
   type: 'object',
@@ -73,16 +82,29 @@ export async function gateItem(
 
 export async function gateUntriaged(
   db: Db,
-  opts: { limit?: number | null; maxAgeDays?: number | null; run?: RunClaude; concurrency?: number } = {},
+  opts: { limit?: number | null; maxAgeDays?: number | null; run?: RunClaude; concurrency?: number; xMinLikes?: number } = {},
 ): Promise<{ checked: number; admitted: number; cost_usd: number }> {
-  const { limit = null, maxAgeDays = 7, run = runClaude, concurrency = 4 } = opts;
+  const { limit = null, maxAgeDays = 7, run = runClaude, concurrency = 4, xMinLikes = xGateMinLikes() } = opts;
   const { rows } = await db.query<{ id: string; source_id: string; title: string; body: string }>(
     `select i.id, i.source_id, i.title, i.body
      from items i
      join sources s on s.id = i.source_id
      where i.triage = 'out'
        and i.story_of is null
-       and s.kind in ('rss', 'coingecko')
+       and (
+         s.kind in ('rss', 'coingecko')
+         or (
+           s.kind = 'x'
+           and length(btrim(i.body)) >= ${X_GATE_MIN_CHARS}
+           and (
+             coalesce(i.likes, 0) >= $5
+             or exists (
+               select 1 from x_accounts xa
+               where xa.handle = i.x_handle and xa.origin in ('seed', 'owner') and xa.status <> 'removed'
+             )
+           )
+         )
+       )
        and i.published_at is not null
        and ($2::int is null or i.published_at > now() - make_interval(days => $2::int))
        and not exists (
@@ -93,9 +115,9 @@ export async function gateUntriaged(
          select count(*) from llm_calls c
          where c.item_id = i.id and c.step = 'gate' and c.prompt_version = $1 and c.error is not null
        ) < $3
-     order by i.published_at desc, i.id desc
+     order by case when s.kind = 'x' then 0 else 1 end, i.published_at desc, i.id desc
      limit $4`,
-    [WIDE_GATE_VERSION, maxAgeDays, MAX_ATTEMPTS, limit],
+    [WIDE_GATE_VERSION, maxAgeDays, MAX_ATTEMPTS, limit, xMinLikes],
   );
   let checked = 0;
   let admitted = 0;
