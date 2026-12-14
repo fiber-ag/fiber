@@ -53,7 +53,7 @@ export default async function CompanyPage({ params, searchParams }: Props) {
         </div>
         {hasAbout(entity) && (
           <aside className="min-w-0">
-            <div className="lg:sticky lg:top-6">
+            <div className="lg:sticky lg:top-24">
               <EntityAbout entity={entity} />
             </div>
           </aside>

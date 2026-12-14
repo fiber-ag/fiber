@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { isUnder } from "@/lib/nav";
 
 export const developerLinks = [
   { href: "/monitor", label: "Monitor", icon: "M4 5h16v11H4zM8 20h8M12 16v4" },
@@ -16,7 +17,8 @@ export const developerLinks = [
   { href: "/database", label: "Database", icon: "M4 6c0-2 16-2 16 0v12c0 2-16 2-16 0zM4 6c0 2 16 2 16 0M4 12c0 2 16 2 16 0" },
 ];
 
-export function DeveloperMenu() {
+export function DeveloperMenu({ path }: { path: string }) {
+  const active = developerLinks.find(link => isUnder(path, link.href));
   return (
     <details
       className="group relative shrink-0"
@@ -29,7 +31,7 @@ export function DeveloperMenu() {
         event.currentTarget.querySelector("summary")?.focus();
       }}
     >
-      <summary className="flex h-9 cursor-pointer list-none items-center gap-1.5 rounded-lg border border-[var(--nav-edge)] px-3 text-sm font-medium hover:bg-[var(--nav-well)] group-open:bg-[var(--nav-well)] [&::-webkit-details-marker]:hidden">
+      <summary data-active={!!active} className="data-[active=true]:text-accent flex h-9 cursor-pointer list-none items-center gap-1.5 rounded-lg border border-[var(--nav-edge)] px-3 text-sm font-medium hover:bg-[var(--nav-well)] group-open:bg-[var(--nav-well)] [&::-webkit-details-marker]:hidden">
         Developer
         <svg aria-hidden viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="size-3 group-open:rotate-180">
           <path d="m3 6 5 5 5-5" />
@@ -44,7 +46,9 @@ export function DeveloperMenu() {
             key={href}
             href={href}
             prefetch={false}
-            className="flex items-center gap-3 rounded-md px-3 py-2.5 text-sm hover:bg-[var(--nav-well)] focus-visible:bg-[var(--nav-well)]"
+            aria-current={active?.href === href ? "page" : undefined}
+            onClick={event => event.currentTarget.closest("details")?.removeAttribute("open")}
+            className="aria-[current=page]:bg-accent-chip aria-[current=page]:text-accent flex items-center gap-3 rounded-md px-3 py-2.5 text-sm hover:bg-[var(--nav-well)] focus-visible:bg-[var(--nav-well)]"
           >
             <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.6" className="size-4 text-[var(--nav-muted)]">
               <path d={icon} />

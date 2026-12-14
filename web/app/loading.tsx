@@ -1,19 +1,10 @@
-"use client";
-
-import { usePathname } from "next/navigation";
-import { usesReaderHeader } from "@/lib/nav";
-import { Page } from "@/components/Page";
-
 export default function Loading() {
-  const reader = usesReaderHeader(usePathname());
-  const content = (
-    <div role="status" aria-label="Loading" className="mx-auto max-w-[1080px] animate-pulse">
+  return (
+    <div role="status" aria-label="Loading" className="mx-auto max-w-[1080px] animate-pulse p-8">
       <div className="mb-5 h-8 w-56 rounded-md bg-line" />
       <div className="space-y-3">
         {[0, 1, 2, 3, 4].map((i) => <div key={i} className="h-20 rounded-xl border border-line bg-bg" />)}
       </div>
     </div>
   );
-  if (!reader) return <Page>{content}</Page>;
-  return <div className="min-h-screen bg-white p-8">{content}</div>;
 }

@@ -105,10 +105,10 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
   const next = tab === "Stories" ? stories.next : tab === "Statements" ? feed.next_cursor : null;
   const here = { q, source };
   if (!Object.values(has).some(Boolean) && !source && !cursor) {
-    return <Page q={q}><PageTitle>Search Fiber</PageTitle><SearchIdeas q={q} voices={voices} /></Page>;
+    return <Page><PageTitle>Search Fiber</PageTitle><SearchIdeas q={q} voices={voices} /></Page>;
   }
   return (
-    <Page q={q}>
+    <Page>
       <div className="max-w-[1000px] [overflow-wrap:anywhere]">
         <PageTitle>Results for “{q}”</PageTitle>
         {(person || topic) && (
@@ -117,7 +117,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
             {person ? <PersonResult person={person} exact /> : topic && <TopicResult topic={topic} exact />}
           </section>
         )}
-        <nav aria-label="Search results" className="sticky top-[104px] z-20 mt-2 mb-4 flex flex-wrap gap-x-3 border-b border-line bg-canvas text-[13px] sm:gap-x-5 sm:text-[14px] lg:top-14">
+        <nav aria-label="Search results" className="sticky top-[var(--header-height)] z-20 mt-2 mb-4 flex flex-wrap gap-x-3 border-b border-line bg-canvas text-[13px] sm:gap-x-5 sm:text-[14px]">
           {RESULTS.map((t) => (
             <Link key={t} href={withParam("/search", here, "tab", t.toLowerCase())} aria-current={tab === t ? "page" : undefined}
               className={`border-b py-3 ${tab === t ? "border-ink text-ink" : "border-transparent text-ink-soft hover:text-ink"}`}>

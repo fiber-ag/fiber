@@ -29,7 +29,7 @@ export default async function StoriesPage({ searchParams }: { searchParams: Prom
   });
 
   return (
-    <Page q={filter.q}>
+    <Page>
       <TopicsNav on="feeds" />
       <div className={SPLIT}>
         <div className="min-w-0 space-y-4">

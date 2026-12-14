@@ -1,18 +1,11 @@
 import Link from "next/link";
-import { TopBar } from "./TopBar";
 
-/** A reader page: the search bar across the top, then the page itself in a centred column. */
-export function Page({ q, children }: { q?: string | null; children: React.ReactNode }) {
-  return (
-    <div data-bleed data-full className="-mx-4 sm:-mx-8 lg:mr-0">
-      <TopBar q={q} />
-      <div className="mx-auto max-w-[1580px] px-4 pt-5 pb-12 sm:px-6">{children}</div>
-    </div>
-  );
+export function Page({ children }: { children: React.ReactNode }) {
+  return <div className="mx-auto max-w-[1232px] px-5 py-8 sm:px-10 sm:py-11">{children}</div>;
 }
 
 export function PageTitle({ children }: { children: React.ReactNode }) {
-  return <h1 className="text-[26px] leading-tight font-light tracking-[-0.02em] text-ink sm:text-[28px]">{children}</h1>;
+  return <h1 className="text-3xl leading-tight font-semibold tracking-tight text-ink sm:text-4xl">{children}</h1>;
 }
 
 /** A section or card heading under the page title. */
@@ -52,7 +45,7 @@ export function PageTabs({ tabs, label, end }: { tabs: TabLink[]; label: string;
             scroll={false}
             aria-current={t.on ? "page" : undefined}
             className={`shrink-0 border-b py-2.5 transition-colors ${
-              t.on ? "border-ink text-ink" : "border-transparent text-ink-soft hover:text-ink"
+              t.on ? "border-accent font-medium text-accent" : "border-transparent text-ink-soft hover:text-ink"
             }`}
           >
             {t.label}

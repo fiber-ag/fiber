@@ -4,12 +4,11 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { SECTIONS, currentSection, usesReaderHeader } from "@/lib/nav";
-import { DeveloperMenu } from "./DeveloperMenu";
-import { SearchField } from "./TopBar";
+import { SECTIONS, currentSection, isUnder } from "@/lib/nav";
+import { DeveloperMenu, developerLinks } from "./DeveloperMenu";
+import { SearchField } from "./SearchField";
 
-export function VoicesNav() {
-  const path = usePathname();
+function VoicesNav({ path }: { path: string }) {
   const section = currentSection(path)?.id;
 
   return (
@@ -41,29 +40,21 @@ export function VoicesNav() {
           ))}
         </nav>
         <div className="flex w-full min-w-0 items-center gap-2 md:ml-auto md:w-[348px] lg:w-[410px] lg:gap-4">
-          <SearchField themed className="flex-1 max-sm:[&_kbd]:hidden max-sm:[&_input]:pr-2" />
-          <DeveloperMenu />
+          <SearchField />
+          <DeveloperMenu path={path} />
         </div>
       </div>
     </header>
   );
 }
 
-export function NavigationShell({ sidebar, children }: { sidebar: ReactNode; children: ReactNode }) {
-  if (usesReaderHeader(usePathname())) {
-    return (
-      <div className="min-h-dvh w-full">
-        <VoicesNav />
-        <main className="min-w-0 w-full">{children}</main>
-      </div>
-    );
-  }
+export function NavigationShell({ children }: { children: ReactNode }) {
+  const path = usePathname();
+  const developer = developerLinks.some(link => isUnder(path, link.href));
   return (
-    <div className="lg:flex">
-      {sidebar}
-      <main className="mx-auto min-w-0 max-w-[1180px] flex-1 px-4 py-6 sm:px-8 [&:has(>[data-bleed])]:py-0 lg:[&:has(>[data-bleed])]:pr-0 [&:has(>[data-full])]:max-w-none [&:has(>[data-fill])]:h-[calc(100dvh-3rem)] lg:[&:has(>[data-fill])]:h-dvh">
-        {children}
-      </main>
-    </div>
+    <>
+      <VoicesNav path={path} />
+      <main className={developer ? "developer-page" : "min-w-0 w-full"}>{children}</main>
+    </>
   );
 }

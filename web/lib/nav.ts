@@ -21,7 +21,3 @@ export function isUnder(path: string, base: string): boolean {
 export function currentSection(path: string): Section | null {
   return SECTIONS.find((s) => [s.href, ...s.holds].some((base) => isUnder(path, base))) ?? null;
 }
-
-export function usesReaderHeader(path: string): boolean {
-  return path === "/compare" || path === "/companies" || SECTIONS.some(s => s.href === path) || /^\/(people|voices|stories)\/[^/]+$/.test(path);
-}
