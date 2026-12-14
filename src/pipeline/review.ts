@@ -1,14 +1,17 @@
 import { loadPrompt, runAgent, type Agent, type Prompt, type Subject } from '../agent.ts';
 import type { Db } from '../db/pool.ts';
 import type { RunClaude } from '../llm.ts';
-import { parseArguments, type ArgumentsDraft, type EpisodeInput } from './arguments.ts';
+import { parseArguments, turnVoice, type ArgumentsDraft, type EpisodeInput } from './arguments.ts';
+import { resolveNewEntities, rewriteNew } from './new-entities.ts';
+import { TRADABLE_SQL } from '../registry.ts';
 import { mergeArguments, type ReadyClaim } from './merge.ts';
 import { mineLessons } from './memory.ts';
 import { loadEpisodeInput, loadWindowInput, MAX_ATTEMPTS } from './run.ts';
 
 export const REVIEW_PROMPT = 'v4';
 
-export const VIDEO_REVIEW_PROMPT = 'v3';
+// v5 is the video judge: it reads diarized turns with their speaker labels, which v3 and v4 were told do not exist.
+export const VIDEO_REVIEW_PROMPT = 'v5';
 
 export const CRITERIA = ['grounded', 'faithful', 'entities', 'target', 'no_outlet', 'prediction', 'speaker', 'kind', 'certainty'] as const;
 export type Criterion = (typeof CRITERIA)[number];
@@ -55,8 +58,9 @@ export function reviewMessage({ input, claims }: ReviewInput): string {
     `Title: ${episode.title}`,
     ...(episode.title_speaker ? [`Likely speaker (from title): ${episode.title_speaker.name} [${episode.title_speaker.id}]`] : []),
     ...(episode.author ? [`Author (X post): ${episode.author.name} [${episode.author.id}]`] : []),
-    'Spans:',
-    ...spans.map((s) => `[${s.ord}] ${s.text}`),
+    episode.kind === 'stream' ? 'Turns:' : 'Spans:',
+    // A stream turn shows its voice, as the arguments agent saw it; without it the judge cannot check a speaker.
+    ...spans.map((s) => `[${s.ord}] ${turnVoice(s)}${s.text}`),
     '',
     'Candidate entities:',
     ...candidates.map((c) => `- ${c.id} | ${c.name} | ${c.type}`),
@@ -171,7 +175,19 @@ export async function reviewOnce(db: Db, { limit = 10, dir, subjects = 'episode'
     let r: Reviewed;
     try {
       input = video ? await loadWindowInput(db, ep, Number(bucket)) : await loadEpisodeInput(db, call.subject_id);
-      r = await reviewClaims(db, { kind: 'call', id: call.id }, input, parseArguments(call.output), opts);
+      // The stored draft names proposed entities as new:<key>; read it with the entities those proposals became.
+      let draft = parseArguments(call.output);
+      const made = await resolveNewEntities(db, draft.new_entities);
+      if (made.size) {
+        draft = rewriteNew(draft, made);
+        const have = new Set<string>(input.candidates.map((c) => c.id));
+        const added = [...new Set(made.values())].filter((id) => !have.has(id));
+        if (added.length) {
+          input = { ...input, candidates: [...input.candidates, ...(await db.query(
+            `select e.id, e.name, e.type, ${TRADABLE_SQL} as tradable from entities e where e.id = any($1) order by e.id`, [added])).rows] };
+        }
+      }
+      r = await reviewClaims(db, { kind: 'call', id: call.id }, input, draft, opts);
     } catch (err) {
       // One subject that cannot be read does not stop the others. The failure is recorded as a failed review attempt,
       // so it counts toward MAX_ATTEMPTS and a run does not pick it again forever.
