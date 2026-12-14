@@ -4,6 +4,7 @@ import { InfiniteList } from "@/components/InfiniteList";
 import { Avatar } from "@/components/Avatar";
 import { Menu } from "@/components/Menu";
 import { FollowButton } from "@/components/Prefs";
+import { TrendingTopics } from "@/components/TrendingTopics";
 import { VoiceRow } from "@/components/VoicePost";
 import { listClaims, listVoices } from "@/lib/claims";
 import { listTopics } from "@/lib/people";
@@ -144,8 +145,9 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
               cursor={next} initialIds={posts.map(p => p.claim.id)} loadAction={moreVoices} />
           )}
         </section>
-        <aside className="space-y-8 max-lg:hidden lg:sticky lg:top-24 lg:self-start">
+        <aside className="space-y-5 max-lg:hidden lg:sticky lg:top-24 lg:max-h-[calc(100dvh-7rem)] lg:self-start lg:overflow-y-auto">
           {pair && <Highlight pair={pair} />}
+          <TrendingTopics />
           {!!suggestions.length && (
             <section className="min-w-0">
               <h2 className="mb-2 text-lg font-semibold tracking-tight">People to follow</h2>

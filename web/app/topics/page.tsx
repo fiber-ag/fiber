@@ -2,7 +2,8 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { InfiniteList } from "@/components/InfiniteList";
 import { Avatar } from "@/components/Avatar";
-import { listTopics } from "@/lib/people";
+import { TrendingTopics } from "@/components/TrendingTopics";
+import { TrendingStories } from "./TrendingStories";
 import { listStories, topicsHref, type StoryRowView } from "@/lib/stories";
 import { storyHref } from "@/lib/story-tabs";
 
@@ -67,47 +68,22 @@ export default async function TopicsPage({ searchParams }: { searchParams: Promi
   const cursor = Array.isArray(after) ? after[0] : after;
   if (list) redirect(topicsHref(list === "all" ? cursor : null));
 
-  const [{ stories, next }, trending] = await Promise.all([
-    listStories({ list: "all", cursor, limit: 12 }),
-    listTopics({ days: 7, limit: 4 }),
-  ]);
+  const { stories, next } = await listStories({ list: "all", cursor, limit: 12 });
   const lead = cursor ? undefined : stories.find(s => s.question && s.people >= 2) ?? stories[0];
   const rest = stories.filter(s => s !== lead);
   return (
     <div className="min-h-screen bg-white text-[#171923]">
-      <div className="mx-auto max-w-[900px] px-5 py-8 sm:px-10 sm:py-11">
-        <h1 className="mb-5 text-3xl font-semibold tracking-tight">Topics</h1>
-        {trending.length > 0 && (
-          <nav aria-label="Trending topics" className="mb-6">
-            <div className="mb-3 flex items-center justify-between gap-3">
-              <h2 className="text-base font-semibold tracking-tight">Trending topics</h2>
-              <span className="text-xs text-ink-soft">Past 7 days</span>
-            </div>
-            <ul className="grid grid-cols-2 gap-2 md:grid-cols-4">
-              {trending.map(topic => (
-                <li key={topic.id}>
-                  <Link
-                    href={`/topics/${encodeURIComponent(topic.id)}?days=7`}
-                    className="flex h-full items-center gap-2 rounded-[12px] border border-line px-2.5 py-3 transition-colors hover:border-accent hover:text-accent"
-                  >
-                    {topic.image ? (
-                      <Avatar name={topic.name} image={topic.image} person={false} className="size-8 text-xs" />
-                    ) : (
-                      <span aria-hidden className="grid size-8 shrink-0 place-items-center rounded-lg bg-accent-chip font-semibold text-accent">#</span>
-                    )}
-                    <span className="min-w-0">
-                      <span className="block text-sm leading-tight font-semibold wrap-anywhere">{topic.name}</span>
-                      <span className="mt-0.5 block text-xs text-ink-soft">{topic.people} {topic.people === 1 ? "voice" : "voices"}</span>
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </nav>
-        )}
-        {lead && <Story story={lead} featured />}
+      <div className="mx-auto grid max-w-[900px] gap-x-10 px-5 py-8 sm:px-10 lg:max-w-[1232px] lg:grid-cols-[minmax(0,1.85fr)_minmax(320px,1fr)]">
+        <div>
+          <h1 className="mb-5 text-3xl font-semibold tracking-tight">Topics</h1>
+          {lead && <Story story={lead} featured />}
+        </div>
+        <aside className="mt-6 space-y-5 lg:sticky lg:top-24 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:mt-0 lg:max-h-[calc(100dvh-7rem)] lg:self-start lg:overflow-y-auto">
+          <TrendingStories exclude={lead?.id} />
+          <TrendingTopics />
+        </aside>
         {rest.length > 0 && (
-          <section>
+          <section className="lg:col-start-1">
             <h2 className="mt-7 border-b border-[#e7e8ed] pb-3 text-lg font-semibold">Latest stories</h2>
             {rest.map(story => <Story key={story.id} story={story} />)}
             {next && <InfiniteList key={next} cursor={next} initialIds={stories.map(s => s.id)} loadAction={moreStories} />}
