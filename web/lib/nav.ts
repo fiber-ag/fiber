@@ -23,5 +23,5 @@ export function currentSection(path: string): Section | null {
 }
 
 export function usesReaderHeader(path: string): boolean {
-  return path === "/compare" || path === "/companies" || SECTIONS.some(s => s.href === path) || /^\/(people|voices)\/[^/]+$/.test(path);
+  return path === "/compare" || path === "/companies" || SECTIONS.some(s => s.href === path) || /^\/(people|voices|stories)\/[^/]+$/.test(path);
 }

@@ -33,6 +33,24 @@ export type VoicePost = NonNullable<ReturnType<typeof voicePost>>;
 export const timelineHref = (id: string) => `/people/${encodeURIComponent(id)}`;
 export const compareHref = (id: string) => `/compare?topic=${encodeURIComponent(id)}`;
 
+export function storySpeakers(claims: ClaimView[]) {
+  const speakers = new Map<string, VoicePost[]>();
+  for (const claim of claims) {
+    for (const { entity_id: id } of claim.speakers) {
+      if (!id?.startsWith("p:")) continue;
+      const post = voicePost(claim, id);
+      if (!post?.source) continue;
+      const posts = speakers.get(id) ?? [];
+      posts.push(post);
+      speakers.set(id, posts);
+    }
+  }
+  const priority = (post: VoicePost) =>
+    (post.claim.kind === "opinion" || post.claim.kind === "prediction" ? 2 : 0) + Number(!!post.quote);
+  const compare = (a: VoicePost, b: VoicePost) => priority(b) - priority(a) || Date.parse(b.at) - Date.parse(a.at);
+  return [...speakers.values()].map(posts => posts.sort(compare)).sort((a, b) => compare(a[0], b[0]));
+}
+
 export type Comparison = {
   topic: { id: string; name: string };
   bullish: VoicePost;

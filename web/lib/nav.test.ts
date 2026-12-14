@@ -16,6 +16,8 @@ test("deeper views keep the owning section active", () => {
   for (const path of ["/people", "/people/p:ann", "/voices/p:ann", "/companies", "/companies/o:acme"]) assert.equal(currentSection(path)?.label, "People", path);
   for (const path of ["/peoplex", "/monitor", "/search", "/saved", "/following", "/talks", "/predictions"])
     assert.equal(currentSection(path), null, path);
+  assert.equal(usesReaderHeader("/stories/7"), true);
+  assert.equal(usesReaderHeader("/stories"), false);
   assert.equal(usesReaderHeader("/compare"), true);
   assert.equal(usesReaderHeader("/people/p%3Aann"), true);
   assert.equal(usesReaderHeader("/voices/p%3Aann"), true);

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Brief } from "../../src/brief-types.ts";
 import type { ClaimView } from "./claims.ts";
+import { storySpeakers } from "./voices.ts";
 import { opinionsOf, parseStoryTab, peekOf, predictionsOf, sourcesOf, storyHref, STORY_TABS, timelineOf, timelineWindow, sourceGroups } from "./story-tabs.ts";
 
 type Ev = { episode: string; url?: string; kind?: string; source?: string; at: string; quote?: string; t0?: number | null; relays?: string };
@@ -23,13 +24,32 @@ function claim(id: string, at: string, o: { kind?: ClaimView["kind"]; speaker?: 
 
 const brief = (views: Brief["views"]): Brief => ({ headline: "H", timeline: [], views, open_questions: [] });
 
-test("each tab has its own link, Overview the bare story", () => {
-  assert.deepEqual(STORY_TABS.map((t) => t.label), ["Overview", "Views", "Timeline", "Forecasts", "Sources"]);
+test("each tab has its own link, People on the bare story", () => {
+  assert.deepEqual(STORY_TABS.map((t) => t.label), ["People", "Context", "Timeline", "Forecasts", "Sources"]);
   assert.equal(parseStoryTab("timeline"), "timeline");
-  assert.equal(parseStoryTab("nope"), "overview");
-  assert.equal(parseStoryTab(null), "overview");
+  assert.equal(parseStoryTab("nope"), "opinions");
+  assert.equal(parseStoryTab(null), "opinions");
   assert.equal(storyHref("7", "sources"), "/stories/7?tab=sources");
+  assert.equal(storyHref("7", "overview"), "/stories/7?tab=overview");
   assert.equal(storyHref("7"), "/stories/7");
+});
+
+test("speaker cards group matching evidence and prefer direct opinions to relays", () => {
+  const at = "2026-12-09T10:00:00.000000Z";
+  const make = (id: string, speaker: string) => {
+    const c = claim(id, at, { speaker, evidence: [{ episode: id, at, quote: "My view." }] });
+    c.evidence[0].speaker_id = c.speakers[0].entity_id!;
+    return c;
+  };
+  const relay = make("1", "Ann");
+  relay.evidence[0].re_report_of = "other";
+  const wrong = make("2", "Bob");
+  wrong.evidence[0].speaker_id = "p:ann";
+  const groups = storySpeakers([relay, wrong, make("3", "Ann")]);
+  assert.deepEqual(groups.map(posts => posts.map(p => p.claim.id)), [["3", "1"]]);
+  assert.equal(groups[0][0].quote, "My view.");
+  assert.equal(groups[0][1].quote, undefined);
+  assert.deepEqual(storySpeakers([wrong, claim("4", at)]), []);
 });
 
 test("Opinions groups the brief's views by issue with who said each cited claim, in their own quoted words and where", () => {

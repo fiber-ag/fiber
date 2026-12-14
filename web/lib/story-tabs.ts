@@ -2,10 +2,10 @@ import type { Brief } from "../../src/brief-types.ts";
 import type { ClaimView } from "./claims.ts";
 import { sourceName, withStart } from "./format.ts";
 
-/** A story page's tabs, in order; each is its own link (`?tab=`), Overview the bare story URL. */
+/** A story page's tabs, in order; each is its own link (`?tab=`), people on the bare story URL. */
 export const STORY_TABS = [
-  { id: "overview", label: "Overview" },
-  { id: "opinions", label: "Views" },
+  { id: "opinions", label: "People" },
+  { id: "overview", label: "Context" },
   { id: "timeline", label: "Timeline" },
   { id: "predictions", label: "Forecasts" },
   { id: "sources", label: "Sources" },
@@ -13,9 +13,9 @@ export const STORY_TABS = [
 export type StoryTab = (typeof STORY_TABS)[number]["id"];
 
 export const parseStoryTab = (raw: string | null | undefined): StoryTab =>
-  STORY_TABS.some((t) => t.id === raw) ? (raw as StoryTab) : "overview";
+  STORY_TABS.some((t) => t.id === raw) ? (raw as StoryTab) : "opinions";
 
-export const storyHref = (id: string, tab: StoryTab = "overview") => (tab === "overview" ? `/stories/${id}` : `/stories/${id}?tab=${tab}`);
+export const storyHref = (id: string, tab: StoryTab = "opinions") => (tab === "opinions" ? `/stories/${id}` : `/stories/${id}?tab=${tab}`);
 
 /** Where a piece of evidence was said or published, linked to the second for a recording. */
 export type SourceLink = { name: string; title: string; url: string; at: string; kind: string };

@@ -2,13 +2,13 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { Avatar } from "@/components/Avatar";
 import { CitePeek } from "@/components/CitePeek";
-import { Box, Empty, Label, OutLink, Page, PageTabs, SubTitle } from "@/components/Page";
-import { StoryFollowButton } from "@/components/Prefs";
-import { followIds, MoveCharts, plural, StoryTags } from "@/components/StoryRow";
+import { Box, Empty, Label, OutLink, PageTabs, SubTitle } from "@/components/Page";
+import { storySpeakers } from "@/lib/voices";
+import { StoryPeople } from "./StoryPeople";
+import { MoveCharts, plural, StoryTags } from "@/components/StoryRow";
 import type { ClaimView } from "@/lib/claims";
 import { entityHref, idType, withoutSpeaker } from "@/lib/format";
-import { readPrefs } from "@/lib/prefs-server";
-import { followedStories, getStory } from "@/lib/stories";
+import { getStory } from "@/lib/stories";
 import {
   attribute, forecastLabel, opinionsOf, parseStoryTab, peekOf, predictionsOf, sourceGroups, timelineWindow, type TimelineWindow, storyHref, STORY_TABS, timelineOf, type Attributed, type Peek, type StoryTab, type View,
 } from "@/lib/story-tabs";
@@ -159,23 +159,16 @@ function ViewItem({ v, peek, story }: { v: View; peek: PeekFor; story: string })
   );
 }
 
-function Opinions({ found, peek }: { found: Found; peek: PeekFor }) {
+function Perspectives({ found, peek }: { found: Found; peek: PeekFor }) {
   const { story, brief, claims } = found;
-  const { groups, others, reports } = opinionsOf(brief, claims);
+  const { groups } = opinionsOf(brief, claims);
   return (
     <div className="max-w-[860px]">
-      {!groups.length && !others.length && <Empty>No named opinion yet.</Empty>}
       {groups.map(({ issue, views }) => (
         <Section key={issue} title={issue}>
           <ul className="divide-y divide-line">{views.map((v, i) => <ViewItem story={story.id} key={i} v={v} peek={peek} />)}</ul>
         </Section>
       ))}
-      {others.length > 0 && (
-        <Section title={groups.length ? "More opinions" : "What people think"}>
-          <SaidList story={story.id} items={others} />
-        </Section>
-      )}
-      {reports.length > 0 && <Section title="What was reported"><SaidList story={story.id} items={reports} /></Section>}
     </div>
   );
 }
@@ -269,7 +262,7 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
   const { tab: raw, order, from, to } = await searchParams;
   const tab = parseStoryTab(Array.isArray(raw) ? raw[0] : raw);
   const window = tab === "timeline" ? timelineWindow(from, to) : null;
-  const [found, prefs] = await Promise.all([getStory(id), readPrefs()]);
+  const found = await getStory(id);
   if (!found) notFound();
   const { story, brief, claims, cited, moves } = found;
   const href = (t: StoryTab) => storyHref(story.id, t);
@@ -277,43 +270,44 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
     const sorted = order === "oldest" && (tab === "sources" || tab === "timeline");
     redirect(href(tab) + (sorted ? "&order=oldest" : "") + (window ? "&" + new URLSearchParams(window) : ""));
   }
-  const also = followIds(await followedStories(prefs.stories)).get(story.id) ?? [];
+  const speakers = storySpeakers(claims);
+  const active = tab === "opinions" && !speakers.length ? "overview" : tab;
+  const tabs = STORY_TABS.filter(t => {
+    if (t.id === "opinions") return speakers.length > 0;
+    if (t.id === "predictions") return active === t.id || predictionsOf(claims).length > 0;
+    return true;
+  });
   const byId = new Map([...claims, ...cited].map(c => [c.id, c]));
   const peek: PeekFor = ids => peekOf(ids, byId, found.articles);
   return (
-    <Page>
-      <div className="flex items-center justify-between gap-3">
-        <Link href="/topics" className="text-sm text-accent hover:underline">← Topics</Link>
-        <StoryFollowButton id={story.id} title={story.title} also={also} />
+    <div className="mx-auto min-h-screen max-w-[900px] px-5 py-7 text-ink sm:px-10 sm:py-10 [--ink:#171923] [--ink-soft:#606779] [--line:#e6e8ef] [--accent:#4054db] [--accent-chip:#eef1ff]">
+      <Link href="/topics" className="text-sm font-medium text-accent hover:underline">← Topics</Link>
+      <h1 className="mt-5 text-[27px] leading-[1.16] font-semibold tracking-tight text-balance sm:text-[36px]">{story.question || story.title}</h1>
+      {brief?.headline && active === "overview" && <p className="mt-4 leading-relaxed text-ink-soft">{brief.headline}</p>}
+      <div className="mt-5 mb-7 [&_nav_a]:font-medium [&_nav_a[aria-current=page]]:border-accent [&_nav_a[aria-current=page]]:text-accent">
+        <PageTabs label="Story sections" tabs={tabs.map(t => ({
+          href: href(t.id),
+          label: t.id === "opinions" ? `People (${speakers.length})` : t.label,
+          on: t.id === active,
+        }))} />
       </div>
-      <div className="max-w-[940px]">
-        <h1 className="mt-2 text-[25px] leading-tight font-light tracking-tight sm:text-[30px]">{story.question || story.title}</h1>
-        {brief?.headline && <p className="mt-2 text-base leading-relaxed text-ink-soft">{brief.headline}</p>}
-        <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm font-medium text-accent">
-          <Link href={href("sources")} className="hover:underline">{plural(story.sources, "source")} →</Link>
-          {story.people > 0 && <Link href={href("opinions")} className="hover:underline">{story.people} {story.people === 1 ? "person" : "people"} →</Link>}
-          <Link href={href("timeline")} className="hover:underline">{plural(story.claims, "statement")} →</Link>
-        </div>
-      </div>
-      <div className="[&_nav]:flex-wrap [&_nav]:gap-y-0">
-        <PageTabs label="Story sections" tabs={STORY_TABS.map(t => ({ href: href(t.id), label: t.label, on: t.id === tab }))} />
-      </div>
-      <div className={tab === "overview" && moves.length ? "grid gap-x-12 gap-y-8 lg:grid-cols-[minmax(0,1fr)_288px]" : ""}>
-        <div className="min-w-0 [overflow-wrap:anywhere]">
-          {tab === "overview" && <Overview found={found} peek={peek} />}
-          {tab === "opinions" && <Opinions found={found} peek={peek} />}
+      <div className="space-y-8 [overflow-wrap:anywhere]">
+        <div className="space-y-8">
+          {active === "overview" && <Overview found={found} peek={peek} />}
+          {active === "overview" && !!brief?.views.length && <Perspectives found={found} peek={peek} />}
+          {active === "opinions" && <StoryPeople groups={speakers} story={id} />}
           {tab === "timeline" && <Timeline story={id} claims={claims} window={window} latest={order !== "oldest"} />}
           {tab === "predictions" && <Predictions story={id} claims={claims} />}
           {tab === "sources" && <Sources found={found} chronological={order === "oldest"} />}
         </div>
-        {tab === "overview" && moves.length > 0 && (
-          <aside className="lg:sticky lg:top-20 lg:self-start">
+        {active === "overview" && moves.length > 0 && (
+          <aside className="max-w-sm">
             <SubTitle className="mb-2">Market since it began</SubTitle>
             <MoveCharts moves={moves} />
             <a href="https://www.coingecko.com/" target="_blank" rel="noreferrer" className="mt-1 block text-xs text-ink-soft hover:underline">Powered by CoinGecko</a>
           </aside>
         )}
       </div>
-    </Page>
+    </div>
   );
 }
