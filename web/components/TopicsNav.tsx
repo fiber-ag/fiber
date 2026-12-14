@@ -26,7 +26,7 @@ export function TopicsNav({ on }: { on: StoryList | "board" | "feeds" }) {
         end={
           legacy && (
             <>
-              <Link href="/companies" className={more(on === "board")} aria-current={on === "board" ? "page" : undefined}>Markets</Link>
+              <Link href="/companies?tab=trending" className={more(on === "board")} aria-current={on === "board" ? "page" : undefined}>Markets</Link>
               <Link href="/stories" className={more(on === "feeds")} aria-current={on === "feeds" ? "page" : undefined}>Source feeds</Link>
             </>
           )

@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { Avatar } from "@/components/Avatar";
+import { CompanyDirectory } from "./CompanyDirectory";
 import { ClaimItem } from "@/components/ClaimItem";
 import { Panel, Tabs } from "@/components/Column";
-import { Page, SPLIT } from "@/components/Page";
+import { SPLIT } from "@/components/Page";
 import { TopicsNav, TopicsRail } from "@/components/TopicsNav";
 import { Events, Markets, TREND_TOPIC, TodaysNews, tag } from "@/components/Rail";
 import { marketBoard, type Ticker } from "@/lib/coingecko";
@@ -104,13 +105,14 @@ function Empty() {
  * coins (with their price) and the companies the claims of the last 24 hours keep naming.
  */
 export default async function ExplorePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const raw = (await searchParams).tab;
+  const { tab: raw, q, page } = await searchParams;
+  if (!raw) return <CompanyDirectory query={typeof q === "string" ? q.trim().slice(0, 100) : ""} page={Number(page)} />;
   const tab: TabId = raw === "crypto" || raw === "companies" ? raw : "trending";
   const [day, board] = await Promise.all([signalsInWindow(), marketBoard().catch(() => [])]);
   const prices = new Map(board.map((t) => [`cg:${t.id}`, t]));
   const talk = tally(day);
   const tabs = (Object.keys(TABS) as TabId[]).map((id) => ({
-    href: id === "trending" ? "/companies" : `/companies?tab=${id}`,
+    href: `/companies?tab=${id}`,
     label: TABS[id],
     on: id === tab,
   }));
@@ -165,7 +167,7 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
   }
 
   return (
-    <Page>
+    <div className="mx-auto max-w-[1232px] px-5 py-8 sm:px-10">
       <TopicsNav on="board" />
       <div className={SPLIT}>
         <div className="min-w-0">
@@ -174,6 +176,6 @@ export default async function ExplorePage({ searchParams }: { searchParams: Prom
         </div>
         <TopicsRail />
       </div>
-    </Page>
+    </div>
   );
 }

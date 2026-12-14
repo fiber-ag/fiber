@@ -19,7 +19,7 @@ function Confirmation({ notice, dismiss }: { notice: Notice; dismiss: () => void
     ? added ? "Saved in this browser" : "Removed from Saved"
     : key === "stories" ? "Following this story" : `Following ${name}`;
   const [href, action] = saved ? ["/saved", "View saved"]
-    : key === "people" ? ["/following?scope=following", "People I follow"]
+    : key === "people" ? ["/?tab=following", "People I follow"]
     : ["/topics?list=following", "See my stories"];
   return (
     <div role="status" className="fixed inset-x-3 bottom-5 z-50 mx-auto flex w-fit max-w-[calc(100%-1.5rem)] items-center gap-4 rounded-lg bg-ink px-4 py-3 text-[14px] text-bg shadow-lg">

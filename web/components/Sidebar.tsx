@@ -28,10 +28,6 @@ const I = {
   live: "M12 12h.01M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8",
   following: "M3 5h18M3 12h13M3 19h16",
   people: "M3 21v-2a6 6 0 0 1 12 0v2M13 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0M17 4q6 4 0 8M18 15q4 1 3 6",
-  topics: "M10 3 6 21M18 3l-4 18M3 9h18M2 15h18",
-  talks: "M3 7h13v12H3zM16 11l6-4v12l-6-4",
-  saved: "M5 3h14v18l-7-5-7 5z",
-  predictions: "M4 20V10M10 20V4M16 20v-7M22 20H2M14 7l3-3 3 3M17 4v6",
   videos: "M4 6h16v12H4zM10 9.5v5l4.5-2.5z",
   x: "M4 4l16 16M20 4L4 20",
   memory:
@@ -50,16 +46,10 @@ const I = {
 
 type Item = { href: string; label: string; icon: string };
 const SECTION_ICON: Record<SectionId, string> = {
-  voices: I.people,
-  compare: "M4 4v16M20 4v16M8 8h8M8 16h8M10 6 8 8l2 2M14 14l2 2-2 2",
-  topics: I.topics,
-  feed: I.following,
+  voices: I.following,
+  company: "M4 21V4h11v17M15 10h5v11M2 21h20M8 8h3M8 12h3M8 16h3",
   people: I.people,
-  talks: I.talks,
-  predictions: I.predictions,
-  saved: I.saved,
 };
-/** The reader's own sections: the people they follow, topics, talks, predictions and what they saved. */
 const MAIN: Item[] = SECTIONS.map((s) => ({ href: s.href, label: s.label, icon: SECTION_ICON[s.id] }));
 const DEV: Item[] = [
   { href: "/monitor", label: "Monitor", icon: I.monitor },

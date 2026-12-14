@@ -14,7 +14,6 @@ export const dynamic = "force-dynamic";
 const tabs = [
   ["", "For you"],
   ["following", "Following"],
-  ["predictions", "Predictions"],
 ] as const;
 type Params = Record<string, string | string[] | undefined>;
 
@@ -53,7 +52,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
     following && !prefs.people.length
       ? { claims: [], next_cursor: null }
       : listClaims({
-          kind: tab === "predictions" ? "prediction" : "opinion",
+          kind: "opinion",
           latestByPerson: !following,
           speakers: following ? prefs.people : undefined,
           entity: topic,

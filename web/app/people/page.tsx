@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Avatar } from "@/components/Avatar";
-import { Box, Page, PageTabs, PageTitle } from "@/components/Page";
+import { Box, PageTabs } from "@/components/Page";
 import { FollowButton } from "@/components/Prefs";
 import { formatAgo } from "@/lib/format";
 import { claimContext, listVoices, type ClaimContext, type Voice } from "@/lib/claims";
@@ -59,44 +59,46 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
   });
 
   return (
-    <Page>
-      <div className="flex flex-wrap items-center gap-3">
-        <PageTitle>People</PageTitle>
-        {editable() && (
-          <Link href="/profiles" className="text-[13px] font-medium text-accent hover:underline">
-            Edit profiles
-          </Link>
-        )}
-        <form action="/people" role="search" className="relative ml-auto w-full sm:w-[300px]">
-          {tab === "news" && <input type="hidden" name="tab" value="news" />}
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" className="pointer-events-none absolute top-1/2 left-3 size-[15px] -translate-y-1/2 text-ink-soft" aria-hidden>
-            <path d="M21 21l-5-5M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0" />
-          </svg>
-          <input
-            type="search"
-            name="q"
-            defaultValue={q ?? ""}
-            placeholder="Filter people"
-            aria-label="Filter people"
-            className="h-9 w-full rounded-lg border border-line bg-bg pr-3 pl-9 text-[16px] text-ink sm:text-[14px] placeholder:text-ink-soft focus:border-ink-faint focus:outline-none"
-          />
-        </form>
+    <div className="min-h-screen bg-white [--accent:#4054db] [--ink:#171923]">
+      <div className="mx-auto max-w-[1000px] px-5 py-8 sm:px-10">
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="text-[38px] leading-tight font-semibold tracking-tight">People</h1>
+          {editable() && (
+            <Link href="/profiles" className="text-[13px] font-medium text-accent hover:underline">
+              Edit profiles
+            </Link>
+          )}
+          <form action="/people" role="search" className="relative ml-auto w-full sm:w-[300px]">
+            {tab === "news" && <input type="hidden" name="tab" value="news" />}
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" className="pointer-events-none absolute top-1/2 left-3 size-[15px] -translate-y-1/2 text-ink-soft" aria-hidden>
+              <path d="M21 21l-5-5M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0" />
+            </svg>
+            <input
+              type="search"
+              name="q"
+              defaultValue={q ?? ""}
+              placeholder="Filter people"
+              aria-label="Filter people"
+              className="h-9 w-full rounded-lg border border-line bg-bg pr-3 pl-9 text-[16px] text-ink sm:text-[14px] placeholder:text-ink-soft focus:border-ink-faint focus:outline-none"
+            />
+          </form>
+        </div>
+        <PageTabs tabs={tabs} label="People" />
+        {tab === "news" && <p className="mb-4 text-sm text-ink-soft">These people have been mentioned but have no statements yet. Following adds their own future statements to your feed.</p>}
+        <Box className="max-w-[920px]">
+          {shown.length === 0 ? (
+            <p className="py-10 text-center text-[15px] text-ink-soft">{q ? <>No one named “{q}” in this list.{" "}
+                <Link className="text-accent hover:underline" href={tab === "news" ? "/people?tab=news" : "/people"}>Clear</Link>{" · "}
+                <Link className="text-accent hover:underline" href={`/search?q=${encodeURIComponent(q)}`}>Search all of Fiber →</Link></> : "No one here yet."}</p>
+          ) : (
+            <ul className="divide-y divide-line">
+              {shown.map((e) => (
+                <VoiceRow key={e.id} person={e} tab={tab} context={context.get(e.latestId)} />
+              ))}
+            </ul>
+          )}
+        </Box>
       </div>
-      <PageTabs tabs={tabs} label="People" />
-      {tab === "news" && <p className="mb-4 text-sm text-ink-soft">These people have been mentioned but have no statements yet. Following adds their own future statements to your feed.</p>}
-      <Box className="max-w-[920px]">
-        {shown.length === 0 ? (
-          <p className="py-10 text-center text-[15px] text-ink-soft">{q ? <>No one named “{q}” in this list.{" "}
-              <Link className="text-accent hover:underline" href={tab === "news" ? "/people?tab=news" : "/people"}>Clear</Link>{" · "}
-              <Link className="text-accent hover:underline" href={`/search?q=${encodeURIComponent(q)}`}>Search all of Fiber →</Link></> : "No one here yet."}</p>
-        ) : (
-          <ul className="divide-y divide-line">
-            {shown.map((e) => (
-              <VoiceRow key={e.id} person={e} tab={tab} context={context.get(e.latestId)} />
-            ))}
-          </ul>
-        )}
-      </Box>
-    </Page>
+    </div>
   );
 }

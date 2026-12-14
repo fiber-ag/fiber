@@ -34,12 +34,11 @@ export default async function CompanyPage({ params, searchParams }: Props) {
     <div className="mx-auto max-w-[1360px] space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <EntityHeader entity={entity} />
-        <Link href="/companies" className="text-sm text-accent hover:underline">All markets →</Link>
+        <Link href="/companies" className="text-sm text-accent hover:underline">All companies →</Link>
       </div>
       <PageTabs label="Asset views" tabs={[
         { label: "Market", href: `/companies/${encodeURIComponent(entity.id)}`, on: true },
         { label: "Discussion", href: topic, on: false },
-        { label: "Talks", href: `${topic}?tab=talks`, on: false },
       ]} />
       {entity.symbol && <EntityChart symbol={entity.symbol} logo={entity.image} claims={claims} />}
       {/* A reading column for claims, with the profile in a narrow column beside it. */}

@@ -25,7 +25,6 @@ const link = "text-[14px] font-medium text-accent hover:underline";
 const TABS = [
   { id: null, label: "Compare" },
   { id: "latest", label: "Latest" },
-  { id: "talks", label: "Talks" },
 ] as const;
 
 function compareEntry(c: ClaimView) {

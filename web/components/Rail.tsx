@@ -244,7 +244,7 @@ function BullBear({ rows }: { rows: Lean[] }) {
 function Heating({ rows }: { rows: Heat[] }) {
   if (!rows.length) return null;
   return (
-    <Card title="Heating up" hint="Talked about far more today than over the past week." more={{ href: "/companies", label: "Explore" }}>
+    <Card title="Heating up" hint="Talked about far more today than over the past week." more={{ href: "/companies?tab=trending", label: "Explore" }}>
       <ul className="pb-1.5">
         {rows.map(({ entity: e, today, before, ratio }) => (
           <li key={e.id}>

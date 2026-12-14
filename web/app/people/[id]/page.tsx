@@ -108,8 +108,6 @@ export default async function PersonPage({ params, searchParams }: Props) {
   const tabs = [
     { id: "said", label: "Statements" },
     { id: "about", label: "About" },
-    { id: "predictions", label: "Predictions" },
-    { id: "saved", label: `Saved from ${first}` },
   ].map((t) => ({ href: t.id === "said" ? base : `${base}?tab=${t.id}`, label: t.label, on: t.id === tab }));
   const hasRail = !!(talks[0] && talkTopics(talks[0]).length) || !!revisit?.target_time;
 

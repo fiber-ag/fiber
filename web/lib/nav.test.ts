@@ -1,39 +1,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SECTIONS, currentSection, isUnder, headerShellTheme } from "./nav.ts";
+import { SECTIONS, currentSection, headerShellTheme } from "./nav.ts";
 
-test("the registry supplies the board links and overflow destinations in order", () => {
-  assert.deepEqual(SECTIONS.filter((s) => s.placement === "primary").map((s) => [s.label, s.href]), [
-    ["Voices", "/"], ["Compare", "/compare"], ["People", "/people"], ["Topics", "/topics"], ["Saved", "/saved"],
+test("the header and sidebar have exactly three reader destinations", () => {
+  assert.deepEqual(SECTIONS.map(s => [s.label, s.href]), [
+    ["Voices", "/"], ["Company", "/companies"], ["People", "/people"],
   ]);
-  assert.deepEqual(SECTIONS.filter((s) => s.placement === "overflow").map((s) => [s.label, s.href]), [
-    ["Feed", "/following"], ["Talks", "/talks"], ["Predictions", "/predictions"],
-  ]);
-  assert.equal(new Set(SECTIONS.map((s) => s.id)).size, SECTIONS.length);
-  assert.equal(new Set(SECTIONS.map((s) => s.href)).size, SECTIONS.length);
+  for (const path of ["/", "/companies", "/people"]) assert.equal(headerShellTheme(path), "white");
 });
 
-test("pages light their owning section, including legacy destinations", () => {
-  const cases: [string, string | null][] = [
-    ["/", "Voices"], ["/compare", "Compare"], ["/voices/p:ann", "People"],
-    ["/topics", "Topics"], ["/topics/o:acme", "Topics"],
-    ["/following", "Feed"], ["/claims", "Feed"], ["/claims/42", "Feed"],
-    ["/stories", "Topics"], ["/stories/7", "Topics"],
-    ["/companies", "Topics"], ["/companies/cg:eth", "Topics"],
-    ["/people/p:ann", "People"], ["/predictions", "Predictions"],
-    ["/talks/7", "Talks"], ["/saved", "Saved"],
-    ["/peoplex", null], ["/monitor", null], ["/search", null],
-  ];
-  for (const [path, expected] of cases) assert.equal(currentSection(path)?.label ?? null, expected, path);
-  assert.equal(isUnder("/comparex", "/compare"), false);
-  assert.equal(isUnder("/topics", "/"), false);
-});
-
-test("only home, compare and one-segment voice profiles receive the board shell", () => {
-  assert.equal(headerShellTheme("/"), "white");
+test("deeper views keep the owning section active", () => {
+  for (const path of ["/", "/compare", "/claims/42", "/stories/7", "/topics/o:acme"])
+    assert.equal(currentSection(path)?.label, "Voices", path);
+  for (const path of ["/companies", "/companies/o:acme"]) assert.equal(currentSection(path)?.label, "Company", path);
+  for (const path of ["/people", "/people/p:ann", "/voices/p:ann"]) assert.equal(currentSection(path)?.label, "People", path);
+  for (const path of ["/peoplex", "/monitor", "/search", "/saved", "/following", "/talks", "/predictions"])
+    assert.equal(currentSection(path), null, path);
   assert.equal(headerShellTheme("/compare"), "dark");
   assert.equal(headerShellTheme("/voices/p%3Aann"), "warm");
-  for (const path of ["/voices", "/voices/", "/voices/p:ann/edit", "/voicesx/ann", "/compare/topic", "/comparex", "/people", "/topics", "/search", "/saved", "/following"]) {
-    assert.equal(headerShellTheme(path), null, path);
-  }
+  assert.equal(headerShellTheme("/voices/p:ann/edit"), null);
 });

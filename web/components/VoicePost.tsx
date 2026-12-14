@@ -2,7 +2,6 @@ import Link from "next/link";
 import { timelineHref, type VoicePost } from "@/lib/voices";
 import { topicsOf } from "@/lib/posts";
 import { Avatar } from "./Avatar";
-import { SaveButton } from "./Prefs";
 
 const date = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 
@@ -26,7 +25,6 @@ export function Speaker({ post }: { post: VoicePost }) {
           </div>
         </div>
       </Link>
-      <SaveButton id={claim.id} />
     </div>
   );
 }

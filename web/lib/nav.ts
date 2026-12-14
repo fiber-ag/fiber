@@ -1,21 +1,15 @@
-export type SectionId = "voices" | "compare" | "people" | "topics" | "saved" | "feed" | "talks" | "predictions";
+export type SectionId = "voices" | "company" | "people";
 export type Section = {
   id: SectionId;
   href: string;
   label: string;
   holds: readonly string[];
-  placement: "primary" | "overflow";
 };
 
 export const SECTIONS: readonly Section[] = [
-  { id: "voices", href: "/", label: "Voices", holds: [], placement: "primary" },
-  { id: "compare", href: "/compare", label: "Compare", holds: [], placement: "primary" },
-  { id: "people", href: "/people", label: "People", holds: ["/voices"], placement: "primary" },
-  { id: "topics", href: "/topics", label: "Topics", holds: ["/stories", "/companies"], placement: "primary" },
-  { id: "saved", href: "/saved", label: "Saved", holds: [], placement: "primary" },
-  { id: "feed", href: "/following", label: "Feed", holds: ["/claims"], placement: "overflow" },
-  { id: "talks", href: "/talks", label: "Talks", holds: [], placement: "overflow" },
-  { id: "predictions", href: "/predictions", label: "Predictions", holds: [], placement: "overflow" },
+  { id: "voices", href: "/", label: "Voices", holds: ["/compare", "/claims", "/topics", "/stories"] },
+  { id: "company", href: "/companies", label: "Company", holds: [] },
+  { id: "people", href: "/people", label: "People", holds: ["/voices"] },
 ];
 
 /** Whether `path` is `base` or a page under it; "/" matches only itself. */
@@ -31,7 +25,7 @@ export function currentSection(path: string): Section | null {
 export type VoicesTheme = "white" | "dark" | "warm";
 
 export function headerShellTheme(path: string): VoicesTheme | null {
-  if (path === "/") return "white";
+  if (SECTIONS.some(s => s.href === path)) return "white";
   if (path === "/compare") return "dark";
   if (/^\/voices\/[^/]+$/.test(path)) return "warm";
   return null;

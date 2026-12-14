@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Avatar } from "@/components/Avatar";
-import { FollowButton, SaveButton } from "@/components/Prefs";
+import { FollowButton } from "@/components/Prefs";
 import { Source, Words } from "@/components/VoicePost";
 import { listClaims } from "@/lib/claims";
 import { peopleByIds } from "@/lib/people";
@@ -13,7 +13,6 @@ export const dynamic = "force-dynamic";
 const tabs = [
   ["", "All statements"],
   ["opinion", "Opinions"],
-  ["prediction", "Predictions"],
 ] as const;
 const date = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 
@@ -103,7 +102,6 @@ export default async function Timeline({ params, searchParams }: Props) {
                   {!post.quote && " · Summary"}
                 </time>
                 <Source post={post} />
-                <SaveButton id={post.claim.id} />
               </div>
               <Words post={post} />
             </article>
