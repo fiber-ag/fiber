@@ -95,7 +95,12 @@ async function shape(db: pg.Pool, rows: Row[]): Promise<ClaimView[]> {
        order by e.id`, [ids]),
     db.query(
       `select e.src_id as claim_id, e.meta, s.id as span_id, to_char(s.said_at at time zone 'UTC', ${ISO}) as said_at, s.t0,
-              ep.id as episode_id, ep.kind, ep.source_id, coalesce(v.title, ep.title) as title, ep.url,
+              ep.id as episode_id, ep.kind, ep.source_id, coalesce(v.title, ep.title) as title,
+              case when ep.source_id = 'x' then coalesce((
+                select i.url from episode_items ei join items i on i.id = ei.item_id
+                where ei.episode_id = ep.id and i.body = s.text
+                order by abs(extract(epoch from i.published_at - s.said_at)), i.id limit 1
+              ), ep.url) else ep.url end as url,
               (select r.dst_id from edges r where r.rel = 're_report_of' and r.src_kind = 'span' and r.src_id = e.dst_id
                  and r.retracted_at is null order by r.id limit 1) as re_report_of
        from edges e join spans s on s.id::text = e.dst_id join episodes ep on ep.id = s.episode_id
