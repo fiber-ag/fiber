@@ -20,7 +20,7 @@
 
 Fiber reads news feeds, central-bank and regulator releases, and live broadcasts, extracts verified claims, and tags each one with the markets and tokens it is about. Then it measures what those markets did next, using CoinGecko data and Solana DEX pools.
 
-![Fiber home: the trending story, statements per day and who is talking](docs/screenshots/home.png)
+![Fiber Voices: direct quotes with speaker, market tag, stance and source, beside opposing views and this week's topics](docs/screenshots/home.png)
 
 ## Contents
 
@@ -56,8 +56,8 @@ Fiber provides:
 
 | | |
 |---|---|
-| ![Feed of claims with speakers, sources and tags](docs/screenshots/claims.png) | ![Stories with moves after claims and bull versus bear tallies](docs/screenshots/stories.png) |
-| **Feed.** Each claim quotes its source and names the speaker. | **Stories.** Moves after claims and bull versus bear tallies, priced from CoinGecko. |
+| ![Topics: the story in focus, latest stories, trending stories and what is happening this week](docs/screenshots/topics.png) | ![Opposing views on Ethereum: a bullish and a bearish claim side by side with their sources](docs/screenshots/compare.png) |
+| **Topics.** The story in focus, the latest stories, and which topics people talk about most this week. | **Opposing views.** A bullish and a bearish claim on one market, side by side, each linked to its source. |
 
 ![Solana market page with SOL/USDC Orca pool candles and CoinGecko stats](docs/screenshots/solana.png)
 
