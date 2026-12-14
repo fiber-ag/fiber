@@ -2,6 +2,7 @@ import type pg from 'pg';
 import { transaction, type Db } from '../db/pool.ts';
 import { revise, type Actor } from '../identity.ts';
 import { utcMidnight, xBudget } from './budget.ts';
+import type { KaitoLists } from './kaito.ts';
 import { normHandle, VALID_HANDLE, type XPost } from './posts.ts';
 
 export type QueryClient = Db | pg.PoolClient;
@@ -144,7 +145,7 @@ async function readerUnderPressure(db: Db, todayStart: Date, env: NodeJS.Process
 
 export async function growCrowd(
   db: Db,
-  opts?: { now?: () => number; env?: NodeJS.ProcessEnv },
+  opts?: { now?: () => number; env?: NodeJS.ProcessEnv; loadKaito?: () => Promise<KaitoLists | null> },
 ): Promise<{ added: string[]; skipped: number }> {
   const now = opts?.now ?? Date.now;
   const env = opts?.env ?? process.env;
@@ -180,7 +181,7 @@ export async function growCrowd(
     if (topicId) topicCounts.set(topicId, (topicCounts.get(topicId) ?? 0) + 1);
   }
 
-  const candidates = (
+  const rows = (
     await db.query<CandidateRow>(
       `with topic_items as (
          select
@@ -227,6 +228,10 @@ export async function growCrowd(
       [todayStart],
     )
   ).rows;
+  const kaito = rows.length > 0 && opts?.loadKaito ? await opts.loadKaito() : null;
+  const candidates = kaito
+    ? rows.filter((c) => kaito.vc.has(c.handle)).concat(rows.filter((c) => !kaito.vc.has(c.handle)))
+    : rows;
 
   const added: string[] = [];
   let skipped = 0;
@@ -238,6 +243,7 @@ export async function growCrowd(
     const passesFilter =
       VALID_HANDLE.test(c.handle) &&
       c.account_status !== 'removed' &&
+      !kaito?.brand.has(c.handle) &&
       passesAccountFilter(
         { followers: c.followers, automated: c.automated, created_at: c.author_created_at },
         nowMs,

@@ -7,6 +7,7 @@ import { fetchImages } from './images.ts';
 import { fetchFeed, HttpError, itemId, type FeedItem } from './rss.ts';
 import { buildMatcher, withPublisher, type Matcher } from './triage.ts';
 import { growCrowd, markDormant } from './x/crowd.ts';
+import { cachedKaitoLists } from './x/kaito.ts';
 import { pollX } from './x/read.ts';
 import { searchTopicsOnce } from './x/topic-search.ts';
 import { checkApifyUsage } from './x/usage.ts';
@@ -228,7 +229,7 @@ function startPollX(db: Db, now: () => number, env: NodeJS.ProcessEnv = process.
       console.log(`x topics: failed: ${(err as Error).message}`);
     }
     try {
-      const g = await growCrowd(db, { now, env });
+      const g = await growCrowd(db, { now, env, loadKaito: () => cachedKaitoLists(now()) });
       if (g.added.length > 0 || g.skipped > 0) {
         console.log(`x crowd: added ${g.added.length}, skipped ${g.skipped}`);
       }
