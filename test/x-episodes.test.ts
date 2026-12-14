@@ -34,20 +34,21 @@ test('posts become one episode per author with the author on every span', () => 
   )).rows;
   assert.equal(episodes.length, 2);
   assert.deepEqual(episodes.map((e) => ({ source_id: e.source_id, kind: e.kind, title: e.title, published_at: e.published_at.toISOString() })), [
-    { source_id: 'x', kind: 'article', title: 'Ann Lee on X', published_at: '2026-12-10T10:00:00.000Z' },
-    { source_id: 'x', kind: 'article', title: 'Bob Ray on X', published_at: '2026-12-10T11:00:00.000Z' },
+    { source_id: 'x', kind: 'x', title: 'Ann Lee on X', published_at: '2026-12-10T10:00:00.000Z' },
+    { source_id: 'x', kind: 'x', title: 'Bob Ray on X', published_at: '2026-12-10T11:00:00.000Z' },
   ]);
 
   const annEp = episodes[0];
   const bobEp = episodes[1];
 
   const annSpans = (await db.query(
-    `select ord, text, char_start, char_end, said_at, person_id, person_evidence, person_confidence
+    `select ord, text, char_start, char_end, said_at, person_id, person_evidence, person_confidence, item_id
      from spans where episode_id = $1 order by ord`,
     [annEp.id],
   )).rows;
   assert.equal(annSpans.length, 3);
   assert.deepEqual(annSpans.map((s) => s.ord), [0, 1, 2]);
+  assert.deepEqual(annSpans.map((s) => s.item_id), ['ann-1', 'ann-2', 'ann-3']);
   assert.deepEqual(annSpans.map((s) => s.text), [
     'Bitcoin breakout incoming.',
     'SOL fees are tiny today.',

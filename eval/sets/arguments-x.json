@@ -1,0 +1,99 @@
+{
+ "stage": "arguments-x",
+ "created_at": "2026-12-14T09:00:00.000Z",
+ "examples": [
+  {
+   "key": "e-x-seed-1",
+   "input": {
+    "episode": {
+     "id": "e-x-seed-1",
+     "source_id": "x",
+     "kind": "x",
+     "title": "Ann Lee on X",
+     "url": "https://x.com/ann/status/1001",
+     "published_at": "2026-12-13T10:00:00.000Z",
+     "author": {
+      "id": "p:ann",
+      "name": "Ann Lee"
+     }
+    },
+    "spans": [
+     {
+      "id": "s-x-1",
+      "ord": 0,
+      "text": "Every serious fintech will settle on Solana within three years.",
+      "char_start": 15,
+      "char_end": 78,
+      "said_at": "2026-12-13T10:00:00.000Z",
+      "person_id": "p:ann"
+     },
+     {
+      "id": "s-x-2",
+      "ord": 1,
+      "text": "100% agree with this take.\n\n[Quoting @bob (https://x.com/bob/status/999): Bitcoin ETF inflows will outpace gold ETFs in 2027.]",
+      "char_start": 80,
+      "char_end": 206,
+      "said_at": "2026-12-13T11:00:00.000Z",
+      "person_id": "p:ann"
+     }
+    ],
+    "candidates": [
+     {
+      "id": "p:ann",
+      "name": "Ann Lee",
+      "type": "person",
+      "tradable": false
+     },
+     {
+      "id": "cg:solana",
+      "name": "Solana",
+      "type": "asset",
+      "tradable": true
+     },
+     {
+      "id": "cg:bitcoin",
+      "name": "Bitcoin",
+      "type": "asset",
+      "tradable": true
+     }
+    ]
+   },
+   "reference": {
+    "claims": [
+     {
+      "key": "c1",
+      "statement": "Ann Lee says every serious fintech will settle on Solana within three years.",
+      "kind": "opinion",
+      "stance": {
+       "value": "bullish",
+       "entity_id": "cg:solana"
+      },
+      "certainty": "likely",
+      "condition": null,
+      "target": "adoption",
+      "prediction": null,
+      "about": [
+       "cg:solana"
+      ],
+      "evidence": [
+       {
+        "span": 0,
+        "quote": "Every serious fintech will settle on Solana within three years.",
+        "speaker": {
+         "entity_id": "p:ann",
+         "name": "Ann Lee",
+         "role": null
+        },
+        "attribution": "primary"
+       }
+      ]
+     }
+    ],
+    "links": [],
+    "new_entities": []
+   },
+   "ref_call_id": "seed-x-1",
+   "labels": {}
+  }
+ ]
+}

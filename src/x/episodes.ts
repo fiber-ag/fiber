@@ -54,7 +54,7 @@ export async function buildXEpisodes(db: Db): Promise<{ episodes: number; spans:
         await transaction(db, async (tx) => {
           const { rows: [ep] } = await tx.query(
             `insert into episodes (source_id, kind, url, title, published_at)
-             values ($1, 'article', $2, $3, $4) returning id`,
+             values ($1, 'x', $2, $3, $4) returning id`,
             [first.source_id, first.url, title, first.published_at ?? first.said_at],
           );
           const episodeId = ep.id;
@@ -67,9 +67,9 @@ export async function buildXEpisodes(db: Db): Promise<{ episodes: number; spans:
             pos = end + 2;
             await tx.query('insert into episode_items (episode_id, item_id) values ($1, $2)', [episodeId, item.id]);
             const ins = await tx.query(
-              `insert into spans (episode_id, ord, text, char_start, char_end, said_at, person_id, person_evidence, person_confidence)
-               values ($1, $2, $3, $4, $5, $6, $7, 'x post author', 1) returning id`,
-              [episodeId, ord, item.body, start, end, item.said_at, item.author_id],
+              `insert into spans (episode_id, ord, text, char_start, char_end, said_at, person_id, person_evidence, person_confidence, item_id)
+               values ($1, $2, $3, $4, $5, $6, $7, 'x post author', 1, $8) returning id`,
+              [episodeId, ord, item.body, start, end, item.said_at, item.author_id, item.id],
             );
             for (const m of match(item.body)) {
               await tx.query(

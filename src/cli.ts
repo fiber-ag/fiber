@@ -541,7 +541,9 @@ try {
     }
     case 'review-set': {
       const stage = args[0];
-      if (stage !== 'arguments' && stage !== 'arguments-video') throw new Error('usage: fiber review-set <arguments | arguments-video> [--n N]');
+      if (stage !== 'arguments' && stage !== 'arguments-video' && stage !== 'arguments-x') {
+        throw new Error('usage: fiber review-set <arguments | arguments-video | arguments-x> [--n N]');
+      }
       const set = await seedArgumentsSet(db, { stage, n: flag(args, '--n') ? Number(flag(args, '--n')) : undefined });
       const labels = set.examples.flatMap((e) => Object.values(e.labels));
       console.log(`${C.bold}review-set ${stage}${C.reset}: ${set.examples.length} examples, ${set.examples.reduce((a, e) => a + e.reference.claims.length, 0)} reference drafts, `

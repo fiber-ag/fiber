@@ -431,8 +431,8 @@ test('storyStagesOnce holds while article episodes wait for the arguments prompt
   });
 });
 
-test('storyStagesOnce ignores pending X episodes when deciding to hold', async () => {
-  await withSchema('stories_stages_ignore_x', async (db) => {
+test('storyStagesOnce holds while X episodes wait for the arguments prompt', async () => {
+  await withSchema('stories_stages_hold_x', async (db) => {
     await seed(db);
     await db.query(`
       insert into sources (id, kind, url, tier) values ('x', 'x', 'https://x.com', 2);
@@ -440,10 +440,10 @@ test('storyStagesOnce ignores pending X episodes when deciding to hold', async (
       insert into items (id, source_id, url, title, body, published_at, triage, author_id)
         values ('x1', 'x', 'https://x.com/ann/status/1', 'Ann Lee on X', 'Bitcoin hits 200k.', now(), 'in', 'p:ann');
       insert into episodes (id, source_id, kind, url, title, published_at)
-        values (1, 'x', 'article', 'https://x.com/ann/status/1', 'Ann Lee on X', now());
+        values (1, 'x', 'x', 'https://x.com/ann/status/1', 'Ann Lee on X', now());
       insert into episode_items (episode_id, item_id) values (1, 'x1');
-      insert into spans (episode_id, ord, text, char_start, char_end, said_at, person_id)
-        values (1, 0, 'Bitcoin hits 200k.', 0, 18, now(), 'p:ann');
+      insert into spans (episode_id, ord, text, char_start, char_end, said_at, person_id, item_id)
+        values (1, 0, 'Bitcoin hits 200k.', 0, 18, now(), 'p:ann', 'x1');
     `);
     await claim(db, { id: 1, statement: 'Quantum computers could break Bitcoin signatures', day: 0 });
     assert.equal(await pendingEpisodeCount(db, ARGUMENTS_PROMPT, 7, 'x'), 1);
@@ -451,7 +451,7 @@ test('storyStagesOnce ignores pending X episodes when deciding to hold', async (
 
     const run: RunClaude = async () => ({ output: { none: true }, meta: meta() });
     const res = await storyStagesOnce(db, { run, since, holdForArguments: { maxAgeDays: 7 } });
-    assert.equal(res.held, 0);
-    assert.equal(res.stories?.calls, 1);
+    assert.equal(res.held, 1);
+    assert.equal(res.stories, null);
   });
 });

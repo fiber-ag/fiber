@@ -194,3 +194,35 @@ test('a stored gate-v2 decision does not satisfy gate-v3', () => withSchema('gat
   assert.deepEqual(await gateUntriaged(db, { run }), { checked: 1, admitted: 0, cost_usd: 0.001 });
   assert.equal(calls, 1);
 }));
+
+test('gateUntriaged wide-gates high-like and seed X posts while skipping low-like and short X noise', () => withSchema('gate_x_selective', async (db) => {
+  await db.query(`
+    insert into sources (id, kind, url, tier) values ('x', 'x', 'https://x.com', 2);
+    insert into x_accounts (handle, name, origin, status) values
+      ('vip', 'VIP Person', 'seed', 'active'),
+      ('crowd1', 'Crowd One', 'auto', 'active');
+    insert into items (id, source_id, url, title, body, published_at, triage, x_handle, likes) values
+      ('x-vip', 'x', 'https://x.com/vip/status/1', 'VIP Person on X', 'Stablecoin rails are replacing correspondent banking across emerging markets.', now() - interval '1 hour', 'out', 'vip', 2),
+      ('x-hot', 'x', 'https://x.com/crowd1/status/2', 'Crowd One on X', 'Perp DEX funding just flipped deeply negative while spot bids keep absorbing.', now() - interval '2 hours', 'out', 'crowd1', 45),
+      ('x-low', 'x', 'https://x.com/crowd1/status/3', 'Crowd One on X', 'Random low-engagement post that is long enough to pass length check.', now() - interval '3 hours', 'out', 'crowd1', 5),
+      ('x-short', 'x', 'https://x.com/vip/status/4', 'VIP Person on X', 'gm everyone', now() - interval '1 hour', 'out', 'vip', 500);
+  `);
+  const seen: string[] = [];
+  const run: RunClaude = async (req) => {
+    seen.push(/Body: (.*)/.exec(req.user)![1]);
+    return { output: { extract: true, reason: 'market opinion' }, meta: meta(0.001) };
+  };
+
+  const res = await gateUntriaged(db, { run });
+  assert.deepEqual(res, { checked: 2, admitted: 2, cost_usd: 0.002 });
+  assert.equal(seen.length, 2);
+  assert.deepEqual(
+    (await db.query(`select id, triage from items order by id`)).rows,
+    [
+      { id: 'x-hot', triage: 'in' },
+      { id: 'x-low', triage: 'out' },
+      { id: 'x-short', triage: 'out' },
+      { id: 'x-vip', triage: 'in' },
+    ],
+  );
+}));

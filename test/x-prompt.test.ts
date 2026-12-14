@@ -219,7 +219,7 @@ test('reextractOnce re-argues an X episode with x-v1', () => withSchema('x_promp
 
 test('x-v1 prompt file exists and names the Author line', async () => {
   assert.equal(X_PROMPT, 'x-v1');
-  assert.equal(lessonAgent('arguments', X_PROMPT), 'arguments');
+  assert.equal(lessonAgent('arguments', X_PROMPT), 'arguments-x');
   assert.notEqual(lessonAgent('arguments', X_PROMPT), VIDEO_LESSON_AGENT);
   const body = await readFile(new URL('../prompts/arguments/x-v1.md', import.meta.url), 'utf8');
   assert.ok(body.includes('Author (X post)'), 'x-v1 prompt must name the Author (X post) line');
@@ -307,22 +307,28 @@ test('X scope argues at most FIBER_X_ARGUE_PER_PASS episodes per pass, and --lim
     );
   }
 
-  const run: RunClaude = async () => ({
-    output: { claims: [], links: [], new_entities: [] },
-    meta: meta(),
-  });
+  const seenKinds: string[] = [];
+  const run: RunClaude = async (req) => {
+    seenKinds.push(req.user.includes('Author (X post):') ? 'x' : 'article');
+    return {
+      output: { claims: [], links: [], new_entities: [] },
+      meta: meta(),
+    };
+  };
 
   const origCap = process.env.FIBER_X_ARGUE_PER_PASS;
   try {
-    // Default FIBER_X_ARGUE_PER_PASS = 25 applies when limit is unset, while articles remain uncapped.
+    // Default FIBER_X_ARGUE_PER_PASS is uncapped, and X episodes run ahead of articles.
     delete process.env.FIBER_X_ARGUE_PER_PASS;
     const pass1 = await pipelineOnce(db, { run, streams: false, context: false });
-    assert.equal(pass1.calls, 3 + 25);
+    assert.equal(pass1.calls, 27 + 3);
+    assert.deepEqual(seenKinds.slice(0, 27), Array(27).fill('x'));
+    assert.deepEqual(seenKinds.slice(27), Array(3).fill('article'));
     assert.equal(await pendingEpisodeCount(db, ARGUMENTS_PROMPT, null, 'article'), 0);
-    assert.equal(await pendingEpisodeCount(db, ARGUMENTS_PROMPT, null, 'x'), 2);
+    assert.equal(await pendingEpisodeCount(db, ARGUMENTS_PROMPT, null, 'x'), 0);
 
-    // Add 4 more X episodes -> 6 pending. With FIBER_X_ARGUE_PER_PASS=3:
-    await seedXPeople(28, 31);
+    // Add 6 more X episodes. With FIBER_X_ARGUE_PER_PASS=3:
+    await seedXPeople(28, 33);
     process.env.FIBER_X_ARGUE_PER_PASS = '3';
 
     // --limit larger than FIBER_X_ARGUE_PER_PASS is capped at 3.

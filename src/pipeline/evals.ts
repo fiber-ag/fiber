@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { runAgent, type Subject } from '../agent.ts';
 import type { Db } from '../db/pool.ts';
 import type { RunClaude } from '../llm.ts';
-import { ARGUMENTS_PROMPT, VIDEO_PROMPT, parseArguments, type ArgumentsDraft, type EpisodeInput } from './arguments.ts';
+import { ARGUMENTS_PROMPT, VIDEO_PROMPT, X_PROMPT, parseArguments, type ArgumentsDraft, type EpisodeInput } from './arguments.ts';
 import { assembleContext, contextBlock, lessonAgent } from './memory.ts';
 import { mergeArguments } from './merge.ts';
 import { CRITERIA, REVIEW_PROMPT, VIDEO_REVIEW_PROMPT, passes, reviewClaims, scoreReviews, type Criterion, type ScoreRow, type Verdict } from './review.ts';
@@ -31,7 +31,7 @@ export async function writeSet<E>(stage: string, set: EvalSet<E>, dir: URL = SET
   await writeFile(new URL(`${stage}.json`, dir), JSON.stringify(set, null, 1) + '\n');
 }
 
-export type ArgumentsStage = 'arguments' | 'arguments-video';
+export type ArgumentsStage = 'arguments' | 'arguments-video' | 'arguments-x';
 
 const labelOf = ({ key: _, note, ...v }: Verdict): Label => ({ ...v, ...(note ? { note } : {}), by: 'model' });
 
@@ -43,6 +43,7 @@ export async function seedArgumentsSet(
   { stage = 'arguments', n, run, judge, dir = SETS }: { stage?: ArgumentsStage; n?: number; run?: RunClaude; judge?: string; dir?: URL } = {},
 ): Promise<EvalSet<ArgumentsExample>> {
   const video = stage === 'arguments-video';
+  const x = stage === 'arguments-x';
   const limit = n ?? (video ? 10 : 25);
   const judgeVersion = judge ?? (video ? VIDEO_REVIEW_PROMPT : REVIEW_PROMPT);
   // Only a missing file starts a new set; a broken one throws, so people's labels are never overwritten.
@@ -67,10 +68,16 @@ export async function seedArgumentsSet(
          order by v.video_id, (jsonb_array_length(coalesce(c.output->'claims', '[]'::jsonb)) > 0) desc, c.id desc
        ) x order by id::bigint desc`,
       [VIDEO_PROMPT, WINDOW_S])
-    : db.query(
-      `select * from (select distinct on (subject_id) id::text, subject_id, output from llm_calls
-         where step = 'arguments' and subject_kind = 'episode' and prompt_version = 'v1' and error is null order by subject_id, id desc) x
-       order by id::bigint desc`))).rows;
+    : x
+      ? db.query(
+        `select * from (select distinct on (subject_id) id::text, subject_id, output from llm_calls
+           where step = 'arguments' and subject_kind = 'episode' and prompt_version = $1 and error is null order by subject_id, id desc) x
+         order by id::bigint desc`,
+        [X_PROMPT])
+      : db.query(
+        `select * from (select distinct on (subject_id) id::text, subject_id, output from llm_calls
+           where step = 'arguments' and subject_kind = 'episode' and prompt_version = 'v1' and error is null order by subject_id, id desc) x
+         order by id::bigint desc`))).rows;
   for (const c of calls) {
     if (set.examples.length >= limit) break;
     const key = video ? `w${c.subject_id}` : `e${c.subject_id}`;
@@ -127,7 +134,8 @@ export async function evalArguments(
   { stage = 'arguments', version, judge, run, dir, context = false }: EvalOpts,
 ): Promise<EvalResult> {
   const video = stage === 'arguments-video';
-  const promptVersion = version ?? (video ? VIDEO_PROMPT : ARGUMENTS_PROMPT);
+  const x = stage === 'arguments-x';
+  const promptVersion = version ?? (video ? VIDEO_PROMPT : x ? X_PROMPT : ARGUMENTS_PROMPT);
   const judgeVersion = judge ?? (video ? VIDEO_REVIEW_PROMPT : REVIEW_PROMPT);
   const { set, hash } = await readSet<ArgumentsExample>(stage, dir);
   const agent = await evalArgumentsAgent(promptVersion);
@@ -205,5 +213,6 @@ export async function evalReview(db: Db, { version = REVIEW_PROMPT, run, dir }: 
 export const STAGE_EVALS: Record<string, (db: Db, opts: EvalOpts) => Promise<EvalResult>> = {
   arguments: evalArguments,
   'arguments-video': (db, opts) => evalArguments(db, { ...opts, stage: 'arguments-video' }),
+  'arguments-x': (db, opts) => evalArguments(db, { ...opts, stage: 'arguments-x' }),
   review: evalReview,
 };
