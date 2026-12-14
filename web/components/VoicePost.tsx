@@ -13,7 +13,8 @@ export function Speaker({ post, compact = false }: { post: VoicePost; compact?: 
         <Avatar {...person} className={compact ? "size-10 text-sm sm:size-11" : "size-12 text-base sm:size-14"} />
         <div className="min-w-0">
           <div className={`font-semibold tracking-tight group-hover:underline ${compact ? "text-base" : "text-lg sm:text-xl"}`}>{person.name}</div>
-          <div className={compact ? "text-[13px] text-ink-soft" : "text-sm opacity-70"}>
+          {person.headline && <p className="text-sm leading-snug text-ink-soft wrap-anywhere">{person.headline}</p>}
+          <div className={compact ? "text-[13px] text-ink-faint" : "text-sm opacity-70"}>
             {date.format(new Date(post.at))} ·{" "}
             {claim.kind === "prediction"
               ? post.quote

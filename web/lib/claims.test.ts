@@ -110,6 +110,27 @@ test("listClaims shapes claims with evidence, speakers and links; getClaim follo
       assert.deepEqual((await listClaims({ db, cursor })).claims.map((c) => c.id), ["1", "3"], `${cursor} gives the first page`);
     }
     assert.equal((await listClaims({ db, cursor: "2025-01-01T00:00:00Z|99999999999999999999" })).claims.length, 2);
+
+    const speakerTitle = async () => (await getClaim("1", db))!.claim.speakers[0].headline;
+    await db.query(`
+      delete from entity_profiles where entity_id = 'p:powell';
+      update edges set meta = meta || '{"speaker_id":"p:other","speaker_role":"Unrelated title"}'
+        where rel = 'evidenced_by' and src_id = '1' and dst_id = '2';
+    `);
+    assert.equal(await speakerTitle(), null, "a different speaker's role is never borrowed");
+    await db.query(`update edges set meta = meta || '{"speaker_id":"p:powell","speaker_role":"Chair, Federal Reserve"}'
+      where rel = 'evidenced_by' and src_id = '1' and dst_id = '1'`);
+    assert.equal(await speakerTitle(), "Chair, Federal Reserve");
+    assert.equal((await listVoices(["person"], db))[0].headline, "Chair, Federal Reserve");
+    await db.query(`update edges set retracted_at = now() where rel = 'evidenced_by' and src_id = '1' and dst_id = '1'`);
+    assert.equal(await speakerTitle(), null, "retracted evidence cannot supply a role");
+    await db.query(`update entities set meta = '{"role":"Economist"}' where id = 'p:powell'`);
+    assert.equal(await speakerTitle(), "Economist");
+    await db.query(`insert into entity_profiles (entity_id, source, headline, roles)
+      values ('p:powell', 'wikipedia', 'Biography', '[{"title":"Chair","org":"Federal Reserve"}]')`);
+    assert.equal(await speakerTitle(), "Chair, Federal Reserve");
+    await db.query(`update entity_profiles set source = 'manual', headline = 'Edited title' where entity_id = 'p:powell'`);
+    assert.equal(await speakerTitle(), "Edited title");
   } finally {
     await db.end();
     await admin.query(`drop schema ${schema} cascade`);

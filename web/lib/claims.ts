@@ -1,3 +1,4 @@
+import { SPEAKER_HEADLINE } from "./speaker-headline.ts";
 import type pg from "pg";
 import { sourceName } from "./format.ts";
 import { pool } from "./db.ts";
@@ -84,7 +85,7 @@ async function shape(db: pg.Pool, rows: Row[]): Promise<ClaimView[]> {
   const predictionIds = rows.filter((r) => r.kind === "prediction").map((r) => String(r.id));
   const [voices, about, evidence, links, incoming, moves, mergedFrom, events, reviews] = await Promise.all([
     db.query(
-      `select e.dst_id as claim_id, en.id, en.name, ei.image_url as image, p.headline from edges e join entities en on en.id = e.src_id left join entity_images ei on ei.entity_id = en.id
+      `select e.dst_id as claim_id, en.id, en.name, ei.image_url as image, ${SPEAKER_HEADLINE} as headline from edges e join entities en on en.id = e.src_id left join entity_images ei on ei.entity_id = en.id
        left join entity_profiles p on p.entity_id = en.id and p.source <> 'none'
        where e.rel = 'voices' and e.src_kind = 'entity' and e.dst_kind = 'claim' and e.dst_id = any($1) and e.retracted_at is null
        order by e.id`, [ids]),
@@ -473,7 +474,7 @@ export async function listVoices(types: string[], db: pg.Pool = pool): Promise<V
        to_char(max(h.at) at time zone 'UTC', ${ISO}) as last_at,
        (array_agg(h.id::text order by h.said desc, h.at desc, h.id desc))[1] as latest_id,
        (array_agg(h.statement order by h.said desc, h.at desc, h.id desc))[1] as latest,
-       ei.image_url as image, p.headline, coalesce(p.roles, '[]') as roles, p.source as profile_source, p.url as profile_url
+       ei.image_url as image, ${SPEAKER_HEADLINE} as headline, coalesce(p.roles, '[]') as roles, p.source as profile_source, p.url as profile_url
      from hits h join entities en on en.id = h.entity_id
      left join entity_profiles p on p.entity_id = en.id and p.source <> 'none'
      left join entity_images ei on ei.entity_id = en.id

@@ -35,7 +35,10 @@ export function StoryPeople({ groups, story }: { groups: VoicePost[][]; story: s
               <h3>
                 <Link href={timelineHref(person.id)} className="inline-flex items-center gap-3 align-top text-lg font-semibold tracking-tight hover:underline">
                   <Portrait person={person} size="small" />
-                  {person.name}
+                  <span>
+                    {person.name}
+                    {person.headline && <span className="block text-sm font-normal tracking-normal text-ink-soft">{person.headline}</span>}
+                  </span>
                 </Link>
               </h3>
               <Statement post={post} story={story} />

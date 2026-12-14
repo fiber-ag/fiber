@@ -37,8 +37,7 @@ export default async function PersonPage({ params, searchParams }: Props) {
   if (!person || person.type !== "person") notFound();
   const sp = await searchParams;
   const base = `/people/${encodeURIComponent(id)}`;
-  const role = person.profile?.roles[0];
-  const subtitle = role ? [role.title, role.org].filter(Boolean).join(", ") : person.profile?.headline;
+  const subtitle = person.speakerHeadline;
   const [recordings, initial] = await Promise.all([
     recordedClaims(id),
     listClaims({
@@ -180,6 +179,7 @@ function Claim({
 }) {
   const post = voicePost(claim, person?.id);
   const speaker = person ?? post?.person;
+  const role = person ? subtitle : post?.person.headline;
   const tone = claim.kind === "opinion" ? "text-amber-800" : claim.kind === "prediction" ? "text-violet-700" : "text-slate-600";
   return (
     <article className="rounded-[14px] border border-[#dedfe5] bg-[#fcfcfd] p-5 sm:p-6">
@@ -190,7 +190,7 @@ function Claim({
             <Link href={`/people/${encodeURIComponent(speaker.id)}`} className="font-semibold hover:underline">
               {speaker.name}
             </Link>
-            {person && subtitle && <p className="text-sm text-[#686c79]">{subtitle}</p>}
+            {role && <p className="text-sm text-[#686c79]">{role}</p>}
           </div>
         </div>
       )}
