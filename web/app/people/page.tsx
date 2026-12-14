@@ -2,7 +2,6 @@ import Link from "next/link";
 import { CompanyList } from "./CompanyList";
 import { Portrait } from "@/components/Portrait";
 import { listVoices } from "@/lib/claims";
-import { readPrefs } from "@/lib/prefs-server";
 import { editable } from "@/lib/profile-edit";
 
 export const dynamic = "force-dynamic";
@@ -12,14 +11,12 @@ type Params = { tab?: string; q?: string; page?: string };
 export default async function PeoplePage({ searchParams }: { searchParams: Promise<Params> }) {
   const sp = await searchParams;
   const q = typeof sp.q === "string" ? sp.q.trim().slice(0, 100) : "";
-  const [entries, prefs] = await Promise.all([listVoices(["person", "org"]), readPrefs()]);
+  const entries = await listVoices(["person", "org"]);
   const named = entries.filter((p) => p.name.toLowerCase().includes(q.toLowerCase()));
   const people = named.filter((p) => p.type === "person");
   const tabs = [
-    { id: "", label: "Speakers", entries: people.filter((p) => p.said > 0) },
+    { id: "", label: "People", entries: people },
     { id: "companies", label: "Companies", entries: named.filter((p) => p.type === "org") },
-    { id: "following", label: "Following", entries: people.filter((p) => prefs.people.includes(p.id)) },
-    { id: "news", label: "Mentioned by others", entries: people.filter((p) => !p.said) },
   ];
   const active = tabs.find((t) => t.id === sp.tab) ?? tabs[0];
   const companies = active.id === "companies";
@@ -74,7 +71,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
         <p className="mt-2 text-base text-ink-soft">
           {companies
             ? "Companies and organizations ranked by mentions."
-            : "Explore speakers, their recorded sessions and what they’ve said."}
+            : "Explore people, what they’ve said and where they’re mentioned."}
         </p>
         <nav aria-label="People" className="mt-6 flex flex-wrap gap-x-5 border-b border-line sm:gap-x-8">
           {tabs.map((t) => (
@@ -131,16 +128,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
                   Clear filter
                 </Link>
               </>
-            ) : active.id !== "following" ? (
-              "No entries yet."
-            ) : (
-              <>
-                Follow someone from their profile to see them here.{" "}
-                <Link href="/people" className="text-accent">
-                  Browse speakers →
-                </Link>
-              </>
-            )}
+            ) : "No entries yet."}
           </p>
         )}
         {pages > 1 && (

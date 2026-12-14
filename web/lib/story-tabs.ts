@@ -7,7 +7,6 @@ export const STORY_TABS = [
   { id: "opinions", label: "People" },
   { id: "overview", label: "Context" },
   { id: "timeline", label: "Timeline" },
-  { id: "predictions", label: "Forecasts" },
   { id: "sources", label: "Sources" },
 ] as const;
 export type StoryTab = (typeof STORY_TABS)[number]["id"];
@@ -163,8 +162,21 @@ export function peekOf(ids: string[], byId: ReadonlyMap<string, ClaimView>, arti
   return { sources, claims: claims.map((c) => ({ id: c.id, statement: c.statement })) };
 }
 
-/** The story's prediction claims, newest first. */
-export const predictionsOf = (claims: ClaimView[]) => newestFirst(claims).filter((c) => c.kind === "prediction");
+export function timelineUpdates(items: Attributed[]) {
+  const groups: Attributed[][] = [];
+  for (const item of items) {
+    const group = groups.at(-1);
+    const prev = group?.[0];
+    if (group && prev && item.source?.url && item.source.url === prev.source?.url &&
+        item.at === prev.at && item.speaker?.entity_id === prev.speaker?.entity_id &&
+        item.speaker?.name === prev.speaker?.name) {
+      group.push(item);
+    } else {
+      groups.push([item]);
+    }
+  }
+  return groups;
+}
 
 /** One original report or recording behind the story, once however many claims cite it. */
 export type StorySource = SourceLink & { claims: string[]; relayed: boolean; firsthand: boolean };

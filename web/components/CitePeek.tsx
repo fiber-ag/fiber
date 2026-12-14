@@ -17,7 +17,7 @@ const clock = (s: number) => {
 };
 
 /**
- * A brief line whose text opens what it rests on: the original reports and recordings, with the words kept from each,
+ * A brief line whose source button opens what it rests on: the original reports and recordings, with the words kept from each,
  * and the claims themselves. Hovering opens it after a beat and the pointer can move into it; a tap, click, Enter or
  * Space pins it; keyboard focus opens it too. Escape, a press outside, or focus leaving closes it. A line with nothing
  * live behind it stays plain text.
@@ -118,6 +118,7 @@ function Peekable({ peek, children, story }: { story: string; peek: Peek; childr
         if (!root.current?.contains(e.relatedTarget as Node | null)) close();
       }}
     >
+      {children}
       <span
         ref={trigger}
         role="button"
@@ -125,7 +126,7 @@ function Peekable({ peek, children, story }: { story: string; peek: Peek; childr
         aria-expanded={!!open}
         aria-controls={open ? id : undefined}
         aria-haspopup="dialog"
-        className="cursor-pointer rounded-[2px] underline decoration-ink-faint/50 decoration-dotted decoration-1 underline-offset-[5px] transition-[text-decoration-color] hover:decoration-ink-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent aria-expanded:decoration-accent"
+        className="ml-2 inline-block cursor-pointer rounded-md bg-accent-chip px-2 py-0.5 text-xs font-medium whitespace-nowrap text-accent hover:underline focus-visible:outline-2 focus-visible:outline-accent"
         onPointerEnter={(e) => {
           if (e.pointerType === "touch") return;
           at.current = { x: e.clientX, y: e.clientY };
@@ -157,10 +158,7 @@ function Peekable({ peek, children, story }: { story: string; peek: Peek; childr
           setOpen("pin");
         }}
       >
-        {children}
-        <span className="ml-1.5 inline-block rounded-md bg-accent-chip px-1.5 py-0.5 text-xs font-medium whitespace-nowrap text-accent">
-          {peek.sources.length ? `${peek.sources.length} source${peek.sources.length === 1 ? "" : "s"}` : "Details"}
-        </span>
+        {peek.sources.length ? `${peek.sources.length} source${peek.sources.length === 1 ? "" : "s"}` : "Details"}
       </span>
       {open && (
         <span
