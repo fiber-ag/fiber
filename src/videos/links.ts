@@ -66,6 +66,17 @@ export async function cancelLink(db: Db, videoId: string): Promise<boolean> {
   return (r.rowCount ?? 0) > 0;
 }
 
+/** Deletes a link that was cancelled or failed for good and never gave a transcript, while the box is not running it.
+ * A transcribed video owns claims, so it is run again instead. False when there is no such link. */
+export async function removeLink(db: Db, videoId: string): Promise<boolean> {
+  const r = await db.query(
+    `delete from videos v where v.video_id = $1 and v.origin = 'link' and v.session_id is null
+       and v.status not in ('fetched', 'pending') and not (v.status = 'error' and v.attempts < $2)
+       and not exists (select 1 from stream_sessions s where s.video_id = v.video_id and s.kind = 'video' and s.status in ('starting', 'live'))`,
+    [videoId, MAX_ATTEMPTS]);
+  return (r.rowCount ?? 0) > 0;
+}
+
 // What GET /api/box/plan offers the box: links waiting for a run or a retry, oldest request first. A running one stays
 // listed, so a link that leaves this list while it runs was cancelled. web/lib/box.ts runs the same query.
 export const PLAN_VIDEOS_SQL = `

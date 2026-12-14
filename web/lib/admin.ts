@@ -107,3 +107,11 @@ export async function videoCancel(req: Request, id: string, cancel: (id: string)
   if (!(await cancel(id))) return Response.json({ error: `no waiting video run ${id}` }, { status: 404 });
   return Response.json({ video_id: id, cancelled: true });
 }
+
+/** POST /api/videos/[id]/remove: `remove` answers false when no cancelled or failed run without a transcript has that id. */
+export async function videoRemove(req: Request, id: string, remove: (id: string) => Promise<boolean>, token = adminToken()): Promise<Response> {
+  const body = await adminBody(req, token);
+  if (body instanceof Response) return body;
+  if (!(await remove(id))) return Response.json({ error: `no cancelled or failed video run ${id} without a transcript` }, { status: 404 });
+  return Response.json({ video_id: id, removed: true });
+}

@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { LINKS_SOURCE, PLAN_VIDEOS_SQL, addLink, cancelLink, linkQueue, youtubeVideoId } from '../src/videos/links.ts';
+import { LINKS_SOURCE, PLAN_VIDEOS_SQL, addLink, cancelLink, linkQueue, removeLink, youtubeVideoId } from '../src/videos/links.ts';
+import { removeRun } from '../web/lib/video-runs.ts';
 import { withSchema } from './schema.ts';
 
 const ID = 'abc123DEF_-';
@@ -66,6 +67,27 @@ test('cancelLink cancels a waiting link only', () => withSchema('vl_cancel', asy
   assert.equal((await row(db, 'fetched0000')).status, 'fetched');
   assert.equal(await cancelLink(db, 'missing'), false);
 }));
+
+for (const [name, remove] of [['removeLink', removeLink], ['removeRun (web)', removeRun]] as const) {
+  test(`${name} deletes only a cancelled or failed link with no transcript that the box is not running`, () => withSchema(`vl_remove_${name.length}`, async (db) => {
+    const SID = '22222222-2222-4222-8222-222222222222';
+    await db.query(`insert into stream_sessions (id, source_id, video_id, kind, status, started_at) values ($1, 'youtube-links', 'runningCanc', 'video', 'live', now())`, [SID]);
+    await addLink(db, `https://youtu.be/${ID}`);
+    await db.query(`insert into videos (video_id, source_id, title, status, attempts, session_id, origin) values
+      ('cancelled00', 'youtube-links', 'C', 'cancelled', 0, null, 'link'),
+      ('failed00000', 'youtube-links', 'F', 'error', 3, null, 'link'),
+      ('blocked0000', 'youtube-links', 'B', 'blocked', 1, null, 'link'),
+      ('retrying000', 'youtube-links', 'R', 'error', 1, null, 'link'),
+      ('fetched0000', 'youtube-links', 'D', 'fetched', 0, null, 'link'),
+      ('rerunCancel', 'youtube-links', 'X', 'cancelled', 0, $1, 'link'),
+      ('runningCanc', 'youtube-links', 'Y', 'cancelled', 0, null, 'link')`, [SID]);
+    for (const id of ['cancelled00', 'failed00000', 'blocked0000']) assert.equal(await remove(db, id), true, id);
+    // Waiting, retrying, done, holding an earlier run's transcript, or still on the box: kept.
+    for (const id of [ID, 'retrying000', 'fetched0000', 'rerunCancel', 'runningCanc', 'missing']) assert.equal(await remove(db, id), false, id);
+    assert.deepEqual((await db.query('select video_id from videos order by video_id')).rows.map((r: any) => r.video_id),
+      [ID, 'fetched0000', 'rerunCancel', 'retrying000', 'runningCanc'].sort());
+  }));
+}
 
 test('the plan query offers waiting links oldest first, and the queue lists every link with its session', () => withSchema('vl_plan', async (db) => {
   await db.query(`insert into sources (id, kind, url, tier) values ('chan', 'rss', 'https://example.com/c', 2)`);

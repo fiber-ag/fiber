@@ -1,6 +1,6 @@
 // Video runs: YouTube links an operator queues for the stream box. Every query takes its Db, as box.ts does, so the
-// repo tests run it against a migrated schema. web/ cannot import src/, so the link rule and the add and cancel
-// writes restate src/videos/links.ts; video-runs.test.ts and test/video-runs.test.ts pin that the copies agree.
+// repo tests run it against a migrated schema. web/ cannot import src/, so the link rule and the add, cancel and
+// remove writes restate src/videos/links.ts; video-runs.test.ts and test/video-runs.test.ts pin that the copies agree.
 import { BOX_STALE_S, type Db } from "./box.ts";
 
 export const LINKS_SOURCE = "youtube-links";
@@ -132,5 +132,18 @@ export async function addRun(db: Db, url: string, images: boolean, rerun = false
 /** Takes a waiting link out of the queue; the box stops its run when the plan no longer lists it. False when nothing was waiting. */
 export async function cancelRun(db: Db, videoId: string): Promise<boolean> {
   const r = await db.query(`update videos set status = 'cancelled' where video_id = $1 and origin = 'link' and status in ('pending', 'error', 'blocked')`, [videoId]);
+  return (r.rowCount ?? 0) > 0;
+}
+
+/** Deletes a link that was cancelled or failed for good, so it leaves the videos page. Only one that never gave a
+ * transcript and that the box is not running: a transcribed video owns claims, so it is run again instead. False when
+ * no such link has the id. */
+export async function removeRun(db: Db, videoId: string): Promise<boolean> {
+  const r = await db.query(
+    `delete from videos v where v.video_id = $1 and v.origin = 'link' and v.session_id is null
+       and v.status not in ('fetched', 'pending') and not (v.status = 'error' and v.attempts < $2)
+       and not exists (select 1 from stream_sessions s where s.video_id = v.video_id and s.kind = 'video' and s.status in ('starting', 'live'))`,
+    [videoId, MAX_ATTEMPTS],
+  );
   return (r.rowCount ?? 0) > 0;
 }
