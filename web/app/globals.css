@@ -1,30 +1,28 @@
 @import "tailwindcss";
 
 :root {
-  /* White paper and ink: a white page, faint neutral greys for raised and sunk surfaces, a teal-black ink, hairline rules
-     and no shadows.
-     Bullish and bearish are the only colours on a page, muted so they read as marks in the margin, not alarms. */
-  color-scheme: light;
+  --header-height: 105px;
+  color-scheme: only light;
   --bg: #ffffff;
   --canvas: #f3f4f1;
-  --surface: #f6f6f5;
-  --sunk: #efefed;
-  --line: #e5e5e2;
-  --ink: #1d2827;
-  --ink-soft: #4d5350;
-  --ink-faint: #858a88;
-  --accent: #2c4f4a;
-  --accent-chip: #e4ecea;
+  --surface: #f5f6f8;
+  --sunk: #eef0f5;
+  --line: #e6e8ef;
+  --ink: #171923;
+  --ink-soft: #606779;
+  --ink-faint: #707584;
+  --accent: #4054db;
+  --accent-chip: #eef1ff;
   --bull: #3b7350;
   --bear: #a3433a;
   --live: #a3433a;
   --warn: #93661f;
-  --kind-announcement: #2c4f4a;
+  --kind-announcement: #4054db;
   --kind-metric: #4a6b5c;
   --kind-roadmap: #5d5470;
   --kind-opinion: #8a6a35;
   --kind-fact: #5f625d;
-  --flash: #efefed;
+  --flash: #eef0f5;
 }
 
 @theme inline {
@@ -53,6 +51,34 @@
   --shadow-sm: none;
   --shadow-md: none;
   --shadow-lg: none;
+}
+
+@media (min-width: 48rem) {
+  :root { --header-height: 77px; }
+}
+
+.developer-page {
+  margin-inline: auto;
+  width: 100%;
+  max-width: 1490px;
+  padding: clamp(1.5rem, 3vw, 2.75rem) max(1rem, 4%);
+}
+
+.developer-page:has(> [data-full]) { max-width: none; }
+
+.developer-page:has(> [data-fill]) {
+  height: calc(100dvh - var(--header-height));
+  padding-block: 1.5rem;
+}
+
+.developer-page h1 {
+  font-size: clamp(1.875rem, 3vw, 2.25rem);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+
+body:has(.developer-page) {
+  background: var(--bg);
 }
 
 html {

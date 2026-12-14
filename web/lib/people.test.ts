@@ -121,6 +121,7 @@ test("people feeds filter by speakers, kind, window and text before paging; topi
     ], "quotes in recording order, each opening at its moment");
 
     const topics = await listTopics({}, db);
+    assert.deepEqual((await listTopics({ limit: 1, offset: 1 }, db)).map(t => t.id), [topics[1].id]);
     assert.deepEqual(topics.map((t) => [t.id, t.people, t.claims]), [["o:acme", 2, 3], ["cg:eth", 1, 2]], "people are not topics; ranked by people, then claims");
     assert.deepEqual(topics[0].voices.map((v) => v.id), ["p:ann", "p:bob"], "the latest voices first");
     assert.deepEqual((await listTopics({ days: 30 }, db)).map((t) => [t.id, t.people]), [["cg:eth", 1], ["o:acme", 1]], "Bob's old claim falls out; a tie goes to the newest");

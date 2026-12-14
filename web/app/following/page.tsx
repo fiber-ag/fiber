@@ -19,7 +19,7 @@ async function railStories(prefs: { stories: string[]; topics: string[] }) {
   const mine = prefs.stories.length || prefs.topics.length;
   const page = await listStories(mine ? { list: "following", stories: prefs.stories, topics: prefs.topics, limit: 6 } : { list: "trending" });
   return mine
-    ? { title: "Stories you follow", stories: page.stories, href: "/topics?list=following" }
+    ? { title: "Stories you follow", stories: page.stories, href: "/topics" }
     : { title: "Trending stories", stories: page.stories.slice(0, 6), href: "/topics" };
 }
 

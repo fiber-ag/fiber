@@ -19,8 +19,8 @@ function Confirmation({ notice, dismiss }: { notice: Notice; dismiss: () => void
     ? added ? "Saved in this browser" : "Removed from Saved"
     : key === "stories" ? "Following this story" : `Following ${name}`;
   const [href, action] = saved ? ["/saved", "View saved"]
-    : key === "people" ? ["/following?scope=following", "People I follow"]
-    : ["/topics?list=following", "See my stories"];
+    : key === "people" ? ["/?tab=following", "People I follow"]
+    : ["/topics", "Browse stories"];
   return (
     <div role="status" className="fixed inset-x-3 bottom-5 z-50 mx-auto flex w-fit max-w-[calc(100%-1.5rem)] items-center gap-4 rounded-lg bg-ink px-4 py-3 text-[14px] text-bg shadow-lg">
       <span className="line-clamp-2">{text}</span>
@@ -55,8 +55,6 @@ export function PrefsProvider({ initial, children }: { initial: Prefs; children:
 }
 
 const listeners = new Set<() => void>();
-/** Names of people and topics toggled in this tab, so the sidebar lists a new follow before the server refresh lands. */
-const named = new Map<string, string>();
 let cache = { raw: "\0", prefs: EMPTY_PREFS };
 
 function read(): Prefs {
@@ -70,14 +68,13 @@ function subscribe(fn: () => void) {
   return () => listeners.delete(fn);
 }
 
-/** The reader's prefs and a toggle; a toggle refreshes the server parts of the page (feeds, sidebar) to match. */
+/** The reader's prefs and a toggle; a toggle refreshes the server parts of the page to match. */
 export function usePrefs() {
   const initial = useContext(ServerPrefs);
   const prefs = useSyncExternalStore(subscribe, read, () => initial);
   const router = useRouter();
   const notify = useContext(Notify);
   const toggle = (key: PrefKey, id: string, name?: string, also: string[] = []) => {
-    if (name) named.set(id, name);
     const current = read();
     const next = togglePref(current, key, id, also);
     if (next === current) {
@@ -95,18 +92,6 @@ export function usePrefs() {
     router.refresh();
   };
   return [prefs, toggle] as const;
-}
-
-export type Ref = { id: string; name: string; image?: string | null; href?: string };
-
-/**
- * The people or stories the reader follows right now, in their order: the server's refs for what it already knew, the
- * names from this tab's toggles for the rest, so a follow or an unfollow shows at once.
- */
-export function useFollowed(key: "people" | "stories", known: Ref[]): Ref[] {
-  const [prefs] = usePrefs();
-  const by = new Map(known.map((r) => [r.id, r]));
-  return prefs[key].flatMap((id) => by.get(id) ?? (named.has(id) ? [{ id, name: named.get(id)! }] : []));
 }
 
 const check = (

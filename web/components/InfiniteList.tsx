@@ -1,0 +1,62 @@
+"use client";
+
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+
+export function ScrollTrigger({ onVisible }: { onVisible: () => void }) {
+  const target = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      onVisible();
+    }, { rootMargin: "900px 0px" });
+    observer.observe(target.current!);
+    return () => observer.disconnect();
+  }, [onVisible]);
+  return <div ref={target} className="h-px" aria-hidden />;
+}
+
+type Row = { id: string; content: ReactNode };
+type Batch = { rows: Row[]; next: string | null };
+
+export function InfiniteList({ initialIds, cursor, loadAction }: {
+  initialIds: string[];
+  cursor: string;
+  loadAction: (cursor: string) => Promise<Batch>;
+}) {
+  const [batch, setBatch] = useState<Batch>({ rows: [], next: cursor });
+  const [status, setStatus] = useState<"idle" | "loading" | "failed">("idle");
+  const pending = useRef(false);
+
+  async function load() {
+    if (!batch.next || pending.current) return;
+    pending.current = true;
+    setStatus("loading");
+    try {
+      const { rows, next } = await loadAction(batch.next);
+      const seen = new Set([...initialIds, ...batch.rows.map(row => row.id)]);
+      const added = rows.filter(row => {
+        if (seen.has(row.id)) return false;
+        seen.add(row.id);
+        return true;
+      });
+      setBatch({ rows: [...batch.rows, ...added], next: next === batch.next ? null : next });
+      setStatus("idle");
+    } catch {
+      setStatus("failed");
+    } finally {
+      pending.current = false;
+    }
+  }
+
+  return (
+    <>
+      {batch.rows.map(row => <Fragment key={row.id}>{row.content}</Fragment>)}
+      {batch.next && status === "idle" && <ScrollTrigger onVisible={load} />}
+      <div role="status" className="text-center text-sm text-ink-soft">
+        {status === "loading" && <p className="py-4">Loading…</p>}
+        {status === "failed" && <button onClick={load} className="py-4 text-accent hover:underline">Couldn’t load more. Retry</button>}
+      </div>
+    </>
+  );
+}

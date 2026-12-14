@@ -324,13 +324,13 @@ export default async function XPage({ searchParams }: { searchParams: Promise<Sp
       <Flow s={summary} q={q} now={now} />
 
       <div>
-        <nav className="flex gap-1 border-b border-line" aria-label="X data">
+        <nav className="flex flex-wrap gap-1 border-b border-line" aria-label="X data">
           {X_TABS.map((t) => (
             <Link
               key={t}
               href={href({ ...q, ...clean }, { tab: t })}
               aria-current={q.tab === t ? "page" : undefined}
-              className={`-mb-px border-b-2 px-3 py-2 text-[14px] ${q.tab === t ? "border-ink font-medium text-ink" : "border-transparent text-ink-soft hover:text-ink"}`}
+              className={`-mb-px border-b-2 px-3 py-2 text-[14px] ${q.tab === t ? "border-accent font-medium text-accent" : "border-transparent text-ink-soft hover:text-ink"}`}
             >
               {TAB_LABEL[t]}
             </Link>

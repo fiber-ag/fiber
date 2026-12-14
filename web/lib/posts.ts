@@ -34,11 +34,12 @@ export function outletsOf(c: ClaimView): Outlet[] {
 export const talkEvidence = (c: ClaimView) => c.evidence.find((e) => e.episode.kind === "stream");
 
 /** Claims said in recordings, grouped per recording (newest recording first) with quotes in recording order. */
-export function groupTalks(claims: ClaimView[]): Talk[] {
+export function groupTalks(claims: ClaimView[], person?: {id: string; name: string}): Talk[] {
   const talks = new Map<string, Talk>();
   for (const claim of claims) {
     for (const e of claim.evidence) {
-      if (e.episode.kind !== "stream" || !e.quote) continue;
+      if (!e.quote || (e.episode.kind !== "stream" && !(person && e.episode.source_id.endsWith("-yt")))) continue;
+      if (person && (e.attribution !== "primary" || e.re_report_of || (e.speaker_id ? e.speaker_id !== person.id : e.speaker_name !== person.name))) continue;
       let talk = talks.get(e.episode.id);
       if (!talk) {
         talk = { id: e.episode.id, title: e.episode.title, url: e.episode.url, sourceId: e.episode.source_id, at: e.said_at, speakers: [], quotes: [] };
@@ -48,7 +49,7 @@ export function groupTalks(claims: ClaimView[]): Talk[] {
       if (e.said_at < talk.at) talk.at = e.said_at;
       for (const s of claim.speakers) if (!talk.speakers.some((x) => x.name === s.name)) talk.speakers.push(s);
       talk.quotes.push({
-        claim,
+        claim: person ? { ...claim, evidence: [e] } : claim,
         quote: e.quote,
         t0: e.t0,
         clock: e.t0 === null ? null : formatClock(e.t0),
