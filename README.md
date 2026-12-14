@@ -11,12 +11,12 @@
   <a href="docs/how-it-works.md">How it works</a>
 </p>
 
+<h1 align="center">Fiber</h1>
+
 <p align="center">
   Built for the <b>CoinGecko Long Tail hackathon</b>, Analytics, Data &amp; Media track.<br>
   Market data by <a href="https://www.coingecko.com/">CoinGecko</a>.
 </p>
-
-# Fiber
 
 Fiber reads news feeds, central-bank and regulator releases, and live broadcasts, extracts verified claims, and tags each one with the markets and tokens it is about. Then it measures what those markets did next, using CoinGecko data and Solana DEX pools.
 
