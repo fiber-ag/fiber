@@ -16,7 +16,7 @@ from speech.clock import StreamClock
 from speech.clock import SAMPLE_RATE
 from speech.diarization import Diarization, diarize_whole
 from speech.diarizer import Diarizer
-from speech.events import Event, Health, SessionEnded, SessionStarted, StartMessage
+from speech.events import CaptionFrame, Event, Health, SessionEnded, SessionStarted, StartMessage
 from speech.recorder import Recorder
 from speech.registry import Registry
 from speech.source import Source, SourceError
@@ -174,7 +174,8 @@ def run_session(
         if captions is None:
             return
         for frame in captions.take(upto_t):
-            if recorder:
+            # A card's picture is not kept for a replay: a replay reads no cards.
+            if recorder and isinstance(frame, CaptionFrame):
                 recorder.write_crop(frame)
             yield record(frame)
 

@@ -3,7 +3,9 @@ import type { Queryable } from "../db";
 import { TerminalError } from "../lib/errors";
 import { childLogger } from "../lib/logger";
 import { isRefusal } from "../lib/refusal";
+import { nameLike } from "../pipeline/cards";
 import type { Hub } from "../realtime/hub";
+import * as cards from "../repositories/cards";
 import * as events from "../repositories/events";
 import * as segments from "../repositories/segments";
 import * as sessions from "../repositories/sessions";
@@ -119,7 +121,7 @@ export function createSessionRunner(deps: {
     seqs.set(sessionId, seq);
     // A caption frame's bytes are stored once, in caption_frames, and a voiceprint once, on its speaker; the event log keeps the rest.
     const logged =
-      event.type === "caption.frame" ? { type: event.type, t: event.t, ocr_text: event.ocr_text }
+      event.type === "caption.frame" || event.type === "card.frame" ? { type: event.type, t: event.t, ocr_text: event.ocr_text }
       : event.type === "speaker.voices" ? { type: event.type, voices: event.voices.map((v) => ({ speaker_id: v.speaker_id, n: v.n })) }
       : event;
     await events.append(db, sessionId, seq, event.type, logged);
@@ -150,6 +152,10 @@ export function createSessionRunner(deps: {
         return;
       case "caption.frame":
         captioners.get(sessionId)?.onFrame(event);
+        return;
+      case "card.frame":
+        // Only a video run is named from cards. Every frame is kept as a time; its picture only when it may print a name.
+        if (videos.has(sessionId)) await cards.insertFrame(db, sessionId, { t: event.t, ocrText: event.ocr_text, frame: nameLike(event.ocr_text) ? Buffer.from(event.frame_b64, "base64") : null });
         return;
       case "speaker.new":
         await trackers.get(sessionId)?.onNew(event);

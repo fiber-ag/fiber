@@ -52,7 +52,7 @@ export function proofLine(s: Pick<FeedSpeaker, "method" | "confidence">): string
     case "voiceprint":
     case "agent+voiceprint": return c === null ? "Recognised by voice from an earlier broadcast." : `Recognised by voice from an earlier broadcast, ${pct(c)} similar.`;
     case "description": return c === null ? "Named from the video's title or description." : `Named from the video's title or description, ${pct(c)} confident.`;
-    case "thumbnail": return c === null ? "Named from a card on the video's thumbnail." : `Named from a card on the video's thumbnail, ${pct(c)} confident of the voice.`;
+    case "thumbnail": return c === null ? "Named from a card the publisher printed, on the thumbnail or in the video." : `Named from a card the publisher printed, on the thumbnail or in the video, ${pct(c)} confident of the voice.`;
     case "human": return "Set by a person.";
     default: return "No record of how this name was given.";
   }

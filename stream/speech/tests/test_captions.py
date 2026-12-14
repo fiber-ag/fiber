@@ -112,3 +112,55 @@ def test_a_feed_given_whole_pictures_reads_the_region_and_sends_the_whole_pictur
 
     assert Image.open(io.BytesIO(base64.b64decode(frame.jpeg_b64))).size == (spec.width, spec.height)
     assert Image.open(io.BytesIO(base64.b64decode(frame.frame_b64))).size == (1280, 720)
+
+
+def test_a_feed_reading_cards_sends_a_whole_picture_whose_words_changed_early_on_then_one_now_and_then():
+    from speech.captions import CardReading, LiveCaptionFeed
+    from speech.events import CardFrame
+
+    whole_reads: list[float] = []
+    card_texts = iter(["The Changing World Order Ray Dalio Founder & Mentor", "GLOBAL MARKETS SUMMIT", "GLOBAL MARKETS SUMMIT", "Panel Ann Host Bob Guest"])
+
+    class CropReader:
+        def read(self, rgb):
+            return ""
+
+    class CardReader:
+        def read(self, rgb):
+            whole_reads.append(rgb.shape[0])
+            return next(card_texts)
+
+    cards = CardReading(CaptionGate(CardReader(), 0.5), lead_s=10.0, every_s=30.0)
+    feed = LiveCaptionFeed(CaptionGate(CropReader(), 0.5), Region(), [], whole=True, cards=cards)
+    card, stage, slide = (np.full((72, 128, 3), v, dtype=np.uint8) for v in (40, 160, 90))
+    # 0 s: the card; 1 s: the same picture (not read again); 5 s: the stage; 20 s and 25 s: not due after the lead;
+    # 40 s: due, the stage again (read, same words, not sent); 80 s: a new slide.
+    for t, picture in [(0.0, card), (1.0, card), (5.0, stage), (20.0, card), (25.0, slide), (40.0, slide), (80.0, card)]:
+        feed.push(t, picture)
+    feed.finish(timeout=5)
+    feed.close()
+    sent = [f for f in feed.take(1e9) if isinstance(f, CardFrame)]
+    assert [(f.t, f.ocr_text) for f in sent] == [(0.0, "The Changing World Order Ray Dalio Founder & Mentor"), (5.0, "GLOBAL MARKETS SUMMIT"), (80.0, "Panel Ann Host Bob Guest")]
+    assert whole_reads == [72, 72, 72, 72]
+    import base64
+    import io
+
+    from PIL import Image
+
+    assert Image.open(io.BytesIO(base64.b64decode(sent[0].frame_b64))).size == (128, 72)
+
+
+def test_a_feed_without_cards_or_without_whole_pictures_reads_no_cards():
+    from speech.captions import CardReading, LiveCaptionFeed
+    from speech.events import CardFrame
+
+    class Reader:
+        def read(self, rgb):
+            return "RAY DALIO"
+
+    cards = CardReading(CaptionGate(Reader(), 0.5), lead_s=10.0, every_s=30.0)
+    for feed in (LiveCaptionFeed(CaptionGate(Reader(), 0.5), Region(), [], whole=True), LiveCaptionFeed(CaptionGate(Reader(), 0.5), Region(), [], cards=cards)):
+        feed.push(0.0, np.zeros((72, 128, 3), dtype=np.uint8))
+        feed.finish(timeout=5)
+        feed.close()
+        assert not [f for f in feed.take(1e9) if isinstance(f, CardFrame)]

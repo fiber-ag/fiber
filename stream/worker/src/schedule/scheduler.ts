@@ -51,7 +51,7 @@ const VIDEO_SETTLE_S = 60;
 
 /** How a video run is configured: read from the top at full speed, one whole-file speaker pass, named once at the end. */
 export const videoConfig = (v: Pick<PlanVideo, "images">): Record<string, unknown> => ({
-  live_edge: false, extract: false, diar_mode: "whole", captions: v.images, name: false,
+  live_edge: false, extract: false, diar_mode: "whole", captions: v.images, cards: v.images, name: false,
 });
 
 export function createScheduler(deps: {

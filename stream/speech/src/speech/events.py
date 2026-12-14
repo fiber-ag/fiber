@@ -52,6 +52,13 @@ class SessionConfig(BaseModel):
     caption_region: Region = Region()
     caption_masks: list[Region] = []
     caption_change: float = Field(default=0.5, ge=0, le=1)
+    # Cards: the whole picture is read for printed people, not only the caption band. A recording opens on a title slide
+    # or a speaker card (photo, name, role) while nobody talks yet, which the caption band and its speech test miss.
+    # Every picture is read for the first card_lead_s, then one every card_every_s; a picture that looks like the last
+    # one read is skipped. Only with captions on, and only meant for a recording (the backend sets it for video runs).
+    cards: bool = False
+    card_lead_s: float = Field(default=180.0, ge=0)
+    card_every_s: float = Field(default=10.0, gt=0)
 
     @model_validator(mode="after")
     def holdback_within_overlap(self) -> "SessionConfig":
@@ -222,6 +229,15 @@ class CaptionFrame(BaseModel):
     frame_b64: str | None = None
 
 
+class CardFrame(BaseModel):
+    """A whole picture whose text changed, read for printed cards; frame_b64 is the picture as base64 JPEG."""
+
+    type: Literal["card.frame"] = "card.frame"
+    t: float
+    ocr_text: str
+    frame_b64: str
+
+
 class SessionEnded(BaseModel):
     type: Literal["session.ended"] = "session.ended"
     reason: Literal["stopped", "source_ended", "error"]
@@ -229,7 +245,7 @@ class SessionEnded(BaseModel):
 
 
 Event = Annotated[
-    Union[SessionStarted, AsrSegment, DiarTurns, SpeakerNew, SpeakerMerged, SpeakerVoices, Health, CaptionFrame, SessionEnded],
+    Union[SessionStarted, AsrSegment, DiarTurns, SpeakerNew, SpeakerMerged, SpeakerVoices, Health, CaptionFrame, CardFrame, SessionEnded],
     Field(discriminator="type"),
 ]
 

@@ -11,7 +11,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from pydantic import ValidationError
 
 from speech.asr import Transcriber, WhisperTranscriber
-from speech.captions import CaptionFeed, CaptionGate, LiveCaptionFeed, RapidReader, ReplayCaptionFeed, TextReader
+from speech.captions import CaptionFeed, CaptionGate, CardReading, LiveCaptionFeed, RapidReader, ReplayCaptionFeed, TextReader
 from speech.diarizer import DEFAULT_DIAR_MODEL, Diarizer, PyannoteDiarizer
 from speech.events import Region, SessionEnded, StartMessage
 from speech.recorder import Recorder
@@ -39,7 +39,9 @@ def shared_reader() -> TextReader:
 def live_captions(start: StartMessage, reader_factory: Callable[[], TextReader]) -> LiveCaptionFeed:
     """A reader that fails to load turns the feed off after a few crops; the session still runs on its audio."""
     config = start.config
-    return LiveCaptionFeed(CaptionGate(reader_factory(), config.caption_change), config.caption_region, config.caption_masks, whole=True)
+    reader = reader_factory()
+    cards = CardReading(CaptionGate(reader, config.caption_change), config.card_lead_s, config.card_every_s) if config.cards else None
+    return LiveCaptionFeed(CaptionGate(reader, config.caption_change), config.caption_region, config.caption_masks, whole=True, cards=cards)
 
 
 def build_source(

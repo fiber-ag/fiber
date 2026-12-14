@@ -8,7 +8,7 @@ import { stripTitles } from '../speakers.ts';
 // the name, the role under it and, on a thumbnail, the person's photo. Once the speaker is linked to a person, that card
 // is copied onto the person: the role becomes the profile's headline unless a person set one or the person is pinned to
 // a Wikidata item, the thumbnail photo becomes the person's picture when they have none, and the card is cropped as the
-// proof of the name. Enrichment never looks a card person up afterwards (src/enrich.ts).
+// proof of the name. A speaker named from a card the video itself showed (video_cards) takes them from that picture. Enrichment never looks a card person up afterwards (src/enrich.ts).
 
 export type ImageBox = { x0: number; y0: number; x1: number; y1: number };
 type CardPerson = { name: string; role: string | null; photo: ImageBox | null; card: ImageBox | null };
@@ -102,13 +102,22 @@ export async function adoptCards(db: Db): Promise<{ speakers: number; roles: num
   const sum = { speakers: rows.length, roles: 0, photos: 0, crops: 0 };
   for (const r of rows) {
     try {
-      const person = r.method === 'thumbnail' ? cardFor(r.name, r.people) : null;
+      let person = r.method === 'thumbnail' ? cardFor(r.name, r.people) : null;
+      let picture: Buffer | null = person ? r.thumbnail : null;
+      if (r.method === 'thumbnail' && !person) {
+        // Not on the thumbnail: the first card the video showed that prints them.
+        const shown = (await db.query('select image, people from video_cards where session_id = $1 order by t', [r.session_id])).rows;
+        for (const c of shown) {
+          person = cardFor(r.name, c.people);
+          if (person) { picture = c.image; break; }
+        }
+      }
       const role = r.role ?? person?.role ?? null;
       if (role && await cardRole(db, r.entity_id, role)) sum.roles++;
-      if (person && r.thumbnail) {
-        if (person.photo && await cardPhoto(db, r.entity_id, r.thumbnail, person.photo)) sum.photos++;
+      if (person && picture) {
+        if (person.photo && await cardPhoto(db, r.entity_id, picture, person.photo)) sum.photos++;
         const card = person.card ?? person.photo;
-        if (card && await cardCrop(db, r.session_id, r.label, r.thumbnail, card)) sum.crops++;
+        if (card && await cardCrop(db, r.session_id, r.label, picture, card)) sum.crops++;
       }
     } catch (err) {
       // A picture that will not decode loses its photo and crop, not the role or the other speakers.

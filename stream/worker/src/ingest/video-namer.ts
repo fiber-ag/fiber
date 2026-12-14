@@ -1,14 +1,16 @@
 import type { LlmClient } from "../agents/llm-client";
 import { runVideoNaming } from "../agents/name-video";
-import { fetchThumbnail, readThumbnail } from "../agents/thumbnail";
+import { fetchThumbnail, readCard, readThumbnail } from "../agents/thumbnail";
 import { loadPrompt } from "../agents/prompts/registry";
 import { type Media, type ThumbnailPerson, VideoNameConfig } from "../contracts";
 import type { Queryable } from "../db";
 import { childLogger } from "../lib/logger";
 import { segmentsToLines } from "../pipeline/lines";
+import { cardSpans, cardTimeNames, chooseCards, type PrintedCard, printedRoster } from "../pipeline/cards";
 import { fixed } from "../pipeline/naming";
 import { resolveLines, thumbnailNames } from "../pipeline/video-naming";
 import type { Hub } from "../realtime/hub";
+import * as cards from "../repositories/cards";
 import * as segments from "../repositories/segments";
 import * as sessions from "../repositories/sessions";
 import * as speakers from "../repositories/speakers";
@@ -43,6 +45,21 @@ export function createVideoNamer(deps: VideoNamerDeps): Loop {
   const { db, hub, sessionId, llm, config } = deps;
   const prompt = { ...loadPrompt("name-video", config.video_name_prompt), model: config.video_name_model };
   const thumbPrompt = { ...loadPrompt("thumbnail", config.thumbnail_prompt), model: config.thumbnail_model };
+  const cardPrompt = { ...loadPrompt("card", config.card_prompt), model: config.card_model };
+
+  /** The cards the video showed, the few worth it read once each; a frame read before is not read again. */
+  async function printedCards(title: string | null): Promise<PrintedCard[]> {
+    if (!config.cards) return [];
+    for (const frame of chooseCards(await cards.list(db, sessionId), config.card_max_reads)) {
+      if (frame.people !== null) continue;
+      const image = await cards.frameImage(db, sessionId, frame.id);
+      if (!image) continue;
+      const read = await readCard({ db, llm, sessionId, prompt: cardPrompt }, { jpegB64: image.toString("base64"), title, t: frame.t });
+      hub.publish(sessionId, { type: "call", data: read.call });
+      await cards.setPeople(db, frame.id, read.people, read.callId);
+    }
+    return cardSpans(await cards.list(db, sessionId));
+  }
 
   /** The people the thumbnail prints, read once per session; a run read before is not read again. */
   async function thumbnailPeople(videoId: string | null, title: string | null): Promise<ThumbnailPerson[]> {
@@ -70,6 +87,13 @@ export function createVideoNamer(deps: VideoNamerDeps): Loop {
         log.error({ sessionId, err: error instanceof Error ? error.message : String(error) }, "thumbnail read failed");
         return [];
       });
+      const shown = await printedCards(media.title).catch((error: unknown) => {
+        log.error({ sessionId, err: error instanceof Error ? error.message : String(error) }, "card read failed");
+        return [] as PrintedCard[];
+      });
+      // Everyone the publisher printed, on the thumbnail or on a card in the video; the naming call and code use it alike.
+      const printed = printedRoster(thumbnail, shown, config.card_max_people);
+      const onStage = shown.filter((c) => c.people.length <= config.card_max_people);
       const roster = await speakers.list(db, sessionId);
       const lines = resolveLines(segmentsToLines(await segments.list(db, sessionId, { limit: ALL_SEGMENTS })), roster);
       const rows = new Map(roster.map((s) => [s.speaker_id, s]));
@@ -82,12 +106,18 @@ export function createVideoNamer(deps: VideoNamerDeps): Loop {
       if (unnamed.length > 0) {
         const result = await runVideoNaming(
           { db, llm, sessionId, prompt, floor: config.video_name_floor, maxChars: config.video_name_max_chars },
-          { media, roster, lines, thumbnail },
+          { media, roster, lines, thumbnail: printed },
         );
         hub.publish(sessionId, { type: "call", data: result.call });
         for (const speaker of result.named) hub.publish(sessionId, { type: "speaker", data: speaker });
       }
-      for (const n of thumbnailNames(await speakers.list(db, sessionId), lines, thumbnail)) {
+      // A card of one person shown before its speaker talks names the voice that talks next.
+      const timed = cardTimeNames(await speakers.list(db, sessionId), lines, onStage, printed, { talkS: config.card_talk_s, share: config.card_share });
+      for (const n of timed) {
+        const speaker = await speakers.setThumbnailName(db, sessionId, n.speakerId, n);
+        if (speaker) hub.publish(sessionId, { type: "speaker", data: speaker });
+      }
+      for (const n of thumbnailNames(await speakers.list(db, sessionId), lines, printed)) {
         const speaker = await speakers.setThumbnailName(db, sessionId, n.speakerId, n);
         if (speaker) hub.publish(sessionId, { type: "speaker", data: speaker });
       }
