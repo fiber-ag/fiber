@@ -4,9 +4,9 @@
 export const V = {
   gate: "gate-v3",
   stream: "stream-v4",
-  video: "video-v1",
+  video: "video-v2",
   review: "v4",
-  videoReview: "v3",
+  videoReview: "v5",
   story: "v1",
   brief: "v4",
 };
@@ -41,8 +41,8 @@ const FINAL = `(s.status in ('stopped', 'error')
 // src/pipeline/run.ts pendingWindows: closed windows of conversation turns with no arguments call since their newest label.
 const windows = (video: boolean) => `(select count(*) from episodes e join stream_sessions s on s.id::text = e.stream_session_id
   cross join lateral (
-    select floor(sp.t0 / ${WINDOW_S})::int as bucket, max(n.created_at) as labelled_at
-    from spans sp join llm_calls n on n.id = sp.noise_call_id
+    select floor(sp.t0 / ${WINDOW_S})::int as bucket, coalesce(max(n.created_at), '-infinity'::timestamptz) as labelled_at
+    from spans sp left join llm_calls n on n.id = sp.noise_call_id
     where sp.episode_id = e.id and sp.noise = 'conversation' group by 1) b
   where e.kind = 'stream'
     and e.stream_session_id ${video ? "" : "not "}in (select session_id::text from videos where session_id is not null)

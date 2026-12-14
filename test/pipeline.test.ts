@@ -8,6 +8,7 @@ import { buildArticleEpisodes } from '../src/pipeline/episodes.ts';
 import { runAgent } from '../src/agent.ts';
 import { resolveOnce } from '../src/pipeline/resolve.ts';
 import { markNoise, markReextract, mergeClaims } from '../src/edits.ts';
+import { reviewOnce } from '../src/pipeline/review.ts';
 import { ARTICLE_SQL, GOOD_DRAFT, draftClaim, meta, withSchema } from './schema.ts';
 import type { ClaudeRequest } from '../src/llm.ts';
 
@@ -293,7 +294,7 @@ test('an org not yet known to be tradable keeps a stance only once the verifier 
   assert.deepEqual((await db.query(`select dropped from llm_calls`)).rows, [{ dropped: ['claim c2: stance on non-tradable o:sec'] }]);
 }));
 
-test('video windows use video-v1 and live windows keep stream-v4', () => withSchema('pipeline_video_test', async (db) => {
+test('video windows use video-v2 and live windows keep stream-v4', () => withSchema('pipeline_video_test', async (db) => {
   const VIDEO = '00000000-0000-0000-0000-0000000000c1';
   const LIVE = '00000000-0000-0000-0000-0000000000c2';
   await db.query(`
@@ -321,7 +322,7 @@ test('video windows use video-v1 and live windows keep stream-v4', () => withSch
   };
   await pipelineOnce(db, { run, streams: 'only' });
   const rows = (await db.query(`select prompt_version, count(*)::int n from llm_calls where step = 'arguments' group by 1 order by 1`)).rows;
-  assert.deepEqual(rows, [{ prompt_version: 'stream-v4', n: 1 }, { prompt_version: 'video-v1', n: 1 }]);
+  assert.deepEqual(rows, [{ prompt_version: 'stream-v4', n: 1 }, { prompt_version: 'video-v2', n: 1 }]);
   assert.equal(messages.filter((m) => m.includes('Likely speaker (from title): Greg Osuri [p:greg-osuri]')).length, 1);
   assert.deepEqual((await db.query(`select kind from claims order by id`)).rows.map((r) => r.kind), ['opinion', 'opinion'], 'live windows file a kind too');
   assert.equal((await db.query(`select count(*)::int n from video_claims`)).rows[0].n, 1);
@@ -379,4 +380,80 @@ test('pipelineOnce with no age cutoff keeps the gate to its own 7-day default', 
   `);
   await pipelineOnce(db, { run: answer({ extract: false, reason: 'no' }), streams: false, context: false, maxAgeDays: null, lookUp: async () => ({ outcome: 'retry', image: null, text: null }) });
   assert.deepEqual((await db.query(`select item_id from llm_calls where step = 'gate' order by item_id`)).rows, [{ item_id: 'new' }]);
+}));
+
+test('a video is read whole: no noise call, new entities and topics are created, and later windows see the whole talk', () => withSchema('pipeline_video_whole', async (db) => {
+  const VIDEO = '00000000-0000-0000-0000-0000000000d1';
+  await db.query(`
+    insert into sources (id, kind, url, tier) values ('bb', 'stream', 'u', 1);
+    insert into entities (id, type, name) values ('cg:solana', 'asset', 'Solana');
+    insert into entity_aliases (entity_id, alias, mode) values ('cg:solana', 'Solana', 'word_ci');
+    insert into stream_sessions (id, source_id, video_id, started_at, status, kind) values ('${VIDEO}', 'bb', 'yt1', '2026-11-19T10:00:00Z', 'stopped', 'video');
+    insert into videos (video_id, source_id, title, status, session_id, description) values ('yt1', 'bb', 'Investing in Physical AI', 'fetched', '${VIDEO}', E'Jack Pearson of RoboStrategy\\non robots.');
+    insert into stream_segments (session_id, seq, t0, t1, text, speaker) values
+      ('${VIDEO}', 1, 0, 5, 'The market for physical AI will be larger. We are tokenized on Solana.', 'S1'),
+      ('${VIDEO}', 2, 200, 205, 'Path Robotics won a 600 million dollar contract.', 'S2');
+  `);
+  const requests: ClaudeRequest[] = [];
+  const run: RunClaude = async (req) => {
+    const props = (req.schema as any).properties;
+    if (props.labels) throw new Error('a video turn was sent to the noise agent');
+    if (props.reviews) return { output: { reviews: props.reviews.items.properties.key.enum.map((key: string) => ({ key, grounded: true, faithful: true, entities: true, target: true, no_outlet: true, prediction: true, speaker: true, kind: true, certainty: true, note: '' })) }, meta: meta() };
+    requests.push(req);
+    const first = req.user.includes('[0] ');
+    return { output: first
+      ? { claims: [{ ...claim('c1', 'new:n1', 0, 'The market for physical AI will be larger', null), kind: 'opinion' }], links: [], new_entities: [{ key: 'n1', name: 'physical AI', type: 'topic' }, { key: 'n9', name: 'Unused Corp', type: 'org' }] }
+      : { claims: [{ ...claim('c1', 'new:n1', 1, 'Path Robotics won a 600 million dollar contract', null), kind: 'fact' }], links: [], new_entities: [{ key: 'n1', name: 'Path Robotics', type: 'org' }] }, meta: meta() };
+  };
+  const s = await pipelineOnce(db, { run, streams: 'only' });
+  assert.equal(s.filed, 2);
+  assert.equal((await db.query(`select count(*)::int n from llm_calls where step = 'noise'`)).rows[0].n, 0);
+  assert.deepEqual((await db.query(`select noise, noise_call_id from spans order by ord`)).rows, [{ noise: 'conversation', noise_call_id: null }, { noise: 'conversation', noise_call_id: null }]);
+  assert.deepEqual((requests[0].schema as any).properties.new_entities.items.properties.type.enum, ['person', 'org', 'topic']);
+  assert.ok(requests[0].user.includes('Description: Jack Pearson of RoboStrategy on robots.'));
+  assert.deepEqual((await db.query(`select id, type, meta->>'origin' as origin from entities where meta ? 'origin' order by id`)).rows,
+    [{ id: 'o:path-robotics', type: 'org', origin: 'agent' }, { id: 't:physical-ai', type: 'topic', origin: 'agent' }], 'a proposal no claim uses is not created');
+  // The second window never says Solana or physical AI: both come from the rest of the talk.
+  assert.ok(requests[1].user.includes('- cg:solana | Solana | asset'));
+  assert.ok(requests[1].user.includes('- t:physical-ai | physical AI | topic'));
+  assert.deepEqual((await db.query(`select e.dst_id from claims c join edges e on e.src_id = c.id::text and e.rel = 'about' where c.status = 'live' order by c.id`)).rows.map((r) => r.dst_id), ['t:physical-ai', 'o:path-robotics']);
+  assert.equal((await pipelineOnce(db, { run, streams: 'only' })).calls, 0, 'argued once');
+  // The review reads the stored drafts with the entities their proposals became, and sees the voice of each turn.
+  const seen: string[] = [];
+  const judge: RunClaude = async (req) => { seen.push(req.user); return run(req); };
+  const r = await reviewOnce(db, { run: judge, subjects: 'window', limit: null });
+  assert.deepEqual([r.reviewed, r.errors], [2, 0]);
+  assert.ok(seen.some((m) => m.includes('[0] (S1) The market for physical AI')));
+  assert.ok(seen.some((m) => m.includes('about: t:physical-ai (physical AI)')));
+}));
+
+test('a video turn the noise agent labelled earlier is read again, and a label set by a person is kept', () => withSchema('pipeline_video_relabel', async (db) => {
+  const VIDEO = '00000000-0000-0000-0000-0000000000d2';
+  await db.query(`
+    insert into sources (id, kind, url, tier) values ('bb', 'stream', 'u', 1);
+    insert into entities (id, type, name) values ('cg:solana', 'asset', 'Solana');
+    insert into entity_aliases (entity_id, alias, mode) values ('cg:solana', 'Solana', 'word_ci');
+    insert into stream_sessions (id, source_id, video_id, started_at, status, kind) values ('${VIDEO}', 'bb', 'yt1', '2026-11-19T10:00:00Z', 'stopped', 'video');
+    insert into videos (video_id, source_id, title, status, session_id) values ('yt1', 'bb', 'Keynote', 'fetched', '${VIDEO}');
+    insert into episodes (id, source_id, kind, url, title, stream_session_id) values (1, 'bb', 'stream', 'u', 'Keynote', '${VIDEO}');
+    insert into llm_calls (id, step, prompt_version, model, input, subject_kind, subject_id) values (1, 'noise', 'v1', 't', '', 'span', '1');
+    insert into llm_calls (id, step, prompt_version, model, input, subject_kind, subject_id, error) values (2, 'noise', 'v1', 't', '', 'span', '3', 'credit'), (3, 'noise', 'v1', 't', '', 'span', '3', 'credit'), (4, 'noise', 'v1', 't', '', 'span', '3', 'credit');
+    insert into spans (id, episode_id, ord, text, char_start, char_end, t0, t1, said_at, voice_label, noise, noise_call_id) values
+      (1, 1, 0, 'Solana shipped a new client.', 0, 1, 0, 5, now(), 'S1', 'promo', 1),
+      (2, 1, 1, 'Buy our Solana course.', 0, 1, 6, 9, now(), 'S1', 'promo', null),
+      (3, 1, 2, 'Solana fees fell.', 0, 1, 10, 15, now(), 'S1', null, null);
+    insert into span_mentions (span_id, entity_id, alias) values (1, 'cg:solana', 'Solana'), (2, 'cg:solana', 'Solana'), (3, 'cg:solana', 'Solana');
+    select setval(pg_get_serial_sequence('llm_calls', 'id'), 10);
+  `);
+  const messages: string[] = [];
+  const run: RunClaude = async (req) => {
+    if ((req.schema as any).properties.labels) throw new Error('a video turn was sent to the noise agent');
+    messages.push(req.user);
+    return { output: { claims: [], links: [], new_entities: [] }, meta: meta() };
+  };
+  await pipelineOnce(db, { run, streams: 'only' });
+  assert.deepEqual((await db.query('select noise from spans order by id')).rows.map((r) => r.noise), ['conversation', 'promo', 'conversation'],
+    'the noise agent\'s label and the turn it gave up on are freed; the person\'s label stays');
+  assert.equal(messages.length, 1);
+  assert.ok(messages[0].includes('[0] (S1) Solana shipped') && messages[0].includes('[2] (S1) Solana fees fell') && !messages[0].includes('Buy our'));
 }));

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createAgentEntities, entityId } from '../src/pipeline/new-entities.ts';
+import { createAgentEntities, entityId, resolveNewEntities } from '../src/pipeline/new-entities.ts';
 import { withSchema } from './schema.ts';
 
 test('entityId slugs a name into a person or org id', () => {
@@ -50,4 +50,16 @@ test('createAgentEntities files the new alias case-sensitive, so an ordinary wor
   try {
     assert.deepEqual([...await createAgentEntities(tx2, [{ key: 'b', name: 'BLOCK', type: 'org' }], '2')], [['new:b', 'o:block']], 'reuse stays case-insensitive');
   } finally { tx2.release(); }
+}));
+
+test('a topic is created with a t: id, and a sentence is not a topic', () => withSchema('new_entities_topic', async (db) => {
+  assert.equal(entityId('topic', 'Physical AI'), 't:physical-ai');
+  const c = await db.connect();
+  try {
+    const m = await createAgentEntities(c, [{ key: 'a', name: 'physical AI', type: 'topic' }, { key: 'b', name: 'the market for physical AI will be larger', type: 'topic' }], '1');
+    assert.deepEqual([...m], [['new:a', 't:physical-ai']]);
+    assert.deepEqual((await c.query(`select id, type, meta->>'status' as status from entities`)).rows, [{ id: 't:physical-ai', type: 'topic', status: 'live' }]);
+    assert.deepEqual([...await resolveNewEntities(db, [{ key: 'x', name: 'Physical AI', type: 'topic' }, { key: 'y', name: 'Nobody Inc', type: 'org' }])], [['new:x', 't:physical-ai']], 'read-only: an unknown name resolves to nothing');
+    assert.equal((await c.query('select count(*)::int n from entities')).rows[0].n, 1);
+  } finally { c.release(); }
 }));

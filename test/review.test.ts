@@ -150,7 +150,7 @@ test('reviewOnce reviews video window calls', () => withSchema('review_windows',
   const r = await reviewOnce(db, { run, subjects: 'window' });
   assert.deepEqual([r.reviewed, r.calls, r.errors], [1, 1, 0]);
   assert.ok(messages[0].includes('Likely speaker (from title): Greg Osuri [p:greg-osuri]'));
-  assert.deepEqual((await db.query(`select subject_kind, prompt_version from llm_calls where step = 'review'`)).rows, [{ subject_kind: 'call', prompt_version: 'v3' }]);
+  assert.deepEqual((await db.query(`select subject_kind, prompt_version from llm_calls where step = 'review'`)).rows, [{ subject_kind: 'call', prompt_version: 'v5' }]);
   assert.equal((await reviewOnce(db, { run, subjects: 'window' })).calls, 0, 'already reviewed');
   assert.equal((await db.query(`select passed from claim_reviews`)).rows[0].passed, true);
 }));

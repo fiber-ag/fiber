@@ -12,7 +12,7 @@ import { SHORT_EPISODE_SQL, buildArticleEpisodes } from './episodes.ts';
 import { insertClaim, mergeArguments } from './merge.ts';
 import { MEMORY_CONTEXT, assembleContext, contextTrace, lessonAgent } from './memory.ts';
 import { createAgentEntities, rewriteNew } from './new-entities.ts';
-import { noiseOnce, type NoiseSummary } from './noise.ts';
+import { labelVideoTurns, noiseOnce, type NoiseSummary } from './noise.ts';
 import { assignSpeakers } from './speaker.ts';
 import { adoptCards } from './cards.ts';
 import { matchVoices, storeVoiceprints } from './voiceprints.ts';
@@ -166,6 +166,8 @@ async function pendingEpisodes(db: Db, version: string, limit: number | null, ma
 }
 
 export const WINDOW_S = 180;
+// How many of a video's most mentioned entities every one of its windows sees as candidates.
+export const EPISODE_CANDIDATES = 30;
 
 // A stream window is the conversation turns of one episode whose t0 falls in one WINDOW_S bucket. It is ready when
 // none of its turns still waits for a noise label (a turn that gave up after 3 noise calls does not hold it back),
@@ -178,8 +180,9 @@ export async function pendingWindows(db: Db, limit: number | null, scope: 'live'
      -- labelled_at: when the window's newest conversation turn got its label. A turn that lands in a window after the
      -- window was argued (a speech backlog pulled late) makes it pending again; the new call retracts the old claims.
      cross join lateral (
-       select floor(sp.t0 / $1)::int as bucket, max(n.created_at) as labelled_at
-       from spans sp join llm_calls n on n.id = sp.noise_call_id
+       -- A video turn is conversation without a noise call, so its window has no label time to wait for.
+       select floor(sp.t0 / $1)::int as bucket, coalesce(max(n.created_at), '-infinity'::timestamptz) as labelled_at
+       from spans sp left join llm_calls n on n.id = sp.noise_call_id
        where sp.episode_id = e.id and sp.noise = 'conversation' group by 1) b
      where e.kind = 'stream'
        and e.stream_session_id ${scope === 'video' ? '' : 'not '}in (select session_id::text from videos where session_id is not null)
@@ -202,6 +205,9 @@ export async function pendingWindows(db: Db, limit: number | null, scope: 'live'
 export async function loadWindowInput(db: Db, episodeId: string, bucket: number): Promise<EpisodeInput & { windowId: string }> {
   const { rows: [w] } = await db.query('select id::text, source_id, kind, title, url from episodes where id = $1', [episodeId]);
   if (!w) throw new Error(`episode ${episodeId} not found`);
+  // A fetched video: its window may propose new entities and is read with the whole talk's entities in view.
+  const video = (await db.query(
+    `select v.description from videos v join episodes e on e.stream_session_id = v.session_id::text where e.id = $1`, [episodeId])).rows[0] ?? null;
   const spans = (await db.query(
     `select sp.id::text, sp.ord, sp.text, sp.char_start, sp.char_end, sp.said_at, sp.voice_label, sp.person_id,
             case when ss.name is null then null when ss.role is null then ss.name else ss.name || ', ' || ss.role end as speaker
@@ -218,8 +224,25 @@ export async function loadWindowInput(db: Db, episodeId: string, bucket: number)
        union
        select sp.person_id from spans sp where sp.id = any($1::bigint[]) and sp.person_id is not null
        union
-       select $2::text where $2::text is not null`), [spans.map((sp) => sp.id), titleSpeaker?.id ?? null])).rows;
-  return { episode: { ...w, published_at: spans[0].said_at, ...(titleSpeaker ? { title_speaker: titleSpeaker } : {}) }, spans, candidates, windowId: `${episodeId}:${bucket}` };
+       select $2::text where $2::text is not null
+       -- For a video ($3 is its episode): what the whole talk is about, not only these three minutes. A talk names its
+       -- subject once and then says "we" and "it", so a window sees the talk's most mentioned entities, its speakers,
+       -- and every entity an earlier window's claims are about (which is how a proposed entity reaches the next window).
+       union
+       select entity_id from (
+         select m.entity_id, count(*) as n from span_mentions m join spans s on s.id = m.span_id
+         where s.episode_id::text = $3 group by 1 order by n desc, 1 limit ${EPISODE_CANDIDATES}) top
+       union
+       select sp.person_id from spans sp where sp.episode_id::text = $3 and sp.person_id is not null
+       union
+       select ab.dst_id from edges ab join claims c on c.id::text = ab.src_id and c.status = 'live'
+         join llm_calls l on l.id = c.call_id and l.step = 'arguments' and l.subject_kind = 'window'
+       where ab.rel = 'about' and ab.src_kind = 'claim' and ab.dst_kind = 'entity' and ab.retracted_at is null
+         and split_part(l.subject_id, ':', 1) = $3`), [spans.map((sp) => sp.id), titleSpeaker?.id ?? null, video ? episodeId : null])).rows;
+  return {
+    episode: { ...w, published_at: spans[0].said_at, ...(titleSpeaker ? { title_speaker: titleSpeaker } : {}), ...(video ? { video: true, description: video.description } : {}) },
+    spans, candidates, windowId: `${episodeId}:${bucket}`,
+  };
 }
 
 type Argued = { error: string | null; filed: number; dropped: string[]; cost_usd: number };
@@ -371,6 +394,8 @@ export async function pipelineOnce(
   if (streams) {
     const built = await buildStreamEpisodes(db);
     sum.episodes += built.episodes;
+    // Videos skip the noise agent: their turns are all conversation.
+    await labelVideoTurns(db);
     const noise = await noiseOnce(db, { run, limit });
     const voices = await matchVoices(db);
     const { assigned } = await assignSpeakers(db);
@@ -381,7 +406,11 @@ export async function pipelineOnce(
     for (const [scope, version] of [['live', STREAM_PROMPT], ['video', VIDEO_PROMPT]] as const) {
       const pending = await pendingWindows(db, limit, scope);
       const agent = await argumentsAgent(version);
-      for (const w of pending) await argueAndCount(agent, { kind: 'window', id: w.windowId }, w);
+      for (const w of pending) {
+        // A video window is loaded again just before its call, so it sees the entities the windows before it proposed.
+        const [ep, bucket] = w.windowId.split(':');
+        await argueAndCount(agent, { kind: 'window', id: w.windowId }, scope === 'video' ? await loadWindowInput(db, ep, Number(bucket)) : w);
+      }
       windows += pending.length;
     }
     sum.streams = { spans: built.spans, noise, voices: { ...voices, stored }, assigned, windows, cards };

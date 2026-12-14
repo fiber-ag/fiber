@@ -5,7 +5,7 @@ import { pool } from "./db.ts";
 
 /** What each agent does, in pipeline order. Agents seen in llm_calls but missing here still list, under "Other". */
 export const AGENT_INFO: Record<string, { name: string; group: "Pipeline" | "Quality" | "Profiles" | "Legacy"; job: string }> = {
-  noise: { name: "Noise removal", group: "Pipeline", job: "Labels each stream turn as conversation, promo, prompting or replay, so only conversation is argued." },
+  noise: { name: "Noise removal", group: "Pipeline", job: "Labels each live stream turn as conversation, promo, prompting or replay, so only conversation is argued. Recorded videos skip it: every turn is read." },
   arguments: { name: "Arguments", group: "Pipeline", job: "Reads one article or stream window and files its claims, premises and support/attack links." },
   resolve: { name: "Resolution", group: "Pipeline", job: "Decides whether two similar claims are the same claim, a re-report, or different." },
   events: { name: "Events", group: "Pipeline", job: "Links each claim to the dated events it refers to, creating events it names for the first time." },

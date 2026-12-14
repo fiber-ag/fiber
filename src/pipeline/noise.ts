@@ -77,6 +77,8 @@ export async function pendingNoise(db: Db, limit: number | null = null): Promise
        select s.*, row_number() over (partition by s.episode_id order by s.ord) as n
        from spans s join episodes e on e.id = s.episode_id
        where e.kind = 'stream' and s.noise is null
+         -- A fetched video is read whole (labelVideoTurns): none of its turns waits for a label.
+         and not exists (select 1 from videos v where v.session_id::text = e.stream_session_id)
          and (select count(*) from llm_calls c where c.step = 'noise' and c.subject_kind = 'span' and c.subject_id = s.id::text) < $1
      ) x where n <= $2 order by episode_id, ord`, [MAX_ATTEMPTS, BATCH]);
   const out = new Map<string, NoiseInput>();
@@ -85,6 +87,20 @@ export async function pendingNoise(db: Db, limit: number | null = null): Promise
     out.get(r.episode_id)!.spans.push({ id: r.id, ord: r.ord, voice_label: r.voice_label, text: r.text });
   }
   return [...out.values()].slice(0, limit ?? undefined);
+}
+
+// A recorded video has no adverts, teasers or replays to take out, and a talk that promotes its own product is still
+// what its speaker asserts: every turn of a fetched video is conversation, without a model call. This also frees a turn
+// the noise agent labelled before videos skipped it. A label set by a person or the clean agent (its call is not a
+// noise call, or there is none) is kept.
+export async function labelVideoTurns(db: Db): Promise<number> {
+  return (await db.query(
+    `update spans sp set noise = 'conversation', noise_call_id = null
+     from episodes e
+     where e.id = sp.episode_id and e.kind = 'stream'
+       and exists (select 1 from videos v where v.session_id::text = e.stream_session_id)
+       and (sp.noise is null and sp.noise_call_id is null
+         or sp.noise is distinct from 'conversation' and exists (select 1 from llm_calls c where c.id = sp.noise_call_id and c.step = 'noise'))`)).rowCount ?? 0;
 }
 
 export type NoiseSummary = { calls: number; errors: number; labelled: number; dropped: number; cost_usd: number };

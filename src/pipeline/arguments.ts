@@ -6,8 +6,9 @@ import { contextBlock, type Context } from './memory.ts';
 export const ARGUMENTS_PROMPT = 'v6';
 // Stream windows use their own instructions: a transcript of speaker turns, not an article.
 export const STREAM_PROMPT = 'stream-v4';
-// Recorded talks (YouTube captions): like stream-v4, but opinions are filed.
-export const VIDEO_PROMPT = 'video-v1';
+// Recorded videos (diarized turns from the stream box): every distinct claim is filed, opinions included, and the
+// model may propose the people, organisations and topics the registry lacks.
+export const VIDEO_PROMPT = 'video-v2';
 // X post episodes (one author's posts): like video-v1 (opinions are filed), with the author as speaker.
 export const X_PROMPT = 'x-v1';
 export const CLAIM_KINDS = ['prediction', 'fact', 'opinion'] as const;
@@ -19,6 +20,9 @@ export type EpisodeInput = {
   episode: { id: string; source_id: string; kind: 'article' | 'stream'; title: string; url: string; published_at: Date;
     // The person the video's title names as its speaker (set for videos only).
     title_speaker?: { id: string; name: string } | null;
+    // A fetched video (a stream episode that is a recorded upload): it may propose new entities, and shows its description.
+    video?: boolean;
+    description?: string | null;
     // The followed person who wrote these X posts (set for X post episodes only).
     author?: { id: string; name: string } | null };
   // Stream turns carry their voice: the diarizer label, the person identified for it, and how the session named it.
@@ -50,8 +54,10 @@ export type ClaimDraft = {
 };
 
 export type LinkDraft = { from: string; rel: 'supports' | 'attacks'; to: string };
-// A person or org the article names that the registry lacks; claims name it as `new:<key>`, and code creates or reuses the entity.
-export type NewEntityDraft = { key: string; name: string; type: 'person' | 'org' };
+// A person or org the source names that the registry lacks; claims name it as `new:<key>`, and code creates or reuses the entity.
+// A video may also propose a topic: the field or market a talk is about, which no alias match finds.
+export type NewEntityDraft = { key: string; name: string; type: 'person' | 'org' | 'topic' };
+export const DESCRIPTION_CHARS = 800;
 export type ArgumentsDraft = { claims: ClaimDraft[]; links: LinkDraft[]; new_entities: NewEntityDraft[] };
 
 const nullable = (s: object) => ({ anyOf: [s, { type: 'null' }] });
@@ -71,7 +77,9 @@ const date = { type: 'string', format: 'date' };
 // tradable ids made each new candidate set rewrite the whole cached prefix. It varies only by episode kind and agent
 // version. mergeArguments drops a stance on a candidate that is not tradable, and store verifies unverified orgs first.
 export function argumentsSchema(input?: EpisodeInput): object {
-  const articles = input?.episode.kind !== 'stream';
+  const video = input?.episode.video === true;
+  // Live windows never propose: a name only heard on air is too easily misspelt to become an entity.
+  const articles = input?.episode.kind !== 'stream' || video;
   const stance = nullable({
     type: 'object',
     additionalProperties: false,
@@ -89,7 +97,7 @@ export function argumentsSchema(input?: EpisodeInput): object {
           type: 'object',
           additionalProperties: false,
           required: ['key', 'name', 'type'],
-          properties: { key: { type: 'string', minLength: 1 }, name: { type: 'string', minLength: 1 }, type: { type: 'string', enum: ['person', 'org'] } },
+          properties: { key: { type: 'string', minLength: 1 }, name: { type: 'string', minLength: 1 }, type: { type: 'string', enum: video ? ['person', 'org', 'topic'] : ['person', 'org'] } },
         },
       } } : {}),
       claims: {
@@ -159,22 +167,26 @@ export function argumentsSchema(input?: EpisodeInput): object {
   };
 }
 
+// How a stream turn names its voice: "(S1 = Name, role; p:id) ", or nothing when the diarizer gave no label.
+export const turnVoice = (s: EpisodeInput['spans'][number]): string => {
+  if (!s.voice_label) return '';
+  const who = [s.speaker ? `${s.voice_label} = ${s.speaker}` : s.voice_label, s.person_id].filter(Boolean).join('; ');
+  return `(${who}) `;
+};
+
 export function argumentsMessage(input: EpisodeInput): string {
   const { episode, spans, candidates } = input;
   const block = input.context ? contextBlock(input.context) : '';
-  const voice = (s: EpisodeInput['spans'][number]) => {
-    if (!s.voice_label) return '';
-    const who = [s.speaker ? `${s.voice_label} = ${s.speaker}` : s.voice_label, s.person_id].filter(Boolean).join('; ');
-    return `(${who}) `;
-  };
+  const description = episode.video ? (episode.description ?? '').replace(/\s+/g, ' ').trim().slice(0, DESCRIPTION_CHARS) : '';
   return [
     `Source: ${episode.source_id}`,
     `Published: ${episode.published_at.toISOString()}`,
     `Title: ${episode.title}`,
+    ...(description ? [`Description: ${description}`] : []),
     ...(episode.title_speaker ? [`Likely speaker (from title): ${episode.title_speaker.name} [${episode.title_speaker.id}]`] : []),
     ...(episode.author ? [`Author (X post): ${episode.author.name} [${episode.author.id}]`] : []),
     episode.kind === 'stream' ? 'Turns:' : 'Spans:',
-    ...spans.map((s) => `[${s.ord}] ${voice(s)}${s.text}`),
+    ...spans.map((s) => `[${s.ord}] ${turnVoice(s)}${s.text}`),
     '',
     'Candidate entities:',
     ...candidates.map((c) => `- ${c.id} | ${c.name} | ${c.type}${c.tradable ? ' | tradable' : ''}`),
