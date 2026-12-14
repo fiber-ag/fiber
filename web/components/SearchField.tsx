@@ -1,13 +1,25 @@
 "use client";
 
-import { usePathname, useSearchParams } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+
+const DEBOUNCE_MS = 250;
 
 export function SearchField() {
+  const router = useRouter();
   const path = usePathname();
   const params = useSearchParams();
-  const q = path === "/search" || path === "/stories" ? params.get("q") : null;
+  const base = path === "/stories" ? "/stories" : "/search";
+  const urlQ = path === base ? params.get("q") ?? "" : "";
+  const [value, setValue] = useState(urlQ);
   const input = useRef<HTMLInputElement>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  // The URL changes without typing on links such as "Did you mean" or a nav click.
+  useEffect(() => {
+    if (document.activeElement !== input.current) setValue(urlQ);
+  }, [urlQ]);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
@@ -20,8 +32,31 @@ export function SearchField() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
+  const go = (q: string) => {
+    clearTimeout(timer.current);
+    const trimmed = q.trim();
+    if (!trimmed && path !== base) return;
+    const href = trimmed ? `${base}?${new URLSearchParams({ q: trimmed })}` : base;
+    if (path === base) router.replace(href, { scroll: false });
+    else router.push(href);
+  };
+
+  const onChange = (q: string) => {
+    setValue(q);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => go(q), DEBOUNCE_MS);
+  };
+
   return (
-    <form action="/search" role="search" className="relative min-w-0 flex-1">
+    <form
+      action={base}
+      role="search"
+      className="relative min-w-0 flex-1"
+      onSubmit={(e) => {
+        e.preventDefault();
+        go(value);
+      }}
+    >
       <svg
         viewBox="0 0 24 24"
         fill="none"
@@ -35,19 +70,35 @@ export function SearchField() {
       </svg>
       <input
         ref={input}
-        key={path + "?" + (q ?? "")}
         type="search"
         name="q"
-        defaultValue={q ?? ""}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => e.key === "Escape" && input.current?.blur()}
+        autoComplete="off"
         placeholder="Search people or quotes"
         aria-label="Search stories, people, topics or exact words"
-        className="h-9 w-full rounded-lg bg-[var(--nav-well)] pr-2 pl-9 text-base placeholder:text-[var(--nav-muted)] focus:ring-1 focus:ring-accent focus:outline-none sm:pr-12 sm:text-sm"
+        className="h-9 w-full rounded-lg bg-[var(--nav-well)] pr-2 pl-9 text-base placeholder:text-[var(--nav-muted)] focus:ring-1 focus:ring-accent focus:outline-none sm:pr-16 sm:text-sm [&::-webkit-search-cancel-button]:hidden"
       />
-      <kbd
-        className="pointer-events-none absolute top-1/2 right-3 hidden -translate-y-1/2 font-sans text-xs text-[var(--nav-muted)] sm:block"
-      >
-        ⌘ K
-      </kbd>
+      <div className="absolute top-1/2 right-3 flex -translate-y-1/2 items-center gap-2">
+        {value && (
+          <button
+            type="button"
+            aria-label="Clear search"
+            className="text-[var(--nav-muted)] hover:text-[var(--nav-ink)]"
+            onClick={() => {
+              setValue("");
+              go("");
+              input.current?.focus();
+            }}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" className="size-3.5" aria-hidden>
+              <path d="M6 6l12 12M18 6L6 18" />
+            </svg>
+          </button>
+        )}
+        <kbd className="pointer-events-none hidden font-sans text-xs text-[var(--nav-muted)] sm:block">⌘ K</kbd>
+      </div>
     </form>
   );
 }
