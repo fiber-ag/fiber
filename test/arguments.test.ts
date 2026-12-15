@@ -63,6 +63,16 @@ test('article, stream and video schemas all require kind', () => {
   }
 });
 
+test('only a video prediction says whether its date was estimated', () => {
+  const variants = (input?: EpisodeInput) => (argumentsSchema(input) as any).properties.claims.items.properties.prediction.anyOf[0].anyOf;
+  const video = { ...fixture, episode: { ...fixture.episode, kind: 'stream' as const, video: true } };
+  for (const v of variants(video)) {
+    assert.ok(v.required.includes('time_estimated'));
+    assert.deepEqual(v.properties.time_estimated, { type: 'boolean' });
+  }
+  for (const v of variants(fixture)) assert.ok(!('time_estimated' in v.properties));
+});
+
 test('argumentsMessage shows the title speaker only when set', () => {
   const plain = argumentsMessage(fixture);
   assert.ok(!plain.includes('Likely speaker'));

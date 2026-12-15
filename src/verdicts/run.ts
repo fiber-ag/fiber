@@ -34,12 +34,12 @@ export type DueClaim = {
 // Claims with no verdict yet that passed review and have a known speaker: a piece of the claim's own evidence (not one a
 // merge copied in) whose speaker voices the claim. A video claim's evidence must also be primary, its speaker from the
 // title or the transcript; an article names its speaker in the text. Only a prediction is checked, once its target date
-// is over: that is what a speaker's track record is made of. Facts, opinions and undated predictions never are. (Facts
+// is over: that is what a speaker's track record is made of. Facts, opinions and undated predictions never are (an undated
+// price call is watched instead: see openCalls). (Facts
 // were checked at once until 2026-12-14: 47 web-search calls found 32 true, 15 unresolved and none false, and no page
 // shows a fact's verdict.) A claim that failed MAX_ATTEMPTS times is not due.
-export async function dueClaims(db: Db, limit: number): Promise<DueClaim[]> {
-  const { rows } = await db.query(
-    `select c.id::text, c.statement, c.kind, c.prediction, to_char(c.target_time, 'YYYY-MM-DD') as target_time, c.first_said_at as said_at,
+// What makes a claim checkable at all (see dueClaims): reviewed, a known speaker, no verdict yet, attempts left.
+const CHECKABLE = `select c.id::text, c.statement, c.kind, c.prediction, to_char(c.target_time, 'YYYY-MM-DD') as target_time, c.first_said_at as said_at,
             ev.meta->>'quote' as quote, coalesce(p.name, ev.meta->>'speaker_name') as speaker, a.meta->>'coingecko_id' as coingecko_id
      from claims c
      left join video_claims vc on vc.claim_id = c.id
@@ -59,10 +59,21 @@ export async function dueClaims(db: Db, limit: number): Promise<DueClaim[]> {
        and not exists (select 1 from claim_verdicts x where x.claim_id = c.id)
        and (select count(*) from llm_calls l where l.step = 'verdict' and l.subject_kind = 'claim' and l.subject_id = c.id::text and l.error is not null)
          + (select count(*) from verdict_failures f where f.claim_id = c.id) < $2
-       and c.kind = 'prediction' and c.target_time < (now() at time zone 'utc')::date
-     order by c.id
-     limit $1`,
-    [limit, MAX_ATTEMPTS]);
+       and c.kind = 'prediction'`;
+
+export async function dueClaims(db: Db, limit: number): Promise<DueClaim[]> {
+  const { rows } = await db.query(`${CHECKABLE} and c.target_time < (now() at time zone 'utc')::date order by c.id limit $1`, [limit, MAX_ATTEMPTS]);
+  return rows;
+}
+
+// Open calls: a price forecast with a bar and no date ("Solana will reach $500"). It is never due by date, so it is
+// looked at once a day, longest-unseen first, until the price touches the bar.
+export async function openCalls(db: Db, limit: number): Promise<DueClaim[]> {
+  const { rows } = await db.query(
+    `${CHECKABLE} and c.target_time is null and c.prediction->>'type' = 'price' and c.prediction->'threshold'->>'value' is not null
+       and not exists (select 1 from open_call_checks k where k.claim_id = c.id and k.checked_at > now() - interval '1 day')
+     order by (select k.checked_at from open_call_checks k where k.claim_id = c.id) nulls first, c.id
+     limit $1`, [limit, MAX_ATTEMPTS]);
   return rows;
 }
 
@@ -90,7 +101,7 @@ export function verdictMessage(c: DueClaim): string {
     `Said at: ${c.said_at.toISOString()}`,
     `Kind: ${c.kind}`,
     ...(p?.type === 'event' ? [`Resolves if: ${p.resolves_if}`] : []),
-    ...(c.target_time ? [`Target time: ${c.target_time}`] : []),
+    ...(c.target_time ? [`Target time: ${c.target_time}${p?.time_estimated ? ' (estimated: the speaker gave only a rough horizon)' : ''}`] : []),
     '',
     c.kind === 'fact' ? 'This is a fact: judge a fact as of said_at, not as of today.' : 'This is a prediction: judge it by its target time; judge a fact as of said_at.',
   ].join('\n');
@@ -146,12 +157,41 @@ async function priceVerdict(db: Db, c: DueClaim & { prediction: Extract<Predicti
   return settlePrice(parseCoinPrices(await cachedMarketData(db, path, ttl)), said, target, c.prediction.threshold);
 }
 
-export type VerdictsSummary = { checked: number; byVerdict: Record<string, number>; errors: number; cost_usd: number };
+export type OpenCallsSummary = { checked: number; hit: number; errors: number };
+
+// One look at each open call not seen today. A touched bar is a true verdict; anything else leaves the call open: an
+// open call can never be false, so it counts in nobody's record until it comes true. The whole history since the call is
+// read under one cache key per coin and day said, refreshed when older than the daily look.
+export async function openCallsOnce(db: Db, { limit = 20, now = Date.now() }: { limit?: number; now?: number } = {}): Promise<OpenCallsSummary> {
+  const sum: OpenCallsSummary = { checked: 0, hit: 0, errors: 0 };
+  for (const c of await openCalls(db, limit)) {
+    try {
+      if (c.coingecko_id) {
+        const said = c.said_at.getTime();
+        const path = `/coins/${encodeURIComponent(c.coingecko_id)}/market_chart/range?vs_currency=usd&from=${Math.floor((said - DAY) / 1000)}&to=${Math.floor(now / 1000)}`;
+        const key = `open-call:${c.coingecko_id}:${c.said_at.toISOString().slice(0, 10)}`;
+        const v = settlePrice(parseCoinPrices(await cachedMarketData(db, path, 20 * HOUR, key)), said, null, (c.prediction as Extract<Prediction, { type: 'price' }>).threshold);
+        if (v.verdict === 'true') {
+          await insertVerdict(db, { claim_id: c.id, verdict: 'true', method: 'price', reason: v.reason });
+          sum.hit++;
+        }
+      }
+      sum.checked++;
+    } catch (err) {
+      sum.errors++;
+      console.log(`open call ${c.id} -> ERROR ${(err as Error).message}`);
+    }
+    await db.query(`insert into open_call_checks (claim_id) values ($1) on conflict (claim_id) do update set checked_at = now()`, [c.id]);
+  }
+  return sum;
+}
+
+export type VerdictsSummary = { checked: number; byVerdict: Record<string, number>; errors: number; cost_usd: number; open: OpenCallsSummary };
 
 export async function verdictsOnce(
   db: Db, { limit = 20, run = runClaude, fetch }: { limit?: number; run?: RunClaude; fetch?: typeof globalThis.fetch } = {},
 ): Promise<VerdictsSummary> {
-  const sum: VerdictsSummary = { checked: 0, byVerdict: {}, errors: 0, cost_usd: 0 };
+  const sum: VerdictsSummary = { checked: 0, byVerdict: {}, errors: 0, cost_usd: 0, open: { checked: 0, hit: 0, errors: 0 } };
   const agent = await verdictAgent({ fetch });
   const count = (v: Verdict) => {
     sum.checked++;
@@ -180,5 +220,6 @@ export async function verdictsOnce(
       await db.query(`insert into verdict_failures (claim_id, method, error) values ($1, $2, $3)`, [c.id, method, msg.slice(0, 500)]);
     }
   }
+  sum.open = await openCallsOnce(db, { limit });
   return sum;
 }

@@ -18,9 +18,11 @@ export type Threshold = { direction: (typeof DIRECTIONS)[number]; value: number 
 
 // A claim either asserts something now (no prediction) or forecasts something a resolver can check later.
 // Price predictions resolve from market data in code; event predictions resolve against `resolves_if`.
+// target_time is null for an open call: a price bar with no date ("Solana will reach $500"), which can only ever come true.
+// time_estimated marks a date worked out from a rough horizon ("in the next few years"), not one the speaker gave.
 export type Prediction =
-  | { type: 'price'; asset: EntityId; threshold: Threshold; target_time: string | null }
-  | { type: 'event'; resolves_if: string; threshold: Threshold | null; target_time: string | null };
+  | { type: 'price'; asset: EntityId; threshold: Threshold; target_time: string | null; time_estimated?: boolean }
+  | { type: 'event'; resolves_if: string; threshold: Threshold | null; target_time: string | null; time_estimated?: boolean };
 
 // The boundary check between an agent's prediction and the claims table. A prediction that fails is dropped with a
 // reason, never repaired: a fixed-up forecast is one the speaker did not make.

@@ -23,6 +23,11 @@ test('a null unit is usd, and a point after target does not count', () => {
   assert.equal(settlePrice(pts, d('2024-01-01'), d('2024-12-31'), { direction: 'down', value: 90, unit: null }).verdict, 'false');
   assert.equal(settlePrice([...pts, { at: d('2025-01-01'), price: 50 }], d('2024-01-01'), d('2024-12-31'), { direction: 'down', value: 90, unit: 'usd' }).verdict, 'false');
 });
+test('an open call with no target date is true once the bar is touched, and unresolved until then', () => {
+  assert.equal(settlePrice(pts, d('2024-01-01'), null, { direction: 'up', value: 170, unit: 'usd' }).verdict, 'true');
+  const r = settlePrice(pts, d('2024-01-01'), null, { direction: 'up', value: 500, unit: 'usd' });
+  assert.deepEqual([r.verdict, r.reason], ['unresolved', 'bar not reached yet']);
+});
 test('a non-positive threshold is unresolved', () => {
   for (const t of [{ direction: 'up', value: -2, unit: 'x' }, { direction: 'down', value: 0, unit: 'x' }, { direction: 'up', value: 0, unit: 'usd' }] as const) {
     const r = settlePrice(pts, d('2024-01-01'), d('2024-12-31'), t);
