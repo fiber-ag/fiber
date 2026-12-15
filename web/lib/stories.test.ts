@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { makePool } from "../../src/db/pool.ts";
 import { migrate } from "../../src/db/migrate.ts";
-import { activityOf, followedStories, getStory, listStories, topicsHref } from "./stories.ts";
+import { activityOf, getStory, listStories, topicsHref } from "./stories.ts";
 import { peekOf } from "./story-tabs.ts";
 
 const TRENDING = { list: "trending" } as const;
@@ -298,60 +298,25 @@ test("rows carry what the story is about and the people who voiced it", () =>
     assert.deepEqual(row.tags.map((t) => t.name), ["Solana", "Acme"], "most claims first; a person is a voice, not a tag");
     assert.deepEqual(row.voices.map((v) => v.name), ["Ann Lee", "Bob Ray"], "people only, most claims first");
     assert.equal(row.people, 2);
-    assert.equal(row.reason, null, "only Following says why");
   }));
 
-test("Following holds followed stories and stories about tracked topics, once each, with why", () =>
+test("topic stories preserve canonical aliases, live edges and pagination", () =>
   withDb(async (db) => {
     await ent(db, "cg:sol", "asset", "Solana");
-    await ent(db, "cg:eth", "asset", "Ethereum");
     await ent(db, "o:acme", "org", "Acme");
     await ent(db, "o:acme-old", "org", "Acme Inc");
     await db.query(`insert into edges (src_kind, src_id, rel, dst_kind, dst_id) values ('entity', 'o:acme-old', 'alias_of', 'entity', 'o:acme')`);
-    const filed = async (s: number, c: number, entity: string | null, hoursAgo: number, status = "live") => {
-      await claim(db, c, s, "s-a", hoursAgo, status);
-      if (entity) await about(db, c, entity);
-    };
-    await story(db, 1, "Followed only");
-    await filed(1, 1, "cg:eth", 1);
-    await story(db, 2, "About Solana");
-    await filed(2, 2, "cg:sol", 2);
-    await story(db, 3, "Followed and about Solana");
-    await filed(3, 3, "cg:sol", 3);
-    await story(db, 4, "About Acme");
-    await filed(4, 4, "o:acme", 4);
-    await story(db, 6, "Survivor");
-    await filed(6, 6, null, 6);
-    await story(db, 5, "Merged into survivor", "merged", 6);
-    await story(db, 7, "Untracked");
-    await filed(7, 7, "cg:eth", 7);
-    await story(db, 8, "Retracted about");
-    await claim(db, 8, 8, "s-a", 8);
-    await about(db, 8, "cg:sol", true);
-    await story(db, 9, "About Solana, claim retracted");
-    await filed(9, 9, "cg:sol", 9, "retracted");
-
-    const prefs = { stories: ["1", "3", "5", "404"], topics: ["cg:sol", "o:acme-old"] };
-    const page = await listStories({ list: "following", ...prefs }, db);
-    assert.deepEqual(titles(page), ["Followed only", "About Solana", "Followed and about Solana", "About Acme", "Survivor"]);
-    const why = Object.fromEntries(page.stories.map((s) => [s.title, [s.reason!.followed, s.reason!.about.map((t) => t.name)]]));
-    assert.deepEqual(why, {
-      "Followed only": [true, []],
-      "About Solana": [false, ["Solana"]],
-      "Followed and about Solana": [true, ["Solana"]],
-      "About Acme": [false, ["Acme"]],
-      Survivor: [true, []],
-    }, "a tracked alias matches what it was merged into; a followed merged story is its survivor");
-
-    await story(db, 10, "Filed after tracking");
-    await filed(10, 10, "cg:sol", 0);
-    assert.equal(titles(await listStories({ list: "following", ...prefs }, db))[0], "Filed after tracking");
-
-    const twoByTwo = await listStories({ list: "following", ...prefs, limit: 2 }, db);
-    assert.equal(twoByTwo.stories.length, 2);
-    assert.deepEqual(titles(await listStories({ list: "following", ...prefs, limit: 2, cursor: twoByTwo.next }, db)), ["About Solana", "Followed and about Solana"]);
-
-    assert.deepEqual(await listStories({ list: "following", stories: [], topics: [] }, db), { stories: [], next: null });
-    assert.deepEqual(await followedStories(["5", "6", "404", "x"], db), [{ id: "6", title: "Survivor", from: ["5", "6"] }],
-      "both ids land on the survivor once, so unfollowing it can take both");
+    for (const id of [1, 2, 3, 4, 5]) {
+      await story(db, id, `Story ${id}`);
+      await claim(db, id, id, "s-a", id, id === 5 ? "retracted" : "live");
+      await about(db, id, id === 3 ? "o:acme" : "cg:sol", id === 4);
+    }
+    const first = await listStories({ list: "topic", topic: "cg:sol", limit: 1 }, db);
+    assert.deepEqual(titles(first), ["Story 1"]);
+    assert.ok(first.next);
+    const rest = await listStories({ list: "topic", topic: "cg:sol", limit: 1, cursor: first.next }, db);
+    assert.deepEqual(titles(rest), ["Story 2"]);
+    assert.equal(rest.next, null);
+    assert.deepEqual(titles(await listStories({ list: "topic", topic: "o:acme-old" }, db)), ["Story 3"]);
+    assert.deepEqual(await listStories({ list: "topic", topic: "unknown" }, db), { stories: [], next: null });
   }));

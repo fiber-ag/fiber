@@ -11,7 +11,7 @@ const mono = Geist_Mono({ subsets: ["latin"], variable: "--font-geist-mono" });
 
 export const metadata: Metadata = {
   title: "Fiber",
-  description: "Follow the stories people are talking about, compare their opinions and find the original sources.",
+  description: "Explore the stories people are talking about, compare their opinions and find the original sources.",
 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {

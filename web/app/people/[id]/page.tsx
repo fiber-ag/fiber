@@ -3,7 +3,6 @@ import { PostTime } from "@/components/PostTime";
 import { notFound } from "next/navigation";
 import { EntityAbout, hasAbout } from "@/components/EntityHeader";
 import { Portrait } from "@/components/Portrait";
-import { FollowButton } from "@/components/Prefs";
 import { Source } from "@/components/VoicePost";
 import { claimsByIds, listClaims, type ClaimView } from "@/lib/claims";
 import { entityHref, idType } from "@/lib/format";
@@ -93,7 +92,6 @@ export default async function PersonPage({ params, searchParams }: Props) {
               </a>
             )}
           </div>
-          <FollowButton id={id} name={person.name} />
         </div>
         {!!sessions.length && (
           <section className="mt-10">

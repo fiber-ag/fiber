@@ -14,7 +14,7 @@ const KIND_LABEL = { prediction: "Prediction", opinion: "Opinion", fact: "Statem
 
 export const kindLabel = (c: ClaimView) => (c.kind ? KIND_LABEL[c.kind] : "Statement");
 
-/** The things (not people) a claim is about: the topics a reader can track. */
+/** The topics, excluding people, that a claim is about. */
 export const topicsOf = (c: ClaimView) => c.entities.filter((e) => e.type !== "person");
 
 /**
@@ -118,10 +118,10 @@ export function speakerOf(c: ClaimView, about: string[]) {
 }
 
 /** Consecutive groups keep the feed's global ordering intact. */
-export function postGroups(items: ClaimView[], about: string[], profile: boolean) {
+export function postGroups(items: ClaimView[]) {
   const groups: { key: string; items: ClaimView[] }[] = [];
   for (const c of items) {
-    const identity = profile ? topicsOf(c)[0]?.id : speakerOf(c, about)?.entity_id;
+    const identity = topicsOf(c)[0]?.id;
     const key = identity ? `${identity}/${c.first_said_at.slice(0, 10)}` : c.id;
     const last = groups.at(-1);
     if (last?.key === key) last.items.push(c);

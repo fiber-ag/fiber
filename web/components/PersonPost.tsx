@@ -17,7 +17,7 @@ const arrow = (
  * `about` names the people the surrounding feed is about.
  */
 export function PersonPost({ claim: c, about = [], compact = false, saved = false }: { claim: ClaimView; about?: string[]; compact?: boolean; saved?: boolean }) {
-  // A claim several people voice leads with the one this feed follows.
+  // A claim with several speakers leads with the person selected by the feed.
   const speaker = speakerOf(c, about);
   const outlets = outletsOf(c);
   const talk = talkEvidence(c);

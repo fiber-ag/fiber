@@ -4,9 +4,8 @@ import { Avatar } from "@/components/Avatar";
 import { Box, Empty, Label, Menu, OutLink, Page, PageTabs, SPLIT, SubTitle, withParam } from "@/components/Page";
 import { PersonPost } from "@/components/PersonPost";
 import { PostTime } from "@/components/PostTime";
-import { TrackButton } from "@/components/Prefs";
 import { TalkCard } from "@/components/TalkCard";
-import { listClaims, type ClaimView } from "@/lib/claims";
+import { listClaims, parseClaimQuery, type ClaimView } from "@/lib/claims";
 import { groupMentions } from "@/lib/discovery";
 import { ENTITY_TYPE_LABEL, formatClock, withoutSpeaker, withStart } from "@/lib/format";
 import { comparisonStories, listTopics } from "@/lib/people";
@@ -77,12 +76,11 @@ export default async function TopicPage({ params, searchParams }: { params: Prom
   const tokens = listings.filter((t) => t.company === id);
   const own = entity.type === "asset" && !tokens.length ? await solanaMint(pool, id) : null;
   const mints = own ? [{ mint: own, symbol: entity.symbol ?? entity.name }] : tokens;
-  // Only entities with a price or a Solana token have an Overview; the rest open on Latest.
-  const market = !!entity.symbol || mints.length > 0;
-  const home = market ? "overview" : "latest";
+  const company = entity.type === "org" || tokens.length > 0;
+  const home = company || entity.symbol || mints.length ? "claims" : "latest";
   const rawTab = one(sp, "tab");
-  const tab: "overview" | "compare" | "latest" | "talks" | "solana" =
-    rawTab === "compare" || rawTab === "latest" || rawTab === "talks" ? rawTab
+  const tab =
+    rawTab === "compare" || rawTab === "latest" || rawTab === "talks" || rawTab === "opinions" ? rawTab
     : mints.length && (rawTab === "solana" || (!rawTab && one(sp, "mint"))) ? "solana"
     // A link that carries only a filter wants the filtered feed.
     : !rawTab && FILTERS.some((k) => one(sp, k)) ? "latest"
@@ -98,9 +96,10 @@ export default async function TopicPage({ params, searchParams }: { params: Prom
   const requested = one(sp, "story");
   const allMentions = tab === "latest" && one(sp, "mentions") === "all";
   const feeds = tab === "compare" || tab === "latest" || tab === "talks";
-  const overview = tab === "overview";
+  const feedQuery = new URLSearchParams({ entity: id });
+  if (tab === "opinions") feedQuery.set("kind", "opinion");
   const [stories, stats, related, choices, latest, talkFeed] = await Promise.all([
-    feeds ? listStories({ list: "following", stories: [], topics: [id], limit: 5, cursor: one(sp, "older") }) : { stories: [], next: null },
+    feeds ? listStories({ list: "topic", topic: id, limit: 5, cursor: one(sp, "older") }) : { stories: [], next: null },
     feeds ? listTopics({ ids: [id], days: days || null, limit: 1 }) : [],
     feeds ? listTopics({ relatedTo: id, days: days || null, limit: 6 }) : [],
     tab === "compare" ? comparisonStories(id, days) : [],
@@ -108,11 +107,10 @@ export default async function TopicPage({ params, searchParams }: { params: Prom
     tab === "talks" ? listClaims({ ...filters, cursor, kind: "talk", limit: 100 }) : null,
   ]);
   const story = requested ? choices.find((option) => option.id === requested) : !q && !source ? choices[0] : undefined;
-  const [splits, pins, feed, prices, voices] = overview ? await Promise.all([
+  const [splits, pins, feed, prices, voices] = tab === "claims" || tab === "opinions" ? await Promise.all([
     getTreasurySplits(id),
-    // Pins cover the same first page of claims the feed below starts with.
-    entity.symbol ? listSignals(parseFilter(sp), { entity: id }) : [],
-    listClaims({ entity: id }),
+    !company && entity.symbol && tab === "claims" ? listSignals(parseFilter(sp), { entity: id }) : [],
+    listClaims(parseClaimQuery(feedQuery)),
     activity(tokens),
     topVoices(id),
   ]) : [[], [], null, null, []];
@@ -138,13 +136,10 @@ export default async function TopicPage({ params, searchParams }: { params: Prom
   );
   return (
     <Page>
-      <Label><Link href="/topics" className="hover:text-ink">Topics</Link>　/　{ENTITY_TYPE_LABEL[entity.type]}</Label>
+      <Label><Link href="/solana" className="hover:text-ink">Topics</Link>　/　{ENTITY_TYPE_LABEL[entity.type]}</Label>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
         <EntityHeader entity={{ ...entity, image: entity.image ?? tokens.find((t) => t.image)?.image ?? null }} />
-        <div className="flex flex-wrap items-center gap-4">
-          {!feeds && <CoinGeckoCredit />}
-          <TrackButton id={id} name={entity.name} />
-        </div>
+        {!feeds && (entity.symbol || token) && <CoinGeckoCredit />}
       </div>
       {feeds && (
         <p className="mt-3 text-[14px] text-ink-soft">
@@ -155,24 +150,28 @@ export default async function TopicPage({ params, searchParams }: { params: Prom
       )}
 
       <PageTabs label={`${entity.name} views`} tabs={[
-        ...(market ? [{ href: base, label: "Overview", on: overview }] : []),
-        { href: withParam(base, { q, source, days: here.days }, "tab", tabParam("latest")), label: "Latest", on: tab === "latest" },
+        ...(home === "claims" ? [
+          { href: base, label: "All claims", on: tab === "claims" },
+          { href: `${base}?tab=opinions`, label: "Opinions", on: tab === "opinions" },
+        ] : []),
+        ...(!company || tab === "latest" ? [{ href: withParam(base, { q, source, days: here.days }, "tab", tabParam("latest")), label: company ? "Search" : "Latest", on: tab === "latest" }] : []),
         // No tab of its own: only the Opposing Views card links here.
         ...(tab === "compare" ? [{ href: withParam(base, here, "tab", "compare"), label: "Compare", on: true }] : []),
         ...(token ? [{ href: `${base}?tab=solana&mint=${token.mint}`, label: "Solana activity", on: tab === "solana" }] : []),
       ]} />
-      {overview && feed && (
+      {feed && (
         <div className="space-y-5">
-          {entity.symbol && <EntityChart symbol={entity.symbol} logo={entity.image} claims={pins} />}
+          {!company && entity.symbol && tab === "claims" && <EntityChart symbol={entity.symbol} logo={entity.image} claims={pins} />}
           {/* A reading column for claims, with the profile and market snapshot in a narrow column beside it. */}
           <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_300px]">
             <div className="min-w-0 space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <SubTitle>What people are saying</SubTitle>
-                <Link href={`${base}?tab=latest`} className={link}>All statements →</Link>
+                <SubTitle>{tab === "opinions" ? "Opinions" : "Claims"} about {entity.name}</SubTitle>
+                <Link href={`${base}?tab=latest`} className={link}>Search statements →</Link>
               </div>
               {splits.length > 0 && <div id="sol-treasury" className="scroll-mt-36"><TreasurySplit splits={splits} /></div>}
-              <ClaimFeed initial={feed.claims} cursor={feed.next_cursor} query={new URLSearchParams({ entity: id }).toString()} />
+              <ClaimFeed key={feedQuery.toString()} initial={feed.claims} cursor={feed.next_cursor} query={feedQuery.toString()}
+                empty={<Empty>No {tab === "opinions" ? "opinions" : "claims"} about {entity.name} yet.</Empty>} />
             </div>
             <aside className="min-w-0">
               <div className="space-y-6 lg:sticky lg:top-24">

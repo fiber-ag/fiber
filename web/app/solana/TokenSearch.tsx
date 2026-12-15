@@ -25,7 +25,7 @@ export function TokenSearch({ assets }: { assets: MarketAsset[] }) {
       <h2 className="text-lg font-semibold tracking-tight">Explore a token</h2>
       <form className="mt-3 flex gap-2" onSubmit={event => {
         event.preventDefault();
-        if (address) router.push(`/solana?mint=${term}`);
+        if (address) router.push(`/solana?view=activity&mint=${encodeURIComponent(term)}`);
         else if (matches.length) router.push(destination(matches[0]));
       }}>
         <input type="search" required value={query} onChange={e => setQuery(e.target.value)}

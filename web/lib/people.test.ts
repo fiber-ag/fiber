@@ -3,27 +3,8 @@ import { test } from "node:test";
 import { makePool } from "../../src/db/pool.ts";
 import { migrate } from "../../src/db/migrate.ts";
 import { claimContext, listClaims, parseClaimQuery } from "./claims.ts";
-import { listTopics, peopleByIds, topicsByIds } from "./people.ts";
+import { listTopics } from "./people.ts";
 import { groupTalks, outletsOf, reminderHref } from "./posts.ts";
-import { EMPTY_PREFS, parsePrefs, serializePrefs, togglePref } from "./prefs.ts";
-
-test("prefs parse what the browser kept, drop anything malformed, and toggle ids in and out", () => {
-  assert.deepEqual(parsePrefs(undefined), EMPTY_PREFS);
-  assert.deepEqual(parsePrefs("not json"), EMPTY_PREFS);
-  assert.deepEqual(parsePrefs(encodeURIComponent(JSON.stringify({ people: ["p:a", "p:a", 7, "bad id!"], topics: "x" }))), { people: ["p:a"], topics: [], stories: [], saved: [] });
-  const followed = togglePref(EMPTY_PREFS, "people", "p:a");
-  assert.deepEqual(followed.people, ["p:a"]);
-  assert.deepEqual(togglePref(followed, "people", "p:a").people, [], "a second toggle unfollows");
-  assert.deepEqual(parsePrefs(serializePrefs(togglePref(followed, "saved", "42"))), { people: ["p:a"], topics: [], stories: [], saved: ["42"] }, "round trip through the cookie");
-});
-
-test("a full browser list keeps old bookmarks and still allows removal", () => {
-  const full = { ...EMPTY_PREFS, saved: Array.from({ length: 150 }, (_, i) => String(i)) };
-  assert.deepEqual(togglePref(full, "saved", "151").saved, full.saved);
-  assert.equal(togglePref(full, "saved", "1").saved.length, 149);
-  const long = { ...EMPTY_PREFS, people: Array.from({ length: 34 }, (_, i) => "p:" + "a".repeat(105) + i) };
-  assert.deepEqual(togglePref(long, "people", "p:" + "b".repeat(110)).people, long.people);
-});
 
 test("a reminder is an all-day calendar event on the prediction's date", () => {
   const ics = decodeURIComponent(reminderHref("2027-06-30", "Revisit", "Ads peak, by H1").split(",").slice(1).join(","));
@@ -75,7 +56,7 @@ test("people feeds filter by speakers, kind, window and text before paging; topi
     `);
     const ids = async (q: Parameters<typeof listClaims>[0]) => (await listClaims({ db, ...q })).claims.map((c) => c.id);
 
-    assert.deepEqual(await ids({ speakers: ["p:ann", "p:bob"] }), ["1", "2", "4", "5", "3"], "claims any followed person voices, newest first");
+    assert.deepEqual(await ids({ speakers: ["p:ann", "p:bob"] }), ["1", "2", "4", "5", "3"], "claims any selected person voices, newest first");
     assert.deepEqual(await ids({ speakers: ["p:bob"] }), ["3"]);
     assert.deepEqual(await ids({ speakers: ["p:ann"], kind: "prediction" }), ["1", "5"], "a claim filed before kinds still counts as a prediction by its prediction");
     assert.deepEqual(await ids({ kind: "opinion" }), ["2", "4"]);
@@ -128,8 +109,6 @@ test("people feeds filter by speakers, kind, window and text before paging; topi
     assert.deepEqual((await listTopics({ relatedTo: "cg:eth" }, db)).map((t) => t.id), ["o:acme"], "named in the same claims");
     assert.deepEqual((await listTopics({ ids: ["cg:eth"] }, db)).map((t) => t.id), ["cg:eth"]);
     assert.deepEqual((await listTopics({ q: "eth" }, db)).map((t) => t.id), ["cg:eth"]);
-    assert.deepEqual((await peopleByIds(["p:bob", "o:acme", "p:ann"], db)).map((p) => p.id), ["p:bob", "p:ann"], "followed order kept; non-people drop out");
-    assert.deepEqual(await topicsByIds(["cg:eth", "p:ann", "nope", "o:acme"], db), [{ id: "cg:eth", name: "Ethereum" }, { id: "o:acme", name: "Acme" }], "tracked order kept; people and unknown ids drop out");
   } finally {
     await db.end();
     await admin.query(`drop schema ${schema} cascade`);

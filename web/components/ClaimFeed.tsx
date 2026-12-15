@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { groupTalks, postGroups, speakerOf, topicsOf } from "@/lib/posts";
+import { groupTalks, postGroups, topicsOf } from "@/lib/posts";
 import { TalkCard, talkDate } from "./TalkCard";
 import { ClaimCard } from "./ClaimCard";
 import { PersonPost } from "./PersonPost";
@@ -13,7 +13,7 @@ import { LogoSpinner } from "./LogoSpinner";
  * Resolved claims for `query` in the order the query sorts them; the next page loads from /api/claims as the reader
  * nears the end. `post` shows each as a person's post (the reader pages) rather than a claim card.
  */
-export function ClaimFeed({ initial, cursor, query, post = false, empty, shown = [], layout = "list" }: { initial: ClaimView[]; cursor: string | null; query: string; post?: boolean; layout?: "list" | "talks" | "personal" | "profile"; empty?: React.ReactNode; shown?: string[] }) {
+export function ClaimFeed({ initial, cursor, query, post = false, empty, shown = [], layout = "list" }: { initial: ClaimView[]; cursor: string | null; query: string; post?: boolean; layout?: "list" | "talks" | "profile"; empty?: React.ReactNode; shown?: string[] }) {
   const [items, setItems] = useState(initial);
   const [next, setNext] = useState(cursor);
   const [loading, setLoading] = useState(false);
@@ -62,24 +62,21 @@ export function ClaimFeed({ initial, cursor, query, post = false, empty, shown =
   return (
     <div>
       {talks.length > 0 && <div className="space-y-4">{talks.map(t => <TalkCard key={t.id} talk={t} showSpeaker />)}</div>}
-      {layout === "personal" || layout === "profile" ? (
+      {layout === "profile" ? (
         <div className="space-y-4">
-          {postGroups(remaining, about, layout === "profile").map(group => {
+          {postGroups(remaining).map(group => {
             const first = group.items[0];
             const topic = topicsOf(first)[0];
-            const speaker = speakerOf(first, about);
-            const profile = layout === "profile";
-            const id = profile ? topic?.id : speaker?.entity_id;
-            const label = profile ? topic?.name : speaker?.name;
+            const id = topic?.id;
+            const label = topic?.name;
             return (
               <section key={first.id} className="rounded-xl border border-line bg-bg">
                 <h2 className="flex flex-wrap items-center gap-2 rounded-t-xl bg-surface px-4 py-2 text-sm text-ink-soft">
-                  {id && label && <Link className="font-medium text-accent hover:underline" href={`/${profile ? "topics" : "people"}/${encodeURIComponent(id)}`}>{label}</Link>}
-                  {!profile && id && speaker?.headline && <span data-speaker-headline>{speaker.headline}</span>}
+                  {id && label && <Link className="font-medium text-accent hover:underline" href={`/topics/${encodeURIComponent(id)}`}>{label}</Link>}
                   <time dateTime={first.first_said_at}>{talkDate(first.first_said_at)}</time>
                 </h2>
                 <div className="divide-y divide-line">
-                  {group.items.map(c => <PersonPost key={c.id} claim={c} about={about} compact={profile || !!id} />)}
+                  {group.items.map(c => <PersonPost key={c.id} claim={c} about={about} compact />)}
                 </div>
               </section>
             );

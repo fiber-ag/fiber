@@ -1,7 +1,6 @@
 import "server-only";
 import { pool } from "./db.ts";
 import { cached } from "./coingecko.ts";
-import { listVoices } from "./claims.ts";
 import { isSolanaAddress } from "./solana-parse.ts";
 
 type Listing = {
@@ -14,13 +13,14 @@ type Listing = {
   underlying: string;
 };
 
-type Opinion = { company: string; claim: string; speaker: string; person: string; statement: string; image: string | null; at: string };
+type Opinion = { company: string; claim: string; speaker: string | null; person: string | null; statement: string; image: string | null; at: string };
 type Activity = { price: number | null; change: number | null; volume: number | null; updated: string | null };
 export type CompanyMarket = {
   id: string;
   name: string;
   image: string | null;
   about: number;
+  opinionCount: number;
   tokens: (Listing & { activity?: Activity })[];
   opinion?: Opinion;
   treasury?: boolean;
@@ -51,20 +51,20 @@ export async function stockListings() {
   return rows.filter(row => row.symbol && isSolanaAddress(row.mint));
 }
 
-async function opinions() {
+async function opinions(stocks: Listing[]) {
   const { rows } = await pool.query<Opinion>(`
     select distinct on (a.dst_id) a.dst_id as company, c.id::text as claim,
            p.name as speaker, p.id as person, c.statement, i.image_url as image, c.first_said_at::text as at
     from claims c
     join edges a on a.src_id = c.id::text and a.rel = 'about' and a.retracted_at is null
       and a.src_kind = 'claim' and a.dst_kind = 'entity'
-    join entities org on org.id = a.dst_id and org.type = 'org'
-    join edges v on v.dst_id = c.id::text and v.rel = 'voices' and v.retracted_at is null
+    join entities org on org.id = a.dst_id and (org.type = 'org' or org.id = any($1::text[]))
+    left join edges v on v.dst_id = c.id::text and v.rel = 'voices' and v.retracted_at is null
       and v.src_kind = 'entity' and v.dst_kind = 'claim'
-    join entities p on p.id = v.src_id and p.type = 'person'
+    left join entities p on p.id = v.src_id and p.type = 'person'
     left join entity_images i on i.entity_id = p.id
     where c.kind = 'opinion' and c.status = 'live'
-    order by a.dst_id, c.first_said_at desc, c.id desc, v.id`);
+    order by a.dst_id, c.first_said_at desc, c.id desc, p.id nulls last`, [stocks.map(stock => stock.company)]);
   return new Map(rows.map(r => [r.company, r]));
 }
 
@@ -86,9 +86,21 @@ export async function activity(stocks: Listing[]) {
 }
 
 export async function companyMarkets() {
-  const [orgs, views, { stocks, prices }, treasuries] = await Promise.all([
-    listVoices(["org"]), opinions(),
-    stockListings().then(async stocks => ({ stocks, prices: await activity(stocks) })),
+  const stocks = await stockListings();
+  const [coverage, views, prices, treasuries] = await Promise.all([
+    pool.query<Pick<CompanyMarket, "id" | "name" | "image" | "about" | "opinionCount">>(`
+      select e.id, e.name, i.image_url as image, count(distinct c.id)::int as about,
+             count(distinct c.id) filter (where c.kind = 'opinion')::int as "opinionCount"
+      from edges a join claims c on c.id::text = a.src_id and c.status = 'live'
+      join entities e on e.id = a.dst_id
+      left join entity_images i on i.entity_id = e.id
+      where a.rel = 'about' and a.src_kind = 'claim' and a.dst_kind = 'entity' and a.retracted_at is null
+        and (e.type = 'org' or e.id = any($1::text[]))
+        and not exists (select 1 from edges al where al.rel = 'alias_of' and al.src_kind = 'entity'
+          and al.src_id = e.id and al.retracted_at is null)
+      group by e.id, i.image_url`, [stocks.map(stock => stock.company)]),
+    opinions(stocks),
+    activity(stocks),
     pool.query<{ id: string; name: string; image: string | null }>(`
       select distinct e.id, e.name, i.image_url as image
       from treasury_balances b join entities e on e.id = b.entity_id
@@ -97,23 +109,24 @@ export async function companyMarkets() {
         select 1 from treasury_splits s where s.coin_id = b.coin_id and s.treasury_id = b.treasury_id)`),
   ]);
   const companies = new Map<string, CompanyMarket>();
-  for (const { id, name, image, about } of orgs) {
-    companies.set(id, { id, name, image, about, tokens: [], opinion: views.get(id) });
+  for (const row of coverage.rows) {
+    companies.set(row.id, { ...row, tokens: [], opinion: views.get(row.id) });
   }
   for (const stock of stocks) {
     const id = stock.company;
-    const company: CompanyMarket = companies.get(id) ?? { id, name: stock.name, image: stock.image, about: 0, tokens: [] };
+    const company: CompanyMarket = companies.get(id) ?? { id, name: stock.name, image: stock.image, about: 0, opinionCount: 0, tokens: [] };
     company.image ??= stock.image;
     company.tokens.push({ ...stock, activity: prices.get(stock.id) });
     companies.set(id, company);
   }
   for (const row of treasuries.rows) {
-    const company = companies.get(row.id) ?? { ...row, about: 0, tokens: [] };
+    const company = companies.get(row.id) ?? { ...row, about: 0, opinionCount: 0, tokens: [] };
     companies.set(row.id, { ...company, treasury: true });
   }
+  const listed = (c: CompanyMarket) => Number(c.about > 0 && (c.tokens.length > 0 || !!c.treasury));
   return [...companies.values()].sort((a, b) =>
-    Number(!!b.tokens.length || !!b.opinion || !!b.treasury) - Number(!!a.tokens.length || !!a.opinion || !!a.treasury)
-    || b.about - a.about || a.name.localeCompare(b.name));
+    listed(b) - listed(a) ||
+    b.about - a.about || b.opinionCount - a.opinionCount || a.name.localeCompare(b.name));
 }
 
 export type TopVoice = { id: string; name: string; image: string | null; count: number };

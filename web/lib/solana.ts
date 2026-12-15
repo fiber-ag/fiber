@@ -1,14 +1,12 @@
 import "server-only";
-import { loadAssets, SOL_MINT, type MarketAsset } from "./market-assets.ts";
+import { SOL_MINT } from "./market-assets.ts";
 import { stockListings } from "./company-markets.ts";
 import { cached } from "./coingecko.ts";
 import { pool } from "./db.ts";
 import {
   isSolanaAddress,
-  parseSectorSnapshots,
   parseSolanaPools,
   parseSolanaTokenInspection,
-  type SectorSnapshot,
   type SolanaTokenInspection,
 } from "./solana-parse.ts";
 
@@ -21,40 +19,8 @@ export type RelatedClaimRow = {
   speaker: string | null;
 };
 
-export type SolanaHubData = {
-  sectors: SectorSnapshot[];
-  assets: MarketAsset[];
-};
-
 const FIVE_MIN = 5 * 60_000;
-const FIFTEEN_MIN = 15 * 60_000;
 const ONE_MIN = 60_000;
-
-async function loadSectors(): Promise<SectorSnapshot[]> {
-  const { rows } = await pool.query<{ payload: unknown }>(
-    `select payload from coingecko_cache
-     where cache_key like '/coins/categories%'
-     order by fetched_at desc limit 1`,
-  );
-  if (rows[0]?.payload) {
-    const parsed = parseSectorSnapshots(rows[0].payload);
-    if (parsed.length > 0) return parsed;
-  }
-  try {
-    const fresh = await cached("/coins/categories", FIFTEEN_MIN);
-    return parseSectorSnapshots(fresh);
-  } catch {
-    return [];
-  }
-}
-
-export async function getSolanaHubData(): Promise<SolanaHubData> {
-  const [sectors, assets] = await Promise.all([
-    loadSectors().catch(() => []),
-    loadAssets(pool),
-  ]);
-  return { sectors, assets };
-}
 
 export type MintInspectionResult = {
   inspection: SolanaTokenInspection;

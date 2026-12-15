@@ -34,10 +34,13 @@ test("repeat coverage groups by voice and report, keeping anonymous statements a
   assert.deepEqual(groups.map(g => g.map(c => c.id)), [["1","3"],["2"],["4"],["5"],["6"],["7"],["8"]]);
 });
 
-test("a personal feed preserves order and starts a new group each day", () => {
-  const previous = { ...item("5"), first_said_at: "2026-12-09T10:00:00Z" };
-  const groups = postGroups([item("1"), item("2"), item("3", "Bob"), item("4"), previous], [], false);
-  assert.deepEqual(groups.map(g => g.items.map(c => c.id)), [["1","2"],["3"],["4"],["5"]]);
+test("profile posts keep consecutive topics together and start a new group each day", () => {
+  const topicItem = (id: string, topic: string, day = "2026-12-10") => ({
+    ...item(id), first_said_at: `${day}T10:00:00Z`, entities: [{ id: topic, type: "asset", name: topic }],
+  } as unknown as ClaimView);
+  const groups = postGroups([topicItem("1", "cg:sol"), topicItem("2", "cg:sol"), topicItem("3", "cg:eth"),
+    topicItem("4", "cg:sol"), topicItem("5", "cg:sol", "2026-12-09")]);
+  assert.deepEqual(groups.map(g => g.items.map(c => c.id)), [["1", "2"], ["3"], ["4"], ["5"]]);
 });
 
 test("a recording that reports a person's view does not label them as the speaker", () => {

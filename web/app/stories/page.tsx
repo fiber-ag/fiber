@@ -6,8 +6,7 @@ import { TopicsNav, TopicsRail } from "@/components/TopicsNav";
 import { filterParams, parseFilter } from "@/lib/filters";
 import { StoryRows } from "@/components/StoryRow";
 import { listClaims } from "@/lib/claims";
-import { readPrefs } from "@/lib/prefs-server";
-import { followedStories, listStories } from "@/lib/stories";
+import { listStories } from "@/lib/stories";
 import { SOURCE_GROUPS, SOURCE_GROUP_LABEL } from "@/lib/sources";
 
 export const dynamic = "force-dynamic";
@@ -16,11 +15,9 @@ export const dynamic = "force-dynamic";
 export default async function StoriesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const filter = parseFilter(await searchParams);
   const claimFeed = !!(filter.source || filter.q);
-  const prefs = await readPrefs();
-  const [feed, stories, followed] = await Promise.all([
+  const [feed, stories] = await Promise.all([
     claimFeed ? listClaims({ source: filter.source, q: filter.q }) : null,
     claimFeed ? [] : listStories().then((p) => p.stories),
-    followedStories(prefs.stories),
   ]);
   const query = new URLSearchParams({ ...(filter.source && { source: filter.source }), ...(filter.q && { q: filter.q }) }).toString();
   const tabs = [null, ...SOURCE_GROUPS].map((source) => {
@@ -49,7 +46,7 @@ export default async function StoriesPage({ searchParams }: { searchParams: Prom
           {feed ? (
             <ClaimFeed key={query} initial={feed.claims} cursor={feed.next_cursor} query={query} />
           ) : stories.length ? (
-            <StoryRows stories={stories} followed={followed} />
+            <StoryRows stories={stories} />
           ) : (
             <Empty>No stories yet.</Empty>
           )}

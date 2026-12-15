@@ -1,11 +1,10 @@
 import Link from "next/link";
 import { entityHref, formatAgo } from "@/lib/format";
 import { MoveChart } from "./MoveChart";
-import { activityOf, type EntityRef, type FollowedStory, type FollowReason, type Momentum, type StoryMove, type StoryMoveChart, type StoryRowView, type StoryVoice } from "@/lib/stories";
+import { activityOf, type EntityRef, type Momentum, type StoryMove, type StoryMoveChart, type StoryRowView, type StoryVoice } from "@/lib/stories";
 import { Avatar } from "./Avatar";
 import { EntityChip } from "./EntityChip";
 import { Box, SubTitle } from "./Page";
-import { StoryFollowButton } from "./Prefs";
 
 const percent = new Intl.NumberFormat("en", { style: "percent", maximumFractionDigits: 2, signDisplay: "exceptZero" });
 export const formatMove = (value: number) => percent.format(value / 100);
@@ -162,7 +161,7 @@ export function StoryVoices({ voices, people }: { voices: StoryVoice[]; people: 
   );
 }
 
-/** What a story is about, each a tag that opens its topic page (where it can be tracked). */
+/** What a story is about, each a tag that opens its topic page. */
 export function StoryTags({ tags }: { tags: EntityRef[] }) {
   if (!tags.length) return null;
   return (
@@ -182,17 +181,8 @@ export function StoryTags({ tags }: { tags: EntityRef[] }) {
   );
 }
 
-/** Why a story is in Following, in the reader's words. */
-function Reason({ reason }: { reason: FollowReason }) {
-  const parts = [reason.followed && "Following directly", reason.about.length && `From ${reason.about.map((t) => t.name).join(", ")}`].filter(Boolean);
-  return <p className="mt-1.5 text-[12.5px] text-accent">{parts.join(" · ")}</p>;
-}
-
-/**
- * One story in a list: its title and headline, who is talking and what about, how busy it is, and a follow. Market
- * moves trail, secondary. `why` says why it is in Following.
- */
-export function StoryRow({ story: s, also, why = false }: { story: StoryRowView; also: string[]; why?: boolean }) {
+/** A story's title, headline, voices and market context. */
+export function StoryRow({ story: s }: { story: StoryRowView }) {
   return (
     <article className="relative px-4 py-4 transition-colors first:rounded-t-xl last:rounded-b-xl hover:z-20 hover:bg-surface/50 focus-within:z-20 sm:px-6">
       <div className="flex items-start gap-4">
@@ -201,9 +191,7 @@ export function StoryRow({ story: s, also, why = false }: { story: StoryRowView;
             <Link href={`/stories/${s.id}`} className="after:absolute after:inset-0 hover:underline">{s.question || s.title}</Link>
           </h2>
           {s.headline && <p className="mt-1 line-clamp-2 max-w-[900px] text-[14.5px] leading-relaxed text-ink-soft">{s.headline}</p>}
-          {why && s.reason && <Reason reason={s.reason} />}
         </div>
-        <StoryFollowButton id={s.id} title={s.title} also={also} compact />
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px]">
         {s.latestAt && <time dateTime={s.latestAt} className="text-ink-soft">{formatAgo(s.latestAt, s.asOf ?? Date.now())}</time>}
@@ -218,16 +206,12 @@ export function StoryRow({ story: s, also, why = false }: { story: StoryRowView;
   );
 }
 
-/** The cookie ids the reader follows each story by, so a merged story they followed shows followed on its survivor. */
-export const followIds = (followed: FollowedStory[]) => new Map(followed.map((f) => [f.id, f.from]));
-
 /** A list of stories in one ruled box. */
-export function StoryRows({ stories, followed, why = false }: { stories: StoryRowView[]; followed: FollowedStory[]; why?: boolean }) {
-  const ids = followIds(followed);
+export function StoryRows({ stories }: { stories: StoryRowView[] }) {
   return (
     <div className="divide-y divide-line rounded-xl border border-line bg-bg">
       {stories.map((s) => (
-        <StoryRow key={s.id} story={s} also={ids.get(s.id) ?? []} why={why} />
+        <StoryRow key={s.id} story={s} />
       ))}
     </div>
   );

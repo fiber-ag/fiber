@@ -2,15 +2,13 @@ import Link from "next/link";
 import { Avatar } from "@/components/Avatar";
 import { Box, Empty, Label, Page, PageTitle, withParam } from "@/components/Page";
 import { PersonPost } from "@/components/PersonPost";
-import { FollowButton, TrackButton } from "@/components/Prefs";
 import { StoryRows } from "@/components/StoryRow";
 import { listClaims, listVoices, type Voice } from "@/lib/claims";
 import { RESULTS, resultType, suggestName } from "@/lib/discovery";
 import { parseFilter } from "@/lib/filters";
 import { listTopics, type Topic } from "@/lib/people";
-import { readPrefs } from "@/lib/prefs-server";
 import { SOURCE_GROUP_LABEL } from "@/lib/sources";
-import { followedStories, listStories } from "@/lib/stories";
+import { listStories } from "@/lib/stories";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +30,6 @@ function PersonResult({ person, exact = false }: { person: Voice; exact?: boolea
           {exact && <span className={link}>Open profile →</span>}
         </div>
       </Link>
-      <FollowButton id={person.id} name={person.name} size="sm" />
     </div>
   );
 }
@@ -47,11 +44,11 @@ function TopicResult({ topic, exact = false }: { topic: Topic; exact?: boolean }
           {countPeople(topic.people)} · {topic.claims} statement{topic.claims === 1 ? "" : "s"}
         </p>
       </Link>
-      {exact ? (
+      {exact && (
         <Link href={`${href}&story=all`} className="rounded-lg bg-accent px-3 py-2 text-[14px] font-medium text-white hover:bg-ink">
           {topic.people > 1 ? `Compare ${countPeople(topic.people)}` : "View topic"} →
         </Link>
-      ) : <TrackButton id={topic.id} name={topic.name} compact />}
+      )}
     </div>
   );
 }
@@ -91,10 +88,8 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
   const cursor = typeof sp.after === "string" ? sp.after : null;
   const needle = q.toLowerCase();
   const people = voices.filter((v) => v.name.toLowerCase().includes(needle)).sort((a, b) => b.said - a.said);
-  const prefs = await readPrefs();
-  const [stories, followed, topics, feed] = await Promise.all([
+  const [stories, topics, feed] = await Promise.all([
     listStories({ list: "all", q, cursor: requested === "stories" ? cursor : null, limit: 15 }),
-    followedStories(prefs.stories),
     listTopics({ q, limit: 100 }),
     listClaims({ q, source, cursor: requested === "statements" ? cursor : null, limit: 20 }),
   ]);
@@ -133,7 +128,7 @@ export default async function SearchPage({ searchParams }: { searchParams: Promi
         {tab && !has[tab] ? (
           <Empty>No matching {tab.toLowerCase()} here. <Link className={link} href={search(q)}>See other results</Link></Empty>
         ) : tab === "Stories" ? (
-          <StoryRows stories={stories.stories} followed={followed} />
+          <StoryRows stories={stories.stories} />
         ) : tab === "Statements" ? (
           <div className="divide-y divide-line rounded-xl border border-line bg-bg">
             {feed.claims.map((claim) => <PersonPost key={claim.id} claim={claim} />)}
