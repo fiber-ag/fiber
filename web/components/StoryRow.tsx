@@ -42,10 +42,9 @@ function MoveChip({ move: m }: { move: StoryMove }) {
   );
 }
 
-/** The story page's side rail: per asset, its logo and name, its move since the story opened, and its price over that time. */
 export function MoveCharts({ moves }: { moves: StoryMoveChart[] }) {
   return (
-    <ul className="divide-y divide-line">
+    <ul className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-3">
       {moves.map((m) => {
         const name = (
           <span className="flex min-w-0 items-center gap-2">
@@ -54,12 +53,14 @@ export function MoveCharts({ moves }: { moves: StoryMoveChart[] }) {
           </span>
         );
         return (
-          <li key={m.target} className="py-4 first:pt-1">
-            <div className="flex items-center gap-3 text-[13.5px]">
+          <li key={m.target} className="min-w-0 rounded-xl border border-line p-3">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 text-[13.5px]">
               {m.entity ? (
-                <EntityChip id={m.entity.id} name={m.entity.name} image={m.entity.image} person={false} href={entityHref({ id: m.entity.id, type: "asset" })} note={m.label ?? undefined}>
-                  {name}
-                </EntityChip>
+                <div className="min-w-0">
+                  <EntityChip id={m.entity.id} name={m.entity.name} image={m.entity.image} person={false} href={entityHref({ id: m.entity.id, type: "asset" })} note={m.label ?? undefined} wide>
+                    {name}
+                  </EntityChip>
+                </div>
               ) : name}
               <span className={`ml-auto shrink-0 font-semibold tabular-nums ${tone(m.pct_move)}`}>{formatMove(m.pct_move)}</span>
             </div>

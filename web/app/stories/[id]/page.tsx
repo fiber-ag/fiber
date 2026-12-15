@@ -315,8 +315,8 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
       <div className={CARD}>
         <h2 className={H2}>Market moves</h2>
         <p className="mt-1 mb-4 text-xs text-ink-soft">Since the story began · USD</p>
-        <div className="max-w-[520px]"><MoveCharts moves={moves} /></div>
-        <CoinGeckoCredit />
+        <MoveCharts moves={moves} />
+        <div className="mt-3"><CoinGeckoCredit /></div>
       </div>
     ) },
     questions.length > 0 && { id: "open", label: "Still open", node: (
