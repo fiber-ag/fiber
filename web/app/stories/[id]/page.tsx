@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { Avatar } from "@/components/Avatar";
 import { CitePeek } from "@/components/CitePeek";
@@ -263,6 +264,22 @@ function Sources({ found, chronological }: { found: Found; chronological: boolea
       ))}
     </div>
   );
+}
+
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const found = await getStory((await params).id).catch(() => null);
+  if (!found) return { title: "Story · Fiber" };
+  const { story, brief, claims } = found;
+  const headline = story.question || story.title;
+  const title = `${headline} · Fiber`;
+  const summary = brief?.headline || `${claims.length} verified claims tracked with CoinGecko market moves on Fiber.`;
+  const description = summary.slice(0, 220);
+  return {
+    title,
+    description,
+    openGraph: { title, description, type: "article" },
+    twitter: { card: "summary", title, description },
+  };
 }
 
 export default async function StoryPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Params> }) {
