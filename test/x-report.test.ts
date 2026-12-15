@@ -8,7 +8,6 @@ import { withSchema } from './schema.ts';
 const seedSources = async (db: Parameters<Parameters<typeof withSchema>[1]>[0]) => {
   await db.query(
     `insert into sources (id, kind, url, tier) values
-      ('x', 'x', 'https://x.com', 2),
       ('rss-1', 'rss', 'https://example.com/feed', 1)`,
   );
 };

@@ -21,7 +21,6 @@ const DEFAULT_HANDLES: Record<string, string> = {
 
 async function seedBase(db: Db) {
   await db.query(`
-    insert into sources (id, kind, url, tier) values ('x', 'x', 'https://x.com', 2);
     insert into entities (id, type, name, meta) values
       ('p:alice', 'person', 'Alice Chen', '{"follow": true, "x_handle": "AliceChen"}'::jsonb),
       ('p:bob', 'person', 'Bob Ray', '{"follow": true, "x_handle": "@bobray"}'::jsonb),
@@ -705,7 +704,6 @@ test('a concurrent id collision refuses that topic with id taken without abortin
 test('a claim about a discovered topic gets moves on its targets', () =>
   withSchema('topics_discover_moves', async (db) => {
     await db.query(`
-      insert into sources (id, kind, url, tier) values ('x', 'x', 'https://x.com', 2);
       insert into entities (id, type, name, meta) values
         ('t:yen-carry-trade', 'topic', 'Yen carry trade',
          '{"market":"yen-carry-trade","targets":["coin:bitcoin","rates"],"discovered":{"at":"2025-01-01T00:00:00Z","call_id":"1","authors":["p:alice","p:bob"],"posts":["x-1","x-2"]},"status":"live"}'::jsonb),
@@ -1079,7 +1077,6 @@ test('the char cap keeps the most-liked posts', () =>
 
 test('author bar counts accounts that posted, not crowd size', () =>
   withSchema('topics_discover_author_bar', async (db) => {
-    await db.query(`insert into sources (id, kind, url, tier) values ('x', 'x', 'https://x.com', 2)`);
 
     // 600 crowd accounts (also seeded as followed people so counting crowd or followed entities would give 10).
     const handles: string[] = [];

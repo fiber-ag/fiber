@@ -21,7 +21,6 @@ function rawRow(id: string, handle: string, createdAt: Date) {
 }
 
 const seedX = async (db: Parameters<Parameters<typeof withSchema>[1]>[0]) => {
-  await db.query(`insert into sources (id, kind, url, tier) values ('x', 'x', 'https://x.com', 2)`);
   await db.query(
     `insert into entities (id, type, name, meta)
      values ('p:ann', 'person', 'Ann Lee', '{"follow": true, "x_handle": "ann"}'::jsonb)`,

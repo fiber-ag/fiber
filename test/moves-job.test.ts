@@ -223,7 +223,6 @@ test('a claim about a company org gets the move of its xStock, as a claim about 
 
 test('a recently created claim with an old first_said_at still gets its elapsed moves measured', () => withSchema('moves_backfilled_x', async (db) => {
   await db.query(`
-    insert into sources (id, kind, url, tier) values ('x', 'x', 'https://x.com', 2);
     insert into entities (id, type, name, meta) values ('cg:solana', 'asset', 'Solana', '{"coingecko_id":"solana","symbol":"SOL"}');
     insert into episodes (id, source_id, kind, url, title, published_at) values
       (1, 'x', 'article', 'https://x.com/ann/status/1', 'Ann on X', '2025-01-02T10:00:00Z');

@@ -16,7 +16,6 @@ import { meta, withSchema } from './schema.ts';
 const seedArticleAndX = async (db: Parameters<Parameters<typeof withSchema>[1]>[0]) => {
   await db.query(`
     insert into sources (id, kind, url, tier) values
-      ('x', 'x', 'https://x.com', 2),
       ('s-rss', 'rss', 'https://example.com/feed', 1);
     insert into entities (id, type, name) values
       ('p:ann', 'person', 'Ann Lee'),
@@ -280,7 +279,6 @@ test('reviewMessage shows the author', () => {
 test('X scope argues at most FIBER_X_ARGUE_PER_PASS episodes per pass, and --limit caps it when smaller', () => withSchema('x_argue_per_pass', async (db) => {
   await db.query(`
     insert into sources (id, kind, url, tier) values
-      ('x', 'x', 'https://x.com', 2),
       ('s-rss', 'rss', 'https://example.com/feed', 1);
     insert into entities (id, type, name) values ('cg:bitcoin', 'asset', 'Bitcoin');
     insert into entity_aliases (entity_id, alias, mode) values ('cg:bitcoin', 'Bitcoin', 'word_ci');
@@ -353,7 +351,6 @@ test('X scope argues at most FIBER_X_ARGUE_PER_PASS episodes per pass, and --lim
 
 test('X prompt version changes re-argue only episodes created in the last 14 days', () => withSchema('x_reargue_window', async (db) => {
   await db.query(`
-    insert into sources (id, kind, url, tier) values ('x', 'x', 'https://x.com', 2);
     insert into entities (id, type, name) values
       ('cg:bitcoin', 'asset', 'Bitcoin'),
       ('p:old-done', 'person', 'Old Done'),

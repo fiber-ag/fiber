@@ -435,7 +435,6 @@ test('storyStagesOnce holds while X episodes wait for the arguments prompt', asy
   await withSchema('stories_stages_hold_x', async (db) => {
     await seed(db);
     await db.query(`
-      insert into sources (id, kind, url, tier) values ('x', 'x', 'https://x.com', 2);
       insert into entities (id, type, name) values ('p:ann', 'person', 'Ann Lee');
       insert into items (id, source_id, url, title, body, published_at, triage, author_id)
         values ('x1', 'x', 'https://x.com/ann/status/1', 'Ann Lee on X', 'Bitcoin hits 200k.', now(), 'in', 'p:ann');

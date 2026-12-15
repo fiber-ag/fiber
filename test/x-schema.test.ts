@@ -8,7 +8,6 @@ import { withSchema } from './schema.ts';
 
 test('x tables accept a post item with its author', async () => {
   await withSchema('x_schema', async (db) => {
-    await db.query(`insert into sources (id, kind, url, tier) values ('x', 'x', 'https://x.com', 2)`);
     await db.query(`insert into entities (id, type, name) values ('p:ann', 'person', 'Ann Lee')`);
     await db.query(
       `insert into items (id, source_id, url, title, body, published_at, triage, author_id)
@@ -72,6 +71,13 @@ test('registry/entities.json has 139 followed persons with unique ids and x_hand
   assert.equal(trump?.meta.follow, undefined);
 });
 
+test('migrations alone create the x source', async () => {
+  await withSchema('x_source_migration', async (db) => {
+    const { rows } = await db.query(`select id, kind, url, tier, retired_at from sources where id = 'x'`);
+    assert.deepEqual(rows, [{ id: 'x', kind: 'x', url: 'https://x.com', tier: 2, retired_at: null }]);
+  });
+});
+
 test('registry entities and x source seed cleanly and poll skips x without error', async () => {
   await withSchema('x_seed', async (db) => {
     const entities = await loadHandWritten();
@@ -133,7 +139,6 @@ test('045 creates x_accounts and copies cursors', async () => {
       delete from migrations where name = '045_x_crowd.sql';
     `);
 
-    await db.query(`insert into sources (id, kind, url, tier) values ('x', 'x', 'https://x.com', 2)`);
     await db.query(
       `insert into entities (id, type, name, meta) values ('p:ann', 'person', 'Ann Lee', $1)`,
       [{ follow: true, x_handle: 'Ann' }],
