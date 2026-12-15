@@ -1,9 +1,10 @@
+import { Fragment } from "react";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { InfiniteList } from "@/components/InfiniteList";
-import { Avatar } from "@/components/Avatar";
-import { TrendingTopics } from "@/components/TrendingTopics";
-import { TrendingStories } from "./TrendingStories";
+import { MoveChips, StoryVoices, plural } from "@/components/StoryRow";
+import { Disagreements, FastestGrowing } from "./StoriesRail";
+import { listTopics } from "@/lib/people";
 import { listStories, topicsHref, type StoryRowView } from "@/lib/stories";
 import { storyHref } from "@/lib/story-tabs";
 
@@ -11,85 +12,101 @@ export const dynamic = "force-dynamic";
 
 type Params = Record<string, string | string[] | undefined>;
 
-function Byline({ story }: { story: StoryRowView }) {
-  const names = story.voices.slice(0, 2).map(v => v.name);
-  const others = story.people - names.length;
-  if (!names.length) return <span>{story.sources} {story.sources === 1 ? "source" : "sources"}</span>;
+const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
+/** The UTC calendar day of a timestamp or of a list cursor, which starts with the last story's timestamp. */
+const dayOf = (iso: string | null | undefined) => iso?.slice(0, 10) ?? "";
+const DAY = new Intl.DateTimeFormat("en-US", { weekday: "long", month: "short", day: "numeric", timeZone: "UTC" });
+const TIME = new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "UTC" });
+
+function DayHeading({ day }: { day: string }) {
+  const now = Date.now();
+  const name = day === dayOf(new Date(now).toISOString()) ? "Today · " : day === dayOf(new Date(now - 86400000).toISOString()) ? "Yesterday · " : "";
   return (
-    <span className="flex items-center gap-2.5">
-      <span aria-hidden className="flex -space-x-1.5">
-        {story.voices.slice(0, 3).map(v => (
-          <Avatar key={v.id} name={v.name} image={v.image} className="size-7 text-[10px] ring-2 ring-white" />
-        ))}
-      </span>
-      <span>{names.join(others ? ", " : " and ")}{others > 0 && ` and ${others} more`}</span>
-    </span>
+    <h2 className="mt-7 flex items-baseline justify-between text-[13px] font-semibold">
+      <span>{name}{DAY.format(new Date(`${day}T00:00:00Z`))}</span>
+      <span className="text-xs font-normal text-ink-faint">Times in UTC</span>
+    </h2>
   );
 }
 
-function Story({ story, featured = false }: { story: StoryRowView; featured?: boolean }) {
-  const topic = story.tags[0];
-  const Heading = featured ? "h2" : "h3";
+/** One entry on the day's time rail: when the story last moved, what it is, who is in it and what the market did. */
+function Story({ story }: { story: StoryRowView }) {
   return (
-    <article className={featured
-      ? "relative rounded-2xl border border-[#dce1fc] bg-[#f4f6ff] p-5 sm:p-6"
-      : "relative border-b border-[#e7e8ed] py-6 sm:pr-12"}>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-[#666d7c]">
-        {featured && <span className="font-semibold text-[#4054db]">In focus</span>}
-        {topic && <Link href={`/topics/${encodeURIComponent(topic.id)}`} className="relative z-10 font-medium hover:underline">{topic.name}</Link>}
-        {story.latestAt && <time dateTime={story.latestAt}>{new Date(story.latestAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}</time>}
-      </div>
-      <Heading className={featured
-        ? "mt-3 max-w-[680px] text-balance text-[22px] leading-tight font-semibold tracking-tight sm:text-[26px]"
-        : "mt-1.5 text-lg leading-snug font-semibold tracking-tight sm:text-[19px]"}>
-        <Link href={storyHref(story.id)} className="after:absolute after:inset-0 after:rounded-xl hover:text-[#4054db]">
-          {story.question || story.title}
-        </Link>
-      </Heading>
-      {featured && story.headline && <p className="mt-3 max-w-[680px] leading-relaxed text-[#50576a]">{story.headline}</p>}
-      <div className={`flex flex-wrap items-center justify-between gap-4 text-sm text-[#606779] ${featured ? "mt-6" : "mt-3"}`}>
-        <Byline story={story} />
-        {featured && <span aria-hidden className="font-semibold text-[#4054db]">Read story →</span>}
+    <article className="relative pl-[68px] before:absolute before:inset-y-0 before:left-[52px] before:w-px before:bg-line sm:pl-[86px] sm:before:left-[66px]">
+      {story.latestAt && (
+        <time dateTime={story.latestAt} className="absolute top-[22px] left-0 w-10 text-right text-[12.5px] text-ink-faint tabular-nums sm:w-[52px]">
+          {TIME.format(new Date(story.latestAt))}
+        </time>
+      )}
+      <span aria-hidden className="absolute top-[26px] left-[48px] size-[9px] rounded-full border-2 border-accent bg-bg sm:left-[62px]" />
+      <div className="border-b border-line py-5">
+        <h3 className="text-lg leading-snug font-semibold tracking-tight sm:text-[19px]">
+          <Link href={storyHref(story.id)} className="after:absolute after:inset-0 hover:text-accent">
+            {story.question || story.title}
+          </Link>
+        </h3>
+        {story.headline && <p className="mt-1.5 line-clamp-2 max-w-[680px] text-[14.5px] leading-relaxed text-ink-soft">{story.headline}</p>}
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px]">
+          {story.moves.length > 0 && <div className="relative z-10"><MoveChips moves={story.moves} /></div>}
+          <StoryVoices voices={story.voices} people={story.people} />
+          <span className="text-ink-faint tabular-nums">{plural(story.sources, "source")}</span>
+        </div>
       </div>
     </article>
   );
 }
 
-async function moreStories(cursor: string) {
+/** Stories as rail entries, with a heading wherever the day changes from the story before; `prev` is the day the list left off on. */
+function timeline(stories: StoryRowView[], prev: string) {
+  return stories.map(story => {
+    const day = dayOf(story.latestAt);
+    const heading = day && day !== prev ? <DayHeading day={day} /> : null;
+    prev = day || prev;
+    return { id: story.id, content: <>{heading}<Story story={story} /></> };
+  });
+}
+
+async function moreStories(topic: string | null, cursor: string) {
   "use server";
-  const { stories, next } = await listStories({ list: "all", cursor, limit: 12 });
-  return { rows: stories.map(story => ({ id: story.id, content: <Story story={story} /> })), next };
+  const { stories, next } = await listStories(topic ? { list: "topic", topic, cursor, limit: 12 } : { list: "all", cursor, limit: 12 });
+  return { rows: timeline(stories, dayOf(cursor)), next };
 }
 
 export default async function StoriesPage({ searchParams }: { searchParams: Promise<Params> }) {
-  const { q, after, list } = await searchParams;
-  const query = (Array.isArray(q) ? q[0] : q)?.trim();
+  const params = await searchParams;
+  const query = first(params.q)?.trim();
   if (query) redirect(`/search?${new URLSearchParams({ q: query })}`);
-  const cursor = Array.isArray(after) ? after[0] : after;
-  if (list) redirect(topicsHref(list === "all" ? cursor : null));
+  const cursor = first(params.after);
+  if (params.list) redirect(topicsHref(first(params.list) === "all" ? cursor : null));
+  const topic = first(params.topic) || null;
 
-  const { stories, next } = await listStories({ list: "all", cursor, limit: 12 });
-  const lead = cursor ? undefined : stories.find(s => s.question && s.people >= 2) ?? stories[0];
-  const rest = stories.filter(s => s !== lead);
+  const [{ stories, next }, topics] = await Promise.all([
+    listStories(topic ? { list: "topic", topic, cursor, limit: 12 } : { list: "all", cursor, limit: 12 }),
+    listTopics({ days: 7, limit: 6 }),
+  ]);
+  const chips = [{ id: null as string | null, name: "All" }, ...topics];
   return (
-    <div className="min-h-screen bg-white text-[#171923]">
-      <div className="mx-auto grid max-w-[900px] gap-x-10 px-5 py-8 sm:px-10 lg:max-w-[1232px] lg:grid-cols-[minmax(0,1.85fr)_minmax(320px,1fr)]">
-        <div>
-          <h1 className="mb-5 text-3xl font-semibold tracking-tight">Stories</h1>
-          {lead && <Story story={lead} featured />}
-        </div>
-        <aside className="mt-6 space-y-5 lg:sticky lg:top-24 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:mt-0 lg:max-h-[calc(100dvh-7rem)] lg:self-start lg:overflow-y-auto">
-          <TrendingStories exclude={lead?.id} />
-          <TrendingTopics />
+    <div className="min-h-screen bg-bg text-ink">
+      <div className="mx-auto grid max-w-[900px] gap-x-10 px-4 py-8 sm:px-[4%] sm:py-11 lg:max-w-[1490px] lg:grid-cols-[minmax(0,1fr)_minmax(320px,400px)] xl:gap-x-14">
+        <section className="min-w-0">
+          <h1 className="mb-4 text-3xl font-semibold tracking-tight">Stories</h1>
+          <nav aria-label="Filter stories by topic" className="flex flex-wrap gap-2">
+            {chips.map(chip => (
+              <Link key={chip.id ?? "all"} href={chip.id ? `/topics?${new URLSearchParams({ topic: chip.id })}` : "/topics"}
+                aria-current={chip.id === topic ? "page" : undefined}
+                className={`rounded-full border px-3 py-1 text-[13px] transition-colors ${chip.id === topic ? "border-ink bg-ink text-bg" : "border-line text-ink-soft hover:bg-surface hover:text-ink"}`}>
+                {chip.name}
+              </Link>
+            ))}
+          </nav>
+          {timeline(stories, dayOf(cursor)).map(row => <Fragment key={row.id}>{row.content}</Fragment>)}
+          {next && <InfiniteList key={topic ?? "all"} cursor={next} initialIds={stories.map(s => s.id)} loadAction={moreStories.bind(null, topic)} />}
+          {!stories.length && <p className="mt-6 text-ink-soft">{cursor ? "No more stories." : "No stories yet."}</p>}
+        </section>
+        <aside className="mt-6 space-y-5 lg:sticky lg:top-24 lg:mt-0 lg:max-h-[calc(100dvh-7rem)] lg:self-start lg:overflow-y-auto">
+          <FastestGrowing />
+          <Disagreements />
         </aside>
-        {rest.length > 0 && (
-          <section className="lg:col-start-1">
-            <h2 className="mt-7 border-b border-[#e7e8ed] pb-3 text-lg font-semibold">Latest stories</h2>
-            {rest.map(story => <Story key={story.id} story={story} />)}
-            {next && <InfiniteList key="stories" cursor={next} initialIds={stories.map(s => s.id)} loadAction={moreStories} />}
-          </section>
-        )}
-        {!stories.length && <p>{cursor ? "No more stories." : "No stories yet."}</p>}
       </div>
     </div>
   );
