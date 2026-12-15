@@ -747,6 +747,14 @@ try {
         const images = args.includes('--images') || (await db.query('select images from videos where video_id = $1', [args[1]])).rows[0]?.images === true;
         const r = await addLink(db, watchUrl(args[1]), { images, rerun: true });
         console.log({ queued: `${r.videoId}: queued for the stream box`, requeued: `${r.videoId}: queued again with three fresh tries`, already_fetched: '', rerun: `${r.videoId}: queued to run again; its claims are replaced when the new run is fetched` }[r.result]);
+      } else if (sub === 'reread') {
+        // The claims of a fetched video filed again by today's video prompt, from the transcript already stored. A new
+        // prompt version starts no re-read on its own; this is how one is asked for.
+        const ids = args.slice(1).filter((a) => !a.startsWith('--'));
+        if (!ids.length && !args.includes('--all')) throw new Error('usage: fiber videos reread <VIDEO_ID... | --all>');
+        const { requestReread } = await import('./pipeline/run.ts');
+        const taken = await requestReread(db, args.includes('--all') ? 'all' : ids);
+        console.log(taken.length ? `${taken.length} video${taken.length === 1 ? '' : 's'} will be read again on the next pipeline pass: ${taken.join(', ')}` : 'no fetched video with that id');
       } else if (sub === 'cancel') {
         if (!args[1]) throw new Error('usage: fiber videos cancel VIDEO_ID');
         const { cancelLink } = await import('./videos/links.ts');
@@ -764,7 +772,7 @@ try {
             : v.status === 'error' && v.attempts >= 3 ? 'failed' : 'queued';
           console.log(`${v.video_id}  ${state.padEnd(9)}  ${v.images ? 'picture' : '       '}  ${v.requested_at?.toISOString().slice(0, 16).replace('T', ' ') ?? '-'}  ${v.title.slice(0, 70)}${v.error ? `  (${v.error.slice(0, 80)})` : ''}`);
         }
-      } else throw new Error('usage: fiber videos <add URL [--images] | rerun VIDEO_ID [--images] | cancel VIDEO_ID | remove VIDEO_ID | queue | sync | report>');
+      } else throw new Error('usage: fiber videos <add URL [--images] | rerun VIDEO_ID [--images] | reread <VIDEO_ID... | --all> | cancel VIDEO_ID | remove VIDEO_ID | queue | sync | report>');
       break;
     }
     case 'verdicts': {

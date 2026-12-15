@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { makePool } from '../src/db/pool.ts';
 import { migrate } from '../src/db/migrate.ts';
 import type { RunClaude } from '../src/llm.ts';
-import { argumentsAgent, loadEpisodeInput, pipelineOnce, reextractOnce } from '../src/pipeline/run.ts';
+import { argumentsAgent, loadEpisodeInput, pipelineOnce, requestReread, reextractOnce } from '../src/pipeline/run.ts';
 import { buildArticleEpisodes } from '../src/pipeline/episodes.ts';
 import { runAgent } from '../src/agent.ts';
 import { resolveOnce } from '../src/pipeline/resolve.ts';
@@ -528,4 +528,25 @@ test('an error of the subject itself still gives up after three attempts', () =>
     for (let pass = 0; pass < 5; pass++) calls += (await pipelineOnce(db, { run, streams: 'only', context: false })).calls;
     assert.equal(calls, 3);
   } finally { console.log = log; }
+}));
+
+test('a new video prompt version does not read a window again on its own: a re-read is asked for, video by video', () => withSchema('pipeline_video_reread', async (db) => {
+  await db.query(videoSetup('00000000-0000-0000-0000-0000000000e5', 'Talk', [[0, 'Solana is fast.', 'S1'], [200, 'Solana is cheap.', 'S2']]));
+  const run: RunClaude = async () => ({ output: { claims: [], links: [], new_entities: [] }, meta: meta() });
+  assert.equal((await pipelineOnce(db, { run, streams: 'only', context: false })).calls, 2, 'a window never read is read without asking');
+  // The same windows as an older version left them.
+  await db.query(`update llm_calls set prompt_version = 'video-v2' where step = 'arguments'`);
+  assert.equal((await pipelineOnce(db, { run, streams: 'only', context: false })).calls, 0, 'the new version alone starts nothing');
+  assert.deepEqual(await requestReread(db, ['nope']), [], 'an unknown video asks for nothing');
+  assert.deepEqual(await requestReread(db, ['yt1']), ['yt1']);
+  assert.equal((await pipelineOnce(db, { run, streams: 'only', context: false })).calls, 2, 'asked for, both windows are read at the new version');
+  assert.equal((await pipelineOnce(db, { run, streams: 'only', context: false })).calls, 0);
+  assert.deepEqual((await db.query(`select prompt_version, count(*)::int n from llm_calls where step = 'arguments' group by 1 order by 1`)).rows,
+    [{ prompt_version: 'video-v2', n: 2 }, { prompt_version: 'video-v3', n: 2 }]);
+}));
+
+test('a re-read of every video is asked for with all, and covers only fetched videos', () => withSchema('pipeline_video_reread_all', async (db) => {
+  await db.query(videoSetup('00000000-0000-0000-0000-0000000000e6', 'Talk', [[0, 'Solana is fast.', 'S1']]));
+  await db.query(`insert into videos (video_id, source_id, title, status) values ('yt2', 'bb', 'Waiting', 'pending')`);
+  assert.deepEqual(await requestReread(db, 'all'), ['yt1']);
 }));
