@@ -1,0 +1,21 @@
+# Fiber: built web app plus the poll, pipeline and price loops (scripts/start.ts). Installed by setup.sh.
+[Unit]
+Description=Fiber web app and pipeline
+After=network-online.target
+
+[Service]
+WorkingDirectory=@ROOT@
+Environment=NODE_ENV=production
+# Serves the read-only /database page in production (web/lib/database.ts).
+Environment=DB_VIEWER=1
+Environment=FIBER_PUBLIC_LOGS=1
+# The local DB over its Unix socket (peer auth); TCP localhost needs a password on Debian/Ubuntu. The environment wins over .env.
+Environment=DATABASE_URL=postgres:///fiber?host=/run/postgresql
+Environment=PATH=@PATH@
+ExecStart=/usr/bin/env pnpm start
+Restart=always
+RestartSec=10
+KillMode=control-group
+
+[Install]
+WantedBy=default.target
