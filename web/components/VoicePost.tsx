@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { timelineHref, type VoicePost } from "@/lib/voices";
-import { topicsOf } from "@/lib/posts";
+import { entityHref, idType } from "@/lib/format";
+import { EntityChip } from "./EntityChip";
 import { PlatformLogo } from "./PlatformLogo";
 import { Avatar } from "./Avatar";
 import { PostTime } from "./PostTime";
@@ -68,31 +69,31 @@ export function Source({ post }: { post: VoicePost }) {
   );
 }
 
+export function VoiceTargets({ claim }: { claim: VoicePost["claim"] }) {
+  const { stance } = claim;
+  const targets = claim.entities
+    .filter(target => !claim.speakers.some(speaker => speaker.entity_id === target.id))
+    .sort((a, b) => Number(b.id === stance?.entity_id) - Number(a.id === stance?.entity_id));
+  return targets.map(target => (
+    <span key={target.id} className="inline-flex max-w-full items-center gap-1.5 wrap-anywhere">
+      <EntityChip {...target} person={target.type === "person"} href={entityHref({ id: target.id, type: idType(target.id) })} />
+      {stance?.entity_id === target.id && (
+        <span className={`rounded-md px-2 py-1 text-xs capitalize ${stance.value === "bullish" ? "bg-emerald-50 text-emerald-800" : stance.value === "bearish" ? "bg-red-50 text-red-800" : "bg-surface text-ink-soft"}`}>
+          {stance.value}
+        </span>
+      )}
+    </span>
+  ));
+}
+
 export function VoiceRow({ post }: { post: VoicePost }) {
   const { claim } = post;
-  const stance = claim.stance;
-  const topics = topicsOf(claim).sort((a, b) => Number(b.id === stance?.entity_id) - Number(a.id === stance?.entity_id));
   return (
     <article className="border-b border-line py-5">
       <Speaker post={post} compact />
       <Words post={post} compact />
       <div className="flex flex-wrap items-center gap-2 text-[13px] font-medium">
-        {topics.slice(0, stance && stance.value !== "neutral" ? 1 : 2).map((t) => (
-          <Link
-            key={t.id}
-            className="rounded-md bg-[#f3f4f7] px-2.5 py-1 hover:underline"
-            href={`/topics/${encodeURIComponent(t.id)}`}
-          >
-            {t.name}
-          </Link>
-        ))}
-        {stance && stance.value !== "neutral" && (
-          <span
-            className={`rounded-md px-2.5 py-1 capitalize ${stance.value === "bullish" ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-800"}`}
-          >
-            {stance.value}
-          </span>
-        )}
+        <VoiceTargets claim={claim} />
         <div className="ml-auto min-w-0">
           <Source post={post} />
         </div>

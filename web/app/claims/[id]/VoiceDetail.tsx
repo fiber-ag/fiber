@@ -1,3 +1,4 @@
+import { VoiceTargets } from "@/components/VoicePost";
 import Link from "next/link";
 import { CoinGeckoCredit } from "@/components/CoinGeckoCredit";
 import { PostTime } from "@/components/PostTime";
@@ -50,7 +51,6 @@ function Passage({ evidence: e, featured = false }: { evidence: ClaimView["evide
 export function VoiceDetail({ claim: c }: { claim: ClaimView }) {
   const { quote, lead, additional } = voiceDetail(c);
   const at = quote && lead ? lead.said_at : c.first_said_at;
-  const topics = c.entities.filter(e => !c.speakers.some(s => s.entity_id === e.id));
   const prediction = c.prediction as { resolves_if?: string; time_estimated?: boolean } | null;
   return (
     <article data-claim={c.id} className="wrap-anywhere">
@@ -81,15 +81,7 @@ export function VoiceDetail({ claim: c }: { claim: ClaimView }) {
       </h1>
       {c.condition && <p className="mt-3 text-sm text-ink-soft">Condition · {c.condition}</p>}
       <div className="mt-5 flex flex-wrap items-center gap-2 text-[13px] font-medium">
-        {topics.map(e => {
-          const stance = e.id === c.stance?.entity_id ? c.stance.value : null;
-          return (
-            <Link href={`/topics/${encodeURIComponent(e.id)}`} key={e.id}
-              className={`rounded-md px-2.5 py-1 hover:underline ${stance === "bullish" ? "bg-emerald-50 text-emerald-800" : stance === "bearish" ? "bg-red-50 text-red-800" : "bg-surface"}`}>
-              {stance && <span>{stance[0].toUpperCase() + stance.slice(1)} on </span>}{e.name}
-            </Link>
-          );
-        })}
+        <VoiceTargets claim={c} />
       </div>
       {c.kind === "prediction" && (
         <div className="mt-5 space-y-1 rounded-xl bg-surface p-4 text-sm">
