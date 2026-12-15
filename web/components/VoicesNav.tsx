@@ -51,9 +51,9 @@ function VoicesNav({ path }: { path: string }) {
 
   return (
     <header
-      className="sticky top-0 z-40 border-b border-[var(--nav-edge)] bg-white px-4 text-[var(--nav-ink)] sm:px-[4%] [--nav-ink:#171923] [--nav-muted:#686c79] [--nav-edge:#e6e6eb] [--nav-well:#f5f6f8] [--nav-accent:#4054db]"
+      className="sticky top-0 z-40 border-b border-[var(--nav-edge)] bg-white text-[var(--nav-ink)] [--nav-ink:#171923] [--nav-muted:#686c79] [--nav-edge:#e6e6eb] [--nav-well:#f5f6f8] [--nav-accent:#4054db]"
     >
-      <div className="flex min-h-[60px] items-center gap-x-3 py-2.5 md:min-h-[76px] md:gap-x-5 md:py-3 lg:gap-x-8">
+      <div className="mx-auto flex min-h-[60px] max-w-[1490px] items-center px-4 sm:px-[4%] gap-x-3 py-2.5 md:min-h-[76px] md:gap-x-5 md:py-3 lg:gap-x-8">
         <Link
           href="/"
           aria-label="Fiber home"
@@ -77,7 +77,7 @@ function VoicesNav({ path }: { path: string }) {
             </Link>
           ))}
         </nav>
-        <div className="ml-auto flex min-w-0 flex-1 items-center gap-2 md:w-[348px] md:flex-none lg:w-[410px] lg:gap-4">
+        <div className="ml-auto flex min-w-0 flex-1 items-center gap-2 md:max-w-[348px] lg:w-[410px] lg:max-w-none lg:flex-none lg:gap-4">
           <SearchField />
           <DeveloperMenu path={path} />
         </div>
