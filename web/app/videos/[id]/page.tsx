@@ -134,7 +134,7 @@ export default async function VideoPage({ params, searchParams }: { params: Prom
           ← All videos
         </Link>
         {/* Pinned on wide screens so the transcript scrolls under the picture it belongs to. */}
-        <div data-player-dock className="mt-1 bg-canvas lg:sticky lg:top-[var(--header-height)] lg:z-[5] lg:pt-2 lg:pb-3">
+        <div data-player-dock className="mt-1 bg-canvas lg:sticky lg:top-[var(--header-height)] lg:z-30 lg:pt-2 lg:pb-3">
           <div className="lg:max-w-[calc(42vh*16/9)]">
             <div className="aspect-video w-full overflow-hidden rounded-xl border border-line bg-ink">
               <iframe
