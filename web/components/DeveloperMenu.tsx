@@ -12,7 +12,7 @@ export const developerLinks = [
   { href: "/agents", label: "Agents", icon: "M12 3v3M8 9h8a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-6a2 2 0 0 1 2-2zM10 13h.01M14 13h.01M3 13v2M21 13v2" },
   { href: "/status", label: "Status", icon: "M3 12h4l3-8 4 16 3-8h4" },
   { href: "/logs", label: "Logs", icon: "M5 4h14v16H5zM8 9l2 2-2 2M12 15h4" },
-  { href: "/memory", label: "Memory", icon: "M6 6a2 2 0 1 0 0 .01M18 6a2 2 0 1 0 0 .01M12 18a2 2 0 1 0 0 .01M7.5 7.5l3.5 9M16.5 7.5l-3.5 9M8 6h8" },
+  { href: "/memory/graph", label: "Memory graph", icon: "M6 6a2 2 0 1 0 0 .01M18 6a2 2 0 1 0 0 .01M12 18a2 2 0 1 0 0 .01M7.5 7.5l3.5 9M16.5 7.5l-3.5 9M8 6h8" },
   { href: "/profiles", label: "Profiles", icon: "M4 5h16v14H4zM9 10a2 2 0 1 0 0 .01M7 16c.5-2 3.5-2 4 0M14 10h4M14 14h3" },
   { href: "/database", label: "Database", icon: "M4 6c0-2 16-2 16 0v12c0 2-16 2-16 0zM4 6c0 2 16 2 16 0M4 12c0 2 16 2 16 0" },
 ];
