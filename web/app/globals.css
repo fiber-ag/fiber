@@ -83,6 +83,8 @@ body:has(.developer-page) {
 
 html {
   background: var(--canvas);
+  /* macOS rubber-band overscroll otherwise exposes a canvas strip above the sticky header. */
+  overscroll-behavior-y: none;
 }
 
 /* Themed scrollbars: a thin navy thumb that lights on hover, no track. The standard properties cover Chrome,
