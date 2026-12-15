@@ -3,13 +3,13 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
-export function PeopleFilter({ q, tab }: { q: string; tab: string }) {
+export function PeopleFilter({ q }: { q: string }) {
   const router = useRouter();
   const [value, setValue] = useState(q);
   const input = useRef<HTMLInputElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
-  // "Clear filter" and tab links change q without typing.
+  useEffect(() => () => clearTimeout(timer.current), []);
   useEffect(() => {
     if (document.activeElement !== input.current) setValue(q);
   }, [q]);
@@ -17,7 +17,6 @@ export function PeopleFilter({ q, tab }: { q: string; tab: string }) {
   const go = (next: string) => {
     clearTimeout(timer.current);
     const params = new URLSearchParams();
-    if (tab) params.set("tab", tab);
     if (next.trim()) params.set("q", next.trim());
     router.replace(params.size ? `/people?${params}` : "/people", { scroll: false });
   };
@@ -49,7 +48,7 @@ export function PeopleFilter({ q, tab }: { q: string; tab: string }) {
         className="h-10 w-full rounded-lg border border-line pl-3 pr-11 outline-none focus:border-accent"
       />
       <button
-        aria-label="Find people or companies"
+        aria-label="Find people"
         className="absolute inset-y-0 right-0 grid w-10 place-items-center text-ink-soft"
       >
         <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
