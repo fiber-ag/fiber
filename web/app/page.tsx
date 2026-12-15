@@ -124,7 +124,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
             </div>
           )}
           {next && (
-            <InfiniteList key={JSON.stringify([tab, topic, next, following && prefs.people])}
+            <InfiniteList key={JSON.stringify([tab, topic, following && prefs.people])}
               cursor={next} initialIds={posts.map(p => p.claim.id)} loadAction={moreVoices} />
           )}
         </section>

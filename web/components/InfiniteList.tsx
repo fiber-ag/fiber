@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, startTransition, useEffect, useRef, useState, type ReactNode } from "react";
 import { LogoSpinner } from "./LogoSpinner";
 
 export function ScrollTrigger({ onVisible }: { onVisible: () => void }) {
@@ -29,7 +29,11 @@ export function InfiniteList({ initialIds, cursor, loadAction }: {
   const [status, setStatus] = useState<"idle" | "loading" | "failed">("idle");
   const pending = useRef(false);
 
-  async function load() {
+  // A server action can make Next re-render the route. Inside a transition React keeps the page on screen meanwhile;
+  // outside one it swapped the whole page for the loading spinner and reset the scroll (seen on production).
+  const load = () => startTransition(run);
+
+  async function run() {
     if (!batch.next || pending.current) return;
     pending.current = true;
     setStatus("loading");
