@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 :root {
-  --header-height: 105px;
+  --header-height: 61px;
   color-scheme: only light;
   --bg: #ffffff;
   --canvas: #f3f4f1;

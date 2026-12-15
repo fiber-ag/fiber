@@ -33,8 +33,11 @@ export function DeveloperMenu({ path }: { path: string }) {
       }}
     >
       <summary data-active={!!active} className="data-[active=true]:text-accent flex h-9 cursor-pointer list-none items-center gap-1.5 rounded-lg border border-[var(--nav-edge)] px-3 text-sm font-medium hover:bg-[var(--nav-well)] group-open:bg-[var(--nav-well)] [&::-webkit-details-marker]:hidden">
-        Developer
-        <svg aria-hidden viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="size-3 group-open:rotate-180">
+        <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className="size-4 sm:hidden">
+          <path d="m8 7-5 5 5 5M16 7l5 5-5 5" />
+        </svg>
+        <span className="max-sm:sr-only">Developer</span>
+        <svg aria-hidden viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" className="size-3 group-open:rotate-180 max-sm:hidden">
           <path d="m3 6 5 5 5-5" />
         </svg>
       </summary>
