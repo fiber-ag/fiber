@@ -1,12 +1,11 @@
-# Tests every push to main, then deploys it to the prod box over SSH (ops/omarchy/deploy.sh).
+# Tests every push to main, then deploys it to the AWS production server over SSH.
 #
 # Secrets (environment "production"):
 #   DEPLOY_HOST         ubuntu@<prod ip>
 #   DEPLOY_SSH_KEY      private half of a key used only by CI
 #   DEPLOY_KNOWN_HOSTS  the box's host key line, so the runner never trusts on first use
-# On the box, the public half sits in ~/.ssh/authorized_keys behind a forced command, so the
-# key can only deploy a commit of origin/main, never open a shell:
-#   command="~/.local/bin/mise exec -- ~/fiber/ops/omarchy/deploy.sh",restrict ssh-ed25519 AAAA... fiber-ci
+# On the server, the public half sits in ~/.ssh/authorized_keys behind a forced deploy command
+# so the key can only deploy a commit of origin/main, never open a shell.
 name: Build & Deploy
 
 on:
@@ -90,7 +89,7 @@ jobs:
           DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
         run: ssh -o ServerAliveInterval=30 -o ServerAliveCountMax=4 -i ~/.ssh/deploy_key "$DEPLOY_HOST" "$GITHUB_SHA"
 
-      # The restart drops the site for a few seconds; cloudflared answers 502 until next is up.
+      # The restart drops the site for a few seconds until Next.js is back up.
       - name: Check site reachable
         run: |
           for _ in $(seq 1 12); do

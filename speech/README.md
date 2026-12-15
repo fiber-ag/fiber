@@ -166,7 +166,7 @@ The image needs the NVIDIA Container Toolkit. Models and the SQLite file live in
 
 ## Point it at fiber
 
-On the fiber host, `fiber speech serve` (one of the `pnpm start` tasks) listens on `127.0.0.1:3200`, and Caddy routes `https://fiber.ag/speech/*` to it (`ops/omarchy/Caddyfile`). It needs the same `SPEECH_TOKEN` in fiber's `.env`.
+On the fiber host, `fiber speech serve` (one of the `pnpm start` tasks) listens on `127.0.0.1:3200`, and the reverse proxy routes `https://fiber.ag/speech/*` to it. It needs the same `SPEECH_TOKEN` in fiber's `.env`.
 
 ## Verify
 
