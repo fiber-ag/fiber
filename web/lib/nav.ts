@@ -1,4 +1,4 @@
-export type SectionId = "voices" | "topics" | "people" | "solana" | "memory";
+export type SectionId = "voices" | "topics" | "people" | "solana";
 export type Section = {
   id: SectionId;
   href: string;
@@ -11,7 +11,6 @@ export const SECTIONS: readonly Section[] = [
   { id: "topics", href: "/topics", label: "Topics", holds: ["/stories"] },
   { id: "people", href: "/people", label: "People", holds: ["/voices"] },
   { id: "solana", href: "/solana", label: "Markets", holds: ["/companies"] },
-  { id: "memory", href: "/memory", label: "Lookback", holds: [] },
 ];
 
 /** Whether `path` is `base` or a page under it; "/" matches only itself. */

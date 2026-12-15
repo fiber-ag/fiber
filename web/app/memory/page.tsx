@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { CoinGeckoCredit } from "@/components/CoinGeckoCredit";
-import { Box, Empty, Page, SubTitle } from "@/components/Page";
+import { Box, Empty, SubTitle } from "@/components/Page";
 import { PostTime } from "@/components/PostTime";
 import { StatementGraph } from "@/components/StatementGraph";
 import { TopicMenu } from "@/components/TopicMenu";
@@ -70,7 +70,7 @@ export default async function MemoryPage({ searchParams }: { searchParams: Promi
   const after = data?.outcomes.filter((o) => o.window !== "1h" || o.n >= MIN_SAMPLES).slice(-2) ?? [];
 
   return (
-    <Page>
+    <div className="mx-auto max-w-[1152px]">
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
         <div>
           <h1 className="text-[28px] leading-tight font-semibold tracking-[-0.03em] text-ink sm:text-[32px]">Lookback</h1>
@@ -191,6 +191,6 @@ export default async function MemoryPage({ searchParams }: { searchParams: Promi
           </details>
         </div>
       )}
-    </Page>
+    </div>
   );
 }
