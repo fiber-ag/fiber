@@ -3,8 +3,10 @@ import { loadPrompt, runAgent, type Agent, type Prompt } from '../agent.ts';
 import type { Db } from '../db/pool.ts';
 import { addEdge } from '../graph.ts';
 import type { RunClaude } from '../llm.ts';
+import { ARGUMENTS_PROMPT, X_PROMPT } from './arguments.ts';
 import { SHORT_EPISODE_SQL } from './episodes.ts';
 import { loadCard, MAX_ATTEMPTS, type ClaimCard } from './resolve.ts';
+import { X_REARGUE_DAYS } from './run.ts';
 
 export const STORY_PROMPT = 'v1';
 const DEFAULT_SINCE_DAYS = 14;
@@ -46,7 +48,12 @@ const about = (alias: string) => `select dst_id from edges where rel = 'about' a
 // Alias `m` is an in_story edge whose claim is still live: retracted and merged claims say nothing about a story.
 const liveMember = (m: string) => `exists (select 1 from claims k where k.id = ${m}.src_id::bigint and k.status = 'live')`;
 
-async function pendingStoryClaims(db: Db, since: Date, limit: number | null): Promise<string[]> {
+async function pendingStoryClaims(
+  db: Db,
+  since: Date,
+  limit: number | null,
+  skipStaleArgsMaxAgeDays: number | null = null,
+): Promise<string[]> {
   const { rows } = await db.query(
     `-- Short episodes and each open story's entities, built once a pass: per span and per (claim, story) pair they ran ~100k subqueries.
      with short_episodes as materialized (select e.id from episodes e where ${SHORT_EPISODE_SQL('e.id')}),
@@ -66,6 +73,23 @@ async function pendingStoryClaims(db: Db, since: Date, limit: number | null): Pr
        order by l.id desc limit 1) ok on true
      where c.status = 'live' and c.first_said_at >= $2 and ${ELIGIBLE_SQL}
        and not exists (select 1 from edges e where e.rel = 'in_story' and e.src_id = c.id::text and e.retracted_at is null)
+       and ($7::int is null or not exists (
+         -- Skip only claims filed by an outdated arguments prompt on an episode about to be re-argued;
+         -- finalized claims and claims from other episodes flow into stories immediately.
+         select 1 from llm_calls a
+         join episodes ep on ep.id::text = a.subject_id
+         where a.id = c.call_id and a.step = 'arguments' and a.subject_kind = 'episode'
+           and exists (select 1 from spans sp where sp.episode_id = ep.id)
+           and (
+             (ep.kind = 'article' and a.prompt_version <> $8
+               and ep.id not in (select id from short_episodes)
+               and coalesce(ep.published_at, ep.created_at) > now() - make_interval(days => $7::int)
+               and not exists (select 1 from llm_calls cur where cur.step = 'arguments' and cur.subject_kind = 'episode' and cur.subject_id = ep.id::text and cur.prompt_version = $8 and cur.error is null)
+               and (select count(*) from llm_calls cur where cur.step = 'arguments' and cur.subject_kind = 'episode' and cur.subject_id = ep.id::text and cur.prompt_version = $8) < $3)
+             or (ep.kind = 'x' and a.prompt_version <> $9
+               and ep.created_at > now() - make_interval(days => ${X_REARGUE_DAYS})
+               and not exists (select 1 from llm_calls cur where cur.step = 'arguments' and cur.subject_kind = 'episode' and cur.subject_id = ep.id::text and cur.prompt_version = $9 and cur.error is null)
+               and (select count(*) from llm_calls cur where cur.step = 'arguments' and cur.subject_kind = 'episode' and cur.subject_id = ep.id::text and cur.prompt_version = $9) < $3))))
        and (select count(*) from llm_calls l where l.step = 'story' and l.subject_kind = 'claim' and l.subject_id = c.id::text
             and l.prompt_version = $1 and l.error is not null and l.id > coalesce(ok.id, 0)) < $3
        and (
@@ -77,7 +101,8 @@ async function pendingStoryClaims(db: Db, since: Date, limit: number | null): Pr
            where se.created_at > ok.created_at and se.entity in (${about('c.id::text')})
            group by se.story_id having count(*) >= $6)))
      -- Claims never asked come first, so re-offers cannot starve today's claims; then oldest said first, so a story opens on its first claim.
-     order by (ok.id is null) desc, c.first_said_at, c.id limit $4`, [STORY_PROMPT, since, MAX_ATTEMPTS, limit, MAX_REOFFERS, REOFFER_SHARED]);
+     order by (ok.id is null) desc, c.first_said_at, c.id limit $4`,
+    [STORY_PROMPT, since, MAX_ATTEMPTS, limit, MAX_REOFFERS, REOFFER_SHARED, skipStaleArgsMaxAgeDays, ARGUMENTS_PROMPT, X_PROMPT]);
   return rows.map((r) => r.id);
 }
 
@@ -171,10 +196,12 @@ export type StoriesSummary = { calls: number; filed: number; created: number; no
 
 /** Files each pending eligible claim into a story, one call at a time so a story opened by one claim is offered to the next. */
 export async function storiesOnce(
-  db: Db, { limit = null, run, since = new Date(Date.now() - DEFAULT_SINCE_DAYS * 86_400_000) }: { limit?: number | null; run?: RunClaude; since?: Date } = {},
+  db: Db,
+  { limit = null, run, since = new Date(Date.now() - DEFAULT_SINCE_DAYS * 86_400_000), skipStaleArgsMaxAgeDays = null }:
+    { limit?: number | null; run?: RunClaude; since?: Date; skipStaleArgsMaxAgeDays?: number | null } = {},
 ): Promise<StoriesSummary> {
   const sum: StoriesSummary = { calls: 0, filed: 0, created: 0, none: 0, errors: 0, cost_usd: 0 };
-  const ids = await pendingStoryClaims(db, since, limit);
+  const ids = await pendingStoryClaims(db, since, limit, skipStaleArgsMaxAgeDays);
   const agent = ids.length ? await storyAgent() : null;
   for (const id of ids) {
     const claim = await loadCard(db, id);

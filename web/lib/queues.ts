@@ -14,7 +14,8 @@ export const MIN_ARTICLE_CHARS = 300;
 export const WINDOW_S = 180;
 const TRIES = 3;
 const STORY_SINCE_DAYS = 14;
-const NEW_CLAIMS = 3;
+export const FIRST_BRIEF_CLAIMS = 3;
+export const REWRITE_CLAIMS = 6;
 
 // Mirrors ELIGIBLE_SQL in src/pipeline/stories.ts: claims the story desk will ever offer to a story.
 export const ELIGIBLE_SQL = `(
@@ -59,10 +60,10 @@ const windows = (video: boolean) => `(select count(*) from episodes e join strea
         and c.prompt_version like 'video-%' and c.prompt_version <> '${V.video}' and c.error is null)
       or exists (select 1 from videos v where v.session_id::text = e.stream_session_id and v.reread_version = '${V.video}'))` : ""})::int`;
 
-// src/pipeline/review.ts reviewOnce: production arguments calls that filed a claim and have no review at this version.
+// src/pipeline/review.ts reviewOnce (--predictions-only): production arguments calls with a prediction claim and no review at this version.
 const unreviewed = (video: boolean) => `(select count(*) from llm_calls c
   where c.step = 'arguments' and c.subject_kind = '${video ? "window" : "episode"}' and c.error is null
-    and exists (select 1 from claims k ${video ? "join video_claims vc on vc.claim_id = k.id " : ""}where k.call_id = c.id and k.status <> 'retracted')
+    and exists (select 1 from claims k ${video ? "join video_claims vc on vc.claim_id = k.id " : ""}where k.call_id = c.id and k.status <> 'retracted' and k.kind = 'prediction')
     and not exists (select 1 from llm_calls r where r.step = 'review' and r.subject_kind = 'call' and r.subject_id = c.id::text
       and r.prompt_version = '${video ? V.videoReview : V.review}' and r.error is null)
     and (select count(*) from llm_calls r where r.step = 'review' and r.subject_kind = 'call' and r.subject_id = c.id::text
@@ -124,8 +125,9 @@ select
        select b.claim_count, l.prompt_version from story_briefs b left join llm_calls l on l.id = b.call_id
        where b.story_id = s.id order by b.version desc limit 1) last on true
      where s.status <> 'merged'
-       and (n.count - coalesce(last.claim_count, 0) >= ${NEW_CLAIMS}
-            or (s.status = 'open' and last.claim_count is not null and n.count >= ${NEW_CLAIMS} and last.prompt_version is distinct from '${V.brief}'))
+       and ((last.claim_count is null and n.count >= ${FIRST_BRIEF_CLAIMS})
+            or (last.claim_count is not null and n.count - last.claim_count >= ${REWRITE_CLAIMS})
+            or (s.status = 'open' and last.claim_count is not null and n.count >= ${FIRST_BRIEF_CLAIMS} and last.prompt_version is distinct from '${V.brief}'))
        and not exists (select 1 from llm_calls l where l.step = 'story-brief' and l.subject_kind = 'story' and l.subject_id = s.id || '@' || n.count
                        and l.prompt_version = '${V.brief}' and l.error is null)
        and (select count(*) from llm_calls l where l.step = 'story-brief' and l.subject_kind = 'story' and l.subject_id = s.id || '@' || n.count

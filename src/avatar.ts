@@ -8,7 +8,7 @@ import { fetchImage, fetchPage, savePhoto, type ImageBytes } from './profile.ts'
 import { runToolLoop, type Budget, type Final, type Step, type Tool } from './tool-loop.ts';
 
 export const AVATAR_VERSION = 'avatar-v1';
-export const AVATAR_BUDGET: Budget = { turns: 8, fetches: 16, costUsd: 0.05 };
+export const AVATAR_BUDGET: Budget = { turns: 5, fetches: 12, costUsd: 0.05 };
 type EntityType = 'person' | 'org';
 type Provenance = { kind: 'profile' | 'metadata' | 'x' | 'wikidata' | 'site-image' | 'site-icon' | 'site-touch-icon' | 'web'; source: string; grounded: boolean };
 type Dossier = {
@@ -355,7 +355,7 @@ export async function pendingAvatars(db: Db, opts: AvatarOptions = {}): Promise<
        and ($1::text[] is null or e.id = any($1))
        and (a.entity_id is null or $2
          or (a.status = 'none' and a.attempts < 3 and a.updated_at < now() - interval '30 days')
-         or (a.status = 'error' and a.attempts < 5 and a.updated_at < now() - interval '1 hour'))
+         or (a.status = 'error' and a.attempts < 3 and a.updated_at < now() - interval '24 hours'))
      order by (ei.image_url is null) desc,
        ((select count(*) from signal_entities se where se.entity_id = e.id) +
         (select count(*) from edges ed where ed.retracted_at is null and ((ed.src_kind = 'entity' and ed.src_id = e.id) or (ed.dst_kind = 'entity' and ed.dst_id = e.id)))) desc, e.id

@@ -64,7 +64,7 @@ test('Wikidata and site tools surface URLs, reject unsurfaced images and unknown
     assert.equal(url.href, 'https://official.example/logo.png'); imageFetches++; return new Response(png());
   };
   const actions = [step('inspect_image', { url: 'https://evil.example/guess.png' }), step('search_wikidata', { query: 'Test Org' }), step('wikidata_entity', { qid: 'Q123' }), step('site_images', { url: 'https://official.example/' }), step('inspect_image', { url: 'https://official.example/logo.png' }), step('choose', { ref: 'img999', reason: 'test invalid ref' }), choose];
-  const r = await findAvatar(db, 'o:test', { fetch: fake, run: scripted(actions, (user, n) => {
+  const r = await findAvatar(db, 'o:test', { fetch: fake, budget: { turns: 8, fetches: 16, costUsd: 0.05 }, run: scripted(actions, (user, n) => {
     if (n === 1) assert.match(user, /refused: URL was not surfaced/);
     if (n === 3) assert.match(user, /https:\/\/www.google.com\/s2\/favicons\?domain=official.example&sz=256/);
     if (n === 6) assert.match(user, /rejected: unknown image ref/);
@@ -112,9 +112,9 @@ test('person favicons cannot be chosen and errors obey retry delays', () => with
   const error = await findAvatar(db, 'p:error', { run: async () => ({ output: null, meta: { ...meta(0.001), error: 'model unavailable' } }) });
   assert.equal(error.kind, 'error');
   assert.equal((await findAvatar(db, 'p:error')).kind, 'skipped');
-  await db.query(`update entity_avatars set updated_at = now() - interval '2 hours' where entity_id = 'p:error'`);
+  await db.query(`update entity_avatars set updated_at = now() - interval '25 hours' where entity_id = 'p:error'`);
   assert.deepEqual(await pendingAvatars(db, { ids: ['p:error'] }), ['p:error']);
-  await db.query(`update entity_avatars set attempts = 5 where entity_id = 'p:error'`);
+  await db.query(`update entity_avatars set attempts = 3 where entity_id = 'p:error'`);
   assert.deepEqual(await pendingAvatars(db, { ids: ['p:error'] }), []);
 }));
 
@@ -170,7 +170,7 @@ test('Wikidata pageimages and Commons search supply verified fallback images', (
     assert.ok(['https://upload.wikimedia.org/thumb.jpg', 'https://upload.wikimedia.org/original.jpg', commonsUrl].includes(url.href));
     return new Response(png());
   };
-  const result = await findAvatar(db, 'p:wiki', { fetch: fake, run: scripted([
+  const result = await findAvatar(db, 'p:wiki', { fetch: fake, budget: { turns: 8, fetches: 16, costUsd: 0.05 }, run: scripted([
     step('wikidata_entity', { qid: 'Q123' }), step('inspect_image', { url: 'https://upload.wikimedia.org/thumb.jpg' }),
     step('inspect_image', { url: 'https://upload.wikimedia.org/original.jpg' }), step('search_commons', { query: 'Wiki Person portrait' }),
     step('inspect_image', { url: commonsUrl }), step('choose', { ref: 'img3', reason: 'Official portrait matches Wiki Person' }),

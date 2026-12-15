@@ -454,3 +454,38 @@ test('storyStagesOnce holds while X episodes wait for the arguments prompt', asy
     assert.equal(res.stories, null);
   });
 });
+
+test('skipStaleArgsMaxAgeDays files finalized claims despite unread articles and skips only stale-prompt claims', async () => {
+  await withSchema('stories_skip_stale', async (db) => {
+    await seed(db);
+    // Episode 1: brand-new unread article (should NOT block anything).
+    await db.query(`insert into items (id, source_id, url, title, body, published_at, triage) values ('i1', 's-a', 'https://a.example/1', 'unread', $1, now(), 'in')`, ['x'.repeat(400)]);
+    await db.query(`insert into episodes (id, source_id, kind, url, title, published_at) values (1, 's-a', 'article', 'u1', 'unread', now())`);
+    await db.query(`insert into episode_items (episode_id, item_id) values (1, 'i1')`);
+    await db.query(`insert into spans (episode_id, ord, text, char_start, char_end, said_at) values (1, 0, $1, 0, 400, now())`, ['x'.repeat(400)]);
+
+    // Episode 2: argued with an outdated prompt v1 -> its claim 2 is stale and about to be re-argued.
+    await db.query(`insert into items (id, source_id, url, title, body, published_at, triage) values ('i2', 's-a', 'https://a.example/2', 'stale', $1, now(), 'in')`, ['y'.repeat(400)]);
+    await db.query(`insert into episodes (id, source_id, kind, url, title, published_at) values (2, 's-a', 'article', 'u2', 'stale', now())`);
+    await db.query(`insert into episode_items (episode_id, item_id) values (2, 'i2')`);
+    await db.query(`insert into spans (episode_id, ord, text, char_start, char_end, said_at) values (2, 0, $1, 0, 400, now())`, ['y'.repeat(400)]);
+    await db.query(`insert into llm_calls (id, step, prompt_version, model, input, subject_kind, subject_id) values (2002, 'arguments', 'v1', 'test', '', 'episode', '2')`);
+    await db.query(`insert into claims (id, statement, certainty, first_said_at, call_id) values (2, 'Stale prompt claim on Bitcoin', 'likely', now(), 2002)`);
+    await about(db, 2, 'cg:bitcoin');
+
+    // Episode 3: argued with current ARGUMENTS_PROMPT -> its claim 3 is finalized.
+    await db.query(`insert into items (id, source_id, url, title, body, published_at, triage) values ('i3', 's-a', 'https://a.example/3', 'fresh', $1, now(), 'in')`, ['z'.repeat(400)]);
+    await db.query(`insert into episodes (id, source_id, kind, url, title, published_at) values (3, 's-a', 'article', 'u3', 'fresh', now())`);
+    await db.query(`insert into episode_items (episode_id, item_id) values (3, 'i3')`);
+    await db.query(`insert into spans (episode_id, ord, text, char_start, char_end, said_at) values (3, 0, $1, 0, 400, now())`, ['z'.repeat(400)]);
+    await db.query(`insert into llm_calls (id, step, prompt_version, model, input, subject_kind, subject_id) values (2003, 'arguments', $1, 'test', '', 'episode', '3')`, [ARGUMENTS_PROMPT]);
+    await db.query(`insert into claims (id, statement, certainty, first_said_at, call_id) values (3, 'Finalized claim on Bitcoin', 'likely', now(), 2003)`);
+    await about(db, 3, 'cg:bitcoin');
+
+    const asked: string[] = [];
+    const run: RunClaude = async ({ user }) => { asked.push(/Claim (\d+)/.exec(user)![1]); return { output: { none: true }, meta: meta() }; };
+    const res = await storyStagesOnce(db, { run, since, skipStaleArgsMaxAgeDays: 7 });
+    assert.equal(res.held, 0);
+    assert.deepEqual(asked, ['3'], 'finalized claim 3 runs immediately despite unread ep 1; stale claim 2 is skipped');
+  });
+});

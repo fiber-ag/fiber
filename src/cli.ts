@@ -604,14 +604,13 @@ try {
       const limit = flag(args, '--limit') ? Number(flag(args, '--limit')) : null;
       const concurrency = Number(flag(args, '--concurrency') ?? 1) || 1;
       const maxAgeDays = Number(flag(args, '--max-age-days') ?? 7) || null;
-      const holdForArguments = maxAgeDays === null ? undefined : { maxAgeDays };
       const sinceFlag = flag(args, '--since');
       const since = sinceFlag ? new Date(`${sinceFlag}T00:00:00Z`) : undefined;
       if (since && Number.isNaN(since.getTime())) throw new Error('usage: fiber stories [--since YYYY-MM-DD] [--limit N] [--concurrency N] [--max-age-days N] [--once]');
       do {
         try {
           console.log('worker stories started');
-          for (const line of storyStageLines(await storyStagesOnce(db, { limit, since, concurrency, holdForArguments }), C.bold, C.reset)) console.log(line);
+          for (const line of storyStageLines(await storyStagesOnce(db, { limit, since, concurrency, skipStaleArgsMaxAgeDays: maxAgeDays }), C.bold, C.reset)) console.log(line);
         } catch (err) {
           if (args.includes('--once')) throw err;
           console.error(`stories: ${(err as Error).message}`);

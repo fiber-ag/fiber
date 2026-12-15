@@ -1,8 +1,18 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { makePool } from "../../src/db/pool.ts";
 import { migrate } from "../../src/db/migrate.ts";
-import { queuesSql } from "./queues.ts";
+import { FIRST_BRIEF_CLAIMS, REWRITE_CLAIMS, V, queuesSql } from "./queues.ts";
+
+test("queue constants stay in sync with src/pipeline", () => {
+  const briefSrc = readFileSync(new URL("../../src/pipeline/brief.ts", import.meta.url), "utf8");
+  const storiesSrc = readFileSync(new URL("../../src/pipeline/stories.ts", import.meta.url), "utf8");
+  assert.equal(FIRST_BRIEF_CLAIMS, Number(/FIRST_BRIEF_CLAIMS\s*=\s*(\d+)/.exec(briefSrc)?.[1]));
+  assert.equal(REWRITE_CLAIMS, Number(/REWRITE_CLAIMS\s*=\s*(\d+)/.exec(briefSrc)?.[1]));
+  assert.equal(V.brief, /BRIEF_PROMPT\s*=\s*'([^']+)'/.exec(briefSrc)?.[1]);
+  assert.equal(V.story, /STORY_PROMPT\s*=\s*'([^']+)'/.exec(storiesSrc)?.[1]);
+});
 
 test("verdict queue counts due article claims, not only video claims", async () => {
   const url = new URL(process.env.TEST_DATABASE_URL ?? "postgres://localhost:5432/fiber_test");

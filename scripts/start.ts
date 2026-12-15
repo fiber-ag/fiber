@@ -18,14 +18,15 @@ const TASKS: Record<string, string[]> = {
   stories: ['fiber', 'stories', '--concurrency', '1'],
   moves: ['fiber', 'moves', '--watch'],
   // One-shot passes over their own pending queues, rerun every EVERY seconds once they exit cleanly.
-  // Review runs with --predictions-only so verdicts stay fed without reviewing non-prediction facts/opinions.
+  // Review drains all prediction calls for verdicts, plus a 10/hr sample of all calls so clean stays fed.
   verdicts: ['fiber', 'videos', 'sync', '--predictions-only'],
   review: ['fiber', 'review', '--predictions-only'],
+  'review-sample': ['fiber', 'review', '--limit', '10'],
   clean: ['fiber', 'clean'],
   enrich: ['fiber', 'enrich'],
   avatars: ['fiber', 'avatars'],
 };
-const EVERY: Record<string, number> = { verdicts: 3600, review: 3600, clean: 3600, enrich: 3600, avatars: 3600 };
+const EVERY: Record<string, number> = { verdicts: 3600, review: 3600, 'review-sample': 3600, clean: 3600, enrich: 3600, avatars: 3600 };
 const COLORS = [36, 33, 35, 32, 34, 31, 96, 93];
 const children = new Map<string, ChildProcess>();
 let stopping = false;

@@ -6,7 +6,7 @@ Updated branch: `290a606` plus review fixes applied on local `main`.
 
 ## Summary
 
-The updated pipeline keeps all production features active (including `resolve` and `clean` on Sonnet, hourly `verdicts`, and `holdForArguments` on `stories`), decouples the monolithic serial loop into five independent loops sized for the 2 vCPU / 7.8 GB prod host, and cuts estimated daily LLM spend by **~32% ($70.70/day to ~$47.90/day, ~$685/month saved, inferred from 24h prod replays)** with **0% measured merge loss** and **0 disabled features**.
+The updated pipeline keeps all production features active (including `resolve` and `clean` on Sonnet, hourly `verdicts`, per-claim stale-prompt guarding on `stories`, and a sampled non-prediction `review` pass for `clean`), decouples the monolithic serial loop into five independent loops sized for the 2 vCPU / 7.8 GB prod host, and cuts estimated daily LLM spend by **~30% ($70.70/day to ~$49/day, inferred from 24h prod replays)** with **0% measured merge loss**.
 
 ## Architecture and latency (before vs after)
 

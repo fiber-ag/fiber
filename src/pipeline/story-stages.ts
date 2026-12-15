@@ -14,14 +14,14 @@ export type StoryStagesSummary = { held: number; stories: StoriesSummary | null;
  * its claims are about to be retracted and replaced, and filing them first would file them twice.
  */
 export async function storyStagesOnce(
-  db: Db, { limit = null, run, since, holdForArguments, concurrency = 1 }:
-    { limit?: number | null; run?: RunClaude; since?: Date; holdForArguments?: { maxAgeDays: number | null; version?: string }; concurrency?: number } = {},
+  db: Db, { limit = null, run, since, holdForArguments, skipStaleArgsMaxAgeDays = null, concurrency = 1 }:
+    { limit?: number | null; run?: RunClaude; since?: Date; holdForArguments?: { maxAgeDays: number | null; version?: string }; skipStaleArgsMaxAgeDays?: number | null; concurrency?: number } = {},
 ): Promise<StoryStagesSummary> {
   if (holdForArguments) {
     const held = await pendingEpisodeCount(db, holdForArguments.version ?? ARGUMENTS_PROMPT, holdForArguments.maxAgeDays);
     if (held) return { held, stories: null, retired: 0, merge: null, briefs: null };
   }
-  const stories = await storiesOnce(db, { limit, run, since });
+  const stories = await storiesOnce(db, { limit, run, since, skipStaleArgsMaxAgeDays });
   const retired = await retireStories(db);
   const ranToday = (await db.query(`select exists (select 1 from llm_calls where step = 'story-merge' and error is null and created_at > now() - interval '24 hours') as ran`)).rows[0].ran as boolean;
   const merge = ranToday ? null : await storyMergeOnce(db, { run });

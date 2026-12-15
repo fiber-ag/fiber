@@ -7,8 +7,8 @@ import { MAX_ATTEMPTS } from './resolve.ts';
 
 export const BRIEF_PROMPT = 'v4';
 const MAX_TITLE = 60;
-const FIRST_BRIEF_CLAIMS = 3;
-const REWRITE_CLAIMS = 6;
+export const FIRST_BRIEF_CLAIMS = 3;
+export const REWRITE_CLAIMS = 6;
 const MAX_TIMELINE = 6;
 const MAX_VIEWS = 4;
 const MAX_QUESTIONS = 3;
