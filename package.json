@@ -13,6 +13,7 @@
     "ssh": "bash scripts/ssh.sh"
   },
   "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
     "fast-xml-parser": "^5.12.1",
     "pg": "^8.23.1",
     "sharp": "0.35.6"
