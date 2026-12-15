@@ -6,6 +6,8 @@ import { SaveButton } from "@/components/Prefs";
 import type { ClaimView } from "@/lib/claims";
 import { entityHref, formatClock, idType, sourceName, withStart } from "@/lib/format";
 import { forecastLabel } from "@/lib/story-tabs";
+import { MoveChart } from "@/components/MoveChart";
+import { claimSeries } from "@/lib/move-series";
 import { pool } from "@/lib/db";
 import { PlatformLogo } from "@/components/PlatformLogo";
 import { sourcePlatform, voiceDetail } from "@/lib/voices";
@@ -120,28 +122,49 @@ const percent = new Intl.NumberFormat("en", { maximumFractionDigits: 2, signDisp
 export async function MarketContext({ claim }: { claim: ClaimView }) {
   if (!claim.moves.length) return null;
   const ids = claim.moves.flatMap(m => m.entity_id ?? []);
-  const { rows } = await pool.query<{ id: string; name: string }>("select id, name from entities where id = any($1::text[])", [ids]);
-  const names = new Map(rows.map(r => [r.id, r.name]));
+  const [{ rows }, series] = await Promise.all([
+    pool.query<{ id: string; name: string; image: string | null }>(
+      "select e.id, e.name, i.image_url as image from entities e left join entity_images i on i.entity_id=e.id where e.id = any($1::text[])", [ids]),
+    claimSeries(pool, claim.id),
+  ]);
+  const assets = new Map(rows.map(r => [r.id, r]));
+  const windows = [...new Set(claim.moves.map(m => m.window))];
   return (
-    <section>
-      <h2 className="text-lg font-semibold tracking-tight">Price changes after the statement</h2>
-      <ul className="mt-2 divide-y divide-line text-sm">
-        {claim.moves.map(m => {
-          const name = names.get(m.entity_id ?? "") ?? m.target.split(":").pop()?.replaceAll("-", " ");
-          return (
-            <li key={m.target + m.window} className="py-3">
-              <div className="flex justify-between gap-2 font-medium">
-                {m.entity_id ? (
-                  <Link className="hover:underline" href={`/companies/${encodeURIComponent(m.entity_id)}`}>{name}</Link>
-                ) : <span className="capitalize">{name}{m.target.startsWith("cat:") && " market cap"}</span>}
-                <span className={`tabular-nums ${m.pct_move > 0 ? "text-bull" : m.pct_move < 0 ? "text-bear" : ""}`}>{percent.format(m.pct_move)}%</span>
-              </div>
-              <p className="mt-1 text-xs text-ink-soft">After {m.window} · <span className="capitalize">{m.benchmark}</span> {percent.format(m.benchmark_pct)}%{m.via && ` · via ${m.via}`}</p>
-            </li>
-          );
-        })}
-      </ul>
-      <p className="text-xs leading-relaxed text-ink-soft">Timing alone doesn’t establish a cause. <a className="hover:underline" href="https://www.coingecko.com/" target="_blank" rel="noreferrer">CoinGecko ↗</a></p>
+    <section className="rounded-[16px] border border-line bg-white p-5">
+      <h2 className="text-lg font-semibold tracking-tight">After the statement</h2>
+      {windows.map((window, index) => {
+        const charts = (
+          <ul className="divide-y divide-line">
+            {claim.moves.filter(m => m.window === window).map(m => {
+              const asset = assets.get(m.entity_id ?? "");
+              const prices = series.get(`${m.target}/${window}`);
+              return (
+                <li key={m.target} className="py-4 text-sm">
+                  <div className="flex items-center gap-2 font-semibold">
+                    {asset ? (
+                      <Link className="flex min-w-0 items-center gap-2 hover:underline" href={`/companies/${encodeURIComponent(asset.id)}`}>
+                        <Avatar {...asset} person={false} className="size-6 text-xs" />
+                        <span className="truncate">{asset.name}</span>
+                      </Link>
+                    ) : <span className="capitalize">{m.target.split(":").pop()?.replaceAll("-", " ")}{m.target.startsWith("cat:") && " market cap"}</span>}
+                    <span className={`ml-auto tabular-nums ${m.pct_move > 0 ? "text-bull" : m.pct_move < 0 ? "text-bear" : ""}`}>{percent.format(m.pct_move)}%</span>
+                  </div>
+                  {prices && <MoveChart series={prices} name={asset?.name ?? m.target} pct={m.pct_move} />}
+                  <p className="mt-2 text-xs text-ink-soft">Benchmark · <span className="capitalize">{m.benchmark}</span> {percent.format(m.benchmark_pct)}%{m.via && ` · via ${m.via}`}</p>
+                </li>
+              );
+            })}
+          </ul>
+        );
+        return windows.length === 1 ? (
+          <div key={window}><p className="mt-1 text-xs text-ink-soft">First {window} · USD</p>{charts}</div>
+        ) : (
+          <details key={window} name="price-window" open={index === 0} className="mt-3 border-t border-line pt-3">
+            <summary className="cursor-pointer text-sm font-medium">First {window} · USD</summary>{charts}
+          </details>
+        );
+      })}
+      <CoinGeckoCredit />
     </section>
   );
 }

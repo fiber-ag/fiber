@@ -25,11 +25,11 @@ function claim(id: string, at: string, o: { kind?: ClaimView["kind"]; speaker?: 
 const brief = (views: Brief["views"]): Brief => ({ headline: "H", timeline: [], views, open_questions: [] });
 
 test("each tab has its own link, People on the bare story", () => {
-  assert.deepEqual(STORY_TABS.map((t) => t.label), ["People", "Context", "Timeline", "Sources"]);
+  assert.deepEqual(STORY_TABS.map((t) => t.label), ["People", "Context", "Timeline"]);
   assert.equal(parseStoryTab("timeline"), "timeline");
   assert.equal(parseStoryTab("nope"), "opinions");
   assert.equal(parseStoryTab(null), "opinions");
-  assert.equal(storyHref("7", "sources"), "/stories/7?tab=sources");
+  assert.equal(parseStoryTab("sources"), "opinions");
   assert.equal(storyHref("7", "overview"), "/stories/7?tab=overview");
   assert.equal(storyHref("7"), "/stories/7");
 });

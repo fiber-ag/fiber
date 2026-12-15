@@ -7,7 +7,6 @@ export const STORY_TABS = [
   { id: "opinions", label: "People" },
   { id: "overview", label: "Context" },
   { id: "timeline", label: "Timeline" },
-  { id: "sources", label: "Sources" },
 ] as const;
 export type StoryTab = (typeof STORY_TABS)[number]["id"];
 
