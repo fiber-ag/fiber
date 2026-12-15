@@ -2,6 +2,12 @@ import { claimsByIds, type ClaimView } from "./claims.ts";
 import { pool } from "./db.ts";
 import { formatClock, sourceName, withStart } from "./format.ts";
 
+export function sourcePlatform(id: string, url: string): "x" | "youtube" | null {
+  if (id === "x") return "x";
+  if (/^https?:\/\/(?:[\w-]+\.)*(?:youtube\.com|youtu\.be|youtube-nocookie\.com)\//i.test(url)) return "youtube";
+  return null;
+}
+
 export function voicePost(claim: ClaimView, personId?: string) {
   const person = claim.speakers.find((s) => (personId ? s.entity_id === personId : s.entity_id?.startsWith("p:")));
   if (!person?.entity_id) return null;
@@ -14,18 +20,36 @@ export function voicePost(claim: ClaimView, personId?: string) {
   const source = direct ?? evidence[0];
   const episode = source?.episode;
   const time = episode?.kind === "stream" ? source.t0 : null;
+  const platform = episode ? sourcePlatform(episode.source_id, episode.url) : null;
   return {
     claim,
     person: { ...person, id: person.entity_id },
     quote: direct && (direct.quote.length >= 40 || /[.?!]$/.test(direct.quote.trim())) ? direct.quote.trim() : undefined,
+    sourceSpan: source?.span_id,
+    sourceId: episode?.source_id,
     at: source?.said_at ?? claim.first_said_at,
     source:
       episode?.url && /^https?:\/\//.test(episode.url)
         ? {
-            label: time != null ? `Watch at ${formatClock(time)}` : sourceName(episode.source_id, episode.url),
+            platform,
+            timestamp: time != null ? formatClock(time) : null,
+            label: platform === "youtube"
+              ? time != null ? `YouTube · ${formatClock(time)}` : "YouTube"
+              : time != null ? `Watch at ${formatClock(time)}` : sourceName(episode.source_id, episode.url),
             href: time != null ? withStart(episode.url, time) : episode.url,
           }
         : null,
+  };
+}
+
+export function voiceDetail(claim: ClaimView) {
+  const post = claim.speakers.length === 1 ? voicePost(claim) : null;
+  const lead = claim.evidence.find(e => e.span_id === post?.sourceSpan && !e.re_report_of)
+    ?? claim.evidence.find(e => !e.re_report_of) ?? claim.evidence[0];
+  return {
+    quote: post?.quote,
+    lead,
+    additional: claim.evidence.filter(e => e !== lead),
   };
 }
 

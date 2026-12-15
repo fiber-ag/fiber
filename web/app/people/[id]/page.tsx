@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { PostTime } from "@/components/PostTime";
 import { notFound } from "next/navigation";
 import { EntityAbout, hasAbout } from "@/components/EntityHeader";
 import { Portrait } from "@/components/Portrait";
@@ -218,7 +219,7 @@ function Claim({
           <span className="size-1.5 rounded-full bg-current" />
           {kindLabel(claim)}
         </span>
-        <time dateTime={claim.first_said_at}>{date.format(new Date(claim.first_said_at))}</time>
+        <PostTime at={post?.at ?? claim.first_said_at} />
         {post ? <Source post={post} /> : <Link href={`/claims/${claim.id}`}>View evidence →</Link>}
       </div>
     </article>

@@ -3,8 +3,7 @@ import { Portrait } from "@/components/Portrait";
 import { Source } from "@/components/VoicePost";
 import { withoutSpeaker } from "@/lib/format";
 import { timelineHref, type VoicePost } from "@/lib/voices";
-
-const date = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+import { PostTime } from "@/components/PostTime";
 
 function Statement({ post, story }: { post: VoicePost; story: string }) {
   const { claim, quote, person } = post;
@@ -16,7 +15,7 @@ function Statement({ post, story }: { post: VoicePost; story: string }) {
       </Link>
       <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-ink-soft">
         <span>{quote ? "Direct quote" : "Summary"}{claim.kind === "prediction" && " · Forecast"}</span>
-        <time dateTime={post.at}>{date.format(new Date(post.at))}</time>
+        <PostTime at={post.at} />
         <span className="text-accent"><Source post={post} /></span>
       </div>
     </div>
