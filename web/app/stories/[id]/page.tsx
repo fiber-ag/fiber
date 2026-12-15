@@ -4,15 +4,18 @@ import { notFound, redirect } from "next/navigation";
 import { Avatar } from "@/components/Avatar";
 import { CitePeek } from "@/components/CitePeek";
 import { CoinGeckoCredit } from "@/components/CoinGeckoCredit";
-import { Empty, OutLink, PageTabs, SubTitle } from "@/components/Page";
-import { storySpeakers } from "@/lib/voices";
+import { Empty, OutLink } from "@/components/Page";
+import { Speaker } from "@/components/VoicePost";
+import { storySpeakers, type VoicePost } from "@/lib/voices";
+import type { Brief } from "../../../../src/brief-types.ts";
+import { Contents } from "./Contents";
 import { StoryPeople } from "./StoryPeople";
 import { MoveCharts, plural, StoryTags } from "@/components/StoryRow";
 import type { ClaimView } from "@/lib/claims";
 import { entityHref, idType, withoutSpeaker } from "@/lib/format";
 import { getStory } from "@/lib/stories";
 import {
-  timelineUpdates, opinionsOf, parseStoryTab, peekOf, timelineWindow, type TimelineWindow, storyHref, STORY_TABS, timelineOf, type Attributed, type Peek, type StoryTab, type View,
+  timelineUpdates, parseStoryTab, peekOf, timelineWindow, type TimelineWindow, storyHref, timelineOf, type Attributed, type Peek,
 } from "@/lib/story-tabs";
 export const dynamic = "force-dynamic";
 
@@ -38,18 +41,6 @@ function WithPoint({ text, point, mark }: { text: string; point?: string; mark: 
 
 /** The peek for a brief line from the claims it cites. */
 type PeekFor = (ids: string[]) => Peek | null;
-
-function Section({ title, children, end }: { title: string; children: React.ReactNode; end?: React.ReactNode }) {
-  return (
-    <section className="mt-8 first:mt-0">
-      <div className="mb-3 flex items-baseline justify-between gap-3">
-        <SubTitle>{title}</SubTitle>
-        {end}
-      </div>
-      {children}
-    </section>
-  );
-}
 
 function Update({ items, story, timed = false }: { items: Attributed[]; story: string; timed?: boolean }) {
   const { speaker, source, at } = items[0];
@@ -93,95 +84,125 @@ function Update({ items, story, timed = false }: { items: Attributed[]; story: s
   );
 }
 
-function Overview({ found, peek }: { found: Found; peek: PeekFor }) {
-  const { story, brief, claims } = found;
-  const entries = [...(brief?.timeline ?? [])].reverse();
-  const questions = brief?.open_questions ?? [];
-  const developments = (rows: typeof entries) => (
-    <ol className="divide-y divide-line">
-      {rows.map((t, i) => (
-        <li key={i} className="grid gap-1 py-4 sm:grid-cols-[120px_1fr] sm:gap-4">
-          <time dateTime={t.date} className="pt-1 text-sm font-medium text-ink-soft">{day(t.date)}</time>
-          <p className="leading-relaxed"><CitePeek story={story.id} peek={peek(t.claims)}>{t.text}</CitePeek></p>
-        </li>
-      ))}
-    </ol>
-  );
+const CARD = "rounded-2xl border border-line bg-white px-5 py-5 sm:px-6";
+const H2 = "text-xl font-semibold tracking-tight";
+
+type Stance = Brief["views"][number]["stance"];
+const STANCE: Record<Stance, { label: string; panel: string; text: string; bar: string }> = {
+  bullish: { label: "Bullish", panel: "border-[#cce6dc] bg-[#f1faf6]", text: "text-emerald-800", bar: "bg-emerald-600" },
+  neutral: { label: "Neutral", panel: "border-line bg-surface", text: "text-ink-soft", bar: "bg-[#b9bdc9]" },
+  bearish: { label: "Bearish", panel: "border-[#f1d6d1] bg-[#fff6f4]", text: "text-red-800", bar: "bg-red-500" },
+};
+const STANCES = ["bullish", "neutral", "bearish"] as const;
+
+/** A person's direct quote under the development that cites it. */
+function Said({ post, story }: { post: VoicePost; story: string }) {
   return (
-    <div className="space-y-7">
-      {brief?.headline && (
-        <section className="rounded-2xl border border-[#dce1fc] bg-[#f4f6ff] p-5 sm:p-6">
-          <h2 className="text-sm font-semibold text-accent">In brief</h2>
-          <p className="mt-2 text-lg leading-relaxed tracking-tight sm:text-xl">{brief.headline}</p>
-        </section>
-      )}
-      <section id="developments" className="scroll-mt-32 rounded-2xl border border-line bg-white px-5 py-5 sm:px-6">
-        <h2 className="text-xl font-semibold tracking-tight">{entries.length ? "Key developments" : "Latest reports"}</h2>
-        {entries.length ? (
-          <>
-            {developments(entries.slice(0, 3))}
-            {entries.length > 3 && (
-              <details className="border-t border-line py-4">
-                <summary className="cursor-pointer text-sm font-medium text-ink-soft hover:text-accent">{plural(entries.length - 3, "earlier development")}</summary>
-                {developments(entries.slice(3))}
-              </details>
-            )}
-          </>
-        ) : (
-          <div className="my-4 space-y-6">
-            {timelineUpdates(timelineOf(claims, true).flatMap(d => d.said).slice(0, 3)).map(items =>
-              <Update key={items[0].claim} items={items} story={story.id} />)}
-            {!claims.length && <Empty>No reports available yet.</Empty>}
-          </div>
-        )}
-        <Link className="block border-t border-line pt-4 text-sm font-medium text-accent hover:underline" href={storyHref(story.id, "timeline")}>View full timeline →</Link>
-      </section>
-      {questions.length > 0 && (
-        <section>
-          <h2 className="mb-3 text-xl font-semibold tracking-tight">Open questions</h2>
-          <ol className="divide-y divide-line rounded-2xl border border-line bg-white px-5 sm:px-6">
-            {questions.map((q, i) => (
-              <li key={i} className="flex gap-3 py-4 leading-relaxed">
-                <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-full bg-accent-chip text-sm font-semibold text-accent">{i + 1}</span>
-                <p><CitePeek story={story.id} peek={peek(q.claims)}>{q.text}</CitePeek></p>
-              </li>
-            ))}
-          </ol>
-        </section>
-      )}
-      {story.tags.length > 0 && <StoryTags tags={story.tags} />}
+    <div className="mt-3 rounded-xl border border-line bg-surface p-4">
+      <Speaker post={post} compact />
+      <Link href={`/claims/${post.claim.id}?story=${story}`} className="mt-3 block hover:text-accent">
+        <blockquote className="font-[Georgia,serif] text-[17px] leading-[1.45]">“{post.quote}”</blockquote>
+      </Link>
     </div>
   );
 }
 
-function ViewItem({ v, peek, story }: { v: View; peek: PeekFor; story: string }) {
+/** The brief's dated developments on a rail, newest first, each with up to two of the people it cites. */
+function Happened({ found, peek, posts }: { found: Found; peek: PeekFor; posts: Map<string, VoicePost> }) {
+  const { story, brief, claims } = found;
+  const entries = [...(brief?.timeline ?? [])].reverse();
+  const rail = (rows: typeof entries) => (
+    <ol>
+      {rows.map((t, i) => {
+        // Only direct quotes, one a person: a summary would repeat the line above it.
+        const said = [...new Map(t.claims.flatMap(id => posts.get(id) ?? []).filter(p => p.quote).map(p => [p.person.id, p])).values()].slice(0, 2);
+        return (
+          <li key={i} className="relative pb-6 pl-6 before:absolute before:top-2 before:bottom-0 before:left-[4px] before:w-px before:bg-line sm:pl-[104px] sm:before:left-[84px]">
+            <span aria-hidden className="absolute top-[7px] left-0 size-[9px] rounded-full border-2 border-accent bg-white sm:left-[80px]" />
+            <time dateTime={t.date} className="block text-[13px] font-medium text-ink-soft sm:absolute sm:top-0.5 sm:left-0 sm:w-[68px] sm:text-right">
+              {new Date(t.date).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })}
+            </time>
+            <p className="leading-relaxed font-medium"><CitePeek story={story.id} peek={peek(t.claims)}>{t.text}</CitePeek></p>
+            {said.map(post => <Said key={post.claim.id} post={post} story={story.id} />)}
+          </li>
+        );
+      })}
+    </ol>
+  );
   return (
-    <li className="py-4 first:pt-0">
-      <p className="text-[15.5px] leading-relaxed">
-        <CitePeek story={story} peek={peek(v.cites)}><WithPoint text={v.text} point={v.point} mark="bg-accent-chip" /></CitePeek>
-      </p>
-      {v.said.length > 0 && (
-        <details className="mt-2">
-          <summary className="cursor-pointer text-[13px] text-accent">Supporting statements ({v.said.length})</summary>
-          <ul className="mt-3 space-y-4 border-l border-line pl-4">
-            {v.said.map(a => <li key={a.claim}><Update story={story} items={[a]} /></li>)}
-          </ul>
-        </details>
+    <div className={CARD}>
+      <h2 className={`${H2} mb-5`}>{entries.length ? "What happened" : "Latest reports"}</h2>
+      {entries.length ? (
+        <>
+          {rail(entries.slice(0, 5))}
+          {entries.length > 5 && (
+            <details className="border-t border-line py-4">
+              <summary className="cursor-pointer text-sm font-medium text-ink-soft hover:text-accent">{plural(entries.length - 5, "earlier development")}</summary>
+              <div className="mt-5">{rail(entries.slice(5))}</div>
+            </details>
+          )}
+        </>
+      ) : (
+        <div className="mb-5 space-y-6">
+          {timelineUpdates(timelineOf(claims, true).flatMap(d => d.said).slice(0, 3)).map(items =>
+            <Update key={items[0].claim} items={items} story={story.id} />)}
+        </div>
       )}
-    </li>
+      <Link className="block border-t border-line pt-4 text-sm font-medium text-accent hover:underline" href={storyHref(story.id, "timeline")}>View every statement by date →</Link>
+    </div>
   );
 }
 
-function Perspectives({ found, peek }: { found: Found; peek: PeekFor }) {
-  const { story, brief, claims } = found;
-  const { groups } = opinionsOf(brief, claims);
+/** The brief's positions by stance, each with the people whose claims it cites; the split bar needs people on both sides. */
+function Stand({ found, peek, posts, speakers }: { found: Found; peek: PeekFor; posts: Map<string, VoicePost>; speakers: VoicePost[][] }) {
+  const views = (found.brief?.views ?? []).map(v => {
+    const people = new Map(v.claims.flatMap(id => posts.get(id) ?? []).map(p => [p.person.id, p.person]));
+    return { ...v, people: [...people.values()] };
+  }).sort((a, b) => STANCES.indexOf(a.stance) - STANCES.indexOf(b.stance));
+  // Each person counts once, by the stance of their newest claim in the story that takes one.
+  const latest = speakers.flatMap(posts => [...posts].sort((x, y) => Date.parse(y.at) - Date.parse(x.at)).find(p => p.claim.stance)?.claim.stance?.value ?? []);
+  const count = (s: Stance) => latest.filter(v => v === s).length;
+  const sides = STANCES.map(s => ({ s, n: count(s) })).filter(x => x.n > 0);
   return (
-    <div className="max-w-[860px]">
-      {groups.map(({ issue, views }) => (
-        <Section key={issue} title={issue}>
-          <ul className="divide-y divide-line">{views.map((v, i) => <ViewItem story={story.id} key={i} v={v} peek={peek} />)}</ul>
-        </Section>
-      ))}
+    <div className={CARD}>
+      <h2 className={H2}>Where people stand</h2>
+      {count("bullish") > 0 && count("bearish") > 0 && (
+        <div role="img" aria-label={sides.map(x => `${x.n} ${x.s}`).join(", ")} className="mt-4 flex gap-[3px]">
+          {sides.map(({ s, n }) => (
+            <span key={s} style={{ flexGrow: n }} className="min-w-20 basis-0 last:text-right">
+              <span className={`font-mono text-[11px] font-semibold tracking-wider uppercase ${STANCE[s].text}`}>{n} {STANCE[s].label}</span>
+              <span className={`mt-1 block h-1.5 rounded-full ${STANCE[s].bar}`} />
+            </span>
+          ))}
+        </div>
+      )}
+      {count("bullish") > 0 && count("bearish") > 0 && latest.length < speakers.length && (
+        <p className="mt-2 text-xs text-ink-faint">{latest.length} of {speakers.length} people stated a stance.</p>
+      )}
+      <ul className="mt-4 grid gap-3 md:grid-cols-2">
+        {views.map((v, i) => (
+          <li key={i} className={`flex flex-col rounded-xl border p-4 ${STANCE[v.stance].panel}`}>
+            <span className={`font-mono text-[11px] font-semibold tracking-wider uppercase ${STANCE[v.stance].text}`}>
+              {STANCE[v.stance].label}
+            </span>
+            <p className="mt-2 leading-relaxed">
+              <CitePeek story={found.story.id} peek={peek(v.claims)}><WithPoint text={v.text} point={v.point} mark="bg-accent-chip" /></CitePeek>
+            </p>
+            {v.people.length > 0 && (
+              <span className="mt-auto flex items-center gap-2 pt-3 text-[13px] text-ink-soft">
+                <span className="flex -space-x-1.5">
+                  {v.people.slice(0, 4).map(p => (
+                    <Link key={p.id} href={`/people/${encodeURIComponent(p.id)}`} title={p.name}>
+                      <Avatar name={p.name} image={p.image} className="size-7 text-[10px] ring-2 ring-white" />
+                    </Link>
+                  ))}
+                </span>
+                {v.people.length > 4 && `+${v.people.length - 4} more`}
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -260,60 +281,76 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
   const found = await getStory(id);
   if (!found) notFound();
   const { story, brief, claims, cited, moves } = found;
-  const href = (t: StoryTab) => storyHref(story.id, t);
   if (story.id !== id) {
     const sorted = order === "oldest" && tab === "timeline";
-    redirect(href(tab) + (sorted ? "&order=oldest" : "") + (window ? "&" + new URLSearchParams(window) : ""));
+    redirect(storyHref(story.id, tab) + (sorted ? "&order=oldest" : "") + (window ? "&" + new URLSearchParams(window) : ""));
   }
+  const title = <h1 className="mt-4 max-w-[850px] text-[25px] leading-[1.2] font-semibold tracking-tight text-balance sm:text-[32px]">{story.question || story.title}</h1>;
+  if (tab === "timeline") {
+    return (
+      <div className="mx-auto min-h-screen max-w-[900px] px-5 py-7 text-ink wrap-anywhere sm:px-10 sm:py-9">
+        <Link href={storyHref(story.id)} className="text-sm font-medium text-accent hover:underline">← Back to the story</Link>
+        {title}
+        <div className="mt-6"><Timeline story={id} claims={claims} window={window} latest={order !== "oldest"} /></div>
+      </div>
+    );
+  }
+
   const speakers = storySpeakers(claims);
-  const active = tab === "opinions" && !speakers.length ? "overview" : tab;
-  const sidebar = active !== "timeline" && (moves.length > 0 || (active === "opinions" && !!brief?.headline));
-  const tabs = STORY_TABS.filter(t => t.id !== "opinions" || speakers.length > 0);
+  const posts = new Map(speakers.flat().map(post => [post.claim.id, post]));
   const byId = new Map([...claims, ...cited].map(c => [c.id, c]));
   const peek: PeekFor = ids => peekOf(ids, byId, found.articles);
-  return (
-    <div className={`mx-auto min-h-screen px-5 py-7 text-ink sm:px-10 sm:py-9 ${sidebar ? "max-w-[1180px]" : "max-w-[900px]"}`}>
-      <Link href="/topics" className="text-sm font-medium text-accent hover:underline">← Stories</Link>
-      <h1 className="mt-4 max-w-[850px] text-[25px] leading-[1.2] font-semibold tracking-tight text-balance sm:text-[32px]">{story.question || story.title}</h1>
-      <div className="mt-4 mb-5 [&_nav]:gap-x-3 sm:[&_nav]:gap-x-5 [&_nav_a]:font-medium [&_nav_a[aria-current=page]]:border-accent [&_nav_a[aria-current=page]]:text-accent">
-        <PageTabs label="Story sections" tabs={tabs.map(t => ({
-          href: href(t.id),
-          label: t.id === "opinions" ? `People (${speakers.length})` : t.label,
-          on: t.id === active,
-        }))} />
+  const questions = brief?.open_questions ?? [];
+  // A section exists only when the story has something to put in it; the contents list is built from the ones that do.
+  const sections = [
+    brief?.headline && { id: "brief", label: "In brief", node: (
+      <div className="rounded-2xl border border-[#dce1fc] bg-[#f4f6ff] p-5 sm:p-6">
+        <h2 className="text-sm font-semibold text-accent">In brief</h2>
+        <p className="mt-2 text-lg leading-relaxed tracking-tight sm:text-xl">{brief.headline}</p>
       </div>
-      <div className={`grid items-start gap-6 wrap-anywhere ${sidebar ? "lg:grid-cols-[minmax(0,1fr)_335px] lg:gap-9" : ""}`}>
+    ) },
+    (brief?.timeline.length || (!speakers.length && claims.length > 0)) && { id: "happened", label: "What happened", node: <Happened found={found} peek={peek} posts={posts} /> },
+    brief?.views.length && { id: "stand", label: "Where people stand", node: <Stand found={found} peek={peek} posts={posts} speakers={speakers} /> },
+    moves.length > 0 && { id: "market-moves", label: "Market moves", node: (
+      <div className={CARD}>
+        <h2 className={H2}>Market moves</h2>
+        <p className="mt-1 mb-4 text-xs text-ink-soft">Since the story began · USD</p>
+        <div className="max-w-[520px]"><MoveCharts moves={moves} /></div>
+        <CoinGeckoCredit />
+      </div>
+    ) },
+    questions.length > 0 && { id: "open", label: "Still open", node: (
+      <div className={CARD}>
+        <h2 className={H2}>Still open</h2>
+        <ol className="mt-1 divide-y divide-line">
+          {questions.map((q, i) => (
+            <li key={i} className="flex gap-3 py-4 leading-relaxed last:pb-0">
+              <span aria-hidden className="grid size-7 shrink-0 place-items-center rounded-full bg-accent-chip text-sm font-semibold text-accent">{i + 1}</span>
+              <p><CitePeek story={story.id} peek={peek(q.claims)}>{q.text}</CitePeek></p>
+            </li>
+          ))}
+        </ol>
+      </div>
+    ) },
+    speakers.length > 0 && { id: "people", label: `People (${speakers.length})`, node: (
+      <>
+        <h2 className={`${H2} mb-3`}>What {plural(speakers.length, "person").replace("persons", "people")} said</h2>
+        <StoryPeople groups={speakers} story={id} />
+      </>
+    ) },
+  ].filter(s => !!s);
+  const contents = sections.length >= 3;
+  return (
+    <div className={`mx-auto min-h-screen px-5 py-7 text-ink sm:px-10 sm:py-9 ${contents ? "max-w-[1180px]" : "max-w-[900px]"}`}>
+      <Link href="/topics" className="text-sm font-medium text-accent hover:underline">← Stories</Link>
+      {title}
+      <div className={`mt-7 grid items-start gap-6 wrap-anywhere ${contents ? "lg:grid-cols-[180px_minmax(0,1fr)] lg:gap-10" : ""}`}>
+        {contents && <Contents items={sections.map(({ id, label }) => ({ id, label }))} />}
         <div className="min-w-0 space-y-6">
-          {moves.length > 0 && active === "overview" && <a href="#market-moves" className="block text-sm font-medium text-accent lg:hidden">Jump to price charts ↓</a>}
-          {active === "overview" && <Overview found={found} peek={peek} />}
-          {active === "overview" && !!brief?.views.length && (
-            <details className="rounded-2xl border border-line bg-white p-5">
-              <summary className="cursor-pointer font-semibold">Perspectives by issue</summary>
-              <div className="mt-5"><Perspectives found={found} peek={peek} /></div>
-            </details>
-          )}
-          {active === "opinions" && <StoryPeople groups={speakers} story={id} />}
-          {tab === "timeline" && <Timeline story={id} claims={claims} window={window} latest={order !== "oldest"} />}
+          {sections.map(s => <section key={s.id} id={s.id} className="scroll-mt-28">{s.node}</section>)}
+          {!sections.length && <Empty>No reports available yet.</Empty>}
+          {story.tags.length > 0 && <StoryTags tags={story.tags} />}
         </div>
-        {sidebar && (
-          <aside className="min-w-0 space-y-5">
-            {active === "opinions" && brief?.headline && (
-              <section className="hidden rounded-[16px] bg-accent-chip p-5 lg:block">
-                <h2 className="font-semibold">In brief</h2>
-                <p className="my-3 text-sm leading-relaxed text-ink-soft">{brief.headline}</p>
-                <Link href={href("overview")} className="text-sm font-medium text-accent">Read context →</Link>
-              </section>
-            )}
-            {moves.length > 0 && (
-              <section id="market-moves" className={`scroll-mt-36 rounded-[16px] border border-line bg-white p-5 ${active === "opinions" ? "hidden lg:block" : ""}`}>
-                <h2 className="text-lg font-semibold tracking-tight">Market moves</h2>
-                <p className="mt-1 mb-4 text-xs text-ink-soft">Since the story began · USD</p>
-                <MoveCharts moves={moves} />
-                <CoinGeckoCredit />
-              </section>
-            )}
-          </aside>
-        )}
       </div>
     </div>
   );
