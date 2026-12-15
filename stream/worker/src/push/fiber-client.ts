@@ -20,6 +20,9 @@ export type IngestBatch = {
     kind?: "live" | "video"; complete?: boolean; error_kind?: "failed" | "blocked" | "stopped" | null; media?: BatchMedia | null;
     // A video run's thumbnail and the people it prints, sent once, after the run was named.
     thumbnail?: BatchThumbnail;
+    // The cards the video showed that print someone (title slides, speaker cards), each with its picture, sent once on
+    // the run's last batch: a speaker named from a card takes its photo and crop from that picture.
+    cards?: (BatchThumbnail & { t: number })[];
   }[];
   speakers: {
     session_id: string; speaker_id: string; merged_into: string | null; name: string | null; role: string | null;

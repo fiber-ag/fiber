@@ -589,3 +589,44 @@ test('a fetched video run again replaces its session, retracts the old run\'s cl
     assert.deepEqual([(await pendingWindows(db, null, 'live')).length, (await pendingWindows(db, null, 'video')).map((w) => w.windowId)], [0, []]);
   });
 });
+
+
+test('parseBatch reads the cards a video showed and refuses a bad one', async () => {
+  const jpeg_b64 = (await thumbJpeg()).toString('base64');
+  const ok = parseBatch({ box_id: 'monash', sessions: [vsession({ cards: [{ t: 2.5, jpeg_b64, people: CARD_PEOPLE }] })] });
+  assert.ok(ok.ok);
+  assert.deepEqual(ok.batch.sessions[0].cards, [{ t: 2.5, jpeg_b64, people: CARD_PEOPLE }]);
+  const none = parseBatch({ box_id: 'monash', sessions: [vsession()] });
+  assert.ok(none.ok && none.batch.sessions[0].cards.length === 0);
+  const bad = (cards: unknown) => parseBatch({ box_id: 'monash', sessions: [vsession({ cards })] });
+  assert.ok(!bad({ t: 0, jpeg_b64, people: [] }).ok);
+  assert.ok(!bad([{ t: -1, jpeg_b64, people: [] }]).ok);
+  assert.ok(!bad([{ t: 0, jpeg_b64: 'iVBORw0KGgo=', people: [] }]).ok);
+  assert.ok(!bad([{ t: 0, jpeg_b64, people: [{ ...CARD_PEOPLE[0], name: '' }] }]).ok);
+  assert.ok(!bad(Array.from({ length: 13 }, (_, t) => ({ t, jpeg_b64, people: [] }))).ok);
+});
+
+test('a speaker named from a card the video showed takes the photo and the crop from that card', async () => {
+  await withSchema('box_video_card', async (db) => {
+    await queue(db);
+    const img = await thumbJpeg();
+    const ray = { name: 'Ray Dalio', role: 'Founder & Mentor, Bridgewater Associates', handle: null, moderator: false, photo: { x0: 0.43, y0: 0.48, x1: 0.55, y1: 0.76 }, card: { x0: 0.42, y0: 0.47, x1: 0.56, y1: 0.92 } };
+    const send = () => applyBatch(db as unknown as Pool, batch({
+      sessions: [vsession({ status: 'stopped', ended_at: '2026-12-02T00:20:00Z', complete: true, cards: [{ t: 0, jpeg_b64: img.toString('base64'), people: [ray] }] })],
+      speakers: [speaker({ name: 'Ray Dalio', role: 'Founder & Mentor, Bridgewater Associates', name_source: 'thumbnail' as any, confidence: 0.75, evidence: 'The card at 0:00 prints Ray Dalio, and S1 holds 100% of the first 60 s of talk after it.' })],
+      turns: [turn(1)],
+    }));
+    await send();
+    // The same cards sent again replace, not duplicate.
+    await send();
+    const stored = (await db.query('select t, octet_length(image) as n, people from video_cards')).rows;
+    assert.deepEqual(stored, [{ t: 0, n: img.length, people: [ray] }]);
+    assert.equal((await db.query('select count(*)::int as n from video_thumbnails')).rows[0].n, 0);
+    await assignSpeakers(db);
+    assert.deepEqual(await adoptCards(db), { speakers: 1, roles: 1, photos: 1, crops: 1 });
+    const p = (await db.query(`select source, headline, image_url from entity_profiles where entity_id = 'p:ray-dalio'`)).rows[0];
+    assert.deepEqual([p.source, p.headline], ['card', 'Founder & Mentor, Bridgewater Associates']);
+    assert.match(p.image_url, /^\/api\/profile-images\/p-ray-dalio-[0-9a-f]{8}\.jpg$/);
+    assert.deepEqual((await db.query('select label from speaker_captions')).rows, [{ label: 'S1' }]);
+  });
+});

@@ -744,6 +744,10 @@ try {
         if (!args[1]) throw new Error('usage: fiber videos cancel VIDEO_ID');
         const { cancelLink } = await import('./videos/links.ts');
         console.log((await cancelLink(db, args[1])) ? `${args[1]}: cancelled` : `${args[1]}: no waiting link run to cancel`);
+      } else if (sub === 'remove') {
+        if (!args[1]) throw new Error('usage: fiber videos remove VIDEO_ID');
+        const { removeLink } = await import('./videos/links.ts');
+        console.log((await removeLink(db, args[1])) ? `${args[1]}: removed` : `${args[1]}: no cancelled or failed link run without a transcript to remove`);
       } else if (sub === 'queue') {
         const { linkQueue } = await import('./videos/links.ts');
         const q = await linkQueue(db);
@@ -753,7 +757,7 @@ try {
             : v.status === 'error' && v.attempts >= 3 ? 'failed' : 'queued';
           console.log(`${v.video_id}  ${state.padEnd(9)}  ${v.images ? 'picture' : '       '}  ${v.requested_at?.toISOString().slice(0, 16).replace('T', ' ') ?? '-'}  ${v.title.slice(0, 70)}${v.error ? `  (${v.error.slice(0, 80)})` : ''}`);
         }
-      } else throw new Error('usage: fiber videos <add URL [--images] | rerun VIDEO_ID [--images] | cancel VIDEO_ID | queue | sync | report>');
+      } else throw new Error('usage: fiber videos <add URL [--images] | rerun VIDEO_ID [--images] | cancel VIDEO_ID | remove VIDEO_ID | queue | sync | report>');
       break;
     }
     case 'verdicts': {

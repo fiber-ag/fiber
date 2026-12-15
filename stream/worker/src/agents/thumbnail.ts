@@ -58,6 +58,15 @@ export function cleanPeople(out: ThumbnailOutput): ThumbnailPerson[] {
   });
 }
 
+const clock = (t: number): string => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+
+/** One vision call over a card frame of the video, with the card prompt. Never throws for a model failure: a failed call reads nobody. */
+export async function readCard(deps: StructuredDeps, input: { jpegB64: string; title: string | null; t: number }): Promise<{ call: CallSummary; people: ThumbnailPerson[]; callId: number }> {
+  const user = `frame at ${clock(input.t)} of the video "${input.title ?? "(no title)"}"`;
+  const { call, data } = await callStructured(deps, ThumbnailOutput, { t0: input.t, t1: input.t }, user, [{ mediaType: "image/jpeg", data: input.jpegB64 }]);
+  return { call: calls.toSummary(call, 0), people: data ? cleanPeople(data) : [], callId: call.id };
+}
+
 /** One vision call over the thumbnail. Never throws for a model failure: a failed call reads nobody. */
 export async function readThumbnail(deps: StructuredDeps, input: { jpegB64: string; title: string | null }): Promise<{ call: CallSummary; people: ThumbnailPerson[]; callId: number }> {
   const user = `thumbnail of the video "${input.title ?? "(no title)"}"`;

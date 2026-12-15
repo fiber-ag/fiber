@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
 import { AdminLogin } from "@/components/SpeechControls";
-import { VideoAddForm, VideoRunsRefresh } from "@/components/VideoRunControls";
+import { VideoAddForm, VideoRemove, VideoRunsRefresh } from "@/components/VideoRunControls";
 import { ADMIN_COOKIE, adminToken, isAdmin } from "@/lib/admin";
 import { pool } from "@/lib/db";
 import { formatClock } from "@/lib/format";
@@ -26,7 +26,7 @@ function href(query: Query, change: Partial<Query>): string {
   return p.size ? `/videos?${p}` : "/videos";
 }
 
-function Card({ v }: { v: VideoCard }) {
+function Card({ v, admin }: { v: VideoCard; admin: boolean }) {
   const waiting = waitingLine(v);
   const share = v.state === "running" && v.progress?.durationS ? Math.min(1, v.progress.readS / v.progress.durationS) : null;
   return (
@@ -59,6 +59,11 @@ function Card({ v }: { v: VideoCard }) {
             : waiting}
         </p>
       </Link>
+      {admin && (v.state === "failed" || v.state === "cancelled") && (
+        <div className="mt-1">
+          <VideoRemove videoId={v.videoId} />
+        </div>
+      )}
     </li>
   );
 }
@@ -136,7 +141,7 @@ export default async function VideosPage({ searchParams }: { searchParams: Promi
       ) : (
         <ul className="grid grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-x-5 gap-y-7">
           {videos.map((v) => (
-            <Card key={v.videoId} v={v} />
+            <Card key={v.videoId} v={v} admin={admin} />
           ))}
         </ul>
       )}

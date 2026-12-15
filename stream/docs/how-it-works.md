@@ -480,7 +480,7 @@ in the plan (`videos[]` of `GET /api/box/plan`: `video_id`, `source_id`, `url`, 
 | Session `kind` | `live` | `video` |
 | Reading | at the live edge, in real time | from the start, as fast as it downloads |
 | Speaker separation | `diar_mode: 'rolling'`: 60 s re-read every 10 s, merges every 120 s | `diar_mode: 'whole'`: one pass over the whole file when the audio has ended |
-| Naming | every 60 s from the last 180 s; captions always | once at the end, with the title, description and chapters; captions only when `images` is set |
+| Naming | every 60 s from the last 180 s; captions always | once at the end, with the title, description and chapters; captions and cards only when `images` is set |
 | Promo voices | detected | off |
 | Settling and pushing | each turn 90 s after it ends | all turns at once, only when the run is complete |
 
@@ -511,6 +511,27 @@ the role, often an X handle, and a MODERATOR tag on one. The call answers each p
 of one word is dropped; a thumbnail that prints no names (a news show's presenters under its logo) reads nobody. It is
 read once per session and stored with the picture; `thumbnail: false` in the session config turns it off. The picture and
 its people go to Fiber once, on the session of a batch (`thumbnail: {jpeg_b64, people}`).
+
+**Cards in the video** (`speech/captions.py` `CardReading`, `worker/src/pipeline/cards.ts`, prompt `card/v1`, table
+`card_frames`). A recording often opens on a card that prints who is on stage (a title slide with a photo, name and role,
+or one card per panellist) while nobody talks yet. The caption band cannot use it: it may sit outside the band, and a
+caption span with no speech under it is rejected. So a video run with `images` set (`cards: true`) reads the whole
+picture too: every picture for the first `card_lead_s` (180 s), then one every `card_every_s` (10 s), skipping one that
+looks like the last one read, and sends `card.frame {t, ocr_text, frame_b64}` when the words changed. The worker keeps
+every frame's time and keeps the picture only when its text reads like a name (two capitalised words, also run together
+as the OCR often reads them: "RayDalio"). On the final run, before the naming call, it reads at most `card_max_reads` (8)
+kept frames with the thumbnail's vision call, earliest first, skipping the same card again and the set's banner (words
+seen on 3 other pictures). The people they print join the thumbnail's as one printed roster (a picture printing more than
+`card_max_people`, 6, is a programme and is left out), which the naming call sees as the thumbnail's people and code
+uses as it uses the thumbnail. Then a card of one person names by its timing (`cardTimeNames`): the voice holding
+`card_share` (70%) of the first `card_talk_s` (60 s) of talk from the card on is that person (`thumbnail`, 0.75, the
+evidence saying so), unless that voice says the person's name in it (a host introducing a guest), already holds someone
+else, or the person is held by another voice; one voice given two people, or one person given two voices, names neither.
+A one-word name from the transcript ("James", as a host says it) is the printed person of that first name when exactly one
+has it. A first name misheard (`heardAs`: "Harney" for Hani, "Salima" for Selim) is the printed person whose first name
+is closest, with the same first letter, at most half its letters apart, and nobody printed as close; a quote that hands
+over to such a word, capitalised and not opening its sentence, proves that printed person's name. Fiber gets the cards that print someone on the run's last batch (`cards: [{t, jpeg_b64, people}]`, table
+`video_cards`) and takes a card speaker's photo and proof crop from the card that printed them. A replay reads no cards.
 
 **Naming a recording** (`worker/src/ingest/video-namer.ts`, `pipeline/video-naming.ts`, prompt `name-video/v2`). One model
 call on the final run, after captions are judged and before turns settle, and only when the run is complete and a voice is

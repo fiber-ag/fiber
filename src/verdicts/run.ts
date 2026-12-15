@@ -33,9 +33,10 @@ export type DueClaim = {
 
 // Claims with no verdict yet that passed review and have a known speaker: a piece of the claim's own evidence (not one a
 // merge copied in) whose speaker voices the claim. A video claim's evidence must also be primary, its speaker from the
-// title or the transcript, since captions carry no voices; an article names its speaker in the text. Facts are due at
-// once, predictions once their target date is over; opinions and undated predictions never are. A claim that failed
-// MAX_ATTEMPTS times is not due.
+// title or the transcript; an article names its speaker in the text. Only a prediction is checked, once its target date
+// is over: that is what a speaker's track record is made of. Facts, opinions and undated predictions never are. (Facts
+// were checked at once until 2026-12-14: 47 web-search calls found 32 true, 15 unresolved and none false, and no page
+// shows a fact's verdict.) A claim that failed MAX_ATTEMPTS times is not due.
 export async function dueClaims(db: Db, limit: number): Promise<DueClaim[]> {
   const { rows } = await db.query(
     `select c.id::text, c.statement, c.kind, c.prediction, to_char(c.target_time, 'YYYY-MM-DD') as target_time, c.first_said_at as said_at,
@@ -58,7 +59,7 @@ export async function dueClaims(db: Db, limit: number): Promise<DueClaim[]> {
        and not exists (select 1 from claim_verdicts x where x.claim_id = c.id)
        and (select count(*) from llm_calls l where l.step = 'verdict' and l.subject_kind = 'claim' and l.subject_id = c.id::text and l.error is not null)
          + (select count(*) from verdict_failures f where f.claim_id = c.id) < $2
-       and (c.kind = 'fact' or (c.kind = 'prediction' and c.target_time < (now() at time zone 'utc')::date))
+       and c.kind = 'prediction' and c.target_time < (now() at time zone 'utc')::date
      order by c.id
      limit $1`,
     [limit, MAX_ATTEMPTS]);

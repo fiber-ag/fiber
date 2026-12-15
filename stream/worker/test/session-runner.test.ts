@@ -10,6 +10,7 @@ import { createSessionRunner } from "../src/ingest/session-runner";
 import { TerminalError } from "../src/lib/errors";
 import { createHub } from "../src/realtime/hub";
 import * as callsRepo from "../src/repositories/calls";
+import * as cardsRepo from "../src/repositories/cards";
 import * as events from "../src/repositories/events";
 import * as segments from "../src/repositories/segments";
 import * as sessions from "../src/repositories/sessions";
@@ -632,5 +633,27 @@ test("a video run waiting on its speaker pass is kept alive by the health events
     }
     expect(runner.live()).toEqual([created.id]);
     expect((await sessions.get(tx, created.id))!.status).toBe("live");
+  });
+});
+
+
+test("a video run keeps each card frame's time, and its picture only when the text may print a name", async () => {
+  await inRollback(async (tx) => {
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 7]).toString("base64");
+    const speech = fakeSpeech([
+      { ...started, media: MEDIA },
+      { type: "card.frame", t: 0, ocr_text: "The Changing World Order Ray Dalio", frame_b64: jpeg },
+      { type: "card.frame", t: 9, ocr_text: "2025 10:42", frame_b64: jpeg },
+    ], { closeAfter: false });
+    const runner = createSessionRunner({ db: tx, hub: createHub(100), connect: speech.connector });
+    const created = await videoSession(tx);
+    await runner.start(created.id);
+    await speech.done;
+    expect((await cardsRepo.list(tx, created.id)).map((f) => [f.t, f.ocrText, f.kept, f.people])).toEqual([
+      [0, "The Changing World Order Ray Dalio", true, null], [9, "2025 10:42", false, null],
+    ]);
+    // The event log keeps the text, not the picture.
+    const logged = (await tx.query("select payload from events where session_id = $1 and type = 'card.frame' order by seq", [created.id])).rows.map((r) => r.payload);
+    expect(logged).toEqual([{ type: "card.frame", t: 0, ocr_text: "The Changing World Order Ray Dalio" }, { type: "card.frame", t: 9, ocr_text: "2025 10:42" }]);
   });
 });

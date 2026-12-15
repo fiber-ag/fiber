@@ -102,6 +102,17 @@ test('claims about a new entity are filed', () => withSchema('arguments_new_enti
   assert.deepEqual((await db.query(`select dropped from llm_calls`)).rows, [{ dropped: [] }]);
 }));
 
+test('a video window proposes people, orgs and topics, and shows its description', () => {
+  const video = { ...fixture, episode: { ...fixture.episode, kind: 'stream' as const, video: true, description: 'A  talk\nabout robots. ' + 'x'.repeat(2000) } };
+  const s = argumentsSchema(video) as any;
+  assert.deepEqual(s.required, ['claims', 'links', 'new_entities']);
+  assert.deepEqual(s.properties.new_entities.items.properties.type.enum, ['person', 'org', 'topic']);
+  const line = argumentsMessage(video).split('\n').find((l) => l.startsWith('Description: '))!;
+  assert.ok(line.startsWith('Description: A talk about robots. x'));
+  assert.equal(line.length, 'Description: '.length + 800);
+  assert.ok(!argumentsMessage(fixture).includes('Description:'));
+});
+
 test('the stream schema has no new entities', () => {
   const stream = { ...fixture, episode: { ...fixture.episode, kind: 'stream' as const } };
   const s = argumentsSchema(stream) as any;

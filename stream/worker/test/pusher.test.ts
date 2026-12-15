@@ -9,6 +9,7 @@ import * as outbox from "../src/repositories/outbox";
 import * as segments from "../src/repositories/segments";
 import * as sessions from "../src/repositories/sessions";
 import * as speakers from "../src/repositories/speakers";
+import * as cards from "../src/repositories/cards";
 import * as thumbnails from "../src/repositories/thumbnails";
 import { inRollback } from "./db";
 
@@ -880,5 +881,30 @@ test("a video run's thumbnail and its people are pushed once, and a thumbnail th
     await pusher.pushOnce();
     expect(sentFor(f, s.id).map((b) => b.thumbnail)).toEqual([{ jpeg_b64: jpeg.toString("base64"), people }, undefined]);
     expect(sentFor(f, other.id).map((b) => b.thumbnail)).toEqual([undefined, undefined]);
+  });
+});
+
+
+test("a video run's cards that print someone go once, on its last batch, with their pictures", async () => {
+  await inRollback(async (tx) => {
+    const s = await makeVideo(tx);
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 9, 9]);
+    const people = [{ name: "Ray Dalio", role: "Founder & Mentor", handle: null, moderator: false, photo: { x0: 0.4, y0: 0.4, x1: 0.6, y1: 0.7 }, card: null }];
+    const ray = await cards.insertFrame(tx, s.id, { t: 2, ocrText: "Ray Dalio", frame: jpeg });
+    await cards.setPeople(tx, ray, people, null);
+    const stage = await cards.insertFrame(tx, s.id, { t: 9, ocrText: "GLOBAL MARKETS", frame: jpeg });
+    await cards.setPeople(tx, stage, [], null);
+    await cards.insertFrame(tx, s.id, { t: 30, ocrText: "Unread Person", frame: jpeg });
+    const f = fake();
+    const pusher = pusherFor(tx, f.fiber, 2);
+    await pusher.pushOnce();
+    expect(sentFor(f, s.id).map((b) => b.cards)).toEqual([undefined]);
+    await sessions.markComplete(tx, s.id);
+    await sessions.setStatus(tx, s.id, "stopped");
+    await outbox.append(tx, s.id, turns(1, 3));
+    await outbox.markSettled(tx, s.id);
+    f.batches.length = 0;
+    await pusher.pushOnce();
+    expect(sentFor(f, s.id).map((b) => [b.complete, b.cards])).toEqual([[false, undefined], [true, [{ t: 2, jpeg_b64: jpeg.toString("base64"), people }]]]);
   });
 });

@@ -4,9 +4,9 @@
 export const V = {
   gate: "gate-v3",
   stream: "stream-v4",
-  video: "video-v1",
+  video: "video-v2",
   review: "v4",
-  videoReview: "v3",
+  videoReview: "v5",
   story: "v1",
   brief: "v4",
 };
@@ -41,8 +41,8 @@ const FINAL = `(s.status in ('stopped', 'error')
 // src/pipeline/run.ts pendingWindows: closed windows of conversation turns with no arguments call since their newest label.
 const windows = (video: boolean) => `(select count(*) from episodes e join stream_sessions s on s.id::text = e.stream_session_id
   cross join lateral (
-    select floor(sp.t0 / ${WINDOW_S})::int as bucket, max(n.created_at) as labelled_at
-    from spans sp join llm_calls n on n.id = sp.noise_call_id
+    select floor(sp.t0 / ${WINDOW_S})::int as bucket, coalesce(max(n.created_at), '-infinity'::timestamptz) as labelled_at
+    from spans sp left join llm_calls n on n.id = sp.noise_call_id
     where sp.episode_id = e.id and sp.noise = 'conversation' group by 1) b
   where e.kind = 'stream'
     and e.stream_session_id ${video ? "" : "not "}in (select session_id::text from videos where session_id is not null)
@@ -144,7 +144,7 @@ select
        and not exists (select 1 from claim_verdicts x where x.claim_id = c.id)
        and (select count(*) from llm_calls l where l.step = 'verdict' and l.subject_kind = 'claim' and l.subject_id = c.id::text and l.error is not null)
          + (select count(*) from verdict_failures f where f.claim_id = c.id) < ${TRIES}
-       and (c.kind = 'fact' or (c.kind = 'prediction' and c.target_time < (now() at time zone 'utc')::date)))::int as verdicts,
+       and c.kind = 'prediction' and c.target_time < (now() at time zone 'utc')::date)::int as verdicts,
   (select count(*) from proposals where status = 'pending')::int as clean`;
 
 export type QueueRow = { id: string; stage: string; waiting: number; drains: string };

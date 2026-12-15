@@ -174,7 +174,7 @@ const LAST_CONFIDENCE = 0.75;
 const STAGE_SHARE = 0.05;
 
 const percent = (share: number): string => `${Math.round(share * 100)}%`;
-const sameName = (a: string, b: string): boolean => bareName(a).toLowerCase() === bareName(b).toLowerCase();
+export const sameName = (a: string, b: string): boolean => bareName(a).toLowerCase() === bareName(b).toLowerCase();
 
 /** The thumbnail person a name is, in the thumbnail's spelling; null when it is nobody on it, or could be two of them. */
 export function onThumbnail(name: string, thumbnail: ThumbnailPerson[]): ThumbnailPerson | null {
@@ -183,6 +183,53 @@ export function onThumbnail(name: string, thumbnail: ThumbnailPerson[]): Thumbna
   if (exact.length > 1) return null;
   const spelt = correctSpelling(name, thumbnail.map((p) => p.name));
   return thumbnail.find((p) => p.name === spelt) ?? null;
+}
+
+// A first name heard wrong ("Harney" for Hani, "Salima" for Selim, as a host hands over) is the printed person whose
+// first name is closest: the same first letter, at most this share of its letters apart, and nobody printed as close.
+const HEARD_SHARE = 0.5;
+
+/** The printed person whose first name a heard word is, misheard or not; null when none is close or two are as close. */
+export function heardAs(word: string, roster: ThumbnailPerson[]): ThumbnailPerson | null {
+  const w = word.toLowerCase();
+  if (w.length < 3) return null;
+  const close = roster.flatMap((p) => {
+    const first = bareName(p.name).toLowerCase().split(" ")[0]!;
+    if (first.length < 3 || first[0] !== w[0]) return [];
+    const d = editDistance(first, w);
+    return d / Math.max(first.length, w.length) <= HEARD_SHARE ? [{ p, d }] : [];
+  });
+  const best = Math.min(...close.map((c) => c.d));
+  const top = close.filter((c) => c.d === best);
+  return top.length === 1 ? top[0]!.p : null;
+}
+
+/**
+ * Whether the quote says a printed person's first name as heard: a capitalised word, not the first of its sentence (so
+ * not "Hand it over"), that heardAs takes to the person the name is. "And Harney, I want to bring you in" says Hani Kablawi.
+ */
+function saysPrinted(quote: string, name: string, roster: ThumbnailPerson[]): boolean {
+  const person = onThumbnail(name, roster);
+  if (!person) return false;
+  return [...quote.matchAll(/\p{L}[\p{L}'-]*/gu)].some((m) => {
+    const before = quote.slice(0, m.index).trimEnd();
+    return /^\p{Lu}/u.test(m[0]) && before !== "" && !/[.!?]$/.test(before) && heardAs(m[0], roster)?.name === person.name;
+  });
+}
+
+/**
+ * The printed person a name is: as onThumbnail, or, for a name of one word ("James", as a host says it), the one person
+ * printed with that first name, or failing that the one whose first name it is as heard (heardAs). Two printed people of
+ * that first name make it nobody.
+ */
+export function onRoster(name: string, roster: ThumbnailPerson[]): ThumbnailPerson | null {
+  const found = onThumbnail(name, roster);
+  if (found) return found;
+  const parts = bareName(name).toLowerCase().split(" ");
+  if (parts.length !== 1 || parts[0]!.length < 2) return null;
+  const firsts = roster.filter((p) => bareName(p.name).toLowerCase().split(" ")[0] === parts[0]);
+  if (firsts.length > 1) return null;
+  return firsts[0] ?? heardAs(parts[0]!, roster);
 }
 
 /** The people a title or description line names, read off its parts. */
@@ -254,7 +301,9 @@ export function judgeVideoProposals(
       if (!quoteVerified) return reject("quote not in the transcript");
       if (p.confidence < floor) return reject(`confidence ${p.confidence.toFixed(2)} is below the floor ${floor.toFixed(2)}`, { quoteVerified });
       const name = correctSpelling(p.name, listed);
-      if (!mentionsName(p.quote, p.name) && !mentionsName(p.quote, name) && !saysAs(p.quote, name, listed)) return reject("quote does not contain the name", { quoteVerified });
+      if (!mentionsName(p.quote, p.name) && !mentionsName(p.quote, name) && !saysAs(p.quote, name, listed) && !saysPrinted(p.quote, name, thumbnail)) {
+        return reject("quote does not contain the name", { quoteVerified });
+      }
       return accept({ name, quoteVerified });
     }
 
@@ -339,7 +388,7 @@ export function thumbnailNames(speakers: Speaker[], lines: Line[], thumbnail: Th
   const out: ThumbnailName[] = [];
   const holder = new Map<string, ThumbnailPerson>();
   for (const s of speakers.filter(named)) {
-    const person = onThumbnail(s.name!, thumbnail);
+    const person = onRoster(s.name!, thumbnail);
     if (!person) continue;
     holder.set(s.speaker_id, person);
     if (s.name_source !== "transcript" && s.name_source !== "description") continue;

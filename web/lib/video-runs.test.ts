@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { youtubeVideoId as boxSide } from "../../src/videos/links.ts";
-import { sessionValue, videoAdd, videoCancel } from "./admin.ts";
+import { sessionValue, videoAdd, videoCancel, videoRemove } from "./admin.ts";
 import { runState, youtubeVideoId } from "./video-runs.ts";
 
 const row = (status: string, over: { attempts?: number; running?: boolean } = {}) => ({ status, attempts: over.attempts ?? 0, running: over.running ?? false });
@@ -78,4 +78,13 @@ test("cancelling a video run needs the admin cookie and a run that is still wait
   assert.deepEqual(await out(await videoCancel(post("/api/videos/QB5BNdBFujE/cancel", {}), "QB5BNdBFujE", cancel, TOKEN)), [401, { error: "log in as admin" }]);
   assert.deepEqual(await out(await videoCancel(post("/api/videos/QB5BNdBFujE/cancel", {}, admin), "QB5BNdBFujE", cancel, TOKEN)), [200, { video_id: "QB5BNdBFujE", cancelled: true }]);
   assert.deepEqual(await out(await videoCancel(post("/api/videos/aaaaaaaaaaa/cancel", {}, admin), "aaaaaaaaaaa", cancel, TOKEN)), [404, { error: "no waiting video run aaaaaaaaaaa" }]);
+});
+
+test("removing a video run needs the admin cookie and a cancelled or failed run without a transcript", async () => {
+  const removed: string[] = [];
+  const remove = async (id: string) => (id === "QB5BNdBFujE" ? (removed.push(id), true) : false);
+  assert.deepEqual(await out(await videoRemove(post("/api/videos/QB5BNdBFujE/remove", {}), "QB5BNdBFujE", remove, TOKEN)), [401, { error: "log in as admin" }]);
+  assert.deepEqual(removed, []);
+  assert.deepEqual(await out(await videoRemove(post("/api/videos/QB5BNdBFujE/remove", {}, admin), "QB5BNdBFujE", remove, TOKEN)), [200, { video_id: "QB5BNdBFujE", removed: true }]);
+  assert.deepEqual(await out(await videoRemove(post("/api/videos/aaaaaaaaaaa/remove", {}, admin), "aaaaaaaaaaa", remove, TOKEN)), [404, { error: "no cancelled or failed video run aaaaaaaaaaa without a transcript" }]);
 });

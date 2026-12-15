@@ -110,6 +110,8 @@ export const SpeechEvent = z.discriminatedUnion("type", [
   // A caption crop the speech service saw change; ocr_text is its local OCR, empty when the strip holds no text.
   // frame_b64 is the whole picture the crop was cut from, when the read kept it.
   z.object({ type: z.literal("caption.frame"), t: z.number(), ocr_text: z.string(), jpeg_b64: z.string(), frame_b64: z.string().nullish() }),
+  // A video run's whole picture whose text changed, for the people a title slide or speaker card prints.
+  z.object({ type: z.literal("card.frame"), t: z.number(), ocr_text: z.string(), frame_b64: z.string() }),
   z.object({ type: z.literal("session.ended"), reason: z.enum(["stopped", "source_ended", "error"]), message: z.string().default("") }),
 ]);
 export type SpeechEvent = z.infer<typeof SpeechEvent>;
@@ -117,6 +119,7 @@ export type DiarTurnsEvent = Extract<SpeechEvent, { type: "diar.turns" }>;
 export type SpeakerNewEvent = Extract<SpeechEvent, { type: "speaker.new" }>;
 export type SpeakerMergedEvent = Extract<SpeechEvent, { type: "speaker.merged" }>;
 export type CaptionFrameEvent = Extract<SpeechEvent, { type: "caption.frame" }>;
+export type CardFrameEvent = Extract<SpeechEvent, { type: "card.frame" }>;
 
 export const StartMessage = z.object({
   session_id: z.string(),
@@ -329,6 +332,18 @@ export const VideoNameConfig = z.object({
   thumbnail: z.boolean().default(true),
   thumbnail_model: z.string().min(1).default("sonnet"),
   thumbnail_prompt: z.string().regex(/^v\d+$/).default("v1"),
+  // Cards in the video itself: a title slide or speaker card the box saw (card.frame), read like the thumbnail, at most
+  // card_max_reads vision calls a run. Their people join the thumbnail's; a picture printing more than card_max_people
+  // is a programme or an agenda, not the people on stage, and is left out.
+  cards: z.boolean().default(true),
+  card_model: z.string().min(1).default("sonnet"),
+  card_prompt: z.string().regex(/^v\d+$/).default("v1"),
+  card_max_reads: z.number().int().nonnegative().default(8),
+  card_max_people: z.number().int().positive().default(6),
+  // A card printing one person shown while nobody talks names the voice holding card_share of the first card_talk_s
+  // seconds of talk from the card on.
+  card_talk_s: z.number().positive().default(60),
+  card_share: z.number().min(0.5).max(1).default(0.7),
   // The most the call's input may be. A transcript past it is cut to where people are introduced.
   video_name_max_chars: z.number().int().min(2000).default(120_000),
   video_name_floor: z.number().min(0).max(1).default(0.7),

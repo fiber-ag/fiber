@@ -35,6 +35,8 @@ export type IngestBatch = {
     media: Media | null;
     /** A video run's thumbnail and the people it prints, sent once after the run was named. */
     thumbnail: { jpeg_b64: string; people: ThumbnailPerson[] } | null;
+    /** The cards a video run showed that print someone (a title slide, a speaker card), each with its picture and when it showed; [] from an older box. */
+    cards: { t: number; jpeg_b64: string; people: ThumbnailPerson[] }[];
   }[];
   speakers: {
     session_id: string; speaker_id: string; merged_into: string | null; name: string | null; role: string | null;
@@ -109,6 +111,8 @@ const NAME_SOURCES = ["transcript", "caption", "voiceprint", "description", "thu
 // A 1280x720 thumbnail is about 200 kB.
 const MAX_THUMBNAIL_B64 = 3_000_000;
 const MAX_THUMBNAIL_PEOPLE = 20;
+// The box reads at most 8 cards a run; more is not a box this code knows.
+const MAX_CARDS = 12;
 const JPEG_B64 = /^\/9j\/[A-Za-z0-9+/]+={0,2}$/;
 const KINDS = ["live", "video"];
 const ERROR_KINDS = ["failed", "blocked", "stopped"];
@@ -196,14 +200,14 @@ function parse(json: unknown): IngestBatch {
         published_at: (m.published_at ?? null) as string | null, duration_s: m.duration_s == null ? null : Math.round(m.duration_s as number),
       };
     }
-    let thumbnail: IngestBatch["sessions"][number]["thumbnail"] = null;
-    if (r.thumbnail != null) {
-      const t = r.thumbnail as Record<string, unknown>;
-      if (!isObj(t)) bad(`sessions[${i}].thumbnail must be an object or null`);
+    /** A picture of printed people (the thumbnail, or a card the video showed) at path, checked as the thumbnail always was. */
+    const printed = (path: string, v: unknown): { jpeg_b64: string; people: ThumbnailPerson[] } => {
+      const t = v as Record<string, unknown>;
+      if (!isObj(t)) bad(`${path} must be an object`);
       // "/9j/" is base64 for the JPEG magic bytes ff d8 ff.
-      if (!isStr(t.jpeg_b64) || t.jpeg_b64.length > MAX_THUMBNAIL_B64 || !JPEG_B64.test(t.jpeg_b64)) bad(`sessions[${i}].thumbnail.jpeg_b64 must be a base64 JPEG`);
-      if (!Array.isArray(t.people) || t.people.length > MAX_THUMBNAIL_PEOPLE) bad(`sessions[${i}].thumbnail.people must be an array of at most ${MAX_THUMBNAIL_PEOPLE}`);
-      const where = (k: number, f: string) => `sessions[${i}].thumbnail.people[${k}].${f}`;
+      if (!isStr(t.jpeg_b64) || t.jpeg_b64.length > MAX_THUMBNAIL_B64 || !JPEG_B64.test(t.jpeg_b64)) bad(`${path}.jpeg_b64 must be a base64 JPEG`);
+      if (!Array.isArray(t.people) || t.people.length > MAX_THUMBNAIL_PEOPLE) bad(`${path}.people must be an array of at most ${MAX_THUMBNAIL_PEOPLE}`);
+      const where = (k: number, f: string) => `${path}.people[${k}].${f}`;
       const box = (k: number, f: string, v: unknown): ImageBox | null => {
         if (v == null) return null;
         const b = v as Record<string, unknown>;
@@ -213,7 +217,7 @@ function parse(json: unknown): IngestBatch {
         return { x0: b.x0 as number, y0: b.y0 as number, x1: b.x1 as number, y1: b.y1 as number };
       };
       const people = (t.people as unknown[]).map((p, k): ThumbnailPerson => {
-        if (!isObj(p)) bad(`sessions[${i}].thumbnail.people[${k}] must be an object`);
+        if (!isObj(p)) bad(`${path}.people[${k}] must be an object`);
         const o = p as Record<string, unknown>;
         if (!isStr(o.name) || o.name.trim() === "") bad(`${where(k, "name")} must be a non-empty string`);
         for (const f of ["role", "handle"]) if (o[f] != null && !isStr(o[f])) bad(`${where(k, f)} must be a string or null`);
@@ -223,10 +227,19 @@ function parse(json: unknown): IngestBatch {
           photo: box(k, "photo", o.photo), card: box(k, "card", o.card),
         };
       });
-      thumbnail = { jpeg_b64: t.jpeg_b64 as string, people };
-    }
+      return { jpeg_b64: t.jpeg_b64 as string, people };
+    };
+    if (r.thumbnail != null && !isObj(r.thumbnail)) bad(`sessions[${i}].thumbnail must be an object or null`);
+    const thumbnail = r.thumbnail == null ? null : printed(`sessions[${i}].thumbnail`, r.thumbnail);
+    if (r.cards != null && (!Array.isArray(r.cards) || r.cards.length > MAX_CARDS)) bad(`sessions[${i}].cards must be an array of at most ${MAX_CARDS}`);
+    const cards = ((r.cards ?? []) as unknown[]).map((c, k) => {
+      const path = `sessions[${i}].cards[${k}]`;
+      const t = (c as Record<string, unknown> | null)?.t;
+      if (!(typeof t === "number" && Number.isFinite(t) && t >= 0)) bad(`${path}.t must be a number >= 0`);
+      return { t: t as number, ...printed(path, c) };
+    });
     return {
-      kind: (r.kind ?? "live") as SessionKind, complete: r.complete === true, error_kind: (r.error_kind ?? null) as ErrorKind | null, media, thumbnail,
+      kind: (r.kind ?? "live") as SessionKind, complete: r.complete === true, error_kind: (r.error_kind ?? null) as ErrorKind | null, media, thumbnail, cards,
       id: r.id as string, source_id: r.source_id as string, video_id: r.video_id as string,
       status: r.status as IngestBatch["sessions"][number]["status"],
       started_at: (r.started_at ?? null) as string | null, ended_at: (r.ended_at ?? null) as string | null,
@@ -341,6 +354,13 @@ async function applyVideoSession(c: Db, s: IngestBatch["sessions"][number]): Pro
       `insert into video_thumbnails (session_id, image, people) values ($1, $2, $3)
        on conflict (session_id) do update set image = excluded.image, people = excluded.people, created_at = now()`,
       [s.id, Buffer.from(s.thumbnail.jpeg_b64, "base64"), JSON.stringify(s.thumbnail.people)],
+    );
+  }
+  for (const card of s.cards ?? []) {
+    await c.query(
+      `insert into video_cards (session_id, t, image, people) values ($1, $2, $3, $4)
+       on conflict (session_id, t) do update set image = excluded.image, people = excluded.people, created_at = now()`,
+      [s.id, card.t, Buffer.from(card.jpeg_b64, "base64"), JSON.stringify(card.people)],
     );
   }
   if (!FINAL.includes(status) || FINAL.includes(prev ?? "")) return;
