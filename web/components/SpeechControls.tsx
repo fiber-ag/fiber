@@ -39,7 +39,7 @@ export function SpeechToggle({ id, name, on }: { id: string; name: string; on: b
   );
 }
 
-export function AdminLogin({ label = "Log in to switch" }: { label?: string }) {
+export function AdminLogin({ label = "Log in to switch", next }: { label?: string; next?: string }) {
   const router = useRouter();
   const [token, setToken] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -50,6 +50,7 @@ export function AdminLogin({ label = "Log in to switch" }: { label?: string }) {
     setError(err);
     if (!err) {
       setToken("");
+      if (next) router.push(next);
       router.refresh();
     }
   }

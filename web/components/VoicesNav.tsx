@@ -46,7 +46,7 @@ function TabBar({ section }: { section: string | undefined }) {
   );
 }
 
-function VoicesNav({ path }: { path: string }) {
+function VoicesNav({ path, showDeveloper, canLogout }: { path: string; showDeveloper: boolean; canLogout: boolean }) {
   const section = currentSection(path)?.id;
 
   return (
@@ -79,19 +79,27 @@ function VoicesNav({ path }: { path: string }) {
         </nav>
         <div className="ml-auto flex min-w-0 flex-1 items-center gap-2 md:max-w-[348px] lg:w-[410px] lg:max-w-none lg:flex-none lg:gap-4">
           <SearchField />
-          <DeveloperMenu path={path} />
+          {showDeveloper && <DeveloperMenu path={path} canLogout={canLogout} />}
         </div>
       </div>
     </header>
   );
 }
 
-export function NavigationShell({ children }: { children: ReactNode }) {
+export function NavigationShell({
+  children,
+  showDeveloper = false,
+  canLogout = false,
+}: {
+  children: ReactNode;
+  showDeveloper?: boolean;
+  canLogout?: boolean;
+}) {
   const path = usePathname();
   const developer = developerLinks.some(link => isUnder(path, link.href));
   return (
     <>
-      <VoicesNav path={path} />
+      <VoicesNav path={path} showDeveloper={showDeveloper} canLogout={canLogout} />
       {/* Room under the last row for the floating tab bar. */}
       <main className={`max-md:pb-24 ${developer ? "developer-page" : "min-w-0 w-full"}`}>{children}</main>
       <TabBar section={currentSection(path)?.id} />

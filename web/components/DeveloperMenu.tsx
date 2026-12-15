@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { isUnder } from "@/lib/nav";
 
 export const developerLinks = [
@@ -18,7 +19,8 @@ export const developerLinks = [
   { href: "/database", label: "Database", icon: "M4 6c0-2 16-2 16 0v12c0 2-16 2-16 0zM4 6c0 2 16 2 16 0M4 12c0 2 16 2 16 0" },
 ];
 
-export function DeveloperMenu({ path }: { path: string }) {
+export function DeveloperMenu({ path, canLogout = false }: { path: string; canLogout?: boolean }) {
+  const router = useRouter();
   const active = developerLinks.find(link => isUnder(path, link.href));
   return (
     <details
@@ -60,6 +62,25 @@ export function DeveloperMenu({ path }: { path: string }) {
             {label}
           </Link>
         ))}
+        {canLogout && (
+          <>
+            <div className="my-1.5 border-t border-[var(--nav-edge)]" />
+            <button
+              type="button"
+              onClick={async (event) => {
+                event.currentTarget.closest("details")?.removeAttribute("open");
+                await fetch("/api/admin/logout", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+                router.refresh();
+              }}
+              className="flex w-full cursor-pointer items-center gap-3 rounded-md px-3 py-2.5 text-left text-sm text-[var(--nav-muted)] hover:bg-[var(--nav-well)] hover:text-[var(--nav-ink)]"
+            >
+              <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.6" className="size-4">
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />
+              </svg>
+              Log out
+            </button>
+          </>
+        )}
       </nav>
     </details>
   );

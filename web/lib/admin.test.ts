@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { cookieValue, isAdmin, login, logout, sessionValue, speechToggle } from "./admin.ts";
+import { cookieValue, developerAllowed, developerGate, isAdmin, login, logout, safeNextPath, sessionValue, speechToggle } from "./admin.ts";
 
 const TOKEN = "s3cret-token";
 const session = sessionValue(TOKEN);
@@ -69,4 +69,37 @@ test("the speech toggle writes only for a same-origin admin JSON request naming 
   assert.deepEqual(await out(await speechToggle(toggle({ ...admin, origin: "http://fiber.test" }, { on: false }), "live-a", set, TOKEN)),
     [200, { id: "live-a", speech: false }]);
   assert.deepEqual(writes, [["feed", true], ["live-a", false]]);
+});
+
+test("developerAllowed enforces the admin cookie whenever a token is set, and stays open only when unset in dev", () => {
+  assert.equal(developerAllowed(undefined, undefined, "development"), true);
+  assert.equal(developerAllowed(undefined, TOKEN, "development"), false);
+  assert.equal(developerAllowed(session, TOKEN, "development"), true);
+  assert.equal(developerAllowed(undefined, undefined, "production"), false);
+  assert.equal(developerAllowed(undefined, TOKEN, "production"), false);
+  assert.equal(developerAllowed(TOKEN, TOKEN, "production"), false);
+  assert.equal(developerAllowed(session, TOKEN, "production"), true);
+});
+
+test("safeNextPath keeps relative paths and rejects open redirects or /admin loops", () => {
+  assert.equal(safeNextPath("/logs"), "/logs");
+  assert.equal(safeNextPath("/streams?source=abc"), "/streams?source=abc");
+  assert.equal(safeNextPath(undefined), "/monitor");
+  assert.equal(safeNextPath(""), "/monitor");
+  assert.equal(safeNextPath("https://evil.test/steal"), "/monitor");
+  assert.equal(safeNextPath("//evil.test/steal"), "/monitor");
+  assert.equal(safeNextPath("/\\evil.test"), "/monitor");
+  assert.equal(safeNextPath("/admin"), "/monitor");
+  assert.equal(safeNextPath("/admin?next=/logs"), "/monitor");
+});
+
+test("developerGate redirects page requests to /admin?next= and returns 401 for API routes in production", () => {
+  assert.deepEqual(developerGate("/monitor", "", undefined, undefined, "development"), { action: "allow" });
+  assert.deepEqual(developerGate("/monitor", "", session, TOKEN, "production"), { action: "allow" });
+  assert.deepEqual(developerGate("/streams", "?source=live-a", undefined, TOKEN, "production"), {
+    action: "redirect",
+    location: "/admin?next=%2Fstreams%3Fsource%3Dlive-a",
+  });
+  assert.deepEqual(developerGate("/api/monitor/workers", "", undefined, TOKEN, "production"), { action: "unauthorized" });
+  assert.deepEqual(developerGate("/api/logs/live", "", session, TOKEN, "production"), { action: "allow" });
 });

@@ -1,3 +1,5 @@
+import { cookies } from "next/headers";
+import { ADMIN_COOKIE, isAdmin } from "@/lib/admin";
 import { tail } from "@/lib/logs";
 import { editable } from "@/lib/profile-edit";
 
@@ -34,10 +36,13 @@ const STAGES: Record<string, { task: string; match?: RegExp }> = {
   lessons: { task: "review", match: /lesson/ },
 };
 
-/** The last lines of a stage's process log, newest last. Local development only: logs can hold hosts and errors. */
+/** The last lines of a stage's process log, newest last. Local dev or admin only: logs can hold hosts and errors. */
 export async function GET(req: Request) {
-  // A public deploy can opt in with FIBER_PUBLIC_LOGS=1 so the monitor's hover logs work there too.
-  if (!editable() && process.env.FIBER_PUBLIC_LOGS !== "1") return Response.json({ error: "logs are available only in local development" }, { status: 404 });
+  // A public deploy can opt in with FIBER_PUBLIC_LOGS=1 so the monitor's hover logs work without a session too.
+  const admin = isAdmin((await cookies()).get(ADMIN_COOKIE)?.value);
+  if (!editable() && !admin && process.env.FIBER_PUBLIC_LOGS !== "1") {
+    return Response.json({ error: "log in as admin" }, { status: 401 });
+  }
   const stage = STAGES[new URL(req.url).searchParams.get("stage") ?? ""];
   if (!stage) return Response.json({ error: "unknown stage" }, { status: 400 });
   const { at, lines } = await tail(stage.task);

@@ -17,6 +17,33 @@ export function isAdmin(cookie: string | undefined, token = adminToken()): boole
   return Boolean(token && cookie && same(cookie, sessionValue(token)));
 }
 
+/** When FIBER_ADMIN_TOKEN is set, developer pages and menu always require the admin cookie. Unset, local dev stays open and production fails closed. */
+export function developerAllowed(cookie: string | undefined, token = adminToken(), nodeEnv = process.env.NODE_ENV): boolean {
+  if (!token) return nodeEnv !== "production";
+  return isAdmin(cookie, token);
+}
+
+/** Only same-origin relative paths are valid login redirect targets; anything else falls back to /monitor. */
+export function safeNextPath(raw: string | null | undefined, fallback = "/monitor"): string {
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//") || raw.includes("\\") || /[\u0000-\u001f\u007f]/.test(raw)) return fallback;
+  if (raw === "/admin" || raw.startsWith("/admin?") || raw.startsWith("/admin/")) return fallback;
+  return raw;
+}
+
+/** Decides what proxy.ts should do for a gated developer request: null to continue, a 401 JSON Response for /api/*, or a /admin redirect URL for pages. */
+export function developerGate(
+  pathname: string,
+  search: string,
+  cookie: string | undefined,
+  token = adminToken(),
+  nodeEnv = process.env.NODE_ENV,
+): { action: "allow" } | { action: "unauthorized" } | { action: "redirect"; location: string } {
+  if (developerAllowed(cookie, token, nodeEnv)) return { action: "allow" };
+  if (pathname.startsWith("/api/")) return { action: "unauthorized" };
+  const next = safeNextPath(`${pathname}${search}`);
+  return { action: "redirect", location: `/admin?next=${encodeURIComponent(next)}` };
+}
+
 export function cookieValue(header: string | null, name = ADMIN_COOKIE): string | undefined {
   for (const part of header?.split(";") ?? []) {
     const [k, ...v] = part.trim().split("=");
