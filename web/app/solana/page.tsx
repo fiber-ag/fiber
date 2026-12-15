@@ -3,22 +3,25 @@ import { CoinGeckoCredit } from "@/components/CoinGeckoCredit";
 import type { Metadata } from "next";
 import { Avatar } from "@/components/Avatar";
 import { VoiceRow } from "@/components/VoicePost";
+import { pool } from "@/lib/db";
 import { listClaims } from "@/lib/claims";
 import { voicePost } from "@/lib/voices";
 import type { SolanaHubData } from "@/lib/solana";
 import { getSolanaHubData } from "@/lib/solana";
 import { CompanyList } from "./CompanyList";
-import { companyMarkets } from "@/lib/company-markets";
-import { MintInspector, type QuickMint } from "./MintInspector";
+import { redirect } from "next/navigation";
+import { companyMarkets, stockListings } from "@/lib/company-markets";
+import { TokenSearch } from "./TokenSearch";
+import { MintInspector } from "./MintInspector";
 
 export const dynamic = "force-dynamic";
 
 export const metadata: Metadata = {
   title: "Solana Markets · Fiber",
-  description: "What people are saying about Solana, alongside tokenized stocks, company opinions and sector moves.",
+  description: "Opinions on SOL and featured Solana tokens, alongside tokenized stocks, company opinions and sector moves.",
 };
 
-const DEFAULT_MINTS: readonly QuickMint[] = [
+const ECOSYSTEM_MINTS = [
   { symbol: "SOL", name: "Solana", mint: "So11111111111111111111111111111111111111112" },
   { symbol: "JUP", name: "Jupiter", mint: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN" },
   { symbol: "BONK", name: "Bonk", mint: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263" },
@@ -44,9 +47,13 @@ export default async function SolanaPage({ searchParams }: { searchParams: Promi
   const mint = typeof params.mint === "string" ? params.mint.trim() : "";
   const view = params.view === "companies" || params.view === "tokens" ? "companies" : "overview";
   const q = typeof params.q === "string" ? params.q.slice(0, 100) : "";
-  const { sectors, pinnedAssets } = await getSolanaHubData();
-  const sol = pinnedAssets.find(a => a.id === "cg:solana");
-  const quickMints = [...new Map([...DEFAULT_MINTS, ...pinnedAssets].map(a => [a.mint, a])).values()].slice(0, 8);
+  if (mint) {
+    const listing = (await stockListings()).find(t => t.mint === mint);
+    if (listing) redirect(`/companies/${encodeURIComponent(listing.company)}?mint=${mint}`);
+    if (view === "companies") redirect(`/solana?mint=${encodeURIComponent(mint)}`);
+  }
+  const { sectors, assets } = await getSolanaHubData();
+  const sol = assets.find(a => a.id === "cg:solana");
 
   return (
     <div className="mx-auto max-w-[1232px] px-5 pt-8 pb-20 sm:px-10">
@@ -68,16 +75,20 @@ export default async function SolanaPage({ searchParams }: { searchParams: Promi
       </nav>
       {mint && (
         <div id="activity" className="scroll-mt-36 pt-6">
-          <MintInspector key={mint} initialMint={mint} quickMints={view === "companies" ? [] : quickMints} />
+          <div className="mb-3 flex items-center justify-between">
+            <h2 className="font-semibold">Solana activity</h2>
+            <Link href="/solana" className="text-sm text-accent">Close ×</Link>
+          </div>
+          <MintInspector key={mint} initialMint={mint} />
         </div>
       )}
       {view === "companies" ? (
         <CompanyList key={q} companies={await companyMarkets()} initialQuery={q} />
       ) : (
-        <div className="grid gap-9 pt-7 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-12">
-          <Discussion />
-          <aside id="market-data" className="scroll-mt-36 space-y-8">
-            {!mint && <MintInspector quickMints={quickMints.slice(0, 5)} />}
+        <div className="grid gap-8 pt-7 lg:grid-cols-[minmax(0,1fr)_380px] lg:grid-rows-[auto_1fr] lg:gap-x-12">
+          <div className="lg:col-start-2 lg:row-start-1"><TokenSearch assets={assets} /></div>
+          <div className="min-w-0 lg:col-start-1 lg:row-span-2 lg:row-start-1"><Discussion /></div>
+          <aside id="market-data" className="scroll-mt-36 lg:col-start-2 lg:row-start-2">
             <Sectors sectors={sectors} />
           </aside>
         </div>
@@ -87,13 +98,16 @@ export default async function SolanaPage({ searchParams }: { searchParams: Promi
 }
 
 async function Discussion() {
-  const { claims } = await listClaims({ entity: "cg:solana", latestByPerson: true, kind: "opinion", limit: 8 });
+  const { rows } = await pool.query<{ id: string }>(`
+    select id from entities where type = 'asset'
+      and meta#>>'{platforms,solana}' = any($1::text[])`, [ECOSYSTEM_MINTS.map(token => token.mint)]);
+  const { claims } = await listClaims({ entities: ["cg:solana", ...rows.map(r => r.id)], latestByPerson: true, kind: "opinion", limit: 8 });
   const posts = claims.flatMap(c => voicePost(c) ?? []);
   return (
     <section>
       <div className="flex items-center justify-between gap-3 border-b border-line pb-4">
-        <h2 className="text-xl font-semibold tracking-tight">What people are saying</h2>
-        <Link href="/?topic=cg%3Asolana" className="shrink-0 text-sm font-medium text-accent">All voices →</Link>
+        <h2 className="text-xl font-semibold tracking-tight">Solana ecosystem voices</h2>
+        <Link href="/?topic=cg%3Asolana" className="shrink-0 text-sm font-medium text-accent">SOL voices →</Link>
       </div>
       {posts.map(post => <VoiceRow key={post.claim.id} post={post} />)}
       {!posts.length && <p className="py-5 text-sm text-ink-soft">No speaker opinions on Solana yet. <Link href="/topics/cg%3Asolana" className="text-accent">Browse all claims →</Link></p>}

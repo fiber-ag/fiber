@@ -3,6 +3,8 @@ import { test } from "node:test";
 import { makePool } from "../../src/db/pool.ts";
 import { migrate } from "../../src/db/migrate.ts";
 import { getClaim, listClaims, listVoices } from "./claims.ts";
+import { loadAssets, recommendations, SOL_MINT } from "./market-assets.ts";
+import { claimSeries } from "./move-series.ts";
 import { memoryGraph } from "./memory-graph.ts";
 
 test("listClaims shapes claims with evidence, speakers and links; getClaim follows merges", async () => {
@@ -44,6 +46,21 @@ test("listClaims shapes claims with evidence, speakers and links; getClaim follo
         values (1, 'coin:solana', '1h', 100, 101.2, 1.2, 'bitcoin', 0.4, 'coins'),
                (1, 'cat:solana-ecosystem', '24h', 1000, 1100, 10, 'solana', 2, 'coins');
     `);
+    assert.deepEqual((await listClaims({ db, entities: ["cg:solana", "p:powell"] })).claims.map(c => c.id), ["1"]);
+    await db.query(`insert into entities (id, type, name, meta) values
+      ('cg:bonk', 'asset', 'Bonk', '{"symbol":"bonk","platforms":{"solana":"DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263"}}'),
+      ('cg:bitcoin', 'asset', 'Bitcoin', '{"symbol":"btc"}')`);
+    const assets = await loadAssets(db);
+    assert.equal(assets.find(a => a.symbol === "BTC")?.mint, null);
+    assert.ok(assets.find(a => a.symbol === "BONK")?.mint);
+    assert.deepEqual(recommendations(assets).map(a => a.mint), [SOL_MINT]);
+    const at = Date.parse("2025-01-02T10:00:00Z");
+    await db.query("insert into coingecko_cache (cache_key, payload) values ('/coins/solana/market_chart?vs_currency=usd&days=1', $1)",
+      [JSON.stringify({ prices: [[at + 900000, 100.7], [at + 7200000, 999]] })]);
+    const moves = await claimSeries(db, "1");
+    assert.deepEqual(moves.get("coin:solana/1h")?.points, [
+      { at, price: 100 }, { at: at + 900000, price: 100.7 }, { at: at + 3600000, price: 101.2 },
+    ]);
     const page = await listClaims({ db, limit: 1 });
     assert.equal(page.schema_version, 2);
     assert.equal(page.claims.length, 1);

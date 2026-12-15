@@ -1,10 +1,9 @@
 "use client";
 
+import { PostTime } from "@/components/PostTime";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { MintInspectionResult } from "@/lib/solana";
-
-export type QuickMint = { symbol: string; name: string; mint: string };
 
 const usdCompact = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -24,8 +23,8 @@ const fmtPrice = (n: number | null) =>
 const fmtPct = (n: number | null) => (n === null ? "—" : `${n > 0 ? "+" : ""}${n.toFixed(2)}%`);
 const fmtCount = (n: number | null) => (n === null ? "—" : n.toLocaleString("en-US"));
 
-export function MintInspector({ quickMints, initialMint }: { quickMints: readonly QuickMint[]; initialMint?: string }) {
-  const [loading, setLoading] = useState(!!initialMint);
+export function MintInspector({ initialMint, discussionHref }: { initialMint: string; discussionHref?: string }) {
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<MintInspectionResult | null>(null);
 
@@ -52,39 +51,7 @@ export function MintInspector({ quickMints, initialMint }: { quickMints: readonl
   const buyPct = ins?.tradeFlow.buySharePct ?? null;
 
   return (
-    <section className="min-w-0 rounded-[16px] border border-line bg-[#f6f7ff] p-5">
-      {!quickMints.length ? (
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-lg font-semibold tracking-tight">Solana trading activity</h2>
-          <Link className="text-sm text-accent" href="/solana?view=companies">Close ×</Link>
-        </div>
-      ) : (
-        <>
-          <h2 className="text-lg font-semibold tracking-tight">Explore a token</h2>
-          <p className="mt-1 text-sm text-ink-soft">See liquidity, trading activity and what people say.</p>
-          <form action="/solana" className="mt-4 flex gap-2">
-            <input
-              name="mint"
-              required
-              defaultValue={initialMint}
-              autoComplete="off"
-              placeholder="Paste a Solana mint address"
-              aria-label="Solana SPL mint address"
-              className="min-w-0 flex-1 rounded-lg border border-line bg-white px-3 py-2.5 text-sm focus:border-accent focus:outline-none"
-            />
-            <button type="submit" className="rounded-lg bg-accent px-4 text-sm font-medium text-white hover:opacity-90">Inspect</button>
-          </form>
-          <div className="mt-3 flex flex-wrap gap-1.5">
-            {quickMints.map(q => (
-              <Link key={q.mint} href={`/solana?mint=${encodeURIComponent(q.mint)}`} title={q.name}
-                aria-current={initialMint === q.mint ? "page" : undefined}
-                className="rounded-full border border-line bg-white px-2.5 py-1 text-xs font-medium hover:border-accent aria-current:border-accent aria-current:text-accent">
-                {q.symbol}
-              </Link>
-            ))}
-          </div>
-        </>
-      )}
+    <section aria-label="Solana trading activity" className="min-w-0">
       {loading && <p role="status" className="mt-5 text-sm text-ink-soft">Loading token activity…</p>}
 
       {error && (
@@ -94,18 +61,18 @@ export function MintInspector({ quickMints, initialMint }: { quickMints: readonl
       )}
 
       {ins && (
-        <div className="mt-5 space-y-5 rounded-[12px] bg-white p-4">
+        <div className="space-y-6 rounded-2xl border border-line bg-white p-4 sm:p-6">
           <div className="flex flex-wrap items-start justify-between gap-4">
-            <div className="flex items-center gap-3">
+            <div className="flex min-w-0 items-center gap-3">
               {ins.image && (
                 <img src={ins.image} alt="" width={36} height={36} className="size-9 rounded-full border border-line object-cover" />
               )}
-              <div>
+              <div className="min-w-0">
                 <div className="flex flex-wrap items-baseline gap-2">
                   <h3 className="text-lg font-semibold text-ink">{ins.name}</h3>
                   <span className="rounded bg-sunk px-1.5 py-0.5 font-mono text-xs text-ink-soft">{ins.symbol}</span>
                   {result?.entityId && (
-                    <Link href={`/topics/${encodeURIComponent(result.entityId)}`} className="text-xs font-medium text-accent hover:underline">
+                    <Link href={discussionHref ?? `/companies/${encodeURIComponent(result.entityId)}?view=discussion`} className="text-xs font-medium text-accent hover:underline">
                       Fiber discussion →
                     </Link>
                   )}
@@ -133,8 +100,8 @@ export function MintInspector({ quickMints, initialMint }: { quickMints: readonl
             </div>
           </div>
 
-          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-            <Metric label="Price" value={fmtPrice(ins.priceUsd)} />
+          <dl className="grid grid-cols-2 gap-y-5 border-y border-line py-5 sm:grid-cols-3 lg:grid-cols-6">
+            <Metric label="Solana DEX price" value={fmtPrice(ins.priceUsd)} />
             <Metric label="FDV" value={ins.fdvUsd !== null ? usdCompact.format(ins.fdvUsd) : "—"} />
             <Metric label="24h Volume" value={ins.volume24hUsd !== null ? usdCompact.format(ins.volume24hUsd) : "—"} />
             <Metric label="Holders" value={fmtCount(ins.holdersCount)} />
@@ -163,86 +130,47 @@ export function MintInspector({ quickMints, initialMint }: { quickMints: readonl
             </div>
           )}
 
-          {ins.pools.length > 0 && (
+          <div className="grid gap-8 lg:grid-cols-[minmax(0,1.65fr)_minmax(0,1fr)]">
             <div>
-              <h4 className="mb-2 text-xs font-semibold tracking-wider text-ink-faint uppercase">Deepest Solana DEX pools</h4>
-              <div className="overflow-x-auto rounded-lg border border-line">
-                <table className="w-full text-left text-xs tabular-nums">
-                  <thead className="bg-sunk/50 text-[11px] text-ink-faint">
-                    <tr>
-                      <th className="px-3 py-2 font-medium">Pool</th>
-                      <th className="px-3 py-2 font-medium">DEX</th>
-                      <th className="px-3 py-2 text-right font-medium">Liquidity</th>
-                      <th className="px-3 py-2 text-right font-medium">24h Vol</th>
-                      <th className="px-3 py-2 text-right font-medium">24h</th>
-                      <th className="px-3 py-2 text-right font-medium">24h Buys / Sells</th>
-                      <th className="px-3 py-2 text-right font-medium">Onchain</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-line">
-                    {ins.pools.map((p) => (
-                      <tr key={p.address}>
-                        <td className="px-3 py-2 font-medium text-ink">{p.name}</td>
-                        <td className="px-3 py-2 font-mono text-ink-soft">{p.dex}</td>
-                        <td className="px-3 py-2 text-right font-mono text-ink">
-                          {p.reserveUsd !== null ? usdCompact.format(p.reserveUsd) : "—"}
-                        </td>
-                        <td className="px-3 py-2 text-right font-mono text-ink">
-                          {p.volume24hUsd !== null ? usdCompact.format(p.volume24hUsd) : "—"}
-                        </td>
-                        <td
-                          className={`px-3 py-2 text-right font-mono ${
-                            p.priceChange24h === null ? "text-ink-faint" : p.priceChange24h >= 0 ? "text-bull" : "text-bear"
-                          }`}
-                        >
-                          {fmtPct(p.priceChange24h)}
-                        </td>
-                        <td className="px-3 py-2 text-right font-mono text-ink-soft">
-                          <span className="text-bull">{fmtCount(p.buys24h)}</span> /{" "}
-                          <span className="text-bear">{fmtCount(p.sells24h)}</span>
-                        </td>
-                        <td className="px-3 py-2 text-right">
-                          <a
-                            href={`https://solscan.io/account/${encodeURIComponent(p.address)}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="text-accent hover:underline"
-                          >
-                            Solscan ↗
-                          </a>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          <div>
-            <h4 className="mb-2 text-xs font-semibold tracking-wider text-ink-faint uppercase">
-              What people are saying ({result?.relatedClaims.length ?? 0})
-            </h4>
-            {result && result.relatedClaims.length > 0 ? (
-              <ul className="divide-y divide-line rounded-lg border border-line">
-                {result.relatedClaims.map((c) => (
-                  <li key={c.id} className="px-3 py-2.5 text-sm">
-                    <Link href={`/claims/${encodeURIComponent(c.id)}`} className="block hover:text-accent">
-                      <span className="font-medium text-ink">{c.statement}</span>
-                    </Link>
-                    <p className="mt-0.5 text-xs text-ink-faint">
-                      {c.speaker ? `${c.speaker} · ` : ""}
-                      {c.stance ? `${c.stance} · ` : ""}
-                      {c.createdAt.slice(0, 10)}
-                    </p>
+              <h3 className="mb-3 font-semibold tracking-tight">Liquidity pools</h3>
+              {!ins.pools.length && <p className="text-sm text-ink-soft">No Solana pools reported.</p>}
+              <ul className="divide-y divide-line">
+                {ins.pools.map(p => (
+                  <li key={p.address} className="grid gap-3 py-4 sm:grid-cols-[minmax(0,1fr)_2fr] sm:items-center">
+                    <a href={`https://solscan.io/account/${p.address}`} target="_blank" rel="noreferrer"
+                      className="text-sm font-medium break-words hover:text-accent">
+                      {p.name} ↗
+                      <span className="mt-1 block text-xs font-normal text-ink-soft capitalize">{p.dex}</span>
+                    </a>
+                    <dl className="grid grid-cols-2 gap-3 text-sm tabular-nums sm:grid-cols-4 sm:text-right">
+                      <div><dt className="mb-1 text-xs text-ink-soft">Liquidity</dt><dd>{p.reserveUsd == null ? "—" : usdCompact.format(p.reserveUsd)}</dd></div>
+                      <div><dt className="mb-1 text-xs text-ink-soft">24h volume</dt><dd>{p.volume24hUsd == null ? "—" : usdCompact.format(p.volume24hUsd)}</dd></div>
+                      <div><dt className="mb-1 text-xs text-ink-soft">24h change</dt>
+                        <dd className={!p.priceChange24h ? "" : p.priceChange24h > 0 ? "text-bull" : "text-bear"}>{fmtPct(p.priceChange24h)}</dd>
+                      </div>
+                      <div><dt className="mb-1 text-xs text-ink-soft">24h buys / sells</dt><dd>{fmtCount(p.buys24h)} / {fmtCount(p.sells24h)}</dd></div>
+                    </dl>
                   </li>
                 ))}
               </ul>
-            ) : (
-              <p className="rounded-lg border border-line bg-sunk/30 px-3 py-2.5 text-xs text-ink-faint">
-                No claims about {ins.symbol} yet.
-              </p>
-            )}
+            </div>
+            <div className="lg:border-l lg:border-line lg:pl-6">
+              <h3 className="mb-3 font-semibold tracking-tight">Recent discussion</h3>
+              {!result.relatedClaims.length && <p className="text-sm text-ink-soft">No statements about {ins.symbol} yet.</p>}
+              <ul className="divide-y divide-line">
+                {result.relatedClaims.map(c => (
+                  <li key={c.id} className="py-4">
+                    <Link href={`/claims/${encodeURIComponent(c.id)}`} className="block text-sm leading-relaxed hover:text-accent">
+                      <span className="mb-1 block text-xs text-ink-soft">
+                        {c.speaker && <strong className="font-medium text-ink">{c.speaker} · </strong>}
+                        {c.subject} · <PostTime at={c.createdAt} />
+                      </span>
+                      <span className="line-clamp-3">{c.statement}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
           </div>
         </div>
       )}
@@ -252,9 +180,9 @@ export function MintInspector({ quickMints, initialMint }: { quickMints: readonl
 
 function Metric({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-lg border border-line bg-sunk/30 px-3 py-2">
-      <dt className="text-[10px] tracking-wider text-ink-faint uppercase">{label}</dt>
-      <dd className="mt-0.5 font-mono text-sm font-semibold text-ink tabular-nums">{value}</dd>
+    <div className="min-w-0">
+      <dt className="text-xs text-ink-soft">{label}</dt>
+      <dd className="mt-1 text-lg font-semibold text-ink tabular-nums">{value}</dd>
     </div>
   );
 }

@@ -1,4 +1,6 @@
 import "server-only";
+import { loadAssets, SOL_MINT, type MarketAsset } from "./market-assets.ts";
+import { stockListings } from "./company-markets.ts";
 import { cached } from "./coingecko.ts";
 import { pool } from "./db.ts";
 import {
@@ -10,31 +12,20 @@ import {
   type SolanaTokenInspection,
 } from "./solana-parse.ts";
 
-export type PinnedSolanaAsset = {
-  id: string;
-  name: string;
-  symbol: string;
-  mint: string;
-  pool: string;
-  image: string | null;
-  rank: number | null;
-  claimCount: number;
-};
-
 export type RelatedClaimRow = {
   id: string;
   statement: string;
   stance: string | null;
   createdAt: string;
+  subject: string;
   speaker: string | null;
 };
 
 export type SolanaHubData = {
   sectors: SectorSnapshot[];
-  pinnedAssets: PinnedSolanaAsset[];
+  assets: MarketAsset[];
 };
 
-const SOL_MINT = "So11111111111111111111111111111111111111112";
 const FIVE_MIN = 5 * 60_000;
 const FIFTEEN_MIN = 15 * 60_000;
 const ONE_MIN = 60_000;
@@ -57,57 +48,12 @@ async function loadSectors(): Promise<SectorSnapshot[]> {
   }
 }
 
-async function loadPinnedAssets(): Promise<PinnedSolanaAsset[]> {
-  const { rows } = await pool.query<{
-    id: string;
-    name: string;
-    symbol: string;
-    mint: string;
-    pool: string;
-    image: string | null;
-    rank: number | null;
-    claim_count: string;
-  }>(
-    `select e.id,
-            e.name,
-            upper(coalesce(e.meta->>'symbol', e.name)) as symbol,
-            coalesce(nullif(e.meta#>>'{platforms,solana}', ''), case when e.meta->>'coingecko_id' = 'solana' then $1 else '' end) as mint,
-            e.meta->>'solana_pool' as pool,
-            coalesce(e.meta->>'image', ei.image_url) as image,
-            (e.meta->>'market_cap_rank')::int as rank,
-            count(distinct c.id)::text as claim_count
-     from entities e
-     left join entity_images ei on ei.entity_id = e.id
-     left join edges ed
-       on ed.dst_id = e.id and ed.dst_kind = 'entity' and ed.src_kind = 'claim'
-      and ed.rel = 'about' and ed.retracted_at is null
-     left join claims c on c.id::text = ed.src_id and c.status = 'live'
-     where e.type = 'asset' and e.meta ? 'solana_pool'
-     group by e.id, ei.image_url
-     order by count(distinct c.id) desc, (e.meta->>'market_cap_rank')::int nulls last
-     limit 24`,
-    [SOL_MINT],
-  );
-  return rows
-    .filter((r) => r.mint && r.pool)
-    .map((r) => ({
-      id: r.id,
-      name: r.name,
-      symbol: r.symbol,
-      mint: r.mint,
-      pool: r.pool,
-      image: r.image,
-      rank: r.rank,
-      claimCount: Number(r.claim_count),
-    }));
-}
-
 export async function getSolanaHubData(): Promise<SolanaHubData> {
-  const [sectors, pinnedAssets] = await Promise.all([
+  const [sectors, assets] = await Promise.all([
     loadSectors().catch(() => []),
-    loadPinnedAssets().catch(() => []),
+    loadAssets(pool),
   ]);
-  return { sectors, pinnedAssets };
+  return { sectors, assets };
 }
 
 export type MintInspectionResult = {
@@ -116,7 +62,7 @@ export type MintInspectionResult = {
   relatedClaims: RelatedClaimRow[];
 };
 
-async function findRelatedClaims(mint: string): Promise<{ entityId: string | null; claims: RelatedClaimRow[] }> {
+export async function findRelatedClaims(mint: string): Promise<{ entityId: string | null; claims: RelatedClaimRow[] }> {
   const { rows: entities } = await pool.query<{ id: string }>(
     `select id from entities
      where type = 'asset'
@@ -129,39 +75,20 @@ async function findRelatedClaims(mint: string): Promise<{ entityId: string | nul
   const entityId = entities[0]?.id ?? null;
   if (!entityId) return { entityId: null, claims: [] };
 
-  const { rows } = await pool.query<{
-    id: string;
-    statement: string;
-    stance: string | null;
-    created_at: string;
-    speaker: string | null;
-  }>(
-    `select c.id::text,
-            c.statement,
-            c.stance,
-            c.created_at::text,
-            (select p.name from edges pe join entities p on p.id = pe.src_id
-             where pe.dst_id = c.id::text and pe.dst_kind = 'claim' and pe.src_kind = 'entity'
-               and pe.rel = 'voices' and pe.retracted_at is null
-             limit 1) as speaker
-     from edges e
-     join claims c on c.id::text = e.src_id
-     where e.dst_id = $1 and e.dst_kind = 'entity' and e.src_kind = 'claim'
-       and e.rel = 'about' and e.retracted_at is null and c.status = 'live'
-     order by c.created_at desc
-     limit 8`,
-    [entityId],
-  );
-  return {
-    entityId,
-    claims: rows.map((r) => ({
-      id: r.id,
-      statement: r.statement,
-      stance: r.stance,
-      createdAt: r.created_at,
-      speaker: r.speaker,
-    })),
-  };
+  const listing = (await stockListings()).find(stock => stock.mint === mint);
+  const ids = [...new Set([entityId, listing?.company ?? entityId])];
+  const { rows } = await pool.query<RelatedClaimRow>(`
+    select c.id::text, c.statement, c.stance, c.first_said_at::text as "createdAt",
+      string_agg(distinct subject.name, ' · ' order by subject.name) as subject,
+      (select p.name from edges pe join entities p on p.id = pe.src_id
+       where pe.dst_id = c.id::text and pe.dst_kind = 'claim' and pe.src_kind = 'entity'
+         and pe.rel = 'voices' and pe.retracted_at is null
+       order by (p.type = 'person') desc, pe.id limit 1) as speaker
+    from edges e join claims c on c.id::text = e.src_id join entities subject on subject.id = e.dst_id
+    where e.dst_id = any($1::text[]) and e.dst_kind = 'entity' and e.src_kind = 'claim'
+      and e.rel = 'about' and e.retracted_at is null and c.status = 'live'
+    group by c.id order by c.first_said_at desc, c.id desc limit 8`, [ids]);
+  return { entityId: listing?.company ?? entityId, claims: rows };
 }
 
 export async function inspectSolanaMint(rawMint: string): Promise<MintInspectionResult | null> {

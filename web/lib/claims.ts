@@ -268,6 +268,7 @@ export type ClaimQuery = {
   speakers?: string[];
   /** Only claims about this entity. */
   entity?: string | null;
+  entities?: string[];
   kind?: FeedKind | null;
   /** Only claims first said within this many days. */
   days?: number | null;
@@ -318,9 +319,9 @@ export async function listClaims(q: ClaimQuery = {}) {
     where += ` and exists (select 1 from edges v where v.rel = 'voices' and v.src_kind = 'entity' and v.src_id = any(${arg(q.speakers)}::text[])
       and v.dst_kind = 'claim' and v.dst_id = c.id::text and v.retracted_at is null)`;
   }
-  if (q.entity) {
+  if (q.entity || q.entities) {
     where += ` and exists (select 1 from edges a where a.rel = 'about' and a.src_kind = 'claim' and a.src_id = c.id::text
-      and a.dst_kind = 'entity' and a.dst_id = ${arg(q.entity)} and a.retracted_at is null)`;
+      and a.dst_kind = 'entity' and a.dst_id = any(${arg(q.entity ? [q.entity] : q.entities)}::text[]) and a.retracted_at is null)`;
   }
   if (q.kind) where += ` and ${KIND_SQL[q.kind]}`;
   if (q.days && q.days > 0) where += ` and c.first_said_at >= now() - make_interval(days => ${arg(Math.trunc(q.days))}::int)`;
