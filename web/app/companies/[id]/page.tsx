@@ -1,5 +1,6 @@
 import { MintInspector } from "@/app/solana/MintInspector";
-import { stockListings } from "@/lib/company-markets";
+import { activity, stockListings, topVoices } from "@/lib/company-markets";
+import { MarketSnapshot } from "@/components/MarketSnapshot";
 import { CoinGeckoCredit } from "@/components/CoinGeckoCredit";
 import Link from "next/link";
 import { Page, PageTabs, SubTitle } from "@/components/Page";
@@ -65,19 +66,22 @@ export default async function CompanyPage({ params, searchParams }: Props) {
     </Page>
   );
   const filter = parseFilter(paramsQuery);
-  const [splits, claims, feed] = await Promise.all([
+  const [splits, claims, feed, prices, voices] = await Promise.all([
     getTreasurySplits(id),
     // Pins cover the same first page of claims the feed below starts with.
     entity.symbol && !talk ? listSignals(filter, { entity: id }) : Promise.resolve([]),
     listClaims({ entity: id }),
+    talk ? null : activity(tokens),
+    talk ? [] : topVoices(id),
   ]);
+  const side = !talk && (hasAbout(entity) || tokens.length > 0 || voices.length > 0 || splits.length > 0);
   return (
     <Page>
     <div className="space-y-5">
       {header}
       {entity.symbol && !talk && <EntityChart symbol={entity.symbol} logo={entity.image} claims={claims} />}
       {/* A reading column for claims, with the profile in a narrow column beside it. */}
-      <div className={`grid gap-10 ${talk ? "" : hasAbout(entity) ? "lg:grid-cols-[minmax(0,1fr)_280px]" : "max-w-3xl"}`}>
+      <div className={`grid gap-10 ${talk ? "" : side ? "lg:grid-cols-[minmax(0,1fr)_300px]" : "max-w-3xl"}`}>
         <div className="min-w-0 space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <SubTitle>What people are saying</SubTitle>
@@ -86,10 +90,11 @@ export default async function CompanyPage({ params, searchParams }: Props) {
           {splits.length > 0 && <div id="sol-treasury" className="scroll-mt-36"><TreasurySplit splits={splits} /></div>}
           <ClaimFeed initial={feed.claims} cursor={feed.next_cursor} query={new URLSearchParams({ entity: id }).toString()} layout={talk ? "grid" : "list"} />
         </div>
-        {hasAbout(entity) && !talk && (
+        {side && (
           <aside className="min-w-0">
-            <div className="lg:sticky lg:top-24">
-              <EntityAbout entity={entity} />
+            <div className="space-y-6 lg:sticky lg:top-24">
+              {hasAbout(entity) && <EntityAbout entity={entity} />}
+              <MarketSnapshot base={base} tokens={tokens.map(t => ({ ...t, activity: prices?.get(t.id) }))} voices={voices} splits={splits} />
             </div>
           </aside>
         )}

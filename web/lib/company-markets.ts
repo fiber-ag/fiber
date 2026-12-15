@@ -68,7 +68,7 @@ async function opinions() {
   return new Map(rows.map(r => [r.company, r]));
 }
 
-async function activity(stocks: Listing[]) {
+export async function activity(stocks: Listing[]) {
   const values = new Map<string, Activity>();
   const number = (n: unknown) => typeof n === "number" && Number.isFinite(n) ? n : null;
   for (let i = 0; i < stocks.length; i += 100) {
@@ -114,4 +114,23 @@ export async function companyMarkets() {
   return [...companies.values()].sort((a, b) =>
     Number(!!b.tokens.length || !!b.opinion || !!b.treasury) - Number(!!a.tokens.length || !!a.opinion || !!a.treasury)
     || b.about - a.about || a.name.localeCompare(b.name));
+}
+
+export type TopVoice = { id: string; name: string; image: string | null; count: number };
+
+/** People with the most live statements about an entity. */
+export async function topVoices(entity: string, limit = 5) {
+  const { rows } = await pool.query<TopVoice>(`
+    select p.id, p.name, i.image_url as image, count(distinct c.id)::int as count
+    from claims c
+    join edges a on a.src_id = c.id::text and a.rel = 'about' and a.retracted_at is null
+      and a.src_kind = 'claim' and a.dst_kind = 'entity' and a.dst_id = $1
+    join edges v on v.dst_id = c.id::text and v.rel = 'voices' and v.retracted_at is null
+      and v.src_kind = 'entity' and v.dst_kind = 'claim'
+    join entities p on p.id = v.src_id and p.type = 'person'
+    left join entity_images i on i.entity_id = p.id
+    where c.status = 'live'
+    group by p.id, p.name, i.image_url
+    order by count desc, p.name limit $2`, [entity, limit]);
+  return rows;
 }
