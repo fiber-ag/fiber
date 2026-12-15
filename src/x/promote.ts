@@ -112,6 +112,12 @@ export async function promoteAuthors(db: Db): Promise<{ promoted: number; linked
           [entityId, handle],
         );
       }
+
+      // Clear any prior non-found avatar record so the newly linked X handle is picked up immediately.
+      await tx.query(
+        `delete from entity_avatars where entity_id = $1 and status <> 'found'`,
+        [entityId],
+      );
     }
 
     return { promoted, linked };

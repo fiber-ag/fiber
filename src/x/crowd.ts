@@ -69,15 +69,16 @@ export async function upsertAuthor(client: QueryClient, post: XPost): Promise<vo
   const handle = normHandle(post.handle);
   if (!handle) return;
   await client.query(
-    `insert into x_authors (handle, name, followers, automated, created_at, seen_at)
-     values ($1, $2, $3, $4, $5, now())
+    `insert into x_authors (handle, name, followers, automated, created_at, avatar_url, seen_at)
+     values ($1, $2, $3, $4, $5, $6, now())
      on conflict (handle) do update set
        name = coalesce(excluded.name, x_authors.name),
        followers = coalesce(excluded.followers, x_authors.followers),
        automated = excluded.automated,
        created_at = coalesce(excluded.created_at, x_authors.created_at),
+       avatar_url = coalesce(excluded.avatar_url, x_authors.avatar_url),
        seen_at = now()`,
-    [handle, post.author.name || null, post.author.followers, post.author.automated, post.author.created_at],
+    [handle, post.author.name || null, post.author.followers, post.author.automated, post.author.created_at, post.author.avatar_url ?? null],
   );
 }
 
