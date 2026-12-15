@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, startTransition, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, Suspense, startTransition, useEffect, useRef, useState, type ReactNode } from "react";
 import { LogoSpinner } from "./LogoSpinner";
 
 export function ScrollTrigger({ onVisible }: { onVisible: () => void }) {
@@ -29,11 +29,7 @@ export function InfiniteList({ initialIds, cursor, loadAction }: {
   const [status, setStatus] = useState<"idle" | "loading" | "failed">("idle");
   const pending = useRef(false);
 
-  // A server action can make Next re-render the route. Inside a transition React keeps the page on screen meanwhile;
-  // outside one it swapped the whole page for the loading spinner and reset the scroll (seen on production).
-  const load = () => startTransition(run);
-
-  async function run() {
+  async function load() {
     if (!batch.next || pending.current) return;
     pending.current = true;
     setStatus("loading");
@@ -45,8 +41,12 @@ export function InfiniteList({ initialIds, cursor, loadAction }: {
         seen.add(row.id);
         return true;
       });
-      setBatch({ rows: [...batch.rows, ...added], next: next === batch.next ? null : next });
-      setStatus("idle");
+      // Rows from a server action can suspend while their components' code loads. As a transition the list keeps
+      // showing what it has until they are ready; an update made after an await is not in one unless wrapped here.
+      startTransition(() => {
+        setBatch({ rows: [...batch.rows, ...added], next: next === batch.next ? null : next });
+        setStatus("idle");
+      });
     } catch {
       setStatus("failed");
     } finally {
@@ -56,7 +56,11 @@ export function InfiniteList({ initialIds, cursor, loadAction }: {
 
   return (
     <>
-      {batch.rows.map(row => <Fragment key={row.id}>{row.content}</Fragment>)}
+      {/* Its own boundary: a row that suspends must never fall back to the route's loading screen, which replaced the
+          whole page and reset the scroll on production. */}
+      <Suspense fallback={null}>
+        {batch.rows.map(row => <Fragment key={row.id}>{row.content}</Fragment>)}
+      </Suspense>
       {batch.next && status === "idle" && <ScrollTrigger onVisible={load} />}
       <div role="status" className="text-center text-sm text-ink-soft">
         {status === "loading" && <p className="flex items-center justify-center gap-2 py-4"><LogoSpinner size={20} label="" />Loading…</p>}
