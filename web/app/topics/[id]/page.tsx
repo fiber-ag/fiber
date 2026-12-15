@@ -140,7 +140,7 @@ export default async function TopicPage({ params, searchParams }: { params: Prom
     <Page>
       <Label><Link href="/topics" className="hover:text-ink">Topics</Link>　/　{ENTITY_TYPE_LABEL[entity.type]}</Label>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-        <EntityHeader entity={entity} />
+        <EntityHeader entity={{ ...entity, image: entity.image ?? tokens.find((t) => t.image)?.image ?? null }} />
         <div className="flex flex-wrap items-center gap-4">
           {!feeds && <CoinGeckoCredit />}
           <TrackButton id={id} name={entity.name} />

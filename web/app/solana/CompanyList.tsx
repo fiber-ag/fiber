@@ -9,7 +9,7 @@ import type { CompanyMarket } from "@/lib/company-markets";
 
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
 const volume = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", notation: "compact" });
-const filters = ["All", "Tokenized stocks", "SOL treasuries"] as const;
+const filters = ["All", "Tokenized stocks"] as const;
 
 function CompanyRow({ company: c }: { company: CompanyMarket }) {
   const base = `/topics/${encodeURIComponent(c.id)}`;
@@ -18,7 +18,7 @@ function CompanyRow({ company: c }: { company: CompanyMarket }) {
     <li className="grid items-start gap-4 px-4 py-5 sm:px-6 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] md:gap-8">
       <div className="flex items-start gap-3">
         <Link prefetch={false} href={base} className="group flex min-w-0 flex-1 items-center gap-3">
-          <Avatar name={c.name} image={c.image} person={false} className="size-11 shrink-0 rounded-xl text-sm" />
+          <Avatar name={c.name} image={c.image} person={false} className="size-12 shrink-0 rounded-xl text-sm" />
           <div className="min-w-0">
             <h3 className="font-semibold tracking-tight break-words group-hover:text-accent">{c.name}</h3>
             <p className="mt-0.5 text-xs text-ink-soft">
@@ -77,7 +77,6 @@ export function CompanyList({ companies, initialQuery }: { companies: CompanyMar
   const groups = {
     All: results,
     "Tokenized stocks": results.filter(c => c.tokens.length),
-    "SOL treasuries": results.filter(c => c.treasury),
   };
   const matches = groups[filter];
   return (
