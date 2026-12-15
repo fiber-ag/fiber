@@ -1,51 +1,65 @@
 "use client";
 
-import "@xyflow/react/dist/style.css";
-import {
-  Background,
-  BackgroundVariant,
-  BaseEdge,
-  Controls,
-  EdgeLabelRenderer,
-  Handle,
-  Position,
-  ReactFlow,
-  getSmoothStepPath,
-  type Edge,
-  type EdgeProps,
-  type Node,
-  type NodeProps,
-  useNodesState,
-} from "@xyflow/react";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatAgo } from "@/lib/format";
+import type { WorkerId, WorkerSnapshot } from "@/lib/pipeline-now";
+import type { QueueCounts } from "@/lib/queues";
+import { workerRows, type WorkerRow } from "@/lib/worker-status";
 
 type Tone = "live" | "warn" | "planned";
-type Side = "l" | "r" | "t" | "b" | "bl";
-type StageData = { title: string; icon: string; tone: Tone; status: string; detail: string; job: string; lastAt: number | null; now: number; dim: boolean; href?: string };
-type FlowData = { label: string; live: boolean; active: boolean; dim: boolean; lit: boolean };
-type StageNode = Node<StageData, "stage">;
-type FlowEdge = Edge<FlowData, "flow">;
+type Stage = { id: string; title: string; icon: string; tone: Tone; status: string; detail: string; job: string; lastAt: number | null; href?: string };
+/** The Postgres tables the loops hand work through. No loop calls another; each polls a table another one writes. */
+const TABLES = ["items", "streams", "episodes", "claims", "lessons", "stories", "moves", "profiles"] as const;
+type Table = (typeof TABLES)[number];
+/** One process `pnpm start` runs (scripts/start.ts), on its own clock, beside all the others. */
+type Lane = { id: string; badge: string; name: string; pace: string; job: string; reads: Table[]; writes: Table[]; stages: Stage[]; worker?: WorkerId; waiting?: number | null };
+type Sample = { workers: Record<WorkerId, WorkerSnapshot>; at: number };
 
-/** A stage counts as working when it wrote something in the last two minutes; its incoming lines then carry moving dots. */
+const ALERT = new Set<WorkerRow["status"]>(["Possibly stuck", "Pass errors", "Check queue"]);
+
+function age(now: number, at: number) {
+  const s = Math.max(0, Math.floor((now - at) / 1000));
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m ${s % 60}s`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ${Math.floor(s / 60) % 60}m`;
+  return `${Math.floor(s / 86400)}d`;
+}
+
+/** The worker log state, refetched every 3 seconds while the tab is visible; the page itself refreshes far less often. */
+function useWorkers(initial: Sample) {
+  const [sample, setSample] = useState(initial);
+  const [offline, setOffline] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    let loading = false;
+    async function refresh() {
+      if (loading || document.hidden) return;
+      loading = true;
+      try {
+        const r = await fetch("/api/monitor/workers", { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]) });
+        if (!r.ok) throw new Error(r.statusText);
+        setSample(await r.json());
+        setOffline(false);
+      } catch {
+        if (!controller.signal.aborted) setOffline(true);
+      } finally {
+        loading = false;
+      }
+    }
+    const timer = setInterval(refresh, 3000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(timer);
+      controller.abort();
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, []);
+  return { ...(sample.at > initial.at ? sample : initial), offline };
+}
+
+/** A stage counts as working when it wrote something in the last two minutes. */
 const ACTIVE_MS = 120_000;
-// Top to bottom in pipeline order: lane A carries streams, B the merged path, C articles and extraction, S the
-// memory and quality agents that sit beside the line. Each row is one step of the pipeline.
-const A = 0, B = 280, C = 560, S = 860;
-const R = (step: number) => step * 160;
-const SECTIONS: [string, string, number][] = [
-  ["1 · Sources", "What comes in", 0],
-  ["2 · Screening", "Streams drop promos and replays; articles pass the gate", 1],
-  ["3 · Speakers", "Who is talking", 2],
-  ["4 · Clean transcript", "Episodes cut into spans", 3],
-  ["5 · Extraction", "Entities and arguments", 4],
-  ["6 · Checks", "Quote must be in the source", 5],
-  ["7 · Resolution", "Same claim across sources", 6],
-  ["8 · Claims graph", "Published, reviewed, cleaned", 7],
-  ["9 · Outcomes & stories", "Price moves, verdicts, claims filed into stories", 8],
-  ["10 · Story moves", "Market move after each story", 9],
-];
 const n = (x: number) => x.toLocaleString("en-US");
 
 const ICON = {
@@ -68,247 +82,138 @@ const ICON = {
   play: "M3 5h18v14H3zM10 9l5 3-5 3z",
   gavel: "M14 4l6 6M11 7l6 6M8 10l6-6M15 13l-6 6M3 21h8",
   news: "M4 5h13v14H6a2 2 0 0 1-2-2zM17 9h3v8a2 2 0 0 1-2 2M8 9h5M8 13h5",
+  person: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c1-4 4-6 8-6s7 2 8 6",
 };
 
-const DOT: Record<Tone, string> = { live: "var(--bull)", warn: "var(--warn)", planned: "var(--line)" };
-const HANDLE: [Side, Position, React.CSSProperties?][] = [
-  ["l", Position.Left],
-  ["r", Position.Right],
-  ["t", Position.Top],
-  ["b", Position.Bottom],
-  ["bl", Position.Bottom, { left: "22%" }],
-];
 
-function StageCard({ data }: NodeProps<StageNode>) {
-  const planned = data.tone === "planned";
-  const active = data.lastAt !== null && data.now - data.lastAt < ACTIVE_MS;
+const DOT: Record<Tone, string> = { live: "var(--bull)", warn: "var(--warn)", planned: "var(--line)" };
+
+function LoopBadge({ badge }: { badge: string }) {
+  return (
+    <span className={`grid h-[22px] min-w-[22px] shrink-0 place-items-center self-start rounded-full border bg-surface px-1.5 text-[11px] font-semibold tabular-nums ${badge === "cli" ? "border-dashed border-line text-ink-faint" : "border-line text-ink"}`}>
+      {badge}
+    </span>
+  );
+}
+
+export type ArgueErrors = { articles: number; videos: number };
+
+function lanes(t: Record<string, number | null>, failed: ArgueErrors, q: QueueCounts | null): Lane[] {
+  const v = (k: string) => t[k] ?? 0;
+  const sum = (...k: (keyof QueueCounts)[]) => (q ? k.reduce((a, x) => a + q[x], 0) : null);
+  const errs = (k: string, ok = "live") => (v(k) ? `${n(v(k))} failed calls today` : ok);
+  return [
+    {
+      id: "in", badge: "in", waiting: sum("videos"), name: "Ingest", pace: "poll + GPU box", job: "Brings things in. No model calls except naming videos.", reads: [], writes: ["items", "streams"],
+      stages: [
+        { id: "streams", title: "Live streams", icon: ICON.video, job: "Streamed news conversations, transcribed and cut into speaker turns on the GPU box", tone: "live", status: v("live_sessions") ? `${n(v("live_sessions"))} live now` : "GPU box", detail: `${n(v("sessions"))} sessions · ${n(v("segments"))} segments`, lastAt: t.last_segment_at },
+        { id: "videos", title: "YouTube videos", icon: ICON.play, job: "Links an admin adds, transcribed on the GPU box; thumbnail and cards read in parallel to name the video", tone: v("videos_failed") ? "warn" : "live", status: v("videos_failed") ? `${n(v("videos_failed"))} failed` : "GPU box", detail: `${n(v("videos_fetched"))} of ${n(v("videos"))} transcribed · ${n(v("videos_pending"))} queued`, lastAt: t.last_video_at },
+        { id: "articles", title: "Articles & RSS", icon: ICON.rss, job: "RSS and CoinGecko items the poller brings in, not repeat stories", tone: "live", status: "poll", detail: `${n(v("items"))} triaged in`, lastAt: t.last_item_at },
+        { id: "x", title: "X", icon: ICON.x, job: "Crowd posts hourly; trends become topics; topics searched daily", tone: v("x_last_error_day") ? "warn" : "live", status: v("x_last_error_day") ? "last run failed" : "poll", detail: `${n(v("x_items_day"))} posts · $${v("x_cost_day").toFixed(4)}`, lastAt: t.last_x_at, href: "/pipeline?section=x" },
+      ],
+    },
+    {
+      id: "gate", badge: "1", worker: "gate", waiting: sum("gate", "full_text"), name: "gate", pace: "every 15s · 3 at once", job: "Admits market-relevant items and turns them into episodes.", reads: ["items"], writes: ["episodes"],
+      stages: [
+        { id: "gate", title: "Gate & full text", icon: ICON.filter, job: "A cheap model admits market-relevant items; short items get their full text; topics found once a day", tone: v("gate_errors_day") ? "warn" : "live", status: errs("gate_errors_day"), detail: `${n(v("gate_yes"))} of ${n(v("gated"))} admitted · ${n(v("full_texts"))} full texts`, lastAt: t.last_gate_at },
+        { id: "episodes", title: "Episodes & spans", icon: ICON.layers, job: "Each admitted article and X post becomes an episode cut into spans", tone: "live", status: "code", detail: `${n(v("episodes"))} episodes · ${n(v("spans"))} spans`, lastAt: t.last_episode_at },
+      ],
+    },
+    {
+      id: "articles", badge: "2", worker: "articles", waiting: t.pending, name: "articles", pace: "every 15s · 2 at once", job: "Drafts claims from article and X episodes.", reads: ["episodes", "lessons"], writes: ["claims"],
+      stages: [
+        { id: "entities", title: "Entity recognition", icon: ICON.tag, job: "Registry aliases matched in each span before the model is called", tone: "live", status: "code", detail: `${n(v("mentions"))} mentions`, lastAt: t.last_episode_at },
+        { id: "arguments", title: "Article arguments", icon: ICON.spark, job: "Drafts claims, premises and support/attack links, then re-reads flagged episodes", tone: failed.articles || v("gave_up") ? "warn" : "live", status: failed.articles ? `${n(failed.articles)} failed calls` : "live", detail: `${n(v("drafted") - v("drafted_windows"))} drafted · ${n(v("pending"))} pending`, lastAt: t.last_episode_call_at },
+        { id: "merge", title: "Merge & checks", icon: ICON.check, job: "Code drops drafts whose quote is not in the source or that break a rule; the videos loop runs the same checks", tone: v("drops") ? "warn" : "live", status: v("drops") ? `${n(v("drops"))} parts dropped` : "code", detail: `${n(v("filed"))} filed`, lastAt: t.last_claim_at },
+      ],
+    },
+    {
+      id: "videos", badge: "3", worker: "videos", waiting: sum("noise", "live_windows", "video_windows"), name: "videos", pace: "every 10s · 2 videos at once", job: "Cleans stream and video transcripts and drafts claims from them.", reads: ["streams", "lessons"], writes: ["claims"],
+      stages: [
+        { id: "noise", title: "Noise removal", icon: ICON.filter, job: "Drop promos, prompting and replays from live streams; only conversation goes on", tone: v("noise_errors_day") ? "warn" : "live", status: errs("noise_errors_day"), detail: `${n(v("conversation"))} of ${n(v("stream_spans"))} conversation · ${n(v("noise_pending"))} pending`, lastAt: t.last_noise_at },
+        { id: "speaker", title: "Speaker linking", icon: ICON.mic, job: "Links each voice the box named to a person, with its role and evidence", tone: "live", status: "live", detail: `${n(v("attributed"))} of ${n(v("voiced"))} turns attributed`, lastAt: t.last_speaker_at },
+        { id: "identity", title: "Identity memory", icon: ICON.id, job: "Voiceprints and aliases across streams, stored each pass", tone: "live", status: v("identity_edits") ? `${n(v("identity_edits"))} edits` : "live", detail: `${n(v("voiceprints"))} voiceprints · ${n(v("aliases"))} aliases`, lastAt: t.last_identity_at },
+        { id: "videoargs", title: "Video arguments", icon: ICON.spark, job: "Drafts claims from stream and video windows; videos run in parallel, windows of one video in order", tone: failed.videos ? "warn" : "live", status: failed.videos ? `${n(failed.videos)} failed calls` : "live", detail: `${n(v("drafted_windows"))} drafted from windows`, lastAt: t.last_window_call_at },
+      ],
+    },
+    {
+      id: "resolve", badge: "4", worker: "resolve", name: "resolve", pace: "every 15s · 2 at once", job: "Finds the same claim across sources.", reads: ["claims"], writes: ["claims"],
+      stages: [
+        { id: "resolve", title: "Resolution", icon: ICON.link, job: "SQL pre-filters pairs, a cheap model judges, references go on a global clock", tone: "live", status: "live", detail: `${n(v("pairs"))} pairs · ${n(v("merged"))} merged · ${n(v("re_reports"))} re-reports`, lastAt: t.last_resolve_at },
+        { id: "publish", title: "Claims graph", icon: ICON.db, job: "Claims and edges, served at /feed and /api/claims", tone: "live", status: "Postgres", detail: `${n(v("live"))} live · ${n(v("links"))} links`, lastAt: t.last_claim_at },
+      ],
+    },
+    {
+      id: "stories", badge: "5", worker: "stories", waiting: sum("stories", "briefs"), name: "stories", pace: "every 30s · 1 brief at a time", job: "Files claims into stories and writes cited briefs.", reads: ["claims"], writes: ["stories"],
+      stages: [
+        { id: "stories", title: "Story desk", icon: ICON.news, job: "Files claims into stories, merges duplicates once a day, retires stale ones and writes cited briefs", tone: v("story_errors_day") ? "warn" : "live", status: v("story_errors_day") ? `${n(v("story_errors_day"))} failed calls today` : `${n(v("stories_open"))} open`, detail: `${n(v("briefs"))} briefs · ${n(v("stories_merged"))} merged · ${n(v("stories_closed"))} retired`, lastAt: t.last_story_at },
+      ],
+    },
+    {
+      id: "moves", badge: "5m", name: "moves", pace: "every 5 min · no model", job: "Prices what happened after each claim and story.", reads: ["claims", "stories"], writes: ["moves"],
+      stages: [
+        { id: "outcomes", title: "Outcomes", icon: ICON.trend, job: "Price move after each claim, vs a benchmark", tone: "live", status: "live", detail: `${n(v("moved"))} claims moved`, lastAt: null },
+        { id: "storymoves", title: "Story moves", icon: ICON.trend, job: "Price move of each story's tokens since it opened, vs a benchmark", tone: "live", status: "live", detail: `${n(v("story_moves"))} moves · ${n(v("stories_moved"))} stories`, lastAt: t.last_story_move_at },
+      ],
+    },
+    {
+      id: "enrich", badge: "1h", name: "enrich + avatars", pace: "hourly", job: "Profiles for the people claims name.", reads: ["claims"], writes: ["profiles"],
+      stages: [
+        { id: "people", title: "People profiles", icon: ICON.person, job: "Roles, activities and avatars for the people claims name", tone: "live", status: "live", detail: `${n(v("people_enriched"))} profiles`, lastAt: t.last_enrich_at },
+      ],
+    },
+    {
+      id: "cli", badge: "1h", waiting: sum("review", "video_review", "verdicts", "clean"), name: "Quality checks", pace: "hourly", job: "Review, cleaning and verdicts.", reads: ["claims"], writes: ["claims", "lessons"],
+      stages: [
+        { id: "review", title: "Review agent", icon: ICON.shield, job: "Scores filed claims on five checks. Hourly, predictions only", tone: v("review_errors") ? "warn" : "live", status: v("review_errors") ? `${n(v("review_errors"))} failed reviews` : "hourly", detail: `${n(v("reviewed"))} reviewed · ${v("reviewed") ? Math.round((100 * v("review_pass")) / v("reviewed")) : 0}% pass`, lastAt: t.last_review_at },
+        { id: "clean", title: "Cleaning agent", icon: ICON.brush, job: "Typed edits from review findings; every edit a revision you can undo. Hourly", tone: v("clean_pending") ? "warn" : "live", status: v("clean_pending") ? `${n(v("clean_pending"))} waiting for a person` : "hourly", detail: `${n(v("clean_applied"))} applied · ${n(v("reextracted"))} re-extracted · ${n(v("clean_undone"))} undone`, lastAt: t.last_clean_at },
+        { id: "verdicts", title: "Verdicts", icon: ICON.gavel, job: "Video claims checked true or false against prices or cited evidence. Hourly, predictions only", tone: v("verdict_errors_day") ? "warn" : "live", status: v("verdict_errors_day") ? `${n(v("verdict_errors_day"))} failed calls today` : "hourly", detail: `${n(v("verdicts_true"))} true · ${n(v("verdicts_false"))} false · ${n(v("verdicts"))} checked`, lastAt: t.last_verdict_at },
+        { id: "lessons", title: "Working memory", icon: ICON.book, job: "Lessons review leaves behind; both argue loops read them on every call", tone: "live", status: `${n(v("lessons_active"))} active`, detail: `${n(v("context_calls"))} calls · ${n(v("lessons_retired"))} retired · ${n(v("lessons_promoted"))} promoted`, lastAt: t.last_lesson_at },
+      ],
+    },
+  ];
+}
+
+const HINT: Record<string, string> = { videos: "pnpm fiber videos queue", verdicts: "pnpm fiber verdicts > logs/verdicts.log", review: "pnpm fiber review > logs/review.log", clean: "pnpm fiber clean > logs/clean.log", lessons: "pnpm fiber review > logs/review.log" };
+
+function StageCard({ s, now, pinned }: { s: Stage; now: number; pinned: boolean }) {
+  const active = s.lastAt !== null && now - s.lastAt < ACTIVE_MS;
   const body = (
     <>
       <div className="flex items-center gap-2.5">
-        <div className="relative grid size-9 shrink-0 place-items-center rounded-[10px] border border-line bg-surface">
-          <svg viewBox="0 0 24 24" className="size-[18px]" fill="none" stroke="var(--ink-soft)" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round">
-            <path d={data.icon} />
+        <div className="relative grid size-8 shrink-0 place-items-center rounded-[9px] border border-line bg-surface">
+          <svg viewBox="0 0 24 24" className="size-4" fill="none" stroke="var(--ink-soft)" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round">
+            <path d={s.icon} />
           </svg>
           <span className="absolute -right-1 -bottom-1 grid size-3 place-items-center rounded-full bg-bg">
-            {active && <span className="absolute size-3 animate-ping rounded-full opacity-60" style={{ background: DOT[data.tone] }} />}
-            <span className="size-2 rounded-full" style={{ background: DOT[data.tone] }} />
+            {active && <span className="absolute size-3 animate-ping rounded-full opacity-60" style={{ background: DOT[s.tone] }} />}
+            <span className="size-2 rounded-full" style={{ background: DOT[s.tone] }} />
           </span>
         </div>
         <div className="min-w-0">
-          <div className="truncate text-[13.5px] font-semibold text-ink">{data.title}</div>
-          <div className="truncate text-[11.5px]" style={{ color: planned ? "var(--ink-faint)" : DOT[data.tone] }}>
-            {data.status}
-          </div>
+          <div className="truncate text-[13px] font-semibold text-ink">{s.title}</div>
+          <div className="truncate text-[11.5px]" style={{ color: s.tone === "planned" ? "var(--ink-faint)" : DOT[s.tone] }}>{s.status}</div>
         </div>
       </div>
-      <div className="mt-1.5 truncate text-[12px] text-ink-soft tabular-nums">{data.detail}</div>
-      {data.lastAt !== null && (
+      <div className="mt-1.5 truncate text-[12px] text-ink-soft tabular-nums">{s.detail}</div>
+      {s.lastAt !== null && (
         <div className="truncate text-[11px] text-ink-faint" suppressHydrationWarning>
-          {active ? "working · " : ""}last {formatAgo(new Date(data.lastAt).toISOString(), data.now)}
+          {active ? "recent output · " : ""}last {formatAgo(new Date(s.lastAt).toISOString(), now)}
         </div>
       )}
     </>
   );
-  return (
-    <div
-      title={data.job}
-      className={`w-[210px] rounded-2xl border bg-bg px-3 py-2.5 transition-opacity duration-200 ${planned ? "border-dashed border-line" : data.href ? "border-ink-faint/40 shadow-sm hover:border-accent" : "border-ink-faint/40 shadow-sm"} ${data.dim ? "opacity-20" : planned ? "opacity-60" : ""}`}
-    >
-      {HANDLE.map(([id, pos, style]) => (
-        <span key={id}>
-          <Handle id={`${id}-s`} type="source" position={pos} style={style} className="!h-1 !w-1 !min-w-0 !border-0 !bg-transparent" isConnectable={false} />
-          <Handle id={`${id}-t`} type="target" position={pos} style={style} className="!h-1 !w-1 !min-w-0 !border-0 !bg-transparent" isConnectable={false} />
-        </span>
-      ))}
-      {data.href ? (
-        <Link href={data.href} className="nodrag block cursor-pointer">
-          {body}
-        </Link>
-      ) : (
-        body
-      )}
-    </div>
+  const cls = `block h-full rounded-xl border bg-bg px-3 py-2.5 text-left ${s.tone === "planned" ? "border-dashed border-line" : "border-ink-faint/40 shadow-sm"} ${pinned ? "!border-accent" : "hover:border-accent"}`;
+  return s.href ? (
+    <Link href={s.href} title={s.job} className={cls}>{body}</Link>
+  ) : (
+    <div title={s.job} data-stage={s.id} className={`${cls} cursor-pointer`}>{body}</div>
   );
 }
-
-function FlowLine({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, data }: EdgeProps<FlowEdge>) {
-  const [path, lx, ly] = getSmoothStepPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, borderRadius: 18, offset: 24 });
-  const d = data!;
-  const color = d.live ? "var(--bull)" : "var(--ink-faint)";
-  return (
-    <>
-      <BaseEdge
-        id={id}
-        path={path}
-        style={{
-          stroke: color,
-          strokeWidth: d.lit ? 3 : d.live ? 2 : 1.4,
-          strokeDasharray: d.live ? undefined : "5 5",
-          opacity: d.dim ? 0.12 : d.live ? 1 : 0.55,
-          transition: "opacity 200ms",
-        }}
-      />
-      {d.active && !d.dim && (
-        <circle r={4} fill="var(--bull)">
-          <animateMotion dur="1.6s" repeatCount="indefinite" path={path} />
-        </circle>
-      )}
-      {d.label && (
-        <EdgeLabelRenderer>
-          <div
-            className="nodrag nopan pointer-events-none absolute rounded-full border bg-bg px-2 py-0.5 text-[11px] font-medium whitespace-nowrap tabular-nums transition-opacity duration-200"
-            style={{
-              transform: `translate(-50%, -50%) translate(${lx}px, ${ly}px)`,
-              borderColor: d.live ? "var(--bull)" : "var(--line)",
-              color: d.live ? "var(--bull)" : "var(--ink-faint)",
-              opacity: d.dim ? 0.15 : 1,
-            }}
-          >
-            {d.label}
-          </div>
-        </EdgeLabelRenderer>
-      )}
-    </>
-  );
-}
-
-type SectionNode = Node<{ title: string; hint: string }, "section">;
-
-function SectionLabel({ data }: NodeProps<SectionNode>) {
-  return (
-    <div className="w-[170px] border-l-2 border-line pl-3">
-      <div className="text-[13px] font-semibold text-ink">{data.title}</div>
-      <div className="text-[11.5px] leading-snug text-ink-faint">{data.hint}</div>
-    </div>
-  );
-}
-
-const nodeTypes = { stage: StageCard, section: SectionLabel };
-const edgeTypes = { flow: FlowLine };
-
-type Spec = Omit<StageData, "now" | "dim"> & { id: string; x: number; y: number };
-type Link = { from: string; to: string; out: Side; in: Side; label: string; live: boolean };
-
-function graph(t: Record<string, number | null>, failedCalls: number) {
-  const v = (k: string) => t[k] ?? 0;
-  const specs: Spec[] = [
-    {
-      id: "streams", x: A, y: R(0), title: "Live streams", icon: ICON.video, job: "Streamed news conversations, transcribed and cut into speaker turns",
-      tone: "live", status: v("live_sessions") ? `${n(v("live_sessions"))} live now` : "live", detail: `${n(v("sessions"))} sessions · ${n(v("segments"))} segments`, lastAt: t.last_segment_at,
-    },
-    { id: "articles", x: C, y: R(0), title: "Articles & RSS", icon: ICON.rss, job: "Articles triaged in, not repeat stories", tone: "live", status: "live", detail: `${n(v("items"))} triaged in`, lastAt: t.last_item_at },
-    {
-      id: "videos", x: B, y: R(0), title: "YouTube videos", icon: ICON.play, job: "Links an admin adds, transcribed on the GPU box with speakers told apart",
-      tone: v("videos_failed") ? "warn" : "live", status: v("videos_failed") ? `${n(v("videos_failed"))} failed` : "live",
-      detail: `${n(v("videos_fetched"))} of ${n(v("videos"))} transcribed · ${n(v("videos_pending"))} queued`, lastAt: t.last_video_at,
-    },
-    {
-      id: "gate", x: C, y: R(1), title: "Gate & full text", icon: ICON.filter, job: "A cheap model admits market-relevant items the registry misses; short items get their full text",
-      tone: v("gate_errors_day") ? "warn" : "live", status: v("gate_errors_day") ? `${n(v("gate_errors_day"))} failed calls today` : "live",
-      detail: `${n(v("gate_yes"))} of ${n(v("gated"))} admitted · ${n(v("full_texts"))} full texts`, lastAt: t.last_gate_at,
-    },
-    {
-      id: "x", x: S, y: R(0), title: "X", icon: ICON.x, job: "Crowd posts hourly; trends become topics; topics searched daily",
-      tone: v("x_last_error_day") ? "warn" : "live", status: v("x_last_error_day") ? "last run failed" : "live",
-      detail: `${n(v("x_items_day"))} posts · $${v("x_cost_day").toFixed(4)}`, lastAt: t.last_x_at, href: "/pipeline?section=x",
-    },
-    {
-      id: "noise", x: A, y: R(1), title: "Noise removal", icon: ICON.filter, job: "Drop promos, prompting and replays; only conversation goes on",
-      tone: v("noise_errors_day") ? "warn" : "live", status: v("noise_errors_day") ? `${n(v("noise_errors_day"))} failed calls today` : "live",
-      detail: `${n(v("conversation"))} of ${n(v("stream_spans"))} conversation · ${n(v("noise_pending"))} pending`, lastAt: t.last_noise_at,
-    },
-    { id: "episodes", x: B, y: R(3), title: "Episodes & spans", icon: ICON.layers, job: "Each source becomes an episode cut into spans", tone: "live", status: "live", detail: `${n(v("episodes"))} episodes · ${n(v("spans"))} spans`, lastAt: t.last_episode_at },
-    {
-      id: "speaker", x: A, y: R(2), title: "Speaker linking", icon: ICON.mic, job: "Links each voice the box named to a person, with its role and evidence",
-      tone: "live", status: "live",
-      detail: `${n(v("attributed"))} of ${n(v("voiced"))} turns attributed`, lastAt: t.last_speaker_at,
-    },
-    { id: "entities", x: A, y: R(4), title: "Entity recognition", icon: ICON.tag, job: "Registry aliases matched in each span", tone: "live", status: "live", detail: `${n(v("mentions"))} mentions`, lastAt: t.last_episode_at },
-    {
-      id: "arguments", x: C, y: R(4), title: "Arguments agent", icon: ICON.spark, job: "Drafts claims, premises and support/attack links",
-      tone: failedCalls || v("gave_up") ? "warn" : "live", status: failedCalls ? `${n(failedCalls)} failed calls` : "live",
-      detail: `${n(v("drafted"))} drafted · ${n(v("pending"))} pending`, lastAt: t.last_call_at,
-    },
-    {
-      id: "merge", x: B, y: R(5), title: "Merge & checks", icon: ICON.check, job: "Code drops drafts whose quote is not in the source or that break a rule",
-      tone: v("drops") ? "warn" : "live", status: v("drops") ? `${n(v("drops"))} parts dropped` : "live", detail: `${n(v("filed"))} filed`, lastAt: t.last_claim_at,
-    },
-    {
-      id: "resolve", x: B, y: R(6), title: "Resolution", icon: ICON.link, job: "Same claim across sources, references on a global clock",
-      tone: "live", status: "live", detail: `${n(v("pairs"))} pairs · ${n(v("merged"))} merged · ${n(v("re_reports"))} re-reports`, lastAt: t.last_resolve_at,
-    },
-    {
-      id: "publish", x: B, y: R(7), title: "Claims graph", icon: ICON.db, job: "Claims and edges, served at /feed and /api/claims",
-      tone: "live", status: "live", detail: `${n(v("live"))} live · ${n(v("links"))} links`, lastAt: t.last_claim_at,
-    },
-    { id: "outcomes", x: B, y: R(8), title: "Outcomes", icon: ICON.trend, job: "Price move after each claim, vs a benchmark", tone: "live", status: "live", detail: `${n(v("moved"))} claims moved`, lastAt: null },
-    {
-      id: "verdicts", x: C, y: R(6), title: "Verdicts", icon: ICON.gavel, job: "Video claims checked true or false against prices or cited evidence",
-      tone: v("verdict_errors_day") ? "warn" : "live", status: v("verdict_errors_day") ? `${n(v("verdict_errors_day"))} failed calls today` : "live",
-      detail: `${n(v("verdicts_true"))} true · ${n(v("verdicts_false"))} false · ${n(v("verdicts"))} checked`, lastAt: t.last_verdict_at,
-    },
-    {
-      id: "stories", x: C, y: R(8), title: "Story desk", icon: ICON.news, job: "Files claims into stories, merges duplicates, retires stale ones and writes cited briefs",
-      tone: v("story_errors_day") ? "warn" : "live", status: v("story_errors_day") ? `${n(v("story_errors_day"))} failed calls today` : `${n(v("stories_open"))} open`,
-      detail: `${n(v("briefs"))} briefs · ${n(v("stories_merged"))} merged · ${n(v("stories_closed"))} retired`, lastAt: t.last_story_at,
-    },
-    {
-      id: "storymoves", x: C, y: R(9), title: "Story moves", icon: ICON.trend, job: "Price move of each story's tokens since it opened, vs a benchmark",
-      tone: "live", status: "live", detail: `${n(v("story_moves"))} moves · ${n(v("stories_moved"))} stories`, lastAt: t.last_story_move_at,
-    },
-    {
-      id: "identity", x: B, y: R(2), title: "Identity memory", icon: ICON.id, job: "Voiceprints and aliases across streams",
-      tone: "live", status: v("identity_edits") ? `${n(v("identity_edits"))} edits` : "live",
-      detail: `${n(v("voiceprints"))} voiceprints · ${n(v("aliases"))} aliases`, lastAt: t.last_identity_at,
-    },
-    {
-      id: "review", x: S, y: R(7), title: "Review agent", icon: ICON.shield, job: "Scores filed claims on five checks; eval runs gate prompt promotion",
-      tone: v("review_errors") ? "warn" : "live", status: v("review_errors") ? `${n(v("review_errors"))} failed reviews` : "live",
-      detail: `${n(v("reviewed"))} reviewed · ${v("reviewed") ? Math.round((100 * v("review_pass")) / v("reviewed")) : 0}% pass`, lastAt: t.last_review_at,
-    },
-    {
-      id: "clean", x: S, y: R(8), title: "Cleaning agent", icon: ICON.brush, job: "Typed edits from review findings; every edit a revision you can undo",
-      tone: v("clean_pending") ? "warn" : "live", status: v("clean_pending") ? `${n(v("clean_pending"))} waiting for a person` : "live",
-      detail: `${n(v("clean_applied"))} applied · ${n(v("clean_dropped"))} dropped · ${n(v("clean_undone"))} undone`, lastAt: t.last_clean_at,
-    },
-    {
-      id: "lessons", x: S, y: R(3), title: "Working memory", icon: ICON.book, job: "Lessons from review and graph context for each agent",
-      tone: "live", status: `${n(v("lessons_active"))} active`,
-      detail: `${n(v("context_calls"))} calls · ${n(v("lessons_retired"))} retired · ${n(v("lessons_promoted"))} promoted`, lastAt: t.last_lesson_at,
-    },
-  ];
-  const live = (from: string, to: string, out: Side, inn: Side, label: string): Link => ({ from, to, out, in: inn, label, live: true });
-  const links: Link[] = [
-    live("streams", "noise", "b", "t", `${n(v("stream_spans"))} spans`),
-    live("noise", "speaker", "b", "t", `${n(v("conversation"))} conversation`),
-    live("identity", "speaker", "l", "r", `${n(v("aliases"))} aliases`),
-    live("speaker", "episodes", "b", "l", `${n(v("attributed"))} attributed`),
-    live("videos", "noise", "b", "r", `${n(v("video_segments"))} segments`),
-    live("articles", "gate", "b", "t", `${n(v("gated"))} screened`),
-    live("gate", "episodes", "b", "r", `${n(v("items"))} articles`),
-    live("x", "episodes", "b", "r", `${n(v("x_items_day"))} posts today`),
-    live("episodes", "entities", "b", "t", `${n(v("spans"))} spans`),
-    live("episodes", "arguments", "b", "t", `${n(v("episodes"))} episodes`),
-    live("entities", "arguments", "r", "l", `${n(v("mentions"))} candidates`),
-    live("lessons", "arguments", "b", "r", `${n(v("lessons_active"))} lessons`),
-    live("arguments", "merge", "b", "r", `${n(v("drafted"))} drafted`),
-    live("merge", "resolve", "b", "t", `${n(v("filed"))} filed`),
-    live("resolve", "publish", "b", "t", `${n(v("merged"))} merged · ${n(v("re_reports"))} re-reports`),
-    live("publish", "outcomes", "b", "t", `${n(v("moves"))} moves`),
-    live("publish", "review", "r", "l", `${n(v("reviewed"))} reviewed`),
-    live("publish", "verdicts", "r", "b", `${n(v("verdicts"))} checked`),
-    live("publish", "stories", "r", "l",`${n(v("in_story"))} filed`),
-    live("stories", "storymoves", "b", "t", `${n(v("stories_moved"))} stories`),
-    live("review", "clean", "b", "t", `${n(v("clean_applied"))} edits`),
-    live("clean", "arguments", "r", "r", `${n(v("reextracted"))} re-extracted`),
-  ];
-  return { specs, links };
-}
-
-const HINT: Record<string, string> = { videos: "pnpm fiber videos queue", verdicts: "pnpm fiber videos sync > logs/videos.log", review: "pnpm fiber review > logs/review.log", clean: "pnpm fiber clean > logs/clean.log", lessons: "pnpm fiber review > logs/review.log" };
 
 type LogRow = { at: Date | null; tag: string | null; text: string; badge: string | null; tone: "bad" | "good" | "muted" | "head" | null };
 const BAD = /fail|error|unreachable|timeout/i;
+const hasError = (text: string) => BAD.test(text.replace(/\b0 (errors|failures|failed)\b/gi, ""));
 
 /** One raw log line as time, source tag, message and an outcome badge, so the panel reads like a table. */
 function parseLog(raw: string): LogRow {
@@ -316,15 +221,15 @@ function parseLog(raw: string): LogRow {
   const at = m ? new Date(m[1]) : null;
   const t = m ? m[2] : raw;
   let x: RegExpMatchArray | null;
-  if ((x = t.match(/^pipeline working \S+ \S+ (\S+) (.*)$/))) return { at, tag: x[1], text: x[2], badge: "working…", tone: null };
-  if ((x = t.match(/^pipeline (\S+) (.*) -> (\d+) filed$/)))
+  if ((x = t.match(/^pipeline working \S+ \S+ (\S+) (.*)$/))) return { at, tag: x[1], text: x[2], badge: "started", tone: null };
+  if ((x = t.match(/^pipeline (?:result \S+ \S+ )?(\S+) (.*) -> (\d+) filed$/)))
     return { at, tag: x[1], text: x[2].trim(), badge: `${x[3]} filed`, tone: x[3] === "0" ? "muted" : "good" };
   if ((x = t.match(/^(\S+): fetched (\d+), new (\d+) \((\d+) in, (\d+) out\)$/)))
     return { at, tag: x[1], text: `fetched ${x[2]}${x[3] !== "0" ? ` · ${x[4]} in, ${x[5]} out` : ""}`, badge: x[3] === "0" ? "nothing new" : `${x[3]} new`, tone: x[3] === "0" ? "muted" : "good" };
   if ((x = t.match(/^poll (\S+Z)$/))) return { at, tag: null, text: "poll cycle", badge: null, tone: "head" };
-  if ((x = t.match(/^(pipeline|resolve|moves|story moves|classify|review|clean|videos|verdicts|stories|story-merge|briefs): (.*)$/))) return { at, tag: x[1], text: x[2], badge: null, tone: BAD.test(x[2]) ? "bad" : "head" };
-  if ((x = t.match(/^([\w.-]+): (.*)$/))) return { at, tag: x[1], text: x[2], badge: BAD.test(x[2]) ? "failed" : null, tone: BAD.test(x[2]) ? "bad" : null };
-  return { at, tag: null, text: t, badge: null, tone: BAD.test(t) ? "bad" : null };
+  if ((x = t.match(/^(pipeline|gate|articles|videos|streams|resolve|embed|moves|story moves|review|clean|verdicts|stories|story-merge|briefs): (.*)$/))) return { at, tag: x[1], text: x[2], badge: null, tone: hasError(x[2]) ? "bad" : "head" };
+  if ((x = t.match(/^([\w.-]+): (.*)$/))) return { at, tag: x[1], text: x[2], badge: hasError(x[2]) ? "failed" : null, tone: hasError(x[2]) ? "bad" : null };
+  return { at, tag: null, text: t, badge: null, tone: hasError(t) ? "bad" : null };
 }
 
 // Only the badge carries success colour; a green title on every row would drown the failures out.
@@ -333,7 +238,7 @@ const BADGE = { bad: "bg-bear/10 text-bear", good: "bg-bull/10 text-bull", muted
 const clock = (d: Date) => d.toLocaleTimeString("en-GB", { hour12: false });
 
 /** The live log of the process behind one stage, polled every 2 seconds while the stage is hovered or pinned. */
-function LogPanel({ stage, title, pinned, style }: { stage: string; title: string; pinned: boolean; style: React.CSSProperties }) {
+export function LogPanel({ stage, title, pinned, style }: { stage: string; title: string; pinned?: boolean; style?: React.CSSProperties }) {
   const [log, setLog] = useState<{ task: string; at: string | null; lines: string[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -366,12 +271,11 @@ function LogPanel({ stage, title, pinned, style }: { stage: string; title: strin
     // While only hovered it lets the mouse through, so it never steals the hover from the stage beside it.
     <div
       style={style}
-      className={`absolute z-20 flex max-h-[340px] w-[440px] flex-col rounded-md border border-ink-faint/40 bg-bg ${pinned ? "" : "pointer-events-none"}`}
+      className={`${style ? "absolute z-20 w-[min(440px,95%)]" : "w-full"} flex max-h-[340px] flex-col rounded-md border border-ink-faint/40 bg-bg ${style && !pinned ? "pointer-events-none" : ""}`}
       data-log-panel={stage}
     >
       <div className="flex items-center justify-between gap-3 border-b border-line px-3 py-2">
         <span className="flex items-center gap-2 text-[13px] font-medium text-ink">
-          <span className="size-1.5 rounded-full bg-bull" />
           {title}
         </span>
         <span className="font-mono text-[11px] text-ink-faint" suppressHydrationWarning>
@@ -405,133 +309,127 @@ function LogPanel({ stage, title, pinned, style }: { stage: string; title: strin
   );
 }
 
-const PANEL_W = 440, PANEL_H = 340, GAP = 12;
-type Anchor = { left: number; top: number; right: number };
+type Kind = "running" | "attention" | "idle";
+/** What a person scanning the board needs from a loop: is it running, does it need me, and one line of why. */
+type State = { kind: Kind; label: string; why: string };
 
-/** Where the log panel goes: right of the card when it fits in the map, else left; kept inside the map vertically. */
-function panelStyle(a: Anchor, box: DOMRect): React.CSSProperties {
-  const left = a.right + GAP + PANEL_W <= box.width - 8 ? a.right + GAP : Math.max(8, a.left - GAP - PANEL_W);
-  const top = Math.min(Math.max(8, a.top), box.height - PANEL_H - 8);
-  return { left, top };
+const KIND: Record<Kind, { dot: string; text: string; row: string }> = {
+  running: { dot: "bg-bull", text: "text-bull", row: "bg-bull/[0.06]" },
+  attention: { dot: "bg-bear", text: "text-bear", row: "bg-bear/[0.06]" },
+  idle: { dot: "bg-line", text: "text-ink-faint", row: "" },
+};
+const LOG: Record<string, string> = { in: "articles", gate: "gate", articles: "arguments", videos: "videoargs", resolve: "resolve", stories: "stories", moves: "outcomes", enrich: "people", cli: "review" };
+
+function laneState(lane: Lane, w: WorkerRow | undefined, now: number): State {
+  const last = Math.max(0, ...lane.stages.map((s) => s.lastAt ?? 0));
+  const since = last ? `last output ${age(now, last)} ago` : "no output yet";
+  if (!w) return now - last < ACTIVE_MS ? { kind: "running", label: "Running", why: "writing now" } : { kind: "idle", label: "Idle", why: since };
+  if (w.working.length) return { kind: "running", label: "Running", why: `${w.working.length} open · ${w.working[0].title}` };
+  if (w.status === "Running") return { kind: "running", label: "Running", why: w.passStartedAt ? `pass open ${age(now, w.passStartedAt)}` : "in a pass" };
+  if (ALERT.has(w.status)) return { kind: "attention", label: w.status, why: since };
+  if (w.status === "Waiting for articles") return { kind: "idle", label: "Idle", why: `holding until ${n(w.held ?? 0)} articles are argued` };
+  return { kind: "idle", label: "Idle", why: since };
 }
 
-/** Every stage upstream and downstream of `id`: the path a trace follows. */
-function traced(id: string, links: Link[]): Set<string> {
-  const seen = new Set([id]);
-  for (const dir of ["down", "up"] as const) {
-    const queue = [id];
-    while (queue.length) {
-      const cur = queue.shift()!;
-      for (const l of links) {
-        const [a, b] = dir === "down" ? [l.from, l.to] : [l.to, l.from];
-        if (a === cur && !seen.has(b)) {
-          seen.add(b);
-          queue.push(b);
-        }
-      }
-    }
-  }
-  return seen;
-}
+/**
+ * One row per process `pnpm start` runs; all of them run at the same time. A row says only whether the loop is
+ * running, needs attention or is idle, and what it is doing. Click a row for its stages and live log.
+ */
+export function PipelineFlow({ totals, failedCalls, initial, counts }: { totals: Record<string, number | null>; failedCalls: ArgueErrors; initial: Sample; counts: QueueCounts | null }) {
+  const { workers, at: now, offline } = useWorkers(initial);
+  const all = useMemo(() => lanes(totals, failedCalls, counts), [totals, failedCalls, counts]);
+  const rows = new Map(workerRows(workers, totals, counts, now).map((r) => [r.id, r]));
+  const states = all.map((lane) => ({ lane, w: lane.worker ? rows.get(lane.worker) : undefined })).map((x) => ({ ...x, state: laneState(x.lane, x.w, now) }));
+  const running = states.filter((s) => s.state.kind === "running");
+  const attention = states.filter((s) => s.state.kind === "attention");
+  const [open, setOpen] = useState<string | null>(null);
+  const [log, setLog] = useState<string | null>(null);
 
-/** The agent pipeline as a live map. Hover a stage to trace its path; click to pin the trace, click the canvas to clear it. */
-export function PipelineFlow({ totals, failedCalls, now }: { totals: Record<string, number | null>; failedCalls: number; now: number }) {
-  const [hover, setHover] = useState<{ id: string; at: Anchor } | null>(null);
-  const [pinned, setPinned] = useState<{ id: string; at: Anchor } | null>(null);
-  const map = useRef<HTMLDivElement>(null);
-  // The hovered card's box relative to the map, so the log panel can sit beside it.
-  const anchor = (e: React.MouseEvent): Anchor | null => {
-    const card = (e.target as Element).closest(".react-flow__node")?.getBoundingClientRect();
-    const box = map.current?.getBoundingClientRect();
-    return card && box ? { left: card.left - box.left, top: card.top - box.top, right: card.right - box.left } : null;
-  };
-  const focus = (pinned ?? hover)?.id ?? null;
-  const focusAt = (pinned ?? hover)?.at ?? null;
-  const { specs, links } = useMemo(() => graph(totals, failedCalls), [totals, failedCalls]);
-  const on = useMemo(() => (focus ? traced(focus, links) : null), [focus, links]);
-  const activeAt = new Map(specs.map((s) => [s.id, s.lastAt !== null && now - s.lastAt < ACTIVE_MS]));
-
-  // React Flow hides a node until it has measured it, and a fresh node object drops that measurement. Rebuilding
-  // nodes on every refresh or hover could leave the whole map blank, so nodes live in its state and keep `measured`.
-  const [nodes, setNodes, onNodesChange] = useNodesState<StageNode | SectionNode>([]);
-  useEffect(() => {
-    setNodes((cur) => {
-      const measured = new Map(cur.map((nd) => [nd.id, nd.measured]));
-      const sections: SectionNode[] = SECTIONS.map(([title, hint, step]) => ({
-        id: `section-${step}`,
-        type: "section",
-        position: { x: -200, y: R(step) + 18 },
-        measured: measured.get(`section-${step}`),
-        data: { title, hint },
-      }));
-      const stages: StageNode[] = specs.map(({ id, x, y, ...data }) => ({
-        id,
-        type: "stage",
-        position: { x, y },
-        measured: measured.get(id),
-        data: { ...data, now, dim: on !== null && !on.has(id) },
-      }));
-      return [...sections, ...stages];
-    });
-  }, [specs, on, now, setNodes]);
-  const edges: FlowEdge[] = links.map((l) => {
-    const lit = on !== null && on.has(l.from) && on.has(l.to);
-    return {
-      id: `${l.from}-${l.to}`,
-      type: "flow",
-      source: l.from,
-      target: l.to,
-      sourceHandle: `${l.out}-s`,
-      targetHandle: `${l.in}-t`,
-      data: { label: l.label, live: l.live, active: l.live && !!activeAt.get(l.to), dim: on !== null && !lit, lit },
-    };
-  });
-
-  const focusedSpec = focus ? specs.find((s) => s.id === focus) : undefined;
   return (
-    <div ref={map} className="relative h-[1320px] overflow-hidden rounded-xl border border-line bg-bg" data-pipeline-map>
-      {focus && focusAt && map.current && !focusedSpec?.href && (
-        <LogPanel
-          key={focus}
-          stage={focus}
-          pinned={pinned?.id === focus}
-          title={focusedSpec?.title ?? focus}
-          style={panelStyle(focusAt, map.current.getBoundingClientRect())}
-        />
-      )}
-      <ReactFlow
-        nodes={nodes}
-        onNodesChange={onNodesChange}
-        edges={edges}
-        nodeTypes={nodeTypes}
-        edgeTypes={edgeTypes}
-        fitView
-        // The re-extract loop runs outside the node bounds on the right, so that side gets room for it and its label.
-        fitViewOptions={{ padding: { top: "24px", bottom: "24px", left: "16px", right: "90px" } }}
-        minZoom={0.3}
-        nodesDraggable={false}
-        nodesConnectable={false}
-        elementsSelectable={false}
-        zoomOnScroll={false}
-        preventScrolling={false}
-        proOptions={{ hideAttribution: true }}
-        onNodeMouseEnter={(e, nd) => {
-          const at = nd.type === "stage" && anchor(e);
-          if (at) setHover({ id: nd.id, at });
-        }}
-        onNodeMouseLeave={() => setHover(null)}
-        onNodeClick={(e, nd) => {
-          if (nd.type === "stage" && nd.data.href) return;
-          const at = nd.type === "stage" && anchor(e);
-          if (at) setPinned((p) => (p?.id === nd.id ? null : { id: nd.id, at }));
-        }}
-        onPaneClick={() => setPinned(null)}
-        // A pinned panel is placed by screen position, so panning or zooming would leave it beside nothing.
-        onMoveStart={() => setPinned(null)}
-      >
-        <Background variant={BackgroundVariant.Dots} gap={18} size={1.2} color="var(--line)" />
-        <Controls showInteractive={false} position="bottom-right" />
-      </ReactFlow>
+    <div data-pipeline-map>
+      <div className="mb-3 flex flex-wrap items-baseline gap-x-6 gap-y-1" data-worker-summary>
+        <h2 className="text-[17px] font-semibold text-ink">
+          {offline ? "Last known activity" : running.length ? `Running now: ${running.map((s) => s.lane.name).join(", ")}` : "Nothing is running right now"}
+        </h2>
+        <span className="text-[13px] text-ink-faint tabular-nums">
+          {running.length} of {states.length} running
+          {attention.length > 0 && <span className="font-medium text-bear"> · {attention.length} need attention</span>}
+        </span>
+        {offline && <span role="alert" className="text-[13px] text-bear">Live updates interrupted.</span>}
+      </div>
+      <div className="divide-y divide-line overflow-hidden rounded-xl border border-line">
+        {states.map(({ lane, w, state }) => {
+          const k = KIND[state.kind];
+          const expanded = open === lane.id;
+          return (
+            <div key={lane.id} data-lane={lane.id} data-state={state.kind}>
+              <button
+                type="button"
+                aria-expanded={expanded}
+                onClick={() => {
+                  setOpen(expanded ? null : lane.id);
+                  setLog(LOG[lane.id]);
+                }}
+                className={`grid w-full grid-cols-[150px_210px_1fr_110px_16px] items-center gap-4 px-4 py-3 text-left hover:bg-sunk/60 ${k.row}`}
+              >
+                <span className={`flex items-center gap-2 text-[13px] font-semibold ${k.text}`}>
+                  <span className="relative flex size-2.5">
+                    {state.kind === "running" && <span className="absolute inline-flex size-full animate-ping rounded-full bg-bull opacity-60" />}
+                    <span className={`relative inline-flex size-2.5 rounded-full ${k.dot}`} />
+                  </span>
+                  {state.label}
+                </span>
+                <span className="min-w-0">
+                  <span className={`block truncate text-[14px] font-semibold ${state.kind === "idle" ? "text-ink-soft" : "text-ink"}`}>{lane.name}</span>
+                  <span className="block truncate text-[11.5px] text-ink-faint">{lane.pace}</span>
+                </span>
+                <span className={`truncate text-[13px] ${state.kind === "idle" ? "text-ink-faint" : "text-ink"}`} suppressHydrationWarning>
+                  {state.why}
+                </span>
+                <span className={`text-right text-[13px] tabular-nums ${lane.waiting ? "text-ink" : "text-ink-faint"}`}>
+                  {lane.waiting != null ? `${n(lane.waiting)} waiting` : ""}
+                </span>
+                <svg viewBox="0 0 24 24" className={`size-4 text-ink-faint transition-transform ${expanded ? "rotate-90" : ""}`} fill="none" stroke="currentColor" strokeWidth={2}>
+                  <path d="M9 6l6 6-6 6" />
+                </svg>
+              </button>
+              {expanded && (
+                <div className="space-y-3 border-t border-line bg-surface/40 px-4 py-4" data-lane-detail={lane.id}>
+                  <p className="text-[12.5px] text-ink-soft">
+                    {lane.job} Reads {lane.reads.length ? lane.reads.join(", ") : "nothing"}, writes {lane.writes.join(", ")}.
+                  </p>
+                  {w && w.working.length > 0 && (
+                    <ul className="space-y-1 text-[12.5px]" data-working={lane.id}>
+                      {w.working.map((job) => (
+                        <li key={`${job.kind} ${job.id}`} className="flex items-center gap-2">
+                          <span className="rounded-sm bg-accent-chip px-1.5 font-mono text-[11px] text-accent">{job.source}</span>
+                          <span className="min-w-0 flex-1 truncate text-ink">{job.title}</span>
+                          <span className="shrink-0 text-ink-faint tabular-nums">{age(now, Date.parse(job.since))}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <div
+                    className="grid grid-cols-4 gap-3"
+                    onClick={(e) => {
+                      const id = (e.target as Element).closest("[data-stage]")?.getAttribute("data-stage");
+                      if (id) setLog(id);
+                    }}
+                  >
+                    {lane.stages.map((s) => <StageCard key={s.id} s={s} now={now} pinned={log === s.id} />)}
+                  </div>
+                  {log && !lane.stages.find((s) => s.id === log)?.href && (
+                    <LogPanel key={log} stage={log} title={lane.stages.find((s) => s.id === log)?.title ?? lane.name} />
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <p className="mt-2 text-[12px] text-ink-faint">
+        All loops run at the same time and hand work over through Postgres. Status refreshes every 3 seconds; waiting counts about every 30 seconds.
+      </p>
     </div>
   );
 }

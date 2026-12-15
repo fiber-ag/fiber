@@ -1,61 +1,81 @@
 import "server-only";
-import { open } from "node:fs/promises";
-import path from "node:path";
+import { tail } from "./logs.ts";
 
+export type WorkerId = "gate" | "articles" | "videos" | "resolve" | "stories";
 export type Working = { kind: string; id: string; source: string; title: string; since: string };
-/** What the pipeline process is doing: arguing episodes, another step (its last line), waiting between passes, or nothing. */
-export type PipelineNow =
-  | { state: "arguing"; working: Working[] }
-  | { state: "step"; step: string; line: string; at: string }
-  | { state: "waiting"; at: string }
-  | { state: "stopped" };
+export type WorkerSnapshot = { passStartedAt: number | null; lastSignalAt: number | null; working: Working[]; failed: boolean; held?: number };
 
-const LOG_DIR = path.join(process.cwd(), "..", "logs");
-const LOGS = ["articles.log", "videos.log", "pipeline.log"].map((f) => path.join(LOG_DIR, f));
-const TAIL = 16 * 1024;
-// A pipeline that has written nothing for this long is not working on anything, whatever its last line says.
-const QUIET_MS = 10 * 60_000;
+const WORKERS: WorkerId[] = ["gate", "articles", "videos", "resolve", "stories"];
+const STAMPED = /^(\d{4}-\d\d-\d\dT[\d:.]+Z) (.*)$/;
 
-async function readRecentTail(file: string): Promise<string | null> {
-  try {
-    const fh = await open(file);
-    try {
-      const { size, mtimeMs } = await fh.stat();
-      if (Date.now() - mtimeMs > QUIET_MS) return null;
-      const buf = Buffer.alloc(Math.min(size, TAIL));
-      await fh.read(buf, 0, buf.length, size - buf.length);
-      return buf.toString("utf8");
-    } finally {
-      await fh.close();
-    }
-  } catch {
-    return null;
-  }
-}
+function snapshot(worker: WorkerId, lines: string[]): WorkerSnapshot {
+  const state: WorkerSnapshot = { passStartedAt: null, lastSignalAt: null, working: [], failed: false };
+  const working = new Map<string, Working>();
+  const arguing = worker === "articles" || worker === "videos";
+  const command = arguing ? `argue ${worker}` : worker;
+  const restart = new RegExp(`^> node .*src/cli\\.ts ${command}(?: |$)`);
+  const summary = worker === "stories"
+    ? /^(stories: \d+ calls,|stories: held, \d+ episodes|story-merge: (?:\d+ pairs,|skipped, ran within 24h)|briefs: \d+ calls,)/
+    : new RegExp(`^${worker}: \\d+ ${worker === "resolve" ? "pairs" : "episodes"},`);
+  const prefix = worker === "stories" ? /^(?:stories|story-merge|briefs): / : new RegExp(`^${worker}: `);
+  const end = () => { state.passStartedAt = null; delete state.held; working.clear(); };
+  const start = (at: number) => { end(); state.passStartedAt = at; state.failed = false; };
 
-/** Every subject any arguing worker is running right now ("pipeline working" lines with no result line yet), else its current step. */
-export async function pipelineNow(): Promise<PipelineNow> {
-  const chunks = (await Promise.all(LOGS.map(readRecentTail))).filter((t): t is string => t !== null);
-  if (!chunks.length) return { state: "stopped" };
-  // A result line names its subject by source and title, the same text its working line ends with.
-  const open_ = new Map<string, Working>();
-  const lines = chunks
-    .flatMap((text) => text.replace(/\x1b\[[0-9;]*m/g, "").split("\n"))
-    .filter((l) => /^\S+Z \S/.test(l) && !/^\S+Z > /.test(l))
-    .sort();
   for (const line of lines) {
-    let m = line.match(/^(\S+Z) pipeline working (\S+) (\S+) (\S+) (.*)$/);
-    if (m) {
-      open_.set(`${m[4]} ${m[5]}`, { since: m[1], kind: m[2], id: m[3], source: m[4], title: m[5] });
+    const stamped = STAMPED.exec(line);
+    if (!stamped) continue;
+    const at = Date.parse(stamped[1]);
+    if (!Number.isFinite(at)) continue;
+    const text = stamped[2].trim();
+    if (text.startsWith("> node ") && !restart.test(text)) {
+      end();
+      state.failed = false;
+      state.lastSignalAt = null;
       continue;
     }
-    if ((m = line.match(/^\S+Z pipeline (\S+) (.*) -> /))) open_.delete(`${m[1]} ${m[2]}`);
+    if (text === `worker ${worker} started` || restart.test(text)) {
+      start(at);
+    } else if (summary.test(text)) {
+      if (state.passStartedAt === null) state.failed = false;
+      if (worker !== "stories" || /^(briefs:|stories: held,)/.test(text)) end();
+      else state.passStartedAt ??= at;
+      const held = /^stories: held, (\d+) episodes/.exec(text);
+      if (held) state.held = Number(held[1]);
+      if (/\b[1-9]\d* errors\b/.test(text)) state.failed = true;
+    } else {
+      const subject = arguing && /^pipeline working (\S+) (\S+) (\S+) (.*)$/.exec(text);
+      const result = arguing && /^pipeline (?:result (episode|window) (\S+) )?(\S+) (.*) -> (.*)$/.exec(text);
+      if (subject) {
+        if (state.passStartedAt === null) start(at);
+        const [, kind, id, source, title] = subject;
+        working.set(`${kind} ${id}`, { kind, id, source, title, since: stamped[1] });
+      } else if (result) {
+        if (state.passStartedAt === null) start(at);
+        const [, kind, id, source, title, outcome] = result;
+        if (id) working.delete(`${kind} ${id}`);
+        else {
+          const legacy = [...working.entries()].find(([, item]) => item.source === source && item.title === title);
+          if (legacy) working.delete(legacy[0]);
+        }
+        if (/^ERROR\b/.test(outcome)) state.failed = true;
+      } else if (prefix.test(text) || /^(?:Error|TypeError|RangeError|SyntaxError|ReferenceError|AggregateError):/.test(text) || (state.lastSignalAt !== null && /ELIFECYCLE.*Command failed/.test(text)) || (arguing && /^pipeline halted:/.test(text))) {
+        state.failed = true;
+        end();
+      } else if (arguing && /^pipeline (?:topics|promote):/.test(text)) {
+        state.failed = true;
+      } else if ((arguing && /^(?:streams:|reextract )/.test(text)) || (worker === "resolve" && /^embed:/.test(text))) {
+        if (/-> ERROR\b|\b[1-9]\d* errors\b/.test(text) || (worker === "resolve" && !/^embed: \d+ claims$/.test(text))) state.failed = true;
+      } else {
+        continue;
+      }
+    }
+    state.lastSignalAt = at;
   }
-  const working = [...open_.values()].filter((w) => Date.now() - Date.parse(w.since) < QUIET_MS);
-  if (working.length) return { state: "arguing", working };
-  const last = lines.at(-1)?.match(/^(\S+Z) (.*)$/);
-  if (!last) return { state: "stopped" };
-  // The pass summary is printed last; the loop then sleeps before the next pass.
-  if (/^(pipeline|articles|videos|gate|resolve|stories|story-merge|briefs): /.test(last[2])) return { state: "waiting", at: last[1] };
-  return { state: "step", step: last[2].split(" ")[0], line: last[2], at: last[1] };
+  state.working = [...working.values()];
+  return state;
+}
+
+export async function pipelineNow(): Promise<Record<WorkerId, WorkerSnapshot>> {
+  const entries = await Promise.all(WORKERS.map(async (worker) => [worker, snapshot(worker, (await tail(worker)).lines)] as const));
+  return Object.fromEntries(entries) as Record<WorkerId, WorkerSnapshot>;
 }

@@ -3,28 +3,31 @@ import { editable } from "@/lib/profile-edit";
 
 export const dynamic = "force-dynamic";
 
-// Which process log each map stage reads, and which of its lines belong to that stage. `pnpm start` writes the
-// logs; review, clean and lessons run by hand, so their files exist only when run with output sent there.
+// Which process log each map stage reads, and which of its lines belong to that stage. `pnpm start` writes the logs.
 const STAGES: Record<string, { task: string; match?: RegExp }> = {
   // The box pushes through the web app's /api/box/ingest, which logs one line per batch that carries data.
   streams: { task: "web", match: /^\S+ box / },
   articles: { task: "poll", match: /fetched|^\S+ poll |treasury/ },
-  noise: { task: "pipeline", match: /noise|streams:/ },
-  speaker: { task: "pipeline", match: /speaker|voice|streams:/ },
-  identity: { task: "pipeline", match: /voice|alias|identity/ },
-  episodes: { task: "pipeline" },
-  entities: { task: "pipeline" },
-  arguments: { task: "pipeline" },
-  merge: { task: "pipeline", match: /filed|dropped|error/i },
-  resolve: { task: "pipeline", match: /resolve/ },
-  publish: { task: "pipeline", match: /filed|resolve/ },
+  // Each loop scripts/start.ts runs writes its own log: gate, articles, videos, resolve, stories.
+  gate: { task: "gate" },
+  noise: { task: "videos", match: /noise|streams:/ },
+  speaker: { task: "videos", match: /speaker|voice|streams:/ },
+  identity: { task: "videos", match: /voice|alias|identity/ },
+  episodes: { task: "gate", match: /episodes/ },
+  videoargs: { task: "videos" },
+  entities: { task: "articles" },
+  arguments: { task: "articles" },
+  merge: { task: "articles", match: /filed|dropped|error/i },
+  resolve: { task: "resolve" },
+  publish: { task: "resolve", match: /resolve|embed/ },
   outcomes: { task: "moves", match: /Z moves:/ },
   storymoves: { task: "moves", match: /story moves/ },
+  stories: { task: "stories" },
+  people: { task: "enrich" },
+  // The box pushes videos too; the videos loop names and argues them.
   videos: { task: "videos" },
-  verdicts: { task: "videos", match: /verdict/ },
-  // The gate prints no per-pass line yet; "gate" alone would match article titles.
-  gate: { task: "pipeline", match: /screened|gate: / },
-  stories: { task: "pipeline", match: /^\S+ (stories|story-merge|briefs):/ },
+  // Run by hand; their files exist only when run with output sent there.
+  verdicts: { task: "verdicts" },
   review: { task: "review" },
   clean: { task: "clean" },
   lessons: { task: "review", match: /lesson/ },

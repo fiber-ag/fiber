@@ -4,7 +4,8 @@ import { AutoRefresh } from "@/components/AutoRefresh";
 import { Tabs } from "@/components/Column";
 import { PipelineFlow } from "@/components/PipelineFlow";
 import { TokenUsage } from "@/components/TokenUsage";
-import { MAX_AGE_DAYS, monitor, queues } from "@/lib/monitor";
+import { MAX_AGE_DAYS, monitor, overviewQueues } from "@/lib/monitor";
+import { workerRows } from "@/lib/worker-status";
 import { pipelineNow } from "@/lib/pipeline-now";
 import { CHECKS, REVIEW_CHECKS, explainDrop, type AgentChecks, type DropKind } from "@/lib/quality";
 import type { AgentRow, DropReason, ReviewRow } from "@/lib/monitor";
@@ -20,20 +21,11 @@ const CRITERIA = ["grounded", "faithful", "entities", "target", "no_outlet", "pr
 const LABEL: Record<(typeof CRITERIA)[number], string> = { grounded: "Grounded", faithful: "Faithful", entities: "Entities", target: "Target", no_outlet: "No outlet", prediction: "Prediction" };
 
 const TABS = [
-  { id: "overview", label: "Overview" },
-  { id: "queue", label: "Queue" },
+  { id: "overview", label: "Pipeline" },
   { id: "usage", label: "Usage" },
   { id: "quality", label: "Quality" },
   { id: "calls", label: "Latest calls" },
 ] as const;
-
-// What the pipeline's other steps are doing, named by the first word of their log line.
-const STEP: Record<string, string> = {
-  resolve: "Resolving: checking pairs of claims for repeats",
-  events: "Resolving: linking claims to the events they refer to",
-  reextract: "Re-reading claims flagged for a fresh extraction",
-  streams: "Working on live stream transcripts",
-};
 
 /** A 0..1 rate as a percent; below 80% it is flagged. */
 function Rate({ x }: { x: number | null | undefined }) {
@@ -201,20 +193,31 @@ function DropGroup({ step, info, drops, calls }: { step: string; info: AgentChec
   );
 }
 
+/** Failed arguments calls per argue loop; the videos loop runs the stream and video prompts. */
+const argueErrors = (agents: AgentRow[]) => {
+  const out = { articles: 0, videos: 0 };
+  for (const a of agents) if (a.step === "arguments") out[/^(stream|video)-/.test(a.version) ? "videos" : "articles"] += a.errors;
+  return out;
+};
+
 /** The agent pipeline end to end: each stage's throughput, every agent's calls, and the latest calls with their outcome. */
 export default async function MonitorPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const asked = (await searchParams).tab;
   const tab = TABS.find((t) => t.id === asked)?.id ?? "overview";
-  const [{ totals, agents, calls, drops, reviews, evals, pending, pendingList, tokens }, now_] = await Promise.all([monitor(), pipelineNow()]);
-  const backlog = tab === "queue" ? await queues(pending) : [];
-  const working = now_.state === "arguing" ? now_.working : [];
+  const { totals, agents, calls, drops, reviews, evals, pending, pendingList, tokens } = await monitor(tab);
+  const pipeline = tab === "overview";
+  const snapshot = pipeline ? overviewQueues() : null;
   const tokenTotal = tokens.totals.input + tokens.totals.cacheWrite + tokens.totals.cacheRead + tokens.totals.output;
   const stale = totals.stale ?? 0;
   const failed = agents.reduce((a, r) => a + r.errors, 0);
+  const workers = await pipelineNow();
   const now = Date.now();
+  const rows = workerRows(workers, totals, snapshot, now);
+  const articles = rows.find((r) => r.id === "articles")!;
+  const working = articles.working;
   const dropped = totals.drops ?? 0;
   const tiles = [
-    { label: "Articles to argue", value: n(pending), tone: "", tab: "queue" },
+    { label: "Articles to argue", value: n(pending), tone: "", tab: "overview" },
     { label: "Agent calls ok", value: n(agents.reduce((a, r) => a + r.ok, 0)), tone: "text-bull", tab: "calls" },
     { label: "Failed calls", value: n(failed), tone: failed ? "text-bear" : "", tab: "calls" },
     { label: "Parts dropped", value: n(dropped), tone: dropped ? "text-warn" : "", tab: "quality" },
@@ -227,10 +230,10 @@ export default async function MonitorPage({ searchParams }: { searchParams: Prom
         <div>
           <h1 className="text-[30px] leading-tight font-light tracking-tight text-ink">Pipeline monitor</h1>
           <p className="mt-1 text-[13px] text-ink-faint">
-            From source to published claim, refreshed every 3 seconds. Each agent&apos;s prompts and calls are on <Link href="/agents" className="text-accent hover:underline">Agents</Link>.
+            Worker activity refreshes every 3 seconds. Each agent&apos;s prompts and calls are on <Link href="/agents" className="text-accent hover:underline">Agents</Link>.
           </p>
         </div>
-        <AutoRefresh at={now} />
+        <AutoRefresh at={now} ms={pipeline ? 15_000 : 3000} />
       </div>
 
       <div className="grid grid-cols-2 divide-line overflow-hidden rounded-xl border border-line bg-bg sm:grid-cols-3 lg:grid-cols-6 lg:divide-x">
@@ -244,37 +247,9 @@ export default async function MonitorPage({ searchParams }: { searchParams: Prom
 
       <Tabs label="Monitor views" tabs={TABS.map((t) => ({ label: t.label, href: `?tab=${t.id}`, on: tab === t.id }))} />
 
-      {tab === "overview" && (
-        <section className="space-y-2">
-          <p className="text-[13px] text-ink-faint">Hover a stage for its live log; click to pin it. A moving dot means the stage wrote something in the last 2 minutes; dashed lines are planned.</p>
-          <PipelineFlow totals={totals} failedCalls={agents.filter((a) => a.step === "arguments").reduce((x, r) => x + r.errors, 0)} now={now} />
-        </section>
-      )}
+      {pipeline && <PipelineFlow totals={totals} failedCalls={argueErrors(agents)} initial={{ workers, at: now }} counts={snapshot} />}
 
-      {tab === "queue" && (
-        <Section title="Backlog by stage" note="What each stage still has to do, in pipeline order. Items that failed 3 times are dropped and not counted.">
-          <table className="w-full text-[14px]" data-backlog>
-            <thead className="border-b border-line">
-              <tr>
-                <th className={th}>Stage</th>
-                <th className={`${th} text-right`}>Waiting</th>
-                <th className={th}>Drained by</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {backlog.map((q) => (
-                <tr key={q.id} data-queue={q.id}>
-                  <td className={`${td} font-medium text-ink`}>{q.stage}</td>
-                  <td className={`${num} ${q.waiting ? "text-ink" : "text-ink-faint"}`}>{n(q.waiting)}</td>
-                  <td className={`${td} text-ink-soft`}>{q.drains}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </Section>
-      )}
-
-      {tab === "queue" && (
+      {pipeline && pendingList.length > 0 && (
         <div id="pending" className="scroll-mt-6">
           <Section
             title="Episodes pending"
@@ -294,7 +269,7 @@ export default async function MonitorPage({ searchParams }: { searchParams: Prom
                       <span className="absolute inline-flex size-full animate-ping rounded-full bg-bull opacity-60" />
                       <span className="relative inline-flex size-2 rounded-full bg-bull" />
                     </span>
-                    <span className="font-medium text-ink">Processing now · {working.length}</span>
+                    <span className="font-medium text-ink">{articles.status} · {working.length} open</span>
                   </div>
                   <ul className="space-y-1">
                     {working.map((w) => (
@@ -308,24 +283,8 @@ export default async function MonitorPage({ searchParams }: { searchParams: Prom
                     ))}
                   </ul>
                 </>
-              ) : now_.state === "step" ? (
-                <div className="flex items-center gap-2">
-                  <span className="relative flex size-2">
-                    <span className="absolute inline-flex size-full animate-ping rounded-full bg-warn opacity-60" />
-                    <span className="relative inline-flex size-2 rounded-full bg-warn" />
-                  </span>
-                  <span className="font-medium text-ink">{STEP[now_.step] ?? `Running ${now_.step}`}</span>
-                  <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-ink-faint">{now_.line}</span>
-                  <span className="shrink-0 text-ink-faint">
-                    <Ago iso={now_.at} />
-                  </span>
-                </div>
-              ) : now_.state === "waiting" ? (
-                <span className="text-ink-soft">
-                  Pass finished <Ago iso={now_.at} />; the next pass starts within 30 seconds.
-                </span>
               ) : (
-                <span className="text-ink-faint">The pipeline is not running. Start it with <code>pnpm start</code>.</span>
+                <span className="text-ink-soft">Article worker · {articles.status}</span>
               )}
             </div>
             {pendingList.length === 0 ? (

@@ -151,24 +151,5 @@ select
        and c.kind = 'prediction' and c.target_time < (now() at time zone 'utc')::date)::int as verdicts,
   (select count(*) from proposals where status = 'pending')::int as clean`;
 
-export type QueueRow = { id: string; stage: string; waiting: number; drains: string };
 export type QueueCounts = Record<"videos" | "gate" | "full_text" | "noise" | "live_windows" | "video_windows" | "stories" | "briefs" | "review" | "video_review" | "verdicts" | "clean", number>;
 
-/** What each stage still has to do, in pipeline order. `articles` is the arguments backlog monitor() already counts. */
-export function queueRows(q: QueueCounts, articles: number, maxAgeDays: number): QueueRow[] {
-  return [
-    { id: "videos", stage: "Video runs", waiting: q.videos, drains: "the GPU box, in the slots live streams leave free" },
-    { id: "gate", stage: "Gate", waiting: q.gate, drains: `pipeline pass, 6 at a time; articles from the last ${maxAgeDays} days` },
-    { id: "full_text", stage: "Full text", waiting: q.full_text, drains: "pipeline pass" },
-    { id: "noise", stage: "Noise labels", waiting: q.noise, drains: "pipeline pass" },
-    { id: "articles", stage: "Arguments · articles", waiting: articles, drains: "pipeline pass; listed below" },
-    { id: "live_windows", stage: "Arguments · stream windows", waiting: q.live_windows, drains: "pipeline pass" },
-    { id: "video_windows", stage: "Arguments · video windows", waiting: q.video_windows, drains: "pipeline pass" },
-    { id: "stories", stage: "Story filing", waiting: q.stories, drains: "after each pipeline pass, once no article waits" },
-    { id: "briefs", stage: "Story briefs", waiting: q.briefs, drains: `after story filing; a brief per ${NEW_CLAIMS} new claims` },
-    { id: "review", stage: "Review · articles", waiting: q.review, drains: "review loop, all pending each hour" },
-    { id: "video_review", stage: "Review · videos", waiting: q.video_review, drains: "videos service, each hour" },
-    { id: "verdicts", stage: "Verdicts", waiting: q.verdicts, drains: "videos service, after review" },
-    { id: "clean", stage: "Cleaning proposals", waiting: q.clean, drains: "a person approves or drops them" },
-  ];
-}

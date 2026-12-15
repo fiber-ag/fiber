@@ -1,6 +1,6 @@
 import "server-only";
 import { pool } from "./db.ts";
-import { queueRows, queuesSql, type QueueCounts, type QueueRow } from "./queues.ts";
+import { queuesSql, type QueueCounts } from "./queues.ts";
 
 export type AgentRow = { step: string; version: string; calls: number; ok: number; errors: number; cost: number; avgMs: number; lastAt: string | null };
 
@@ -115,6 +115,11 @@ select
   (select count(*) from claims c where c.status = 'live' and not exists (select 1 from claim_moves m where m.claim_id = c.id))::int as unmoved,
   (select coalesce(sum(jsonb_array_length(output->'claims')), 0) from llm_calls where step = 'arguments' and subject_kind is distinct from 'eval' and error is null)::int as drafted,
   (select coalesce(sum(jsonb_array_length(output->'claims')), 0) from llm_calls, d where step = 'arguments' and subject_kind is distinct from 'eval' and error is null and created_at > since)::int as drafted_day,
+  (select coalesce(sum(jsonb_array_length(output->'claims')), 0) from llm_calls where step = 'arguments' and subject_kind = 'window' and error is null)::int as drafted_windows,
+  (select extract(epoch from max(created_at)) * 1000 from llm_calls where step = 'arguments' and subject_kind = 'window')::float8 as last_window_call_at,
+  (select extract(epoch from max(created_at)) * 1000 from llm_calls where step = 'arguments' and subject_kind = 'episode')::float8 as last_episode_call_at,
+  (select count(distinct entity_id) from entity_profiles)::int as people_enriched,
+  (select extract(epoch from max(created_at)) * 1000 from llm_calls where step in ('roles', 'activities'))::float8 as last_enrich_at,
   (select count(*) from llm_calls, unnest(dropped) where subject_kind is distinct from 'eval')::int as drops,
   (select count(*) from llm_calls, unnest(dropped), d where subject_kind is distinct from 'eval' and created_at > since)::int as drops_day,
   (select count(*) from claims)::int as filed,
@@ -193,7 +198,7 @@ select
   (select count(*) from revisions where undone_at is not null)::int as clean_undone,
   (select count(*) from claims where reextract is not null and status = 'retracted')::int as reextracted,
   (select extract(epoch from greatest((select max(created_at) from proposals), (select max(created_at) from revisions))) * 1000)::float8 as last_clean_at,
-  (select count(*) from episodes e where ${UNARGUED} and ${ATTEMPTS} < 3 and ${FRESH})::int as pending,
+  (select count(*) from episodes e where ${UNARGUED} and ${ATTEMPTS} < 3 and ${FRESH} and exists (select 1 from spans s where s.episode_id = e.id))::int as pending,
   (select count(*) from episodes e where ${UNARGUED} and ${ATTEMPTS} < 3 and not ${FRESH})::int as stale,
   (select count(*) from episodes e where e.kind in ('article', 'x') and not exists (select 1 from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text and c.error is null)
      and (select count(*) from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text) >= 3)::int as gave_up,
@@ -202,7 +207,7 @@ select
   (select case when error is not null then 1 else 0 end from x_runs, utc_today where started_at >= utc_today.since order by started_at desc, id desc limit 1)::int as x_last_error_day,
   (select extract(epoch from max(started_at)) * 1000 from x_runs)::float8 as last_x_at`;
 
-export async function monitor(): Promise<Monitor> {
+export async function monitor(tab: string): Promise<Monitor> {
   const [counts, agents, calls, drops, reviews, evals, pendingList, tokTotals, tokHourly, tokBreakdown] = await Promise.all([
     pool.query(COUNTS),
     // Every production agent call keyed by a subject, so agents added in later phases show up here with no change. Eval
@@ -213,7 +218,7 @@ export async function monitor(): Promise<Monitor> {
               to_char(max(created_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "lastAt"
        from llm_calls where subject_kind is not null and subject_kind is distinct from 'eval' group by 1, 2 order by 1, 2`,
     ),
-    pool.query<CallRow>(
+    tab !== "calls" ? { rows: [] } : pool.query<CallRow>(
       `select c.id::text, to_char(c.created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as at, c.step, c.prompt_version as version,
               c.subject_kind || ':' || c.subject_id as subject,
               (select e.title from episodes e where c.subject_kind = 'episode' and e.id::text = c.subject_id) as title,
@@ -223,7 +228,7 @@ export async function monitor(): Promise<Monitor> {
        from llm_calls c where c.subject_kind is not null and c.subject_kind is distinct from 'eval' order by c.created_at desc limit 30`,
     ),
     // Reasons carry ids (claim keys, span numbers, entity ids); masking them groups the same rule together.
-    pool.query<DropReason>(
+    tab !== "quality" ? { rows: [] } : pool.query<DropReason>(
       `select step, reason, count(*)::int as count, to_char(max(created_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as "lastAt"
        from (select step, created_at,
                regexp_replace(regexp_replace(regexp_replace(r, '^claim [^:]+: ', ''), '(speaker|target|non-asset|link) \\S+', '\\1 …', 'g'), '\\d+', 'N', 'g') as reason
@@ -231,7 +236,7 @@ export async function monitor(): Promise<Monitor> {
        group by 1, 2 order by 3 desc, 1, 2 limit 100`,
     ),
     // Production reviews only: each review call is keyed by the call it reviewed; eval runs are in eval_runs.
-    pool.query<ReviewRow>(
+    tab !== "quality" ? { rows: [] } : pool.query<ReviewRow>(
       `select a.step as stage, a.prompt_version as version, r.prompt_version as judge, count(distinct r.id)::int as calls, count(*)::int as reviewed,
               round(avg(((v->>'grounded')::bool and (v->>'faithful')::bool and (v->>'entities')::bool and (v->>'target')::bool and (v->>'no_outlet')::bool and coalesce((v->>'prediction')::bool, true))::int), 3)::float8 as pass,
               ${["grounded", "faithful", "entities", "target", "no_outlet", "prediction"].map(rate).join(", ")},
@@ -240,12 +245,12 @@ export async function monitor(): Promise<Monitor> {
        where r.step = 'review' and r.subject_kind = 'call' and r.error is null
        group by 1, 2, 3 order by 1, 2, 3`,
     ),
-    pool.query<EvalRunRow>(
+    tab !== "quality" ? { rows: [] } : pool.query<EvalRunRow>(
       `select id::text, to_char(created_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as at, stage, prompt_version as version, judge_version as judge,
               set_hash as set, n, scores, cost_usd as cost
        from eval_runs order by id desc limit 20`,
     ),
-    pool.query<PendingRow>(
+    tab !== "overview" ? { rows: [] } : pool.query<PendingRow>(
       `select e.id::text, e.source_id as source, e.title, e.url,
               to_char(coalesce(e.published_at, e.created_at) at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as at,
               (select count(*) from spans s where s.episode_id = e.id)::int as spans,
@@ -257,14 +262,14 @@ export async function monitor(): Promise<Monitor> {
        order by e.id desc limit 50`,
     ),
     pool.query<TokenSplit>(`select ${SPLIT} from llm_calls`),
-    pool.query<{ at: string; tokens: number; cost: number }>(
+    tab !== "usage" ? { rows: [] } : pool.query<{ at: string; tokens: number; cost: number }>(
       `select to_char(h at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') as at,
               coalesce(sum(${TOTAL}), 0)::float8 as tokens, coalesce(sum((usage->>'cost_usd')::float8), 0)::float8 as cost
        from generate_series(date_trunc('hour', now()) - interval '${TOKEN_HOURS - 1} hours', date_trunc('hour', now()), interval '1 hour') h
        left join llm_calls c on date_trunc('hour', c.created_at) = h
        group by h order by h`,
     ),
-    pool.query<TokenSplit & { step: string; model: string }>(
+    tab !== "usage" ? { rows: [] } : pool.query<TokenSplit & { step: string; model: string }>(
       `select step, coalesce(model, '-') as model, ${SPLIT} from llm_calls group by 1, 2 order by sum(${TOTAL}) desc nulls last`,
     ),
   ]);
@@ -274,24 +279,29 @@ export async function monitor(): Promise<Monitor> {
 }
 
 const QUEUE_TTL_MS = 30_000;
-/** `at` is when the query settled; Infinity while it runs, so a slow run is never doubled. */
 let queueCounts: { at: number; counts: Promise<QueueCounts> } | undefined;
+let latest: { at: number; counts: QueueCounts } | null = null;
 
-/**
- * Every stage's backlog. Run only for the Queue tab: these predicates are heavier than the 3-second overview refresh should pay.
- * All viewers share one query, reused for QUEUE_TTL_MS: on prod it takes seconds, and one run per refresh per tab piled up and starved every page.
- */
-export async function queues(articles: number): Promise<QueueRow[]> {
+function loadQueues() {
   if (!queueCounts || Date.now() - queueCounts.at > QUEUE_TTL_MS) {
     const counts = pool.query<QueueCounts>(queuesSql(MAX_AGE_DAYS)).then((r) => r.rows[0]);
     const entry = { at: Infinity, counts };
     queueCounts = entry;
     counts.then(
-      () => (entry.at = Date.now()),
+      (counts) => {
+        entry.at = Date.now();
+        latest = { at: entry.at, counts };
+      },
       () => {
         if (queueCounts === entry) queueCounts = undefined;
       },
     );
   }
-  return queueRows(await queueCounts.counts, articles, MAX_AGE_DAYS);
+  return queueCounts.counts;
 }
+
+export function overviewQueues() {
+  void loadQueues();
+  return latest && Date.now() - latest.at < 2 * QUEUE_TTL_MS ? latest.counts : null;
+}
+
