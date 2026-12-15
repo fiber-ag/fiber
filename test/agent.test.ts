@@ -145,7 +145,7 @@ test('a mistyped FIBER_SHADOW_<STEP> skips the shadow and leaves the step runnin
 test('loadPrompt expands shared partials across active arguments and review prompts', async () => {
   for (const [dir, version] of [
     ['arguments', 'v6'], ['arguments', 'stream-v4'], ['arguments', 'video-v3'], ['arguments', 'x-v1'],
-    ['review', 'v4'], ['review', 'v5'],
+    ['review', 'v6'], ['review', 'v7'],
   ] as const) {
     const p = await loadPrompt(dir, version);
     assert.ok(!p.body.includes('{{'), `${dir}/${version} has unexpanded template syntax`);

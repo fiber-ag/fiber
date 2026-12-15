@@ -5,8 +5,8 @@ export const V = {
   gate: "gate-v3",
   stream: "stream-v4",
   video: "video-v4",
-  review: "v4",
-  videoReview: "v5",
+  review: "v6",
+  videoReview: "v7",
   story: "v1",
   brief: "v4",
 };

@@ -8,16 +8,16 @@ import { mergeArguments, type ReadyClaim } from './merge.ts';
 import { mineLessons } from './memory.ts';
 import { loadEpisodeInput, loadWindowInput, MAX_ATTEMPTS } from './run.ts';
 
-export const REVIEW_PROMPT = 'v4';
+export const REVIEW_PROMPT = 'v6';
 
-// v5 is the video judge: it reads diarized turns with their speaker labels, which v3 and v4 were told do not exist.
-export const VIDEO_REVIEW_PROMPT = 'v5';
+// v7 is the video judge: it reads diarized turns with their speaker labels (v5+) and scores stance (v6+).
+export const VIDEO_REVIEW_PROMPT = 'v7';
 
 export const CRITERIA = ['grounded', 'faithful', 'entities', 'target', 'no_outlet', 'prediction', 'speaker', 'kind', 'certainty', 'stance'] as const;
 export type Criterion = (typeof CRITERIA)[number];
-// Review v1 judged the prediction inside target, so its verdicts have no prediction field; speaker and kind arrive with v3 (videos), certainty and stance with v4.
+// Review v1 judged the prediction inside target, so its verdicts have no prediction field; speaker and kind arrive with v3 (videos), certainty with v4, stance with v6.
 export type Verdict = { key: string } & Record<Exclude<Criterion, 'prediction' | 'speaker' | 'kind' | 'certainty' | 'stance'>, boolean> & { prediction?: boolean; speaker?: boolean; kind?: boolean; certainty?: boolean; stance?: boolean; note: string };
-const SINCE: Partial<Record<Criterion, string>> = { prediction: 'v2', speaker: 'v3', kind: 'v3', certainty: 'v4', stance: 'v4' };
+const SINCE: Partial<Record<Criterion, string>> = { prediction: 'v2', speaker: 'v3', kind: 'v3', certainty: 'v4', stance: 'v6' };
 const versionNo = (v: string) => Number(/^v(\d+)$/.exec(v)?.[1] ?? Infinity);
 export const criteriaFor = (version: string): readonly Criterion[] => CRITERIA.filter((c) => versionNo(version) >= versionNo(SINCE[c] ?? 'v1'));
 // A criterion the judge did not score does not fail the claim.
@@ -40,7 +40,7 @@ export function reviewSchema(_r: ReviewInput, criteria: readonly Criterion[] = C
           additionalProperties: false,
           required: ['key', ...criteria, 'note'],
           properties: {
-            key: { type: 'string', minLength: 1 },
+            key: { type: 'string', pattern: '^c\\d+$' },
             ...Object.fromEntries(criteria.map((c) => [c, { type: 'boolean' }])),
             note: { type: 'string' },
           },

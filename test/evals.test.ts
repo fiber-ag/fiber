@@ -61,7 +61,7 @@ test('evalArguments scores a prompt version on the set, caches calls, and never 
   assert.equal(again.calls, 0);
   assert.deepEqual(again.scores, first.scores);
   const runs = (await db.query('select stage, prompt_version, judge_version, n from eval_runs order by id')).rows;
-  assert.deepEqual(runs, [1, 2].map(() => ({ stage: 'arguments', prompt_version: 'v1', judge_version: 'v4', n: 1 })));
+  assert.deepEqual(runs, [1, 2].map(() => ({ stage: 'arguments', prompt_version: 'v1', judge_version: 'v6', n: 1 })));
   assert.equal((await db.query('select 1 from claims union all select 1 from edges')).rowCount, 0);
   assert.deepEqual((await db.query(`select subject_kind, subject_id, dropped from llm_calls where step = 'arguments'`)).rows,
     [{ subject_kind: 'eval', subject_id: 'arguments:e1', dropped: ['quote not in span 2', 'claim c3: no evidence'] }]);
@@ -201,7 +201,7 @@ test('seedArgumentsSet for arguments-video freezes window examples', () => withS
   assert.deepEqual(pick(again.examples[0].labels.c1, 'speaker', 'by'), { speaker: false, by: 'theo' });
 }));
 
-test('evalArguments for arguments-video runs video-v4 and scores with v5', () => withSchema('evals_args_video', async (db) => {
+test('evalArguments for arguments-video runs video-v4 and scores with v7', () => withSchema('evals_args_video', async (db) => {
   await db.query(VIDEO_SQL);
   await pipelineOnce(db, { run: videoPipelineRun, streams: 'only' });
   const dir = pathToFileURL(await mkdtemp(join(tmpdir(), 'fiber-evals-vrun-')) + '/');
@@ -231,7 +231,7 @@ test('evalArguments for arguments-video runs video-v4 and scores with v5', () =>
   const first = await STAGE_EVALS['arguments-video'](db, { run: videoEvalRun, dir });
   assert.equal(first.stage, 'arguments-video');
   assert.equal(first.prompt_version, 'video-v4');
-  assert.equal(first.judge_version, 'v5');
+  assert.equal(first.judge_version, 'v7');
   assert.equal(first.n, 2);
   assert.equal(first.calls, 4, 'two arguments calls and two review calls');
   assert.ok(sawKindInArgs, 'video-v1 schema requires kind');
@@ -243,8 +243,8 @@ test('evalArguments for arguments-video runs video-v4 and scores with v5', () =>
   assert.equal(cached.calls, 0);
   const runs = (await db.query(`select stage, prompt_version, judge_version, n from eval_runs order by id`)).rows;
   assert.deepEqual(runs, [
-    { stage: 'arguments-video', prompt_version: 'video-v4', judge_version: 'v5', n: 2 },
-    { stage: 'arguments-video', prompt_version: 'video-v4', judge_version: 'v5', n: 2 },
+    { stage: 'arguments-video', prompt_version: 'video-v4', judge_version: 'v7', n: 2 },
+    { stage: 'arguments-video', prompt_version: 'video-v4', judge_version: 'v7', n: 2 },
   ]);
 }));
 

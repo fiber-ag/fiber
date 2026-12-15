@@ -34,7 +34,7 @@ test('reviewMessage lists spans, candidates and each claim with its evidence', (
   assert.ok(msg.includes('about: t:rates (Interest rates)'));
   assert.ok(msg.includes('certainty: certain; condition: none'), 'the judge sees the certainty it scores');
   assert.ok(msg.includes('[1] "Powell said a rate cut is coming in March" — Powell, reported'));
-  assert.deepEqual((reviewSchema(fixture) as any).properties.reviews.items.properties.key, { type: 'string', minLength: 1 });
+  assert.deepEqual((reviewSchema(fixture) as any).properties.reviews.items.properties.key, { type: 'string', pattern: '^c\\d+$' });
   assert.deepEqual(reviewSchema(fixture), reviewSchema({ ...fixture, claims: [...fixture.claims, { ...fixture.claims[0], key: 'c2' }] }), 'reviewSchema is invariant across episodes so the cached prefix is shared');
 });
 
@@ -105,7 +105,7 @@ test('criteriaFor gates new criteria by version', () => {
   assert.ok(criteriaFor('v2').includes('prediction'));
   assert.ok(criteriaFor('v3').includes('speaker') && criteriaFor('v3').includes('kind'));
   assert.ok(!criteriaFor('v3').includes('certainty') && criteriaFor('v4').includes('certainty'));
-  assert.ok(!criteriaFor('v3').includes('stance') && criteriaFor('v4').includes('stance'));
+  assert.ok(!criteriaFor('v5').includes('stance') && criteriaFor('v6').includes('stance') && criteriaFor('v7').includes('stance'));
 });
 
 test('claim_reviews picks the newest review and the claim\'s own key', () => withSchema('claim_reviews', async (db) => {
@@ -152,7 +152,7 @@ test('reviewOnce reviews video window calls', () => withSchema('review_windows',
   const r = await reviewOnce(db, { run, subjects: 'window' });
   assert.deepEqual([r.reviewed, r.calls, r.errors], [1, 1, 0]);
   assert.ok(messages[0].includes('Likely speaker (from title): Greg Osuri [p:greg-osuri]'));
-  assert.deepEqual((await db.query(`select subject_kind, prompt_version from llm_calls where step = 'review'`)).rows, [{ subject_kind: 'call', prompt_version: 'v5' }]);
+  assert.deepEqual((await db.query(`select subject_kind, prompt_version from llm_calls where step = 'review'`)).rows, [{ subject_kind: 'call', prompt_version: 'v7' }]);
   assert.equal((await reviewOnce(db, { run, subjects: 'window' })).calls, 0, 'already reviewed');
   assert.equal((await db.query(`select passed from claim_reviews`)).rows[0].passed, true);
 }));
