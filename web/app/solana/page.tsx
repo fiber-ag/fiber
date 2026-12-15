@@ -49,7 +49,7 @@ export default async function SolanaPage({ searchParams }: { searchParams: Promi
   const q = typeof params.q === "string" ? params.q.slice(0, 100) : "";
   if (mint) {
     const listing = (await stockListings()).find(t => t.mint === mint);
-    if (listing) redirect(`/companies/${encodeURIComponent(listing.company)}?mint=${mint}`);
+    if (listing) redirect(`/topics/${encodeURIComponent(listing.company)}?mint=${mint}`);
     if (view === "companies") redirect(`/solana?mint=${encodeURIComponent(mint)}`);
   }
   const { sectors, assets } = await getSolanaHubData();

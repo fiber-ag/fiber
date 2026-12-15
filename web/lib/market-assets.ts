@@ -36,3 +36,12 @@ export async function loadAssets(pool: pg.Pool): Promise<MarketAsset[]> {
 export function recommendations(assets: MarketAsset[]) {
   return assets.filter(asset => asset.claimCount > 0).slice(0, 5);
 }
+
+/** The Solana mint an asset trades under, if any; SOL itself maps to its wrapped mint. */
+export async function solanaMint(pool: pg.Pool, id: string): Promise<string | null> {
+  if (id === "cg:solana") return SOL_MINT;
+  const { rows } = await pool.query<{ mint: string | null }>(
+    `select meta#>>'{platforms,solana}' as mint from entities where id = $1 and type = 'asset'`, [id]);
+  const mint = rows[0]?.mint;
+  return mint && isSolanaAddress(mint) ? mint : null;
+}

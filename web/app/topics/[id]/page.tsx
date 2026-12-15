@@ -3,29 +3,38 @@ import { notFound, redirect } from "next/navigation";
 import { Avatar } from "@/components/Avatar";
 import { Box, Empty, Label, Menu, OutLink, Page, PageTabs, SPLIT, SubTitle, withParam } from "@/components/Page";
 import { PersonPost } from "@/components/PersonPost";
+import { PostTime } from "@/components/PostTime";
 import { TrackButton } from "@/components/Prefs";
-import { StoryRows } from "@/components/StoryRow";
 import { TalkCard } from "@/components/TalkCard";
 import { listClaims, type ClaimView } from "@/lib/claims";
 import { groupMentions } from "@/lib/discovery";
 import { ENTITY_TYPE_LABEL, formatClock, withoutSpeaker, withStart } from "@/lib/format";
 import { comparisonStories, listTopics } from "@/lib/people";
 import { groupTalks, kindLabel, outletsOf, parseDays, talkEvidence, WINDOWS } from "@/lib/posts";
-import { readPrefs } from "@/lib/prefs-server";
 import { getEntity } from "@/lib/queries";
-import { followedStories, listStories } from "@/lib/stories";
+import { listStories } from "@/lib/stories";
 import { parseSourceGroup, SOURCE_GROUP_LABEL, SOURCE_GROUPS } from "@/lib/sources";
 import { ComparePeople } from "./ComparePeople";
+import { MintInspector } from "@/app/solana/MintInspector";
+import { ClaimFeed } from "@/components/ClaimFeed";
+import { CoinGeckoCredit } from "@/components/CoinGeckoCredit";
+import { EntityChart } from "@/components/EntityChart";
+import { EntityAbout, EntityHeader, hasAbout } from "@/components/EntityHeader";
+import { MarketSnapshot } from "@/components/MarketSnapshot";
+import { TreasurySplit } from "@/components/TreasurySplit";
+import { activity, stockListings, topVoices } from "@/lib/company-markets";
+import { pool } from "@/lib/db";
+import { parseFilter } from "@/lib/filters";
+import { solanaMint } from "@/lib/market-assets";
+import { listSignals } from "@/lib/queries";
+import { getTreasurySplits } from "@/lib/treasury";
 
 export const dynamic = "force-dynamic";
 
 type Params = Record<string, string | string[] | undefined>;
 const one = (sp: Params, k: string) => (Array.isArray(sp[k]) ? sp[k][0] : sp[k]) ?? null;
 const link = "text-[14px] font-medium text-accent hover:underline";
-const TABS = [
-  { id: null, label: "Compare" },
-  { id: "latest", label: "Latest" },
-] as const;
+const FILTERS = ["q", "story", "source", "days", "after", "older", "mentions"];
 
 function compareEntry(c: ClaimView) {
   const speaker = c.speakers[0];
@@ -39,22 +48,19 @@ function compareEntry(c: ClaimView) {
     name: speaker.name,
     content: (
       <>
-        <Link href={`/people/${encodeURIComponent(speaker.entity_id!)}`} className="group flex items-center gap-2.5 pr-16">
-          <Avatar name={speaker.name} image={speaker.image} className="size-8 text-[11px]" />
+        <Link href={`/people/${encodeURIComponent(speaker.entity_id!)}`} className="group flex items-center gap-3 pr-12">
+          <Avatar name={speaker.name} image={speaker.image} className="size-9 text-[11px]" />
           <div className="min-w-0">
-            <p className="font-medium text-ink group-hover:underline">{speaker.name}</p>
-            {speaker.headline && <p className="text-[13px] text-ink-soft" data-speaker-headline>{speaker.headline}</p>}
-            <time dateTime={c.first_said_at} className="text-[13px] text-ink-soft">
-              {new Date(c.first_said_at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" })}
-            </time>
+            <p className="truncate font-medium text-ink group-hover:underline">{speaker.name}</p>
+            {speaker.headline && <p className="truncate text-[13px] text-ink-soft" data-speaker-headline>{speaker.headline}</p>}
           </div>
         </Link>
-        <Link href={`/claims/${c.id}`} className="my-2.5 block text-[15px] leading-relaxed text-ink hover:text-accent">
+        <Link href={`/claims/${c.id}`} className="mt-3 block text-[15px] leading-relaxed text-ink hover:text-accent">
           {withoutSpeaker(c.statement, speaker.name)}
         </Link>
-        <div className="flex flex-wrap items-baseline justify-between gap-2 text-[13px] text-ink-soft">
-          {kindLabel(c)}
-          {source && <OutLink href={source.url}>{source.name}</OutLink>}
+        <div className="mt-auto flex flex-wrap items-baseline justify-between gap-2 pt-3 text-[13px] text-ink-soft">
+          <span>{kindLabel(c)} · <PostTime at={c.first_said_at} /></span>
+          {source && <OutLink href={source.url} className="text-[13px]">{source.name}</OutLink>}
         </div>
       </>
     ),
@@ -63,12 +69,25 @@ function compareEntry(c: ClaimView) {
 
 export default async function TopicPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Params> }) {
   const id = decodeURIComponent((await params).id);
-  const entity = await getEntity(id);
+  const [entity, listings, sp] = await Promise.all([getEntity(id), stockListings(), searchParams]);
   if (!entity) notFound();
   if (entity.type === "person") redirect(`/people/${encodeURIComponent(id)}`);
-  const sp = await searchParams;
+  // A company's stock tokens, or the asset's own Solana mint.
+  const tokens = listings.filter((t) => t.company === id);
+  const own = entity.type === "asset" && !tokens.length ? await solanaMint(pool, id) : null;
+  const mints = own ? [{ mint: own, symbol: entity.symbol ?? entity.name }] : tokens;
+  // Only entities with a price or a Solana token have an Overview; the rest open on Compare.
+  const market = !!entity.symbol || mints.length > 0;
+  const home = market ? "overview" : "compare";
   const rawTab = one(sp, "tab");
-  const tab = rawTab === "latest" || rawTab === "talks" ? rawTab : null;
+  const tab: "overview" | "compare" | "latest" | "talks" | "solana" =
+    rawTab === "compare" || rawTab === "latest" || rawTab === "talks" ? rawTab
+    : mints.length && (rawTab === "solana" || (!rawTab && one(sp, "mint"))) ? "solana"
+    // Links that carry only a filter were written for the comparison.
+    : !rawTab && FILTERS.some((k) => one(sp, k)) ? "compare"
+    : home;
+  const tabParam = (t: string) => (t === home ? null : t);
+  const token = mints.find((t) => t.mint === one(sp, "mint")) ?? mints[0];
   const q = one(sp, "q")?.trim().slice(0, 200) || null;
   const source = parseSourceGroup(one(sp, "source"));
   const days = parseDays(one(sp, "days"));
@@ -77,20 +96,28 @@ export default async function TopicPage({ params, searchParams }: { params: Prom
   const cursor = one(sp, "after");
   const requested = one(sp, "story");
   const allMentions = tab === "latest" && one(sp, "mentions") === "all";
-  const prefs = await readPrefs();
-  const [stories, followed, stats, related, choices, latest, talkFeed] = await Promise.all([
-    listStories({ list: "following", stories: [], topics: [id], limit: 5, cursor: one(sp, "older") }),
-    followedStories(prefs.stories),
-    listTopics({ ids: [id], days: days || null, limit: 1 }),
-    listTopics({ relatedTo: id, days: days || null, limit: 6 }),
-    tab === null ? comparisonStories(id, days) : [],
+  const feeds = tab === "compare" || tab === "latest" || tab === "talks";
+  const overview = tab === "overview";
+  const [stories, stats, related, choices, latest, talkFeed] = await Promise.all([
+    feeds ? listStories({ list: "following", stories: [], topics: [id], limit: 5, cursor: one(sp, "older") }) : { stories: [], next: null },
+    feeds ? listTopics({ ids: [id], days: days || null, limit: 1 }) : [],
+    feeds ? listTopics({ relatedTo: id, days: days || null, limit: 6 }) : [],
+    tab === "compare" ? comparisonStories(id, days) : [],
     tab === "latest" ? listClaims({ ...filters, cursor, limit: 30 }) : null,
     tab === "talks" ? listClaims({ ...filters, cursor, kind: "talk", limit: 100 }) : null,
   ]);
   const story = requested ? choices.find((option) => option.id === requested) : !q && !source ? choices[0] : undefined;
-  const compare = tab === null ? await listClaims({ ...filters, story: story?.id, latestByPerson: true, limit: 200, cursor }) : null;
-  const here = { tab, q, source, days: days === 30 ? null : String(days), mentions: allMentions ? "all" : null };
-  const scoped = { ...here, story: tab === null ? story?.id ?? "all" : null };
+  const [splits, pins, feed, prices, voices] = overview ? await Promise.all([
+    getTreasurySplits(id),
+    // Pins cover the same first page of claims the feed below starts with.
+    entity.symbol ? listSignals(parseFilter(sp), { entity: id }) : [],
+    listClaims({ entity: id }),
+    activity(tokens),
+    topVoices(id),
+  ]) : [[], [], null, null, []];
+  const compare = tab === "compare" ? await listClaims({ ...filters, story: story?.id, latestByPerson: true, limit: 200, cursor }) : null;
+  const here = { tab: tabParam(tab), q, source, days: days === 30 ? null : String(days), mentions: allMentions ? "all" : null };
+  const scoped = { ...here, story: tab === "compare" ? story?.id ?? "all" : null };
   const s = stats[0];
   const window = WINDOWS.find((w) => w.days === days)!.label.toLowerCase();
   const talks = talkFeed ? groupTalks(talkFeed.claims) : [];
@@ -110,25 +137,68 @@ export default async function TopicPage({ params, searchParams }: { params: Prom
   );
   return (
     <Page>
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <Label><Link href="/topics" className="hover:text-ink">Topics</Link>　/　{ENTITY_TYPE_LABEL[entity.type]}</Label>
-        {entity.symbol && <Link href={`/companies/${encodeURIComponent(id)}`} className={link}>{entity.name} market →</Link>}
+      <Label><Link href="/topics" className="hover:text-ink">Topics</Link>　/　{ENTITY_TYPE_LABEL[entity.type]}</Label>
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
+        <EntityHeader entity={entity} />
+        <div className="flex flex-wrap items-center gap-4">
+          {!feeds && <CoinGeckoCredit />}
+          <TrackButton id={id} name={entity.name} />
+        </div>
       </div>
-      <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-[28px] leading-tight font-light tracking-[-0.02em] text-ink sm:text-[30px]">{entity.name}</h1>
-        <TrackButton id={id} name={entity.name} />
-      </div>
-      <div className="mt-2 flex flex-wrap justify-between gap-x-3 gap-y-1.5 text-[14px] text-ink-soft">
-        <p>
+      {feeds && (
+        <p className="mt-3 text-[14px] text-ink-soft">
           {s ? <>
-            <Link href={`${withParam(base, { days: here.days }, "story", "all")}#voices`} className={link}>{s.people} {s.people === 1 ? "person" : "people"} ↓</Link>
+            <Link href={`${withParam(base, { tab: tabParam("compare"), days: here.days }, "story", "all")}#voices`} className={link}>{s.people} {s.people === 1 ? "person" : "people"} ↓</Link>
             {" · "}{s.claims} statement{s.claims === 1 ? "" : "s"} · {window}
           </> : `No speakers on record ${days ? "in the " + window : "yet"}`}
         </p>
-      </div>
+      )}
 
-      <PageTabs label={`${entity.name} views`} tabs={TABS.map((t) => ({ href: withParam(base, { ...here, mentions: null }, "tab", t.id), label: t.label, on: t.id === tab }))} />
-      <div className={SPLIT}>
+      <PageTabs label={`${entity.name} views`} tabs={[
+        ...(market ? [{ href: base, label: "Overview", on: overview }] : []),
+        { href: withParam(base, { q, source, days: here.days }, "tab", tabParam("compare")), label: "Compare", on: tab === "compare" },
+        { href: withParam(base, { q, source, days: here.days }, "tab", "latest"), label: "Latest", on: tab === "latest" },
+        ...(token ? [{ href: `${base}?tab=solana&mint=${token.mint}`, label: "Solana activity", on: tab === "solana" }] : []),
+      ]} />
+      {overview && feed && (
+        <div className="space-y-5">
+          {entity.symbol && <EntityChart symbol={entity.symbol} logo={entity.image} claims={pins} />}
+          {/* A reading column for claims, with the profile and market snapshot in a narrow column beside it. */}
+          <div className="grid gap-10 lg:grid-cols-[minmax(0,1fr)_300px]">
+            <div className="min-w-0 space-y-6">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <SubTitle>What people are saying</SubTitle>
+                <Link href={`${base}?tab=compare`} className={link}>Compare people →</Link>
+              </div>
+              {splits.length > 0 && <div id="sol-treasury" className="scroll-mt-36"><TreasurySplit splits={splits} /></div>}
+              <ClaimFeed initial={feed.claims} cursor={feed.next_cursor} query={new URLSearchParams({ entity: id }).toString()} />
+            </div>
+            <aside className="min-w-0">
+              <div className="space-y-6 lg:sticky lg:top-24">
+                {hasAbout(entity) && <EntityAbout entity={entity} />}
+                <MarketSnapshot base={base} tokens={tokens.map((t) => ({ ...t, activity: prices?.get(t.id) }))} voices={voices} splits={splits} />
+              </div>
+            </aside>
+          </div>
+        </div>
+      )}
+      {tab === "solana" && token && (
+        <div className="space-y-5">
+          {mints.length > 1 && (
+            <nav className="flex flex-wrap gap-2" aria-label="Stock tokens">
+              {mints.map((t) => (
+                <Link key={t.mint} href={`${base}?tab=solana&mint=${t.mint}`} scroll={false}
+                  aria-current={t.mint === token.mint ? "page" : undefined}
+                  className="rounded-full border border-line bg-white px-4 py-1.5 text-sm font-medium hover:border-accent aria-current:border-accent aria-current:bg-accent-chip aria-current:text-accent">
+                  {t.symbol}
+                </Link>
+              ))}
+            </nav>
+          )}
+          <MintInspector key={token.mint} initialMint={token.mint} discussionHref={`${base}?tab=latest`} />
+        </div>
+      )}
+      {feeds && <div className={SPLIT}>
         <div className="min-w-0 [overflow-wrap:anywhere]">
           <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
             <form action={base} role="search" className="flex min-w-0 flex-1 basis-[260px] items-center rounded-lg border border-line bg-bg px-3 focus-within:border-accent">
@@ -143,14 +213,15 @@ export default async function TopicPage({ params, searchParams }: { params: Prom
           </div>
           {compare && (
             <>
-              <div className="mb-3 rounded-xl border border-line bg-bg px-4 py-3">
-                <Label>{story ? "Compare on one story" : "Across this topic"}</Label>
-                <SubTitle className="mt-1">{story ? <Link href={`/stories/${story.id}`} className="hover:underline">{story.title} ↗</Link> : "Latest from each person"}</SubTitle>
+              <div className="mb-4 text-[14px] text-ink-soft">
+                <p>
+                  {story ? <>Views on <Link href={`/stories/${story.id}`} className="font-medium text-ink hover:underline">{story.title}</Link></> : "Latest statement from each person"}
+                </p>
                 {choices.length > 0 && (
-                  <div className="mt-2 flex flex-wrap gap-x-5 gap-y-2">
-                    <details className="group min-w-0 grow">
+                  <div className="mt-1 flex flex-wrap gap-x-5 gap-y-2">
+                    <details className="group min-w-0">
                       <summary className={`cursor-pointer ${link}`}>{story ? "Change story" : "Compare on one story"}</summary>
-                      <ul className="mt-2 max-h-64 divide-y divide-line overflow-y-auto">
+                      <ul className="mt-2 max-h-64 divide-y divide-line overflow-y-auto rounded-xl border border-line bg-bg px-4">
                         {choices.map((option) => (
                           <li key={option.id}>
                             <Link href={withParam(base, here, "story", option.id)} aria-current={option.id === story?.id ? "true" : undefined} className="block py-2 text-[14px] hover:underline aria-current:font-medium">
@@ -160,7 +231,7 @@ export default async function TopicPage({ params, searchParams }: { params: Prom
                         ))}
                       </ul>
                     </details>
-                    {story && <Link href={withParam(base, here, "story", "all")} className={link}>Latest from each person →</Link>}
+                    {story && <Link href={withParam(base, here, "story", "all")} className={link}>All stories</Link>}
                   </div>
                 )}
               </div>
@@ -198,14 +269,19 @@ export default async function TopicPage({ params, searchParams }: { params: Prom
           {stories.stories.length > 0 && (
             <section id="stories" className="scroll-mt-32">
               <SubTitle className="mb-3">Related stories</SubTitle>
-              <StoryRows stories={stories.stories.slice(0, 1)} followed={followed} />
-              {stories.stories.length > 1 && (
-                <details className="mt-2">
-                  <summary className={`mb-2 cursor-pointer ${link}`}>See all {stories.stories.length} on this page</summary>
-                  <StoryRows stories={stories.stories.slice(1)} followed={followed} />
-                </details>
-              )}
-              {stories.next && <Link href={`${withParam(base, { ...scoped, after: cursor }, "older", stories.next)}#stories`} className={link}>Older stories →</Link>}
+              <Box>
+                <ul className="divide-y divide-line">
+                  {stories.stories.map((st) => (
+                    <li key={st.id}>
+                      <Link href={`/stories/${st.id}`} className="block px-4 py-3 hover:bg-surface">
+                        <span className="line-clamp-2 text-[14px] font-medium text-ink">{st.title}</span>
+                        <span className="mt-1 block text-[13px] text-ink-soft">{st.claims} statement{st.claims === 1 ? "" : "s"} · {st.sources} source{st.sources === 1 ? "" : "s"}</span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </Box>
+              {stories.next && <Link href={`${withParam(base, { ...scoped, after: cursor }, "older", stories.next)}#stories`} className={`mt-3 inline-block ${link}`}>Older stories →</Link>}
             </section>
           )}
           {related.length > 0 && (
@@ -226,7 +302,7 @@ export default async function TopicPage({ params, searchParams }: { params: Prom
             </section>
           )}
         </aside>
-      </div>
+      </div>}
     </Page>
   );
 }

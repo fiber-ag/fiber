@@ -142,7 +142,7 @@ export async function MarketContext({ claim }: { claim: ClaimView }) {
                 <li key={m.target} className="py-4 text-sm">
                   <div className="flex items-center gap-2 font-semibold">
                     {asset ? (
-                      <Link className="flex min-w-0 items-center gap-2 hover:underline" href={`/companies/${encodeURIComponent(asset.id)}`}>
+                      <Link className="flex min-w-0 items-center gap-2 hover:underline" href={`/topics/${encodeURIComponent(asset.id)}`}>
                         <Avatar {...asset} person={false} className="size-6 text-xs" />
                         <span className="truncate">{asset.name}</span>
                       </Link>

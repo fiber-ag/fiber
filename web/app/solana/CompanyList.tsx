@@ -12,7 +12,7 @@ const volume = new Intl.NumberFormat("en-US", { style: "currency", currency: "US
 const filters = ["All", "Tokenized stocks", "SOL treasuries"] as const;
 
 function CompanyRow({ company: c }: { company: CompanyMarket }) {
-  const base = `/companies/${encodeURIComponent(c.id)}`;
+  const base = `/topics/${encodeURIComponent(c.id)}`;
   const view = c.opinion;
   return (
     <li className="grid items-start gap-4 px-4 py-5 sm:px-6 md:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] md:gap-8">

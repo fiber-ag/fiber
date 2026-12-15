@@ -98,7 +98,7 @@ export function idType(id: string): EntityType {
 }
 
 export function entityHref(e: { id: string; type: EntityType }): string {
-  return `/${e.type === "person" ? "people" : "companies"}/${encodeURIComponent(e.id)}`;
+  return `/${e.type === "person" ? "people" : "topics"}/${encodeURIComponent(e.id)}`;
 }
 
 export function initials(name: string): string {

@@ -7,7 +7,7 @@ import { isSolanaAddress } from "@/lib/solana-parse";
 import { recommendations, type MarketAsset } from "@/lib/market-assets";
 
 function destination(asset: MarketAsset) {
-  return asset.mint ? `/solana?mint=${asset.mint}` : `/companies/${encodeURIComponent(asset.id)}`;
+  return `/topics/${encodeURIComponent(asset.id)}${asset.mint ? `?mint=${asset.mint}` : ""}`;
 }
 
 export function TokenSearch({ assets }: { assets: MarketAsset[] }) {

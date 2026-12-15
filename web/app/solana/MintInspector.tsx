@@ -72,7 +72,7 @@ export function MintInspector({ initialMint, discussionHref }: { initialMint: st
                   <h3 className="text-lg font-semibold text-ink">{ins.name}</h3>
                   <span className="rounded bg-sunk px-1.5 py-0.5 font-mono text-xs text-ink-soft">{ins.symbol}</span>
                   {result?.entityId && (
-                    <Link href={discussionHref ?? `/companies/${encodeURIComponent(result.entityId)}?view=discussion`} className="text-xs font-medium text-accent hover:underline">
+                    <Link href={discussionHref ?? `/topics/${encodeURIComponent(result.entityId)}?tab=latest`} className="text-xs font-medium text-accent hover:underline">
                       Fiber discussion →
                     </Link>
                   )}
