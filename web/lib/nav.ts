@@ -1,4 +1,4 @@
-export type SectionId = "voices" | "topics" | "people" | "solana";
+export type SectionId = "home" | "stories" | "people" | "topics";
 export type Section = {
   id: SectionId;
   href: string;
@@ -7,10 +7,10 @@ export type Section = {
 };
 
 export const SECTIONS: readonly Section[] = [
-  { id: "voices", href: "/", label: "Voices", holds: ["/compare", "/claims"] },
-  { id: "topics", href: "/topics", label: "Topics", holds: ["/stories"] },
+  { id: "home", href: "/", label: "Home", holds: ["/compare", "/claims"] },
+  { id: "stories", href: "/topics", label: "Stories", holds: ["/stories"] },
   { id: "people", href: "/people", label: "People", holds: ["/voices"] },
-  { id: "solana", href: "/solana", label: "Markets", holds: ["/companies"] },
+  { id: "topics", href: "/solana", label: "Topics", holds: ["/companies", "/topics"] },
 ];
 
 /** Whether `path` is `base` or a page under it; "/" matches only itself. */
@@ -20,5 +20,8 @@ export function isUnder(path: string, base: string): boolean {
 }
 
 export function currentSection(path: string): Section | null {
-  return SECTIONS.find((s) => [s.href, ...s.holds].some((base) => isUnder(path, base))) ?? null;
+  return SECTIONS.find(s => s.href === path)
+    ?? SECTIONS.find(s => s.holds.some(base => isUnder(path, base)))
+    ?? SECTIONS.find(s => isUnder(path, s.href))
+    ?? null;
 }

@@ -61,7 +61,7 @@ async function moreStories(cursor: string) {
   return { rows: stories.map(story => ({ id: story.id, content: <Story story={story} /> })), next };
 }
 
-export default async function TopicsPage({ searchParams }: { searchParams: Promise<Params> }) {
+export default async function StoriesPage({ searchParams }: { searchParams: Promise<Params> }) {
   const { q, after, list } = await searchParams;
   const query = (Array.isArray(q) ? q[0] : q)?.trim();
   if (query) redirect(`/search?${new URLSearchParams({ q: query })}`);
@@ -75,7 +75,7 @@ export default async function TopicsPage({ searchParams }: { searchParams: Promi
     <div className="min-h-screen bg-white text-[#171923]">
       <div className="mx-auto grid max-w-[900px] gap-x-10 px-5 py-8 sm:px-10 lg:max-w-[1232px] lg:grid-cols-[minmax(0,1.85fr)_minmax(320px,1fr)]">
         <div>
-          <h1 className="mb-5 text-3xl font-semibold tracking-tight">Topics</h1>
+          <h1 className="mb-5 text-3xl font-semibold tracking-tight">Stories</h1>
           {lead && <Story story={lead} featured />}
         </div>
         <aside className="mt-6 space-y-5 lg:sticky lg:top-24 lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:mt-0 lg:max-h-[calc(100dvh-7rem)] lg:self-start lg:overflow-y-auto">

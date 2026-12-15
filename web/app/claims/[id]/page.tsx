@@ -72,7 +72,7 @@ export default async function ClaimPage({ params, searchParams }: Props) {
   const hasContext = parent || claim.moves.length || responses.length;
   return (
     <div className="mx-auto max-w-[1180px] px-5 pt-7 pb-20 sm:px-10">
-      <Link href="/" className="text-sm font-medium text-accent hover:underline">← Voices</Link>
+      <Link href="/" className="text-sm font-medium text-accent hover:underline">← Home</Link>
       {claim.status === "retracted" && (
         <p role="status" className="mt-5 rounded-lg border border-warn/40 bg-warn/10 px-4 py-3 text-sm text-warn">
           Retracted. Fiber keeps this statement for historical context.

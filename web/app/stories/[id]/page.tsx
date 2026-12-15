@@ -273,7 +273,7 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
   const peek: PeekFor = ids => peekOf(ids, byId, found.articles);
   return (
     <div className={`mx-auto min-h-screen px-5 py-7 text-ink sm:px-10 sm:py-9 ${sidebar ? "max-w-[1180px]" : "max-w-[900px]"}`}>
-      <Link href="/topics" className="text-sm font-medium text-accent hover:underline">← Topics</Link>
+      <Link href="/topics" className="text-sm font-medium text-accent hover:underline">← Stories</Link>
       <h1 className="mt-4 max-w-[850px] text-[25px] leading-[1.2] font-semibold tracking-tight text-balance sm:text-[32px]">{story.question || story.title}</h1>
       <div className="mt-4 mb-5 [&_nav]:gap-x-3 sm:[&_nav]:gap-x-5 [&_nav_a]:font-medium [&_nav_a[aria-current=page]]:border-accent [&_nav_a[aria-current=page]]:text-accent">
         <PageTabs label="Story sections" tabs={tabs.map(t => ({

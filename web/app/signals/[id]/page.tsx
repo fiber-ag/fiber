@@ -130,7 +130,7 @@ export default async function SignalPage({ params }: { params: Promise<{ id: str
     <Page>
     <div className="mx-auto grid max-w-6xl gap-10 lg:grid-cols-[minmax(0,1fr)_300px]">
       <div className="min-w-0 space-y-10">
-        <Link href="/topics" className="text-sm text-accent hover:underline">← Topics</Link>
+        <Link href="/topics" className="text-sm text-accent hover:underline">← Stories</Link>
         {stream && moment ? <Moment moment={moment} quote={s.quote} /> : !stream && <FromArticle article={a} quote={s.quote} />}
         <SignalCard signal={s} detailed />
 

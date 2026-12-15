@@ -4,16 +4,16 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { ReactNode } from "react";
-import { SECTIONS, currentSection, isUnder } from "@/lib/nav";
+import { SECTIONS, type SectionId, currentSection, isUnder } from "@/lib/nav";
 import { DeveloperMenu, developerLinks } from "./DeveloperMenu";
 import { SearchField } from "./SearchField";
 
 /** Line icons for the phone tab bar, on a 24px grid. */
-const ICON: Record<string, string> = {
-  voices: "M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-4.5 3.5V17H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM8 10h8M8 13h5",
-  topics: "M9 4 7 20M17 4l-2 16M4 9h17M3 15h17",
+const ICON: Record<SectionId, string> = {
+  home: "M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z",
+  stories: "M5 3h14v18H5zM9 7h6M9 12h6M9 16h4",
   people: "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5M16 4.3a3.5 3.5 0 0 1 0 6.4M18 14.8c1.9.7 3.1 2.4 3.5 5.2",
-  solana: "M4 19h16M6.5 15.5v-4M11 15.5V6M15.5 15.5V9.5M20 15.5V4",
+  topics: "M9 4 7 20M17 4l-2 16M4 9h17M3 15h17",
 };
 
 /**
