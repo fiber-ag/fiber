@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { timelineHref, type VoicePost } from "@/lib/voices";
 import { topicsOf } from "@/lib/posts";
+import { PlatformLogo } from "./PlatformLogo";
 import { Avatar } from "./Avatar";
-
-const date = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+import { PostTime } from "./PostTime";
+import { CoinGeckoCredit } from "./CoinGeckoCredit";
 
 export function Speaker({ post, compact = false }: { post: VoicePost; compact?: boolean }) {
   const { person, claim } = post;
@@ -13,8 +14,9 @@ export function Speaker({ post, compact = false }: { post: VoicePost; compact?: 
         <Avatar {...person} className={compact ? "size-10 text-sm sm:size-11" : "size-12 text-base sm:size-14"} />
         <div className="min-w-0">
           <div className={`font-semibold tracking-tight group-hover:underline ${compact ? "text-base" : "text-lg sm:text-xl"}`}>{person.name}</div>
-          <div className={compact ? "text-[13px] text-ink-soft" : "text-sm opacity-70"}>
-            {date.format(new Date(post.at))} ·{" "}
+          {person.headline && <p className="text-sm leading-snug text-ink-soft wrap-anywhere">{person.headline}</p>}
+          <div className={compact ? "text-[13px] text-ink-faint" : "text-sm opacity-70"}>
+            <PostTime at={post.at} /> ·{" "}
             {claim.kind === "prediction"
               ? post.quote
                 ? "Prediction"
@@ -43,14 +45,26 @@ export function Words({ post, compact = false }: { post: VoicePost; compact?: bo
 }
 
 export function Source({ post }: { post: VoicePost }) {
-  return post.source ? (
-    <a href={post.source.href} target="_blank" rel="noreferrer" className="text-sm opacity-75 hover:underline">
-      {post.source.label} ↗
-    </a>
-  ) : (
-    <Link href={`/claims/${post.claim.id}`} className="text-sm hover:underline">
-      Evidence →
-    </Link>
+  const { source } = post;
+  return (
+    <span className="inline-flex max-w-full flex-col items-end gap-0.5 align-middle">
+      {source ? (
+        <a href={source.href} target="_blank" rel="noreferrer" title={source.label}
+          className="inline-flex min-h-6 max-w-full items-center gap-1.5 text-sm font-medium text-ink-soft hover:text-accent hover:underline">
+          {source.platform ? (
+            <>
+              <PlatformLogo platform={source.platform} />
+              <span className="sr-only">{source.platform === "x" ? "View post on X" : "Watch on YouTube"}</span>
+              {source.timestamp && <span className="tabular-nums">{source.timestamp}</span>}
+            </>
+          ) : <span className="wrap-anywhere">{source.label}</span>}
+          <span aria-hidden="true">↗</span>
+        </a>
+      ) : (
+        <Link href={`/claims/${post.claim.id}`} className="text-sm hover:underline">Evidence →</Link>
+      )}
+      {post.sourceId === "coingecko-news" && <CoinGeckoCredit compact />}
+    </span>
   );
 }
 
@@ -79,7 +93,7 @@ export function VoiceRow({ post }: { post: VoicePost }) {
             {stance.value}
           </span>
         )}
-        <div className="ml-auto">
+        <div className="ml-auto min-w-0">
           <Source post={post} />
         </div>
       </div>

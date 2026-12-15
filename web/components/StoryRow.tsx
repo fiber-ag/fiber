@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { entityHref, formatAgo } from "@/lib/format";
-import { chartRuns, type MoveSeries } from "@/lib/move-series";
+import { MoveChart } from "./MoveChart";
 import { activityOf, type EntityRef, type FollowedStory, type FollowReason, type Momentum, type StoryMove, type StoryMoveChart, type StoryRowView, type StoryVoice } from "@/lib/stories";
 import { Avatar } from "./Avatar";
 import { EntityChip } from "./EntityChip";
@@ -43,34 +43,6 @@ function MoveChip({ move: m }: { move: StoryMove }) {
   );
 }
 
-const usd = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumSignificantDigits: 6 });
-const shortDay = (ms: number) => new Date(ms).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
-const W = 288;
-const H = 44;
-
-/** A move's USD price across the story's window as a thin line over a faint area; a price cut off by gaps on both sides is a dot. */
-function MoveChart({ series, name, pct }: { series: MoveSeries; name: string; pct: number }) {
-  if (series.points.length < 2) return null;
-  const runs = chartRuns(series, W, H);
-  const xy = ([x, y]: [number, number]) => `${x.toFixed(1)},${y.toFixed(1)}`;
-  const line = runs.map((r) => (r.length > 1 ? `M${r.map(xy).join("L")}` : `M${xy(r[0])}h0.01`)).join("");
-  const area = runs.filter((r) => r.length > 1).map((r) => `M${r[0][0].toFixed(1)},${H}L${r.map(xy).join("L")}L${r[r.length - 1][0].toFixed(1)},${H}Z`).join("");
-  const color = pct > 0 ? "var(--bull)" : pct < 0 ? "var(--bear)" : "var(--ink-soft)";
-  const [first, last] = [series.points[0], series.points[series.points.length - 1]];
-  return (
-    <svg
-      viewBox={`0 -3 ${W} ${H + 6}`}
-      preserveAspectRatio="none"
-      role="img"
-      aria-label={`${name} in USD from ${shortDay(series.from)} to ${shortDay(series.to)}: ${usd(first.price)} to ${usd(last.price)}`}
-      className="mt-2 block h-11 w-full"
-    >
-      <path d={area} fill={color} fillOpacity={0.08} />
-      <path d={line} fill="none" stroke={color} strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
-    </svg>
-  );
-}
-
 /** The story page's side rail: per asset, its logo and name, its move since the story opened, and its price over that time. */
 export function MoveCharts({ moves }: { moves: StoryMoveChart[] }) {
   return (
@@ -83,7 +55,7 @@ export function MoveCharts({ moves }: { moves: StoryMoveChart[] }) {
           </span>
         );
         return (
-          <li key={m.target} className="py-3 first:pt-1">
+          <li key={m.target} className="py-4 first:pt-1">
             <div className="flex items-center gap-3 text-[13.5px]">
               {m.entity ? (
                 <EntityChip id={m.entity.id} name={m.entity.name} image={m.entity.image} person={false} href={entityHref({ id: m.entity.id, type: "asset" })} note={m.label ?? undefined}>

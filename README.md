@@ -20,7 +20,7 @@
 
 Fiber reads news feeds, central-bank and regulator releases, and live broadcasts, extracts verified claims, and tags each one with the markets and tokens it is about. Then it measures what those markets did next, using CoinGecko data and Solana DEX pools.
 
-![Fiber home: the trending story, statements per day and who is talking](docs/screenshots/home.png)
+![Fiber Voices: direct quotes with speaker, market tag, stance and source, beside opposing views and this week's topics](docs/screenshots/home.png)
 
 ## Contents
 
@@ -56,8 +56,8 @@ Fiber provides:
 
 | | |
 |---|---|
-| ![Feed of claims with speakers, sources and tags](docs/screenshots/claims.png) | ![Stories with moves after claims and bull versus bear tallies](docs/screenshots/stories.png) |
-| **Feed.** Each claim quotes its source and names the speaker. | **Stories.** Moves after claims and bull versus bear tallies, priced from CoinGecko. |
+| ![Topics: the story in focus, latest stories, trending stories and what is happening this week](docs/screenshots/topics.png) | ![Opposing views on Ethereum: a bullish and a bearish claim side by side with their sources](docs/screenshots/compare.png) |
+| **Topics.** The story in focus, the latest stories, and which topics people talk about most this week. | **Opposing views.** A bullish and a bearish claim on one market, side by side, each linked to its source. |
 
 ![Solana market page with SOL/USDC Orca pool candles and CoinGecko stats](docs/screenshots/solana.png)
 
@@ -162,8 +162,11 @@ CoinGecko data is the measuring stick for every claim. Every number Fiber shows 
 | `/coins/{id}` | Asset profiles (image, description) |
 | `/news` | A news source in the feed |
 | `/entities/list`, `/public_treasury/{id}/transaction_history` | Treasury companies as entities, their reported holdings changes, and the SOL treasury page |
-| `/onchain/networks/solana/tokens/{mint}/pools` | Pins each Solana token's deepest USDC or SOL pool |
+| `/onchain/networks/solana/tokens/{mint}` and `/info` | On-demand long-tail Solana SPL mint lookup on `/solana` (price, FDV, 24h volume, holder count, top-10 concentration, GT score) |
+| `/onchain/networks/solana/tokens/{mint}/pools` | Pins each Solana token's deepest USDC or SOL pool, and lists deepest DEX pools on `/solana` |
 | `/onchain/networks/solana/pools/{pool}/ohlcv/{minute,hour,day}` | Prices for Solana tokens, and SOL/USD closes for treasury value splits |
+| `/onchain/networks/solana/pools/{pool}/trades` | Recent DEX swaps and buy versus sell trade flow on `/solana` |
+| `wss://stream.coingecko.com/v1` (`CGSimplePrice`, `OnchainOHLCV`) | Shared server-side WebSocket relayed to the browser over SSE (`/api/prices/stream`) so the API key never leaves the server |
 
 Fiber was built and tested with an Analyst (Pro) key. `COINGECKO_API_PLAN=demo` switches every call to the free Demo API; the news and public-treasury endpoints may need a paid plan there.
 
@@ -171,7 +174,8 @@ Responses are cached in Postgres (`coingecko_cache`). Pages never call CoinGecko
 
 ## How Solana is used
 
-- **Solana onchain prices.** Each Solana token in the registry has its mint address and a pinned DEX pool. Moves after a claim about JUP, BONK or SOL itself come from that pool's onchain OHLCV, benchmarked against SOL.
+- **Solana Hub (`/solana`).** A top-level destination combining an on-demand long-tail SPL mint inspector (`/api/solana/inspect`), SOL public treasury splits, Solana sector rotation, and pinned DEX pools with direct Solscan and GeckoTerminal links.
+- **Solana onchain prices and DEX flow.** Each Solana token in the registry has its mint address and a pinned DEX pool. Moves after a claim about JUP, BONK or SOL itself come from that pool's onchain OHLCV, benchmarked against SOL. Any Solana SPL mint outside the top 250 can be inspected live for liquidity, buy/sell swap flow, and holder concentration.
 - **Solana sectors.** Macro claims (rates, inflation, liquidity) are measured against SOL and the Solana ecosystem category, so you see what a Fed remark did to Solana and not only to BTC.
 - **SOL treasuries.** For companies holding SOL, Fiber splits each change in treasury value into SOL added or removed versus SOL's price move, priced from the SOL/USDC pool on Orca.
 
@@ -249,7 +253,7 @@ Tests that touch the database need a local Postgres at `DATABASE_URL`.
 
 ## Deployment
 
-Every push to `main` that changes code runs `.github/workflows/deploy.yml`. It runs the tests, then deploys the commit to the production host over SSH with `ops/omarchy/deploy.sh`. Pushes that change only Markdown or `docs/` skip the deploy. The systemd units and the Caddy config are in `ops/omarchy/`.
+Every push to `main` that changes code runs `.github/workflows/deploy.yml`. It runs the tests, then deploys the commit to the AWS production server over SSH. Pushes that change only Markdown or `docs/` skip the deploy.
 
 ## Repository layout
 

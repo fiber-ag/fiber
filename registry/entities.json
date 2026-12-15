@@ -2237,6 +2237,22 @@
     }
   },
   {
+    "id": "p:dean-little",
+    "type": "person",
+    "name": "Dean Little",
+    "meta": {
+      "x_handle": "deanmlittle",
+      "follow": true,
+      "role": "Blueshift"
+    },
+    "aliases": {
+      "word_ci": [
+        "Dean Little",
+        "deanmlittle"
+      ]
+    }
+  },
+  {
     "id": "o:sec",
     "type": "org",
     "name": "SEC",

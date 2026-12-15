@@ -5,6 +5,7 @@ export type XPostAuthor = {
   followers: number | null;
   automated: boolean;
   created_at: Date | null;
+  avatar_url?: string | null;
 };
 
 export type XQuotedPost = {
@@ -55,6 +56,19 @@ const postUrl = (handle: string, id: string) => `https://x.com/${normHandle(hand
 
 export function normHandle(h: string): string {
   return h.trim().replace(/^@/, '').toLowerCase();
+}
+
+/** Extracts a high-res pbs.twimg.com profile picture URL, rejecting Twitter's default silhouette. */
+export function parseAuthorAvatar(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed.startsWith('https://') || !URL.canParse(trimmed)) return null;
+  if (trimmed.includes('/default_profile_images/')) return null;
+  const url = new URL(trimmed);
+  if (url.hostname === 'pbs.twimg.com' && url.pathname.startsWith('/profile_images/')) {
+    url.pathname = url.pathname.replace(/_(?:normal|mini|bigger)(?=\.[a-z0-9]+$)/i, '_400x400');
+  }
+  return url.href;
 }
 
 export function parsePosts(raw: unknown[]): { posts: XPost[]; skipped: string[] } {
@@ -116,6 +130,7 @@ export function parsePosts(raw: unknown[]): { posts: XPost[]; skipped: string[] 
     const authorAutomated = author?.isAutomated === true;
     const authorCreatedRaw = typeof author?.createdAt === 'string' && author.createdAt.trim() ? new Date(author.createdAt) : null;
     const authorCreatedAt = authorCreatedRaw && !Number.isNaN(authorCreatedRaw.getTime()) ? authorCreatedRaw : null;
+    const authorAvatar = parseAuthorAvatar(author?.profilePicture);
     const authorBio = typeof author?.description === 'string' && author.description.trim() ? decodeText(author.description.trim()) : null;
     const authorVerified = author?.isBlueVerified === true || author?.isVerified === true;
     const affLabel =
@@ -156,6 +171,7 @@ export function parsePosts(raw: unknown[]): { posts: XPost[]; skipped: string[] 
         followers: authorFollowers,
         automated: authorAutomated,
         created_at: authorCreatedAt,
+        avatar_url: authorAvatar,
       },
       meta,
     });

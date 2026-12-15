@@ -1,7 +1,7 @@
 import "server-only";
 import { cached, coinId } from "./coingecko.ts";
 import { pool as db } from "./db.ts";
-import { bucketPrices, pickPool, settled, type Market, type PoolCandidate } from "./market.ts";
+import { MIN_VOLUME_USD, bucketPrices, pickPool, settled, type Market, type PoolCandidate } from "./market.ts";
 import type { Candle } from "./quant.ts";
 import { INTERVALS, type Interval } from "./terminal.ts";
 
@@ -98,7 +98,7 @@ export async function resolveMarket(symbol: string): Promise<Market | null> {
       }
     }
     const best = pickPool(candidates);
-    if (best) market = { kind: "pool", coinId: id, ...best };
+    if (best && best.volume24h >= MIN_VOLUME_USD) market = { kind: "pool", coinId: id, ...best };
   }
   resolved.set(symbol, { market, at: Date.now() });
   return market;

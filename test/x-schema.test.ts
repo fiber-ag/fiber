@@ -51,13 +51,13 @@ test('x tables accept a post item with its author', async () => {
   });
 });
 
-test('registry/entities.json has 138 followed persons with unique ids and x_handles', async () => {
+test('registry/entities.json has 139 followed persons with unique ids and x_handles', async () => {
   const entities = await loadHandWritten();
   const ids = new Set(entities.map((e) => e.id));
   assert.equal(ids.size, entities.length, 'entity ids must be unique');
 
   const followed = entities.filter((e) => e.meta.follow === true);
-  assert.equal(followed.length, 138);
+  assert.equal(followed.length, 139);
   for (const e of followed) {
     assert.equal(e.type, 'person', `${e.id} must be a person`);
     assert.equal(typeof e.meta.x_handle, 'string', `${e.id} must have a string x_handle`);
@@ -104,7 +104,7 @@ test('registry entities and x source seed cleanly and poll skips x without error
     const followedCount = (await db.query(
       `select count(*)::int as n from entities where type = 'person' and (meta->>'follow')::boolean is true`,
     )).rows[0].n;
-    assert.equal(followedCount, 138);
+    assert.equal(followedCount, 139);
 
     // Confirm pollOnce ignores kind = 'x' without fetching or recording a poll_error when APIFY_TOKEN is unset.
     await db.query(`delete from sources where id <> 'x'`);

@@ -748,7 +748,7 @@ A store from before the push link has no `source_id`. On open, the store adds th
 
 **Network and env.** The GPU host opens no port. It only makes outbound HTTPS requests to `$FIBER_URL/speech/sync`, so it works behind campus NAT. GPU host env: `FIBER_URL` and `SPEECH_TOKEN` (both required, `main.py:40-42`), `HF_TOKEN` (required when diarizing), `SPEECH_DB`, `SPEECH_ARGS` (extra flags for the systemd unit), and `FIBER_SPEECH_VENV` (venv for `run.sh`). Fiber host env: the same `SPEECH_TOKEN`, and optionally `SPEECH_PORT` (default 3200) (`src/speech.ts:138-139`), plus `FIBER_WINDOW_S` (section 3.5). The web app reads `FIBER_ADMIN_TOKEN` for the `/status` speech switches. Neither `SPEECH_TOKEN` nor `SPEECH_PORT` is in `.env.example`.
 
-**Fiber host.** `pnpm start` runs `fiber speech serve` as its `speech` task (`scripts/start.ts:12-13`), and restarts it 10 s after it exits (`scripts/start.ts:57-60`). It listens on `127.0.0.1:3200` only. Caddy terminates HTTPS for `fiber.ag` and sends `/speech/*` to `localhost:3200` and everything else to the web app on `localhost:3100` (`ops/omarchy/Caddyfile:2-10`).
+**Fiber host.** `pnpm start` runs `fiber speech serve` as its `speech` task (`scripts/start.ts:12-13`), and restarts it 10 s after it exits (`scripts/start.ts:57-60`). It listens on `127.0.0.1:3200` only. The reverse proxy on the AWS production server terminates HTTPS for `fiber.ag` and sends `/speech/*` to `localhost:3200` and everything else to the web app on `localhost:3100`.
 
 **`deploy/run.sh`** (`speech/deploy/run.sh:1-7`): uses `$FIBER_SPEECH_VENV` (default `~/.venvs/fiber-speech`), asks Python for the paths of the `nvidia.cublas.lib` and `nvidia.cudnn.lib` packages that torch's wheels installed, prepends them to `LD_LIBRARY_PATH` (CTranslate2 loads cuBLAS 12 and cuDNN 9 from the library path), and `exec`s `fiber-speech "$@"`.
 
@@ -933,9 +933,8 @@ This stream is not specific to broadcasts: it pushes every new visible signal th
 17. **A session whose source left the registry is resent forever.** `applySync` skips a session whose `source_id` is not a stream source and leaves it out of `acked` (`src/speech.ts:122-126`). The GPU host then never marks it delivered, so every sync, every 5 s, resends it with up to 500 segments and logs another `speech: skipped session` line (`push.py:63-74`). Only adding the source back, or deleting the session from the host's SQLite, ends it.
 18. **yt-dlp probes delay pushes.** `reconcile` probes each idle source inline in the sync loop (`push.py:90-95`; a `ponytail` comment notes it). With nine stream sources off air, a minute's round of probes runs in one tick, and segments wait for it.
 19. **`pnpm start` restarts the speech task every 10 s without a token.** `serveSpeech` throws when `SPEECH_TOKEN` is unset (`src/speech.ts:139`), and `scripts/start.ts` restarts a task 10 s after a non-zero exit (`scripts/start.ts:57-60`). A Fiber host without the token logs the error every 10 s.
-20. **Nothing installs the Caddyfile.** `ops/omarchy/deploy.sh` pulls, installs, migrates, builds and restarts `fiber.service`, and never copies `ops/omarchy/Caddyfile` to `/etc/caddy/` (`deploy.sh:13-24`). A change to the `/speech/*` route reaches the box only by hand. `ops/omarchy/setup.sh` writes a Cloudflare Tunnel config that sends all of the domain to `localhost:3100` (`setup.sh:49-56`), so on a host served through that tunnel, `/speech/sync` reaches the web app instead of the receiver.
-21. **`speakerFromQuote` exists twice** (`src/speakers.ts:76`, `web/lib/format.ts:131`), kept in sync only by duplicated test cases.
-22. **SSE cost scales with tabs.** Each open feed tab runs its own `signalsAfter` query every 3 s (`web/app/api/signals/stream/route.ts:7`, `:48`); nothing is shared across connections.
+20. **`speakerFromQuote` exists twice** (`src/speakers.ts:76`, `web/lib/format.ts:131`), kept in sync only by duplicated test cases.
+21. **SSE cost scales with tabs.** Each open feed tab runs its own `signalsAfter` query every 3 s (`web/app/api/signals/stream/route.ts:7`, `:48`); nothing is shared across connections.
 
 ## Part 3. The LLM pipeline
 

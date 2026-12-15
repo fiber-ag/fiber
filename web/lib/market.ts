@@ -18,6 +18,12 @@ export const MIN_LIQUIDITY_USD = 50_000;
 /** A Solana pool with this much depth and daily volume tracks the market well enough to win over a busier pool elsewhere. */
 export const SOLANA_PREFERRED_USD = 1_000_000;
 
+/**
+ * A pool trading less than this a day goes hours between trades, so its candles leave gaps
+ * (NVDAon's $81k pool drew 168 of ~1,800 15-minute bars); the coin's aggregate price is continuous.
+ */
+export const MIN_VOLUME_USD = 250_000;
+
 const busiest = (pools: PoolCandidate[]) => pools.reduce<PoolCandidate | null>((a, b) => (!a || b.volume24h > a.volume24h ? b : a), null);
 const usable = (p: PoolCandidate) => p.liquidity >= MIN_LIQUIDITY_USD;
 const preferred = (p: PoolCandidate | null) => !!p && p.network === "solana" && p.liquidity >= SOLANA_PREFERRED_USD && p.volume24h >= SOLANA_PREFERRED_USD;

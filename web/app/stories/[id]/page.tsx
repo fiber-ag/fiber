@@ -1,8 +1,10 @@
 import Link from "next/link";
+import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import { Avatar } from "@/components/Avatar";
 import { CitePeek } from "@/components/CitePeek";
-import { Box, Empty, OutLink, PageTabs, SubTitle } from "@/components/Page";
+import { CoinGeckoCredit } from "@/components/CoinGeckoCredit";
+import { Empty, OutLink, PageTabs, SubTitle } from "@/components/Page";
 import { storySpeakers } from "@/lib/voices";
 import { StoryPeople } from "./StoryPeople";
 import { MoveCharts, plural, StoryTags } from "@/components/StoryRow";
@@ -10,7 +12,7 @@ import type { ClaimView } from "@/lib/claims";
 import { entityHref, idType, withoutSpeaker } from "@/lib/format";
 import { getStory } from "@/lib/stories";
 import {
-  timelineUpdates, opinionsOf, parseStoryTab, peekOf, sourceGroups, timelineWindow, type TimelineWindow, storyHref, STORY_TABS, timelineOf, type Attributed, type Peek, type StoryTab, type View,
+  timelineUpdates, opinionsOf, parseStoryTab, peekOf, timelineWindow, type TimelineWindow, storyHref, STORY_TABS, timelineOf, type Attributed, type Peek, type StoryTab, type View,
 } from "@/lib/story-tabs";
 export const dynamic = "force-dynamic";
 
@@ -234,35 +236,20 @@ function Timeline({ claims, story, window, latest }: { claims: ClaimView[]; stor
   );
 }
 
-function Sources({ found, chronological }: { found: Found; chronological: boolean }) {
+export async function generateMetadata({ params }: { params: Promise<{ id: string }> }): Promise<Metadata> {
+  const found = await getStory((await params).id).catch(() => null);
+  if (!found) return { title: "Story · Fiber" };
   const { story, brief, claims } = found;
-  const groups = sourceGroups(brief, claims, chronological);
-  if (!groups.length) return <Empty>No source on record for this story.</Empty>;
-  const href = storyHref(story.id, "sources");
-  const statements = new Map(claims.map(c => [c.id, c.statement]));
-  return (
-    <div className="max-w-[900px]">
-      <Link className="text-sm text-accent hover:underline" href={chronological ? href : href + "&order=oldest"}>{chronological ? "Group by question or event" : "Show in chronological order"} →</Link>
-      {groups.map(([issue, list]) => (
-        <Section key={issue} title={issue}>
-          <Box>
-            <ul className="divide-y divide-line">
-              {list.map(s => (
-                <li key={s.url} className="space-y-1.5 px-4 py-3">
-                  <p className="text-[13px] text-ink-soft">{s.relayed ? "Repeats earlier coverage" : s.firsthand ? "First-hand source" : "Reporting"} · {s.name} · {when(s.at)}</p>
-                  <OutLink href={s.url} className="max-w-full [overflow-wrap:anywhere]">{s.title || s.name}</OutLink>
-                  <details className="text-[13px]">
-                    <summary className="cursor-pointer text-accent">Referenced by {plural(s.claims.length, "statement")}</summary>
-                    {s.claims.map(id => <Link key={id} className="mt-2 block hover:underline" href={`/claims/${id}?story=${story.id}`}>{statements.get(id)}</Link>)}
-                  </details>
-                </li>
-              ))}
-            </ul>
-          </Box>
-        </Section>
-      ))}
-    </div>
-  );
+  const headline = story.question || story.title;
+  const title = `${headline} · Fiber`;
+  const summary = brief?.headline || `${claims.length} verified claims tracked with CoinGecko market moves on Fiber.`;
+  const description = summary.slice(0, 220);
+  return {
+    title,
+    description,
+    openGraph: { title, description, type: "article" },
+    twitter: { card: "summary", title, description },
+  };
 }
 
 export default async function StoryPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<Params> }) {
@@ -275,27 +262,29 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
   const { story, brief, claims, cited, moves } = found;
   const href = (t: StoryTab) => storyHref(story.id, t);
   if (story.id !== id) {
-    const sorted = order === "oldest" && (tab === "sources" || tab === "timeline");
+    const sorted = order === "oldest" && tab === "timeline";
     redirect(href(tab) + (sorted ? "&order=oldest" : "") + (window ? "&" + new URLSearchParams(window) : ""));
   }
   const speakers = storySpeakers(claims);
   const active = tab === "opinions" && !speakers.length ? "overview" : tab;
+  const sidebar = active !== "timeline" && (moves.length > 0 || (active === "opinions" && !!brief?.headline));
   const tabs = STORY_TABS.filter(t => t.id !== "opinions" || speakers.length > 0);
   const byId = new Map([...claims, ...cited].map(c => [c.id, c]));
   const peek: PeekFor = ids => peekOf(ids, byId, found.articles);
   return (
-    <div className="mx-auto min-h-screen max-w-[900px] px-5 py-7 text-ink sm:px-10 sm:py-10 [--ink:#171923] [--ink-soft:#606779] [--line:#e6e8ef] [--accent:#4054db] [--accent-chip:#eef1ff]">
+    <div className={`mx-auto min-h-screen px-5 py-7 text-ink sm:px-10 sm:py-9 ${sidebar ? "max-w-[1180px]" : "max-w-[900px]"}`}>
       <Link href="/topics" className="text-sm font-medium text-accent hover:underline">← Topics</Link>
-      <h1 className="mt-5 text-[27px] leading-[1.16] font-semibold tracking-tight text-balance sm:text-[36px]">{story.question || story.title}</h1>
-      <div className="mt-5 mb-7 [&_nav]:gap-x-3 sm:[&_nav]:gap-x-5 [&_nav_a]:font-medium [&_nav_a[aria-current=page]]:border-accent [&_nav_a[aria-current=page]]:text-accent">
+      <h1 className="mt-4 max-w-[850px] text-[25px] leading-[1.2] font-semibold tracking-tight text-balance sm:text-[32px]">{story.question || story.title}</h1>
+      <div className="mt-4 mb-5 [&_nav]:gap-x-3 sm:[&_nav]:gap-x-5 [&_nav_a]:font-medium [&_nav_a[aria-current=page]]:border-accent [&_nav_a[aria-current=page]]:text-accent">
         <PageTabs label="Story sections" tabs={tabs.map(t => ({
           href: href(t.id),
           label: t.id === "opinions" ? `People (${speakers.length})` : t.label,
           on: t.id === active,
         }))} />
       </div>
-      <div className="space-y-8 [overflow-wrap:anywhere]">
-        <div className="space-y-8">
+      <div className={`grid items-start gap-6 wrap-anywhere ${sidebar ? "lg:grid-cols-[minmax(0,1fr)_335px] lg:gap-9" : ""}`}>
+        <div className="min-w-0 space-y-6">
+          {moves.length > 0 && active === "overview" && <a href="#market-moves" className="block text-sm font-medium text-accent lg:hidden">Jump to price charts ↓</a>}
           {active === "overview" && <Overview found={found} peek={peek} />}
           {active === "overview" && !!brief?.views.length && (
             <details className="rounded-2xl border border-line bg-white p-5">
@@ -305,16 +294,25 @@ export default async function StoryPage({ params, searchParams }: { params: Prom
           )}
           {active === "opinions" && <StoryPeople groups={speakers} story={id} />}
           {tab === "timeline" && <Timeline story={id} claims={claims} window={window} latest={order !== "oldest"} />}
-          {tab === "sources" && <Sources found={found} chronological={order === "oldest"} />}
         </div>
-        {active === "overview" && moves.length > 0 && (
-          <details className="rounded-2xl border border-line bg-white p-5">
-            <summary className="cursor-pointer font-semibold">Market moves since the story began</summary>
-            <div className="mt-4 max-w-sm">
-              <MoveCharts moves={moves} />
-              <a href="https://www.coingecko.com/" target="_blank" rel="noreferrer" className="mt-1 block text-xs text-ink-soft hover:underline">Powered by CoinGecko</a>
-            </div>
-          </details>
+        {sidebar && (
+          <aside className="min-w-0 space-y-5">
+            {active === "opinions" && brief?.headline && (
+              <section className="hidden rounded-[16px] bg-accent-chip p-5 lg:block">
+                <h2 className="font-semibold">In brief</h2>
+                <p className="my-3 text-sm leading-relaxed text-ink-soft">{brief.headline}</p>
+                <Link href={href("overview")} className="text-sm font-medium text-accent">Read context →</Link>
+              </section>
+            )}
+            {moves.length > 0 && (
+              <section id="market-moves" className={`scroll-mt-36 rounded-[16px] border border-line bg-white p-5 ${active === "opinions" ? "hidden lg:block" : ""}`}>
+                <h2 className="text-lg font-semibold tracking-tight">Market moves</h2>
+                <p className="mt-1 mb-4 text-xs text-ink-soft">Since the story began · USD</p>
+                <MoveCharts moves={moves} />
+                <CoinGeckoCredit />
+              </section>
+            )}
+          </aside>
         )}
       </div>
     </div>

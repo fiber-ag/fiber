@@ -12,6 +12,7 @@ import { serveSpeech, setSpeech, speechList, stopStream, streamStatus } from './
 import { evalCommand } from './eval.ts';
 import { findAvatars } from './avatar.ts';
 import { enrich } from './enrich.ts';
+import { embedMissing } from './embed.ts';
 import { backfillTreasury } from './treasury.ts';
 import { backfillSpeakerLabels, sessionSpeakers } from './speakers.ts';
 import { classifyOnce } from './classify.ts';
@@ -430,6 +431,10 @@ try {
       console.log(`registry: ${n.entities} entities, ${n.aliases} aliases`);
       break;
     }
+    case 'embed': {
+      console.log(`embedded ${await embedMissing(db)} claims`);
+      break;
+    }
     case 'enrich': {
       const ids = args.filter((a) => !a.startsWith('--'));
       const r = await enrich(db, { all: args.includes('--all'), force: args.includes('--force'), ids });
@@ -508,6 +513,8 @@ try {
             if (sweep) sweptAt = Date.now();
           }
           console.log(`${C.bold}resolve${C.reset}: ${r.pairs} pairs, ${r.merged} merged, ${r.re_reports} re-reports, ${r.refers} refers (${r.events} new events), ${r.dropped} dropped, ${r.errors} errors, cost_usd ${r.cost_usd.toFixed(4)}`);
+          // After resolve, so merged duplicates are not embedded. A failure here (model download) must not stop the pass.
+          await embedMissing(db).then((n) => n && console.log(`${C.bold}embed${C.reset}: ${n} claims`), (err) => console.error(`embed: ${(err as Error).message}`));
           for (const line of storyStageLines(await storyStagesOnce(db, { limit, holdForArguments: { maxAgeDays, ...(version ? { version } : {}) } }), C.bold, C.reset)) console.log(line);
         } catch (err) {
           if (args.includes('--once')) throw err;

@@ -339,6 +339,34 @@ test('mergePair returns the edges it added', async () => {
   });
 });
 
+test('a re-report names the person only when the survivor has none', async () => {
+  await withDb('resolve_rereport_voice', async (db) => {
+    await db.query(`insert into entities (id, type, name) values ('o:acme', 'org', 'Acme')`);
+    await seedClaim(db, { id: 1, call: 101, day: 0, statement: "Acme's CEO says Bitcoin is safe" });
+    await seedClaim(db, { id: 2, call: 102, day: 1, statement: 'Elon Musk says Bitcoin is safe', voice: 'p:musk', speakerId: 'p:musk' });
+    await seedClaim(db, { id: 3, call: 103, day: 0, statement: "Acme's CEO says Solana is safe", voice: 'o:acme' });
+    await seedClaim(db, { id: 4, call: 104, day: 1, statement: 'Elon Musk says Solana is safe', voice: 'p:musk', speakerId: 'p:musk' });
+    await seedClaim(db, { id: 5, call: 105, day: 0, statement: 'Analyst X says Bitcoin is safe', voice: 'p:x' });
+    await seedClaim(db, { id: 6, call: 106, day: 1, statement: 'Elon Musk says Bitcoin is safe', voice: 'p:musk', speakerId: 'p:musk' });
+    await seedClaim(db, { id: 7, call: 107, day: 0, statement: 'Acme says Bitcoin is safe' });
+    await seedClaim(db, { id: 8, call: 108, day: 1, statement: 'Acme says Bitcoin is safe, an anchor reads', voice: 'p:x', speakerId: 'p:x', attribution: 'primary' });
+    const x = await mergeCall(db);
+    await transaction(db, async (tx) => {
+      for (const [a, b] of [['1', '2'], ['3', '4'], ['5', '6'], ['7', '8']]) await mergePair(tx, x, (await loadCard(tx, a))!, (await loadCard(tx, b))!, 're_report');
+    });
+    const voices = async (id: string) => (await db.query(
+      `select src_id from edges where rel = 'voices' and dst_id = $1 and retracted_at is null order by src_id`, [id])).rows.map((r) => r.src_id);
+    assert.deepEqual(await voices('1'), ['p:musk'], 'an unnamed speaker gets the person the re-report names');
+    assert.deepEqual(await voices('3'), ['o:acme', 'p:musk'], 'an org speaker gets the person too');
+    assert.deepEqual(await voices('5'), ['p:x'], 'a named person is not joined by a second');
+    assert.deepEqual(await voices('7'), [], 'whoever relays it in their own words is not the speaker');
+
+    const edge = (await db.query(`select id::text from edges where rel = 'same_as' and src_id = '2'`)).rows[0].id;
+    await transaction(db, (tx) => unmerge(tx, edge));
+    assert.deepEqual(await voices('1'), [], 'undo takes the voice back');
+  });
+});
+
 test('unmerge undoes one merge of a call that made two', async () => {
   await withDb('resolve_unmerge', async (db) => {
     for (const [id, call] of [[1, 101], [2, 102], [3, 103], [4, 104]]) await seedClaim(db, { id, call, day: 0, statement: `s${id}` });

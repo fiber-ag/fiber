@@ -1,10 +1,12 @@
 import Link from "next/link";
+import { PostTime } from "@/components/PostTime";
 import { notFound } from "next/navigation";
 import { EntityAbout, hasAbout } from "@/components/EntityHeader";
 import { Portrait } from "@/components/Portrait";
 import { FollowButton } from "@/components/Prefs";
 import { Source } from "@/components/VoicePost";
 import { claimsByIds, listClaims, type ClaimView } from "@/lib/claims";
+import { entityHref, idType } from "@/lib/format";
 import { kindLabel, groupTalks } from "@/lib/posts";
 import { readPrefs } from "@/lib/prefs-server";
 import { getEntity } from "@/lib/queries";
@@ -37,8 +39,7 @@ export default async function PersonPage({ params, searchParams }: Props) {
   if (!person || person.type !== "person") notFound();
   const sp = await searchParams;
   const base = `/people/${encodeURIComponent(id)}`;
-  const role = person.profile?.roles[0];
-  const subtitle = role ? [role.title, role.org].filter(Boolean).join(", ") : person.profile?.headline;
+  const subtitle = person.speakerHeadline;
   const [recordings, initial] = await Promise.all([
     recordedClaims(id),
     listClaims({
@@ -178,8 +179,12 @@ function Claim({
   person: { id: string; name: string; image: string | null } | null;
   subtitle?: string | null;
 }) {
-  const post = voicePost(claim, person?.id);
-  const speaker = person ?? post?.person;
+  // Others' claims about this person: an org or an unresolved name still says who spoke.
+  const voice = person?.id ?? claim.speakers.find((s) => s.entity_id?.startsWith("p:"))?.entity_id ?? claim.speakers[0]?.entity_id;
+  const post = voicePost(claim, voice ?? undefined);
+  const named = person ? null : claim.speakers[0];
+  const speaker = person ?? post?.person ?? (named && { ...named, id: null });
+  const role = person ? subtitle : post?.person.headline;
   const tone = claim.kind === "opinion" ? "text-amber-800" : claim.kind === "prediction" ? "text-violet-700" : "text-slate-600";
   return (
     <article className="rounded-[14px] border border-[#dedfe5] bg-[#fcfcfd] p-5 sm:p-6">
@@ -187,10 +192,14 @@ function Claim({
         <div className="flex items-center gap-3">
           <Portrait person={speaker} size="small" />
           <div>
-            <Link href={`/people/${encodeURIComponent(speaker.id)}`} className="font-semibold hover:underline">
-              {speaker.name}
-            </Link>
-            {person && subtitle && <p className="text-sm text-[#686c79]">{subtitle}</p>}
+            {speaker.id ? (
+              <Link href={entityHref({ id: speaker.id, type: idType(speaker.id) })} className="font-semibold hover:underline">
+                {speaker.name}
+              </Link>
+            ) : (
+              <span className="font-semibold">{speaker.name}</span>
+            )}
+            {role && <p className="text-sm text-[#686c79]">{role}</p>}
           </div>
         </div>
       )}
@@ -210,7 +219,7 @@ function Claim({
           <span className="size-1.5 rounded-full bg-current" />
           {kindLabel(claim)}
         </span>
-        <time dateTime={claim.first_said_at}>{date.format(new Date(claim.first_said_at))}</time>
+        <PostTime at={post?.at ?? claim.first_said_at} />
         {post ? <Source post={post} /> : <Link href={`/claims/${claim.id}`}>View evidence →</Link>}
       </div>
     </article>

@@ -5,8 +5,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { IChartApi, ISeriesApi, UTCTimestamp } from "lightweight-charts";
 import { Avatar } from "./Avatar";
 import type { Bar } from "./PriceChart";
-import { KIND_LABEL, formatAgo } from "@/lib/format";
-import { groupByBar, placeCallouts } from "@/lib/terminal";
+import { formatAgo } from "@/lib/format";
+import { groupByBar } from "@/lib/terminal";
 import type { SignalView } from "@/lib/types";
 
 type Props = {
@@ -24,12 +24,10 @@ type Props = {
 type Open = { time: number; id: number | null; pinned: boolean };
 
 const POPOVER_W = 300;
-const PIN_GAP = 30;
+const PIN_GAP = 28;
 const HOVER_CLOSE_MS = 150;
 const BORDER: Record<string, string> = { bullish: "border-bull", bearish: "border-bear" };
-const TONE: Record<string, string> = { bullish: "text-bull", bearish: "text-bear" };
-const CALLOUT = { w: 216, h: 64 };
-/** Header row above the plot, kept free of callouts. */
+/** Header row above the plot, kept free of pins and popovers. */
 const HEADER_H = 40;
 
 export function ClaimPins({ api, bars, last, barMs, claims, selected, onSelect, sinceAt }: Props) {
@@ -63,6 +61,8 @@ export function ClaimPins({ api, bars, last, barMs, claims, selected, onSelect, 
   const ts = api.chart.timeScale();
   const plotW = ts.width();
   const boxH = api.chart.chartElement().clientHeight;
+  /** Bottom of the plot, above the time axis. */
+  const floor = boxH - ts.height();
   const placed = groups.flatMap((g) => {
     // A claim newer than the loaded history sits on the live bar.
     const bar = byTime.get(g.time) ?? (g.time > (last.time as number) ? last : undefined);
@@ -87,21 +87,6 @@ export function ClaimPins({ api, bars, last, barMs, claims, selected, onSelect, 
     } else pins.push(p);
   }
 
-  // Callouts go to major claims first, then the newest; the rest stay avatar pins.
-  const rank = pins
-    .map((p, i) => ({ i, major: p.claims.some((c) => c.major), at: Date.parse(p.claims[0].at) }))
-    .sort((a, b) => Number(b.major) - Number(a.major) || b.at - a.at)
-    .map((r) => r.i);
-  const line = lineSamples(api, bars, plotW);
-  const area = { x: 4, y: HEADER_H, w: plotW - 8, h: boxH - ts.height() - HEADER_H - 4 };
-  const boxes = placeCallouts(
-    rank.map((i) => pins[i]),
-    [...line, ...pins],
-    area,
-    CALLOUT,
-  );
-  const callout = new Map(rank.map((i, k) => [i, boxes[k]]));
-
   const openPin = pins.find((p) => p.time === open?.time);
   const claim = openPin && open?.id != null ? openPin.claims.find((c) => c.id === open.id) : undefined;
 
@@ -124,51 +109,25 @@ export function ClaimPins({ api, bars, last, barMs, claims, selected, onSelect, 
 
   return (
     <div className="pointer-events-none absolute inset-0 z-10 overflow-hidden">
-      {pins.map((p, i) => {
+      {pins.map((p) => {
         const top = p.claims[0];
         const on = p.claims.some((c) => c.id === selected) || p.time === open?.time;
-        const b = callout.get(i);
         const more = p.claims.length - 1;
-        if (b) {
-          return (
-            <button
-              key={p.time}
-              type="button"
-              {...trigger(p)}
-              aria-label={more ? `${p.claims.length} claims` : `Claim: ${top.statement}`}
-              style={{ left: b.x, top: b.y, width: b.w, height: b.h }}
-              className={`pointer-events-auto absolute flex gap-2 overflow-hidden rounded-lg border bg-bg/95 px-2 py-1.5 text-left shadow-sm transition-shadow hover:z-20 hover:shadow-md ${
-                on ? "z-10 border-accent" : "border-line"
-              }`}
-            >
-              <Avatar name={top.speaker.name} image={top.speaker.image} fallback={top.speaker.avatar} className="size-6 shrink-0 text-[9px]" />
-              <span className="min-w-0 flex-1">
-                <span className="flex items-baseline gap-1.5 text-[10px] leading-tight">
-                  <span className={`shrink-0 font-semibold tracking-wider uppercase ${TONE[top.polarity] ?? "text-ink-faint"}`}>{KIND_LABEL[top.kind]}</span>
-                  {/* Nobody named: the name line is the subject, which this chart already is, so credit the outlet. */}
-                  <span className="truncate font-semibold text-ink">{top.speaker.said ? top.speaker.name : top.source.name}</span>
-                  {more > 0 && <span className="ml-auto shrink-0 text-ink-faint">+{more}</span>}
-                </span>
-                <span className="mt-0.5 line-clamp-2 text-[11.5px] leading-snug text-ink-soft">{top.statement}</span>
-              </span>
-            </button>
-          );
-        }
         return (
           <button
             key={p.time}
             type="button"
             {...trigger(p)}
             aria-label={more ? `${p.claims.length} claims` : `Claim: ${top.statement}`}
-            style={{ left: p.x, top: Math.max(4, p.y - 8) }}
-            className={`pointer-events-auto absolute size-7 -translate-x-1/2 -translate-y-full rounded-full border-2 bg-bg shadow-md shadow-black/20 transition-transform hover:z-20 hover:scale-110 ${
-              on ? "z-10 border-accent" : (BORDER[top.polarity] ?? "border-line")
+            style={{ left: p.x, top: Math.max(HEADER_H + 24, p.y - 6) }}
+            className={`pointer-events-auto absolute size-6 -translate-x-1/2 -translate-y-full rounded-full border-2 bg-bg shadow-sm shadow-black/15 transition-transform after:absolute after:top-full after:left-1/2 after:h-1.5 after:w-px after:-translate-x-1/2 after:bg-ink-faint hover:z-20 hover:scale-110 ${
+              on ? "z-10 scale-110 border-accent" : (BORDER[top.polarity] ?? "border-line")
             }`}
           >
-            <Avatar name={top.speaker.name} image={top.speaker.image} fallback={top.speaker.avatar} className="size-full text-[10px]" />
+            <Avatar name={top.speaker.name} image={top.speaker.image} fallback={top.speaker.avatar} className="size-full text-[9px]" />
             {more > 0 && (
-              <span className="absolute -right-1.5 -bottom-1 grid size-4 place-items-center rounded-full border border-bg bg-ink text-[10px] font-semibold text-bg tabular-nums">
-                {p.claims.length}
+              <span className="absolute -top-1.5 -right-2 grid h-4 min-w-4 place-items-center rounded-full border border-bg bg-ink px-0.5 text-[10px] font-semibold text-bg tabular-nums">
+                {p.claims.length > 99 ? "99+" : p.claims.length}
               </span>
             )}
           </button>
@@ -185,10 +144,12 @@ export function ClaimPins({ api, bars, last, barMs, claims, selected, onSelect, 
           style={{
             width: POPOVER_W,
             left: Math.min(Math.max(8, openPin.x - POPOVER_W / 2), plotW - POPOVER_W - 8),
-            // Open below a pin in the upper half of the chart, above it (clear of the 28px avatar) in the lower half.
-            ...(openPin.y < boxH / 2 ? { top: openPin.y + 12 } : { bottom: boxH - openPin.y + 48 }),
+            // Open below a pin in the upper half of the plot, above its avatar in the lower half, sized to the room there.
+            ...(openPin.y < (HEADER_H + floor) / 2
+              ? { top: openPin.y + 10, maxHeight: floor - openPin.y - 18 }
+              : { bottom: boxH - openPin.y + 40, maxHeight: openPin.y - 40 - HEADER_H }),
           }}
-          className="pointer-events-auto absolute max-h-[70%] overflow-y-auto rounded-xl border border-line bg-bg shadow-2xl shadow-black/40"
+          className="pointer-events-auto absolute z-30 overflow-y-auto rounded-xl border border-line bg-bg shadow-2xl shadow-black/40"
         >
           {claim ? (
             <ClaimDetail
@@ -285,23 +246,4 @@ function ClaimDetail({ claim, since, back, count }: { claim: SignalView; since: 
       </div>
     </div>
   );
-}
-
-/** The price line as on-screen points every few pixels, so callouts can keep off it. */
-function lineSamples(api: Props["api"], bars: Bar[], plotW: number) {
-  const pts: { x: number; y: number }[] = [];
-  let prev: { x: number; y: number } | null = null;
-  for (const b of bars) {
-    const x = api.chart.timeScale().timeToCoordinate(b.time);
-    const y = api.price.priceToCoordinate(b.close);
-    if (x === null || y === null || x < -50 || x > plotW + 50) continue;
-    const at = { x: x as number, y: y as number };
-    if (prev) {
-      const steps = Math.ceil(Math.hypot(at.x - prev.x, at.y - prev.y) / 4);
-      for (let k = 1; k < steps; k++) pts.push({ x: prev.x + ((at.x - prev.x) * k) / steps, y: prev.y + ((at.y - prev.y) * k) / steps });
-    }
-    pts.push(at);
-    prev = at;
-  }
-  return pts;
 }

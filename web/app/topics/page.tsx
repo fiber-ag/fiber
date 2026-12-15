@@ -86,7 +86,7 @@ export default async function TopicsPage({ searchParams }: { searchParams: Promi
           <section className="lg:col-start-1">
             <h2 className="mt-7 border-b border-[#e7e8ed] pb-3 text-lg font-semibold">Latest stories</h2>
             {rest.map(story => <Story key={story.id} story={story} />)}
-            {next && <InfiniteList key={next} cursor={next} initialIds={stories.map(s => s.id)} loadAction={moreStories} />}
+            {next && <InfiniteList key="stories" cursor={next} initialIds={stories.map(s => s.id)} loadAction={moreStories} />}
           </section>
         )}
         {!stories.length && <p>{cursor ? "No more stories." : "No stories yet."}</p>}

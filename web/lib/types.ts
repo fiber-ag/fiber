@@ -110,6 +110,7 @@ export type EntityDetail = {
   image: string | null;
   aliases: number;
   xHandle: string | null;
+  speakerHeadline: string | null;
   profile: Profile | null;
 };
 

@@ -23,17 +23,31 @@ const SOL_MINT = "So11111111111111111111111111111111111111112";
  * story opened can hold a price inside it, which bounds the scan, and the overlapping day ranges the move jobs cache are
  * thinned to one per slot before their prices are read.
  */
-const SERIES = `
-  with m as (
-    select m.target, m.start_price, m.end_price, s.opened_at as t0,
-      extract(epoch from s.opened_at) * 1000 as from_ms, extract(epoch from m.computed_at) * 1000 as to_ms,
-      greatest(${FINEST}, extract(epoch from m.computed_at - s.opened_at) * 1000 / ${POINTS - 2}) as slice,
-      substr(m.target, 6) as coin,
-      case when m.data_source like 'onchain:%' then substr(m.data_source, 9) end as pool,
-      case when m.target = 'coin:solana' then $2 else (select e.meta#>>'{platforms,solana}' from entities e
-        where e.type = 'asset' and e.meta->>'coingecko_id' = substr(m.target, 6) order by e.id limit 1) end as mint
-    from story_moves m join stories s on s.id = m.story_id
-    where m.story_id = $1 and m.target like 'coin:%' and m.computed_at > s.opened_at
+const STORY_WINDOWS = `
+  select m.target, m.target as instrument, m.start_price, m.end_price, m.data_source,
+         s.opened_at as t0, m.computed_at as t1
+  from story_moves m join stories s on s.id = m.story_id
+  where m.story_id = $1 and m.target like 'coin:%' and m.computed_at > s.opened_at`;
+
+const CLAIM_WINDOWS = `
+  select m.target || '/' || m."window" as target, m.target as instrument,
+         m.start_price, m.end_price, m.data_source, c.first_said_at as t0,
+         c.first_said_at + case m."window" when '15m' then interval '15 minutes'
+           when '1h' then interval '1 hour' when '24h' then interval '24 hours' when '7d' then interval '168 hours' end as t1
+  from claim_moves m join claims c on c.id = m.claim_id
+  where m.claim_id = $1 and m.target like 'coin:%' and m."window" in ('15m','1h','24h','7d')
+    and m.start_price > 0 and m.end_price > 0`;
+
+const seriesQuery = (windows: typeof STORY_WINDOWS | typeof CLAIM_WINDOWS) => `
+  with windows as (${windows}), m as (
+    select w.target, w.start_price, w.end_price, w.t0,
+      extract(epoch from w.t0) * 1000 as from_ms, extract(epoch from w.t1) * 1000 as to_ms,
+      greatest(${FINEST}, extract(epoch from w.t1 - w.t0) * 1000 / ${POINTS - 2}) as slice,
+      substr(w.instrument, 6) as coin,
+      case when w.data_source like 'onchain:%' then substr(w.data_source, 9) end as pool,
+      case when w.instrument = 'coin:solana' then $2 else (select e.meta#>>'{platforms,solana}' from entities e
+        where e.type = 'asset' and e.meta->>'coingecko_id' = substr(w.instrument, 6) order by e.id limit 1) end as mint
+    from windows w
   ), cached as (
     select m.target, c.cache_key, c.payload, m.pool is not null as candles,
       least(coalesce(substring(c.cache_key from '[?&](?:to|before_timestamp)=(\\d+)')::float8, 'infinity'), extract(epoch from c.fetched_at)) * 1000 as end_ms
@@ -69,11 +83,19 @@ const SERIES = `
 
 /** Each move's series for one story, by target; a move with no window (computed before the story opened) has none. */
 export async function storySeries(db: pg.Pool, storyId: string): Promise<Map<string, MoveSeries>> {
-  const { rows } = await db.query(SERIES, [storyId, SOL_MINT]);
+  return readSeries(db, STORY_WINDOWS, storyId);
+}
+
+export function claimSeries(db: pg.Pool, claimId: string) {
+  return readSeries(db, CLAIM_WINDOWS, claimId);
+}
+
+async function readSeries(db: pg.Pool, windows: typeof STORY_WINDOWS | typeof CLAIM_WINDOWS, id: string): Promise<Map<string, MoveSeries>> {
+  const { rows } = await db.query(seriesQuery(windows), [id, SOL_MINT]);
   return new Map(rows.map((r) => {
     const { from_ms: from, to_ms: to } = r;
     const points = parsePoints(r.points, from, to);
-    if (points.length) {
+    if (points.length || windows === CLAIM_WINDOWS) {
       points.unshift({ at: from, price: r.start_price });
       points.push({ at: to, price: r.end_price });
     }

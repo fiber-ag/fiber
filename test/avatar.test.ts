@@ -4,6 +4,7 @@ import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { acceptImage, AVATAR_TOOLS, findAvatar, pendingAvatars, type AvatarSession } from '../src/avatar.ts';
+import { parseAuthorAvatar } from '../src/x/posts.ts';
 import { fetchImage, setProfile } from '../src/profile.ts';
 import { enrich } from '../src/enrich.ts';
 import type { RunClaude } from '../src/llm.ts';
@@ -153,7 +154,7 @@ test('Wikidata pageimages and Commons search supply verified fallback images', (
     if (url.pathname === '/w/api.php') {
       assert.deepEqual(init?.headers, { 'user-agent': 'Fiber/0.1 (https://github.com/fiber; profile-images)', accept: 'application/json' });
       if (url.hostname === 'www.wikidata.org') {
-        assert.equal(url.searchParams.get('props'), 'labels|descriptions|claims|sitelinks');
+        assert.equal(url.searchParams.get('props'), 'labels|aliases|descriptions|claims|sitelinks');
         return Response.json({ entities: { Q123: { labels: { en: { value: 'Wiki Person' } }, sitelinks: { enwiki: { title: 'Wiki Person' } } } } });
       }
       if (url.hostname === 'en.wikipedia.org') {
@@ -297,4 +298,71 @@ test('pendingAvatars returns every pending entity when no limit is given', () =>
   assert.equal((await pendingAvatars(db)).length, 25);
   assert.equal((await pendingAvatars(db, { limit: 3 })).length, 3);
   await assert.rejects(pendingAvatars(db, { limit: 0 }), /positive integer/);
+}));
+
+test('grounded X avatar fast-paths without LLM using x_authors.avatar_url before unavatar', () => withSchema('avatar_x_fast', async (db) => {
+  await db.query(`insert into entities (id, type, name, meta) values ('p:x-alice', 'person', 'Alice', '{"x_handle":"alice","auto":true}')`);
+  await db.query(`insert into x_authors (handle, name, avatar_url) values ('alice', 'Alice', 'https://pbs.twimg.com/profile_images/1/pic_400x400.jpg')`);
+  const fetched: string[] = [];
+  const r = await findAvatar(db, 'p:x-alice', {
+    fetch: async (raw) => { fetched.push(String(raw)); return new Response(png(400, 400)); },
+    run: async () => { throw new Error('fast path must not call LLM'); },
+  });
+  assert.equal(r.kind, 'done');
+  assert.deepEqual(fetched, ['https://pbs.twimg.com/profile_images/1/pic_400x400.jpg']);
+  const row = (await db.query(`select status, call_id, image_url from entity_avatars where entity_id = 'p:x-alice'`)).rows[0];
+  assert.equal(row.status, 'found');
+  assert.equal(row.call_id, null);
+  assert.match(row.image_url, /^\/api\/profile-images\/p-x-alice-[a-f0-9]{8}\.png$/);
+}));
+
+test('Wikidata aliases ground acronyms, search_wikipedia surfaces QIDs, wide org logos pass, and transient failures mark error', () => withSchema('avatar_improvements', async (db) => {
+  const session = toolSession(async (raw) => {
+    const url = new URL(String(raw));
+    if (url.hostname === 'en.wikipedia.org' && url.searchParams.get('list') === 'search') {
+      return Response.json({ query: { search: [{ title: 'New York Stock Exchange', snippet: 'NYSE exchange' }] } });
+    }
+    if (url.hostname === 'en.wikipedia.org' && url.searchParams.get('prop') === 'pageprops') {
+      return Response.json({ query: { pages: { 1: { title: 'New York Stock Exchange', pageprops: { wikibase_item: 'Q13677' } } } } });
+    }
+    if (url.hostname === 'www.wikidata.org') {
+      return Response.json({
+        entities: {
+          Q13677: {
+            labels: { en: { value: 'New York Stock Exchange' } },
+            aliases: { en: [{ value: 'NYSE' }] },
+            claims: { P31: [{ mainsnak: { datavalue: { value: { id: 'Q11691' } } } }] },
+          },
+        },
+      });
+    }
+    return new Response('', { status: 404 });
+  });
+  session.dossier.name = 'NYSE';
+  session.dossier.qid = null;
+  session.qids.clear();
+  const wikiHits = JSON.parse(await avatarTool('search_wikipedia', session, { query: 'NYSE stock exchange' }));
+  assert.equal(wikiHits[0].qid, 'Q13677');
+  assert.ok(session.qids.has('Q13677'));
+  const wd = JSON.parse(await avatarTool('wikidata_entity', session, { qid: 'Q13677' }));
+  assert.equal(wd.grounded, true);
+  assert.deepEqual(wd.aliases, ['NYSE']);
+
+  const wide = await fetchImage('https://example.com/logo.png', { fetch: async () => new Response(png(256, 48)) });
+  assert.ok(wide.ok);
+  assert.equal(acceptImage(wide.image, 'org'), null);
+
+  await db.query(`insert into entities (id, type, name, meta) values ('p:x-429', 'person', 'Rate Limited', '{"x_handle":"ratelimited"}')`);
+  const rateLimited = await findAvatar(db, 'p:x-429', {
+    fetch: async () => new Response('', { status: 429 }),
+    run: async () => { throw new Error('rate-limited X-only entity must not call LLM'); },
+  });
+  assert.equal(rateLimited.kind, 'error');
+  assert.equal((await db.query(`select status from entity_avatars where entity_id = 'p:x-429'`)).rows[0].status, 'error');
+
+  assert.equal(
+    parseAuthorAvatar('https://pbs.twimg.com/profile_images/123/abc_normal.jpg'),
+    'https://pbs.twimg.com/profile_images/123/abc_400x400.jpg',
+  );
+  assert.equal(parseAuthorAvatar('https://abs.twimg.com/sticky/default_profile_images/default_profile_normal.png'), null);
 }));

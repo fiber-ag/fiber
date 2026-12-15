@@ -106,13 +106,13 @@ function Empty() {
  */
 export default async function ExplorePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { tab: raw, q, page } = await searchParams;
-  if (!raw) {
-    const params = new URLSearchParams({ tab: "companies" });
+  if (!raw || raw === "companies") {
+    const params = new URLSearchParams({ view: "companies" });
     if (typeof q === "string") params.set("q", q);
     if (typeof page === "string") params.set("page", page);
-    redirect(`/people?${params}`);
+    redirect(`/solana?${params}`);
   }
-  const tab: TabId = raw === "crypto" || raw === "companies" ? raw : "trending";
+  const tab: TabId = raw === "crypto" ? raw : "trending";
   const [day, board] = await Promise.all([signalsInWindow(), marketBoard().catch(() => [])]);
   const prices = new Map(board.map((t) => [`cg:${t.id}`, t]));
   const talk = tally(day);

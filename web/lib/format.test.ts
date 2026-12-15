@@ -115,7 +115,7 @@ test("stream start offsets are read from and written to the t param", () => {
 
 test("entity links encode the colon in ids and route by type", () => {
   assert.equal(entityHref({ id: "p:michael-saylor", type: "person" }), "/people/p%3Amichael-saylor");
-  assert.equal(entityHref({ id: "cg:bitcoin", type: "asset" }), "/companies/cg%3Abitcoin");
+  assert.equal(entityHref({ id: "cg:bitcoin", type: "asset" }), "/topics/cg%3Abitcoin");
   assert.equal(initials("Michael Saylor"), "MS");
   assert.equal(initials("The Block"), "TB");
   assert.equal(initials("Bitcoin"), "BI");

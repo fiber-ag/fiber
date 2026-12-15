@@ -1,4 +1,5 @@
 import "server-only";
+import { SPEAKER_HEADLINE } from "./speaker-headline.ts";
 import { pool } from "./db.ts";
 import type { Filter } from "./filters.ts";
 import { formatClock, initials, mergeTurns, sourceName, speakerFromQuote, streamSpeaker, streamStart, withStart, ENTITY_TYPE_LABEL } from "./format.ts";
@@ -299,11 +300,13 @@ export async function listEntities(types: EntityType[]): Promise<EntitySummary[]
 type ProfileRow = { source: Profile["source"]; headline: string | null; summary: string | null; image_url: string | null; url: string | null; website: string | null; roles: Role[] };
 
 export async function getEntity(id: string): Promise<EntityDetail | null> {
-  const { rows } = await pool.query<{ id: string; name: string; type: EntityType; meta: { x_handle?: string; symbol?: string; image?: string }; image: string | null; aliases: number; profile: ProfileRow | null }>(
-    `select e.id, e.name, e.type, e.meta, ei.image_url as image,
-       (select count(*) from entity_aliases a where a.entity_id = e.id)::int as aliases,
-       (select row_to_json(p) from entity_profiles p where p.entity_id = e.id and p.source <> 'none') as profile
-     from entities e left join entity_images ei on ei.entity_id = e.id where e.id = $1`,
+  const { rows } = await pool.query<{ id: string; name: string; type: EntityType; meta: { x_handle?: string; symbol?: string; image?: string }; image: string | null; aliases: number; speaker_headline: string | null; profile: ProfileRow | null }>(
+    `select en.id, en.name, en.type, en.meta, ei.image_url as image,
+       (select count(*) from entity_aliases a where a.entity_id = en.id)::int as aliases,
+       ${SPEAKER_HEADLINE} as speaker_headline, row_to_json(p) as profile
+     from entities en left join entity_images ei on ei.entity_id = en.id
+     left join entity_profiles p on p.entity_id = en.id and p.source <> 'none'
+     where en.id = $1`,
     [id],
   );
   const r = rows[0];
@@ -317,6 +320,7 @@ export async function getEntity(id: string): Promise<EntityDetail | null> {
     image: r.image,
     aliases: r.aliases,
     xHandle: r.meta?.x_handle ?? null,
+    speakerHeadline: r.speaker_headline,
     profile: p && { source: p.source, headline: p.headline, summary: p.summary, image: r.image, url: p.url, website: p.website, roles: p.roles },
   };
 }

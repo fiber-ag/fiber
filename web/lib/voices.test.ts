@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ClaimView } from "./claims.ts";
 import { groupTalks } from "./posts.ts";
-import { pairViews, voicePost } from "./voices.ts";
+import { pairViews, voiceDetail, voicePost } from "./voices.ts";
 
 function claim(name: string, side: "bullish" | "bearish", topic = "Bitcoin"): ClaimView {
   const at = "2026-12-01T12:00:00Z";
@@ -100,4 +100,35 @@ test("speaker sessions include direct videos and exclude other speakers and seco
     assert.deepEqual(groupTalks([{ ...c, evidence: [{ ...e, ...change }] }], person), []);
   }
   assert.equal(groupTalks([{ ...c, evidence: [video] }]).length, 0);
+});
+
+test("voice detail pairs the headline quote with its source and keeps relays separate", () => {
+  const c = claim("Sam", "bullish");
+  const original = c.evidence[0];
+  const relay = { ...original, span_id: "2", re_report_of: original.span_id, quote: "A second outlet reports the call." };
+  c.evidence = [relay, original];
+  assert.deepEqual(voiceDetail(c), { quote: original.quote, lead: original, additional: [relay] });
+  c.speakers.push(...claim("Jo", "bearish").speakers);
+  assert.equal(voiceDetail(c).quote, undefined);
+  c.evidence = [];
+  assert.equal(voiceDetail(c).lead, undefined);
+});
+
+test("provider, publisher and time come from the evidence selected for the post", () => {
+  const c = claim("Sam", "bullish");
+  const video = c.evidence[0];
+  video.episode.url = "https://www.youtube.com/watch?v=1";
+  const article = {
+    ...video, span_id: "2", said_at: "2026-12-02T05:00:00Z",
+    episode: { ...video.episode, kind: "article", source_id: "coingecko-news", url: "https://www.coindesk.com/story" },
+  };
+  c.evidence = [{ ...article, attribution: "reported" }, video];
+  const recording = voicePost(c);
+  assert.equal(recording?.sourceId, "talk");
+  assert.equal(recording?.source?.label, "YouTube · 00:47");
+  c.evidence = [article];
+  const post = voicePost(c);
+  assert.equal(post?.sourceId, "coingecko-news");
+  assert.equal(post?.source?.href, article.episode.url);
+  assert.equal(post?.at, article.said_at);
 });

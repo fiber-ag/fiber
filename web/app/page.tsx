@@ -124,7 +124,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
             </div>
           )}
           {next && (
-            <InfiniteList key={JSON.stringify([tab, topic, next, following && prefs.people])}
+            <InfiniteList key={JSON.stringify([tab, topic, following && prefs.people])}
               cursor={next} initialIds={posts.map(p => p.claim.id)} loadAction={moreVoices} />
           )}
         </section>
@@ -140,7 +140,7 @@ export default async function HomePage({ searchParams }: { searchParams: Promise
                     <Avatar name={p.name} image={p.image} className="size-10 text-sm" />
                     <div className="min-w-0">
                       <p className="truncate text-[15px] font-semibold">{p.name}</p>
-                      <p className="truncate text-[13px] text-[#686c79]">{p.roles[0]?.org || p.headline || `${p.said} statements`}</p>
+                      <p className="truncate text-[13px] text-[#686c79]">{p.headline || `${p.said} statements`}</p>
                     </div>
                   </Link>
                   <FollowButton id={p.id} name={p.name} size="sm" />
