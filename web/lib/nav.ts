@@ -10,7 +10,7 @@ export const SECTIONS: readonly Section[] = [
   { id: "home", href: "/", label: "Home", holds: ["/compare", "/claims"] },
   { id: "stories", href: "/topics", label: "Stories", holds: ["/stories"] },
   { id: "people", href: "/people", label: "People", holds: ["/voices"] },
-  { id: "topics", href: "/solana", label: "Topics", holds: ["/companies", "/topics"] },
+  { id: "topics", href: "/solana", label: "Companies", holds: ["/companies", "/topics"] },
 ];
 
 /** Whether `path` is `base` or a page under it; "/" matches only itself. */
