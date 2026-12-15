@@ -18,10 +18,10 @@ const TASKS: Record<string, string[]> = {
   stories: ['fiber', 'stories', '--concurrency', '1'],
   moves: ['fiber', 'moves', '--watch'],
   // One-shot passes over their own pending queues, rerun every EVERY seconds once they exit cleanly.
-  // Review drains all prediction calls for verdicts, plus a 10/hr sample of all calls so clean stays fed.
+  // Review drains all prediction calls for verdicts, plus a disjoint 10/hr sample of non-prediction calls so clean stays fed.
   verdicts: ['fiber', 'videos', 'sync', '--predictions-only'],
   review: ['fiber', 'review', '--predictions-only'],
-  'review-sample': ['fiber', 'review', '--limit', '10'],
+  'review-sample': ['fiber', 'review', '--non-predictions', '--limit', '10'],
   clean: ['fiber', 'clean'],
   enrich: ['fiber', 'enrich'],
   avatars: ['fiber', 'avatars'],

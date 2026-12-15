@@ -67,7 +67,7 @@ function snapshot(worker: WorkerId, lines: string[]): WorkerSnapshot {
       } else if (prefix.test(text) || /^(?:Error|TypeError|RangeError|SyntaxError|ReferenceError|AggregateError):/.test(text) || (state.lastSignalAt !== null && /ELIFECYCLE.*Command failed/.test(text)) || (arguing && /^pipeline halted:/.test(text))) {
         state.failed = true;
         end();
-      } else if (arguing && /^pipeline (?:topics|promote):/.test(text)) {
+      } else if ((worker === "gate" || arguing) && /^pipeline (?:topics|promote):/.test(text)) {
         state.failed = true;
       } else if ((arguing && /^(?:streams:|reextract )/.test(text)) || (worker === "resolve" && /^embed:/.test(text))) {
         if (/-> ERROR\b|\b[1-9]\d* errors\b/.test(text) || (worker === "resolve" && !/^embed: \d+ claims$/.test(text))) state.failed = true;

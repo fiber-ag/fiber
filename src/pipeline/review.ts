@@ -156,14 +156,17 @@ export type ReviewSummary = { reviewed: number; calls: number; errors: number; s
 
 // Samples the newest production arguments calls that filed claims and have no review at this version yet.
 // subjects 'window' reviews the windows of fetched videos instead, at the video review version.
-export async function reviewOnce(db: Db, { limit = 10, dir, subjects = 'episode', predictionsOnly = false, ...opts }: ReviewOpts & { limit?: number | null; dir?: URL; subjects?: 'episode' | 'window'; predictionsOnly?: boolean } = {}): Promise<ReviewSummary> {
+export async function reviewOnce(db: Db, { limit = 10, dir, subjects = 'episode', predictionsOnly = false, nonPredictionsOnly = false, ...opts }: ReviewOpts & { limit?: number | null; dir?: URL; subjects?: 'episode' | 'window'; predictionsOnly?: boolean; nonPredictionsOnly?: boolean } = {}): Promise<ReviewSummary> {
+  if (predictionsOnly && nonPredictionsOnly) throw new Error('reviewOnce: predictionsOnly and nonPredictionsOnly are mutually exclusive');
   const version = opts.prompt?.version ?? opts.version ?? (subjects === 'window' ? VIDEO_REVIEW_PROMPT : REVIEW_PROMPT);
   opts = { ...opts, version };
   const video = subjects === 'window';
+  const claimJoin = video ? 'join video_claims vc on vc.claim_id = k.id ' : '';
   const { rows } = await db.query(
     `select c.id::text, c.subject_id, c.output from llm_calls c
      where c.step = 'arguments' and c.subject_kind = $4 and c.error is null
-       and exists (select 1 from claims k ${video ? 'join video_claims vc on vc.claim_id = k.id ' : ''}where k.call_id = c.id and k.status <> 'retracted'${predictionsOnly ? " and k.kind = 'prediction'" : ''})
+       and exists (select 1 from claims k ${claimJoin}where k.call_id = c.id and k.status <> 'retracted'${predictionsOnly ? " and k.kind = 'prediction'" : ''})
+       ${nonPredictionsOnly ? `and not exists (select 1 from claims k ${claimJoin}where k.call_id = c.id and k.status <> 'retracted' and k.kind = 'prediction')` : ''}
        and not exists (select 1 from llm_calls r where r.step = 'review' and r.subject_kind = 'call' and r.subject_id = c.id::text and r.prompt_version = $1 and r.error is null)
        and (select count(*) from llm_calls r where r.step = 'review' and r.subject_kind = 'call' and r.subject_id = c.id::text and r.prompt_version = $1) < $2
      order by c.id desc limit $3`, [version, MAX_ATTEMPTS, limit, subjects]);

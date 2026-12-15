@@ -148,3 +148,10 @@ test("individual decisions update progress without resetting a long pass", async
   assert.deepEqual(snapshot.stories, { ...empty, passStartedAt: ms(1), lastSignalAt: ms(6) });
   assert.deepEqual(snapshot.resolve, { ...empty, passStartedAt: ms(2), lastSignalAt: ms(8) });
 });
+
+test("gate topics and promote failures mark gate failed", async () => {
+  await log("gate", [line(1, "worker gate started"), line(2, "pipeline topics: boom")]);
+  assert.deepEqual((await pipelineNow()).gate, { ...empty, passStartedAt: ms(1), lastSignalAt: ms(2), failed: true });
+  await log("gate", [line(1, "worker gate started"), line(2, "pipeline promote: boom"), line(3, "gate: 0 episodes, cost_usd 0")]);
+  assert.deepEqual((await pipelineNow()).gate, { ...empty, lastSignalAt: ms(3), failed: true });
+});

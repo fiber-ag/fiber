@@ -221,3 +221,40 @@ test('reviewOnce with predictionsOnly skips non-prediction calls', () => withSch
   await db.query(`update claims set kind = 'prediction', prediction = '{"type":"event","resolves_if":"Bitcoin doubles"}'::jsonb`);
   assert.equal((await reviewOnce(db, { run, subjects: 'window', predictionsOnly: true })).calls, 1, 'prediction call reviewed');
 }));
+
+test('reviewOnce predictionsOnly and nonPredictionsOnly partition calls disjointly', () => withSchema('review_disjoint', async (db) => {
+  await db.query(`
+    insert into sources (id, kind, url, tier) values ('s1', 'rss', 'u', 1);
+    insert into entities (id, type, name) values ('cg:bitcoin', 'asset', 'Bitcoin');
+    insert into entity_aliases (entity_id, alias, mode) values ('cg:bitcoin', 'Bitcoin', 'word_ci');
+    insert into items (id, source_id, url, title, body, published_at, triage) values
+      ('i1', 's1', 'https://a.example/1', 'Pred', '${'Bitcoin will hit 100k. '.repeat(20)}', now(), 'in'),
+      ('i2', 's1', 'https://a.example/2', 'Fact', '${'Bitcoin is volatile. '.repeat(20)}', now(), 'in');`);
+  let n = 0;
+  const argue: RunClaude = async () => {
+    n++;
+    if (n === 1) {
+      return {
+        output: { claims: [{ ...draftClaim('c1', 'cg:bitcoin', 1, 'Bitcoin will hit 100k.', null), certainty: 'likely', kind: 'prediction', prediction: { type: 'event', resolves_if: 'Bitcoin hits 100k', threshold: null, target_time: '2027-01-01' } }], links: [] },
+        meta: meta(),
+      };
+    }
+    return {
+      output: { claims: [{ ...draftClaim('c2', 'cg:bitcoin', 1, 'Bitcoin is volatile.', null), kind: 'opinion' }], links: [] },
+      meta: meta(),
+    };
+  };
+  await pipelineOnce(db, { run: argue, streams: false });
+  const reviewedKeys: string[] = [];
+  const run: RunClaude = async (req) => {
+    const keys = [...req.user.matchAll(/^key: (\S+)$/gm)].map((m) => m[1]);
+    reviewedKeys.push(...keys);
+    return { output: { reviews: keys.map((k) => ({ ...verdict(k), prediction: true, speaker: true, kind: true, certainty: true, stance: true })) }, meta: meta(0.02) };
+  };
+  await assert.rejects(() => reviewOnce(db, { run, predictionsOnly: true, nonPredictionsOnly: true }), /mutually exclusive/);
+  assert.equal((await reviewOnce(db, { run, predictionsOnly: true })).calls, 1);
+  assert.deepEqual(reviewedKeys, ['c1'], 'predictionsOnly reviews only the prediction call');
+  reviewedKeys.length = 0;
+  assert.equal((await reviewOnce(db, { run, nonPredictionsOnly: true })).calls, 1);
+  assert.deepEqual(reviewedKeys, ['c2'], 'nonPredictionsOnly reviews only the non-prediction call');
+}));

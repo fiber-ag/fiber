@@ -26,9 +26,10 @@ const STAGES: Record<string, { task: string; match?: RegExp }> = {
   people: { task: "enrich" },
   // The box pushes videos too; the videos loop names and argues them.
   videos: { task: "videos" },
-  // Run by hand; their files exist only when run with output sent there.
+  // Hourly tasks run by scripts/start.ts.
   verdicts: { task: "verdicts" },
   review: { task: "review" },
+  "review-sample": { task: "review-sample" },
   clean: { task: "clean" },
   lessons: { task: "review", match: /lesson/ },
 };

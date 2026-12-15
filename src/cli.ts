@@ -620,7 +620,7 @@ try {
       break;
     }
     case 'review': {
-      const s = await reviewOnce(db, { limit: flag(args, '--limit') ? Number(flag(args, '--limit')) : null, version: flag(args, '--prompt'), subjects: args.includes('--windows') ? 'window' : 'episode', predictionsOnly: args.includes('--predictions-only') });
+      const s = await reviewOnce(db, { limit: flag(args, '--limit') ? Number(flag(args, '--limit')) : null, version: flag(args, '--prompt'), subjects: args.includes('--windows') ? 'window' : 'episode', predictionsOnly: args.includes('--predictions-only'), nonPredictionsOnly: args.includes('--non-predictions') });
       console.log(`${C.bold}review${C.reset}: ${s.reviewed} claims reviewed, ${s.calls} calls, ${s.errors} errors, ${s.lessons} lessons created, cost_usd ${s.cost_usd.toFixed(4)}`);
       console.log(`  scores: ${JSON.stringify(s.scores)}`);
       break;
