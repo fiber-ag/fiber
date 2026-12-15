@@ -195,3 +195,27 @@ test('review v4 grounds an article speaker named only in the title, as the speak
   assert.ok(grounded.includes('In an article, the speaker\'s identity may come from the title (span 0) when it names them as saying, announcing or planning it'));
   assert.ok(body.includes('In an article, a speaker the title (span 0) or the cited span names as saying, announcing or planning it is supported'));
 });
+
+test('reviewOnce with predictionsOnly skips non-prediction calls', () => withSchema('review_pred_only', async (db) => {
+  const VIDEO = '00000000-0000-0000-0000-0000000000d1';
+  await db.query(`
+    insert into sources (id, kind, url, tier) values ('bb', 'stream', 'u', 1);
+    insert into entities (id, type, name) values ('cg:bitcoin', 'asset', 'Bitcoin');
+    insert into entity_aliases (entity_id, alias, mode) values ('cg:bitcoin', 'Bitcoin', 'word_ci');
+    insert into stream_sessions (id, source_id, video_id, started_at, status, asr_model) values ('${VIDEO}', 'bb', 'yt2', '2024-09-01T10:00:00Z', 'stopped', 'youtube-captions:en');
+    insert into videos (video_id, source_id, title, status, session_id) values ('yt2', 'bb', 'Talk', 'fetched', '${VIDEO}');
+    insert into stream_segments (session_id, seq, t0, t1, text, speaker) values
+      ('${VIDEO}', 1, 0, 5, 'Bitcoin is volatile.', 'A');`);
+  const argue: RunClaude = async () => ({
+    output: { claims: [{ ...draftClaim('c1', 'cg:bitcoin', 0, 'Bitcoin', null), kind: 'opinion' }], links: [] },
+    meta: meta(),
+  });
+  await pipelineOnce(db, { run: argue, streams: 'only' });
+  const run: RunClaude = async (req) => {
+    const keys: string[] = (req.schema as any).properties.reviews.items.properties.key.enum;
+    return { output: { reviews: keys.map((k) => ({ ...verdict(k), prediction: true, speaker: true, kind: true })) }, meta: meta(0.02) };
+  };
+  assert.equal((await reviewOnce(db, { run, subjects: 'window', predictionsOnly: true })).calls, 0, 'opinion-only call skipped');
+  await db.query(`update claims set kind = 'prediction', prediction = '{"type":"event","resolves_if":"Bitcoin doubles"}'::jsonb`);
+  assert.equal((await reviewOnce(db, { run, subjects: 'window', predictionsOnly: true })).calls, 1, 'prediction call reviewed');
+}));

@@ -530,6 +530,7 @@ try {
       const concurrency = Number(flag(args, '--concurrency') ?? 6) || 6;
       do {
         try {
+          console.log('worker gate started');
           const s = await gateStageOnce(db, { limit, maxAgeDays, concurrency });
           console.log(`${C.bold}gate${C.reset}: ${s.episodes} episodes, cost_usd ${s.cost_usd.toFixed(4)}`);
         } catch (err) {
@@ -552,6 +553,7 @@ try {
       do {
         let full = false;
         try {
+          console.log(`worker ${scope} started`);
           const s = scope === 'articles'
             ? await argueArticlesOnce(db, { limit, version, maxAgeDays, concurrency, ...ctxOpt })
             : await argueVideosOnce(db, { limit, concurrency, ...ctxOpt });
@@ -580,6 +582,7 @@ try {
       do {
         let full = false;
         try {
+          console.log('worker resolve started');
           const sweep = Date.now() - sweptAt > 3_600_000;
           const r = await resolveOnce(db, { limit, concurrency, since: sweep ? null : since });
           if (limit === null || r.pairs < limit) {
@@ -600,12 +603,15 @@ try {
     case 'stories': {
       const limit = flag(args, '--limit') ? Number(flag(args, '--limit')) : null;
       const concurrency = Number(flag(args, '--concurrency') ?? 1) || 1;
+      const maxAgeDays = Number(flag(args, '--max-age-days') ?? 7) || null;
+      const holdForArguments = maxAgeDays === null ? undefined : { maxAgeDays };
       const sinceFlag = flag(args, '--since');
       const since = sinceFlag ? new Date(`${sinceFlag}T00:00:00Z`) : undefined;
-      if (since && Number.isNaN(since.getTime())) throw new Error('usage: fiber stories [--since YYYY-MM-DD] [--limit N] [--concurrency N] [--once]');
+      if (since && Number.isNaN(since.getTime())) throw new Error('usage: fiber stories [--since YYYY-MM-DD] [--limit N] [--concurrency N] [--max-age-days N] [--once]');
       do {
         try {
-          for (const line of storyStageLines(await storyStagesOnce(db, { limit, since, concurrency }), C.bold, C.reset)) console.log(line);
+          console.log('worker stories started');
+          for (const line of storyStageLines(await storyStagesOnce(db, { limit, since, concurrency, holdForArguments }), C.bold, C.reset)) console.log(line);
         } catch (err) {
           if (args.includes('--once')) throw err;
           console.error(`stories: ${(err as Error).message}`);
@@ -615,7 +621,7 @@ try {
       break;
     }
     case 'review': {
-      const s = await reviewOnce(db, { limit: flag(args, '--limit') ? Number(flag(args, '--limit')) : null, version: flag(args, '--prompt'), subjects: args.includes('--windows') ? 'window' : 'episode' });
+      const s = await reviewOnce(db, { limit: flag(args, '--limit') ? Number(flag(args, '--limit')) : null, version: flag(args, '--prompt'), subjects: args.includes('--windows') ? 'window' : 'episode', predictionsOnly: args.includes('--predictions-only') });
       console.log(`${C.bold}review${C.reset}: ${s.reviewed} claims reviewed, ${s.calls} calls, ${s.errors} errors, ${s.lessons} lessons created, cost_usd ${s.cost_usd.toFixed(4)}`);
       console.log(`  scores: ${JSON.stringify(s.scores)}`);
       break;
@@ -798,7 +804,7 @@ try {
       if (sub === 'sync') {
         // The hourly service pass: the review and verdict steps for the video claims the main pipeline extracted since
         // the last pass. Videos themselves come in only as links (`fiber videos add`), which the stream box runs.
-        const rv = await reviewOnce(db, { subjects: 'window', limit: null });
+        const rv = await reviewOnce(db, { subjects: 'window', limit: null, predictionsOnly: args.includes('--predictions-only') });
         console.log(`${C.bold}review${C.reset}: ${rv.reviewed} claims reviewed, ${rv.calls} calls, ${rv.errors} errors, cost_usd ${rv.cost_usd.toFixed(4)}`);
         const { verdictsOnce } = await import('./verdicts/run.ts');
         const v = await verdictsOnce(db, {});

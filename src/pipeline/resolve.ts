@@ -241,8 +241,7 @@ type Resolved = { merged: boolean; verdict: Verdict['verdict']; dropped: string[
 export async function resolveAgent(version: string = RESOLVE_PROMPT, prompt?: Prompt): Promise<Agent<[ClaimCard, ClaimCard], Verdict, Resolved>> {
   return {
     id: 'resolve',
-    model: 'haiku',
-    thinking: false,
+    model: 'sonnet',
     prompt: prompt ?? await loadPrompt('resolve', version),
     schema: () => ({
       type: 'object', additionalProperties: false, required: ['verdict', 'reason'],

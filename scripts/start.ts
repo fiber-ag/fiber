@@ -10,19 +10,22 @@ const TASKS: Record<string, string[]> = {
   poll: ['fiber', 'poll'],
   // Receives the GPU box's pushes on 127.0.0.1:3200; Caddy routes fiber.ag/speech/* here.
   speech: ['fiber', 'speech', 'serve'],
-  // Independent parallel agent loops: each polls its own SQL queue and never blocks another stage.
-  gate: ['fiber', 'gate', '--concurrency', '6'],
-  articles: ['fiber', 'argue', 'articles', '--concurrency', '4'],
-  videos: ['fiber', 'argue', 'videos', '--concurrency', '4'],
-  resolve: ['fiber', 'resolve', '--concurrency', '6'],
-  stories: ['fiber', 'stories', '--concurrency', '4'],
+  // Independent parallel agent loops sized for a 2 vCPU / 7.8 GB box (~10 peak concurrent calls).
+  gate: ['fiber', 'gate', '--concurrency', '3'],
+  articles: ['fiber', 'argue', 'articles', '--concurrency', '2'],
+  videos: ['fiber', 'argue', 'videos', '--concurrency', '2'],
+  resolve: ['fiber', 'resolve', '--concurrency', '2'],
+  stories: ['fiber', 'stories', '--concurrency', '1'],
   moves: ['fiber', 'moves', '--watch'],
   // One-shot passes over their own pending queues, rerun every EVERY seconds once they exit cleanly.
-  // review, clean and verdicts stay on-demand CLI commands rather than always-on hourly loops.
+  // Review runs with --predictions-only so verdicts stay fed without reviewing non-prediction facts/opinions.
+  verdicts: ['fiber', 'videos', 'sync', '--predictions-only'],
+  review: ['fiber', 'review', '--predictions-only'],
+  clean: ['fiber', 'clean'],
   enrich: ['fiber', 'enrich'],
   avatars: ['fiber', 'avatars'],
 };
-const EVERY: Record<string, number> = { enrich: 3600, avatars: 3600 };
+const EVERY: Record<string, number> = { verdicts: 3600, review: 3600, clean: 3600, enrich: 3600, avatars: 3600 };
 const COLORS = [36, 33, 35, 32, 34, 31, 96, 93];
 const children = new Map<string, ChildProcess>();
 let stopping = false;
