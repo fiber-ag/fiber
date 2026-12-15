@@ -92,7 +92,7 @@ export function ClaimFeed({ initial, cursor, query, post = false, empty, shown =
           ))}
         </div>
       ) : layout === "grid" ? (
-        <div className="grid items-start gap-4 md:grid-cols-2">
+        <div className="grid gap-4 md:grid-cols-2">
           {remaining.map((c) => (
             <div key={c.id} className="min-w-0 rounded-xl border border-line bg-bg px-5"><ClaimCard claim={c} /></div>
           ))}
