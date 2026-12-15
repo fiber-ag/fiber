@@ -154,3 +154,15 @@ test('a price forecast about a company named only by its bare name is filed on i
      left join entities a on a.id = c.prediction->>'asset'`)).rows,
     [{ kind: 'prediction', about: 'o:nvidia', coingecko_id: 'nvidia-xstock' }]);
 }));
+
+test('a video window shows the turn before it ahead of its turns, and the claims filed earlier by an id to link to', () => {
+  const video: EpisodeInput = { ...fixture, episode: { ...fixture.episode, kind: 'stream', video: true },
+    earlier: { claims: [{ id: '77', statement: 'Kyle Samani says every other DAT is an ETF' }], turn: { ord: 0, voice_label: 'S1', speaker: 'Kyle Samani', person_id: 'p:kyle-samani', text: 'we compounded at roughly' } } };
+  const lines = argumentsMessage(video).split('\n');
+  const at = (s: string) => lines.findIndex((l) => l.startsWith(s));
+  assert.ok(at('Turn before this window') > 0 && at('Turn before this window') < at('Turns:'));
+  assert.equal(lines[at('Turn before this window') + 1], '[0] (S1 = Kyle Samani; p:kyle-samani) we compounded at roughly');
+  assert.ok(at('Claims already filed from earlier in this video') > at('Turns:') && at('Claims already filed from earlier in this video') < at('Candidate entities:'));
+  assert.ok(lines.includes('- e77 | Kyle Samani says every other DAT is an ETF'));
+  assert.ok(!argumentsMessage(fixture).includes('Turn before this window') && !argumentsMessage(fixture).includes('Claims already filed'));
+});

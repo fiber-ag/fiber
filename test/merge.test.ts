@@ -276,3 +276,61 @@ test('primary evidence naming someone else in a post is dropped', () => {
   assert.deepEqual(out.claims, []);
   assert.deepEqual(out.dropped, ['speaker p:bob is not the voice of span 0', 'claim wrong-speaker: no evidence']);
 });
+
+// Speech-to-text cuts a turn at a length, not at a sentence: a sentence often ends in the next turn of the same voice.
+const turns: EpisodeInput = {
+  ...fixture,
+  episode: { ...fixture.episode, kind: 'stream' },
+  spans: [
+    { id: '21', ord: 2, text: 'and so what happens if you think of this as every', char_start: 0, char_end: 0, said_at: new Date('2026-12-01T10:00:00Z'), voice_label: 'S1' },
+    { id: '22', ord: 3, text: 'request is now the opportunity to be a customer. We launched a gateway.', char_start: 0, char_end: 0, said_at: new Date('2026-12-01T10:01:00Z'), voice_label: 'S1' },
+    { id: '23', ord: 4, text: 'I disagree with all of that.', char_start: 0, char_end: 0, said_at: new Date('2026-12-01T10:02:00Z'), voice_label: 'S2' },
+  ],
+};
+
+test('a quote that runs across two turns of one voice keeps its claim', () => {
+  const out = mergeArguments({
+    claims: [claim('c1', { about: [id('t:rates')], evidence: [ev(3, 'every request is now the opportunity to be a customer')] })],
+    links: [], new_entities: [],
+  }, turns);
+  assert.deepEqual(out.claims.map((c) => [c.key, c.evidence.map((e) => e.span_id)]), [['c1', ['22']]]);
+  assert.deepEqual(out.dropped, []);
+});
+
+test('a quote cited one turn off is filed on the turn of the same voice that holds it', () => {
+  const out = mergeArguments({
+    claims: [claim('c1', { about: [id('t:rates')], evidence: [ev(3, 'what happens if you think of this')] })],
+    links: [], new_entities: [],
+  }, turns);
+  assert.deepEqual(out.claims.map((c) => c.evidence.map((e) => [e.span, e.span_id])), [[[2, '21']]]);
+});
+
+test('a quote is never joined across two voices, or across the paragraphs of an article', () => {
+  const out = mergeArguments({
+    claims: [
+      claim('c1', { about: [id('t:rates')], evidence: [ev(3, 'We launched a gateway. I disagree')] }),
+      claim('c2', { about: [id('t:rates')], evidence: [ev(4, 'We launched a gateway')] }),
+    ],
+    links: [], new_entities: [],
+  }, turns);
+  assert.deepEqual(out.claims, []);
+  assert.deepEqual(out.dropped, ['quote not in span 3', 'claim c1: no evidence', 'quote not in span 4', 'claim c2: no evidence']);
+});
+
+test('a quote may start in the turn that closed the window before, and is filed on its own turn', () => {
+  const out = mergeArguments({
+    claims: [claim('c1', { about: [id('t:rates')], evidence: [ev(2, 'at a rate of roughly and so what happens')] })],
+    links: [], new_entities: [],
+  }, { ...turns, earlier: { claims: [], turn: { ord: 1, voice_label: 'S1', speaker: null, person_id: null, text: 'we compounded at a rate of roughly' } } });
+  assert.deepEqual(out.claims.map((c) => c.evidence.map((e) => e.span_id)), [['21']]);
+});
+
+test('a link may join a new claim to one an earlier window of the video filed, never two earlier ones', () => {
+  const out = mergeArguments({
+    claims: [claim('c1', { about: [id('t:rates')], evidence: [ev(4, 'I disagree with all of that')] })],
+    links: [{ from: 'c1', rel: 'attacks', to: 'e77' }, { from: 'e77', rel: 'supports', to: 'e78' }, { from: 'c1', rel: 'attacks', to: 'e99' }],
+    new_entities: [],
+  }, { ...turns, earlier: { claims: [{ id: '77', statement: 'a' }, { id: '78', statement: 'b' }], turn: null } });
+  assert.deepEqual(out.links, [{ from: 'c1', rel: 'attacks', to: 'e77' }]);
+  assert.deepEqual(out.dropped, ['link e77->e78 dropped', 'link c1->e99 dropped']);
+});

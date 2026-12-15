@@ -63,6 +63,23 @@ export async function resolveNewEntities(db: Db, drafts: NewEntityDraft[]): Prom
   return out;
 }
 
+// The prompt names a proposal as new:<key>, but a model sometimes writes the bare key ("t:dats" for a proposed topic it
+// keyed t:dats). A bare id that is a proposal's key and not a candidate is read as that proposal, so the claim keeps its entity.
+export function qualifyNewKeys(draft: ArgumentsDraft, candidates: Set<string>): ArgumentsDraft {
+  const keys = new Set((draft.new_entities ?? []).map((n) => n.key).filter((k) => !candidates.has(k)));
+  if (!keys.size) return draft;
+  const re = <T extends string | null | undefined>(id: T): T => (id && keys.has(id) ? (`new:${id}` as T) : id);
+  return {
+    ...draft,
+    claims: draft.claims.map((c) => ({
+      ...c,
+      about: [...new Set(c.about.map(re))],
+      stance: c.stance && { ...c.stance, entity_id: re(c.stance.entity_id) },
+      evidence: c.evidence.map((e) => ({ ...e, speaker: { ...e.speaker, entity_id: re(e.speaker.entity_id) } })),
+    })),
+  };
+}
+
 export function rewriteNew(draft: ArgumentsDraft, made: Map<string, EntityId>): ArgumentsDraft {
   const re = <T extends string | null | undefined>(id: T): T => (id ? (made.get(id) as T) ?? id : id);
   return {

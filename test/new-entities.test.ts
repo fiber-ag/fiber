@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { createAgentEntities, entityId, resolveNewEntities } from '../src/pipeline/new-entities.ts';
+import { createAgentEntities, entityId, qualifyNewKeys, resolveNewEntities } from '../src/pipeline/new-entities.ts';
 import { withSchema } from './schema.ts';
 
 test('entityId slugs a name into a person or org id', () => {
@@ -63,3 +63,17 @@ test('a topic is created with a t: id, and a sentence is not a topic', () => wit
     assert.equal((await c.query('select count(*)::int n from entities')).rows[0].n, 1);
   } finally { c.release(); }
 }));
+
+test('qualifyNewKeys reads a proposal named by its bare key as new:<key>, and leaves a real candidate id alone', () => {
+  const speaker = { entity_id: null, name: null, role: null };
+  const c = (about: string[], stance: string | null = null) => ({ key: 'c', statement: 's', stance: stance ? { value: 'neutral' as const, entity_id: stance as never } : null, certainty: 'likely' as const,
+    condition: null, target: null, prediction: null, about: about as never[], evidence: [{ span: 0, quote: 'q', attribution: 'primary' as const, speaker: { ...speaker, entity_id: 'n2' as never } }] });
+  const out = qualifyNewKeys({
+    claims: [c(['t:dats', 'cg:solana', 'new:n1'], 't:dats')],
+    links: [],
+    new_entities: [{ key: 't:dats', name: 'digital asset treasuries', type: 'topic' }, { key: 'n1', name: 'Bitwise', type: 'org' }, { key: 'n2', name: 'Matt Hougan', type: 'person' }, { key: 'cg:solana', name: 'Sol', type: 'org' }],
+  }, new Set(['cg:solana']));
+  assert.deepEqual(out.claims[0].about, ['new:t:dats', 'cg:solana', 'new:n1']);
+  assert.equal(out.claims[0].stance?.entity_id, 'new:t:dats');
+  assert.equal(out.claims[0].evidence[0].speaker.entity_id, 'new:n2');
+});
