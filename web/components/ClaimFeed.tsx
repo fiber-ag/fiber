@@ -13,7 +13,7 @@ import { LogoSpinner } from "./LogoSpinner";
  * Resolved claims for `query` in the order the query sorts them; the next page loads from /api/claims as the reader
  * nears the end. `post` shows each as a person's post (the reader pages) rather than a claim card.
  */
-export function ClaimFeed({ initial, cursor, query, post = false, empty, shown = [], layout = "list" }: { initial: ClaimView[]; cursor: string | null; query: string; post?: boolean; layout?: "list" | "talks" | "personal" | "profile"; empty?: React.ReactNode; shown?: string[] }) {
+export function ClaimFeed({ initial, cursor, query, post = false, empty, shown = [], layout = "list" }: { initial: ClaimView[]; cursor: string | null; query: string; post?: boolean; layout?: "list" | "grid" | "talks" | "personal" | "profile"; empty?: React.ReactNode; shown?: string[] }) {
   const [items, setItems] = useState(initial);
   const [next, setNext] = useState(cursor);
   const [loading, setLoading] = useState(false);
@@ -89,6 +89,12 @@ export function ClaimFeed({ initial, cursor, query, post = false, empty, shown =
         <div className="divide-y divide-line rounded-xl border border-line bg-bg empty:hidden">
           {remaining.filter(c => !recorded.has(c.id)).map((c) => (
             <PersonPost key={c.id} claim={c} about={about} />
+          ))}
+        </div>
+      ) : layout === "grid" ? (
+        <div className="grid items-start gap-4 md:grid-cols-2">
+          {remaining.map((c) => (
+            <div key={c.id} className="min-w-0 rounded-xl border border-line bg-bg px-5"><ClaimCard claim={c} /></div>
           ))}
         </div>
       ) : (
