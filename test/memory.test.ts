@@ -108,7 +108,8 @@ const videoRun: RunClaude = async (req) => {
   const props = (req.schema as any).properties;
   if (props.labels) return { output: { labels: [...req.user.matchAll(/^\[(\d+)\]/gm)].map((m) => ({ ord: Number(m[1]), noise: 'conversation' })) }, meta: meta(0.001) };
   if (props.speakers) return { output: { speakers: [] }, meta: meta(0.001) };
-  const m = /^\[(\d+)\] (?:\([^)]+\) )?(.+)$/m.exec(req.user)!;
+  // The first turn of the window itself: a later window also shows the turn before it, above "Turns:".
+  const m = /^\[(\d+)\] (?:\([^)]+\) )?(.+)$/m.exec(req.user.slice(req.user.indexOf('Turns:')))!;
   const quote = m[2].replace(/\.$/, '');
   return {
     output: {

@@ -4,7 +4,7 @@
 export const V = {
   gate: "gate-v3",
   stream: "stream-v4",
-  video: "video-v2",
+  video: "video-v3",
   review: "v4",
   videoReview: "v5",
   story: "v1",

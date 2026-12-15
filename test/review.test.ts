@@ -170,7 +170,7 @@ test('reviewOnce skips a window that cannot be loaded and reviews the next one',
     const props = (req.schema as any).properties;
     if (props.labels) return { output: { labels: [...req.user.matchAll(/^\[(\d+)\]/gm)].map((m) => ({ ord: Number(m[1]), noise: 'conversation' })) }, meta: meta() };
     if (props.speakers) return { output: { speakers: [] }, meta: meta() };
-    const ord = Number(/^\[(\d+)\]/m.exec(req.user)![1]);
+    const ord = Number(/^\[(\d+)\]/m.exec(req.user.slice(req.user.indexOf('Turns:')))![1]);
     return { output: { claims: [{ ...draftClaim('c1', 'cg:bitcoin', ord, 'Bitcoin', null), kind: 'opinion' }], links: [] }, meta: meta() };
   };
   await pipelineOnce(db, { run: argue, streams: 'only' });

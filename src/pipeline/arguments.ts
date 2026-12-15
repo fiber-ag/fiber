@@ -7,8 +7,9 @@ export const ARGUMENTS_PROMPT = 'v6';
 // Stream windows use their own instructions: a transcript of speaker turns, not an article.
 export const STREAM_PROMPT = 'stream-v4';
 // Recorded videos (diarized turns from the stream box): every distinct claim is filed, opinions included, and the
-// model may propose the people, organisations and topics the registry lacks.
-export const VIDEO_PROMPT = 'video-v2';
+// model may propose the people, organisations and topics the registry lacks. v3: a plan or a dated forecast is a
+// prediction, each name on a list is filed, and a window sees the claims and the last turn of the windows before it.
+export const VIDEO_PROMPT = 'video-v3';
 // X post episodes (one author's posts): like video-v1 (opinions are filed), with the author as speaker.
 export const X_PROMPT = 'x-v1';
 export const CLAIM_KINDS = ['prediction', 'fact', 'opinion'] as const;
@@ -28,6 +29,12 @@ export type EpisodeInput = {
   // Stream turns carry their voice: the diarizer label, the person identified for it, and how the session named it.
   spans: (SpanText & { id: string; said_at: Date; voice_label?: string | null; person_id?: string | null; speaker?: string | null })[];
   candidates: Candidate[];
+  // A video window after the first: the claims the windows before it filed (to link to, never to file again), and the turn
+  // that closed the window before, which shows how a sentence cut by the window began (never cited).
+  earlier?: {
+    claims: { id: string; statement: string }[];
+    turn: { ord: number; voice_label: string | null; speaker: string | null; person_id: string | null; text: string } | null;
+  };
   // Working memory assembled before the call (see memory.ts); rendered at the end of the message when present.
   context?: Context;
 };
@@ -58,6 +65,8 @@ export type LinkDraft = { from: string; rel: 'supports' | 'attacks'; to: string 
 // A video may also propose a topic: the field or market a talk is about, which no alias match finds.
 export type NewEntityDraft = { key: string; name: string; type: 'person' | 'org' | 'topic' };
 export const DESCRIPTION_CHARS = 800;
+// How a claim names one an earlier window of the same video filed: "e" and the claim's id.
+export const earlierKey = (claimId: string) => `e${claimId}`;
 export type ArgumentsDraft = { claims: ClaimDraft[]; links: LinkDraft[]; new_entities: NewEntityDraft[] };
 
 const nullable = (s: object) => ({ anyOf: [s, { type: 'null' }] });
@@ -168,7 +177,7 @@ export function argumentsSchema(input?: EpisodeInput): object {
 }
 
 // How a stream turn names its voice: "(S1 = Name, role; p:id) ", or nothing when the diarizer gave no label.
-export const turnVoice = (s: EpisodeInput['spans'][number]): string => {
+export const turnVoice = (s: Pick<EpisodeInput['spans'][number], 'voice_label' | 'speaker' | 'person_id'>): string => {
   if (!s.voice_label) return '';
   const who = [s.speaker ? `${s.voice_label} = ${s.speaker}` : s.voice_label, s.person_id].filter(Boolean).join('; ');
   return `(${who}) `;
@@ -178,6 +187,8 @@ export function argumentsMessage(input: EpisodeInput): string {
   const { episode, spans, candidates } = input;
   const block = input.context ? contextBlock(input.context) : '';
   const description = episode.video ? (episode.description ?? '').replace(/\s+/g, ' ').trim().slice(0, DESCRIPTION_CHARS) : '';
+  const before = input.earlier?.turn;
+  const filed = input.earlier?.claims ?? [];
   return [
     `Source: ${episode.source_id}`,
     `Published: ${episode.published_at.toISOString()}`,
@@ -185,9 +196,13 @@ export function argumentsMessage(input: EpisodeInput): string {
     ...(description ? [`Description: ${description}`] : []),
     ...(episode.title_speaker ? [`Likely speaker (from title): ${episode.title_speaker.name} [${episode.title_speaker.id}]`] : []),
     ...(episode.author ? [`Author (X post): ${episode.author.name} [${episode.author.id}]`] : []),
+    ...(before ? ['Turn before this window (context only: it shows how a sentence cut by the window began; never cite it or file a claim from it alone):',
+      `[${before.ord}] ${turnVoice(before)}${before.text}`, ''] : []),
     episode.kind === 'stream' ? 'Turns:' : 'Spans:',
     ...spans.map((s) => `[${s.ord}] ${turnVoice(s)}${s.text}`),
     '',
+    ...(filed.length ? ['Claims already filed from earlier in this video (context only: link to one by its id, never file it again):',
+      ...filed.map((c) => `- ${earlierKey(c.id)} | ${c.statement}`), ''] : []),
     'Candidate entities:',
     ...candidates.map((c) => `- ${c.id} | ${c.name} | ${c.type}${c.tradable ? ' | tradable' : ''}`),
     ...(block ? ['', block] : []),

@@ -5,13 +5,14 @@ import { addEdge } from '../graph.ts';
 import { fetchArticleText, type Page } from '../images.ts';
 import type { EntityId } from '../claim.ts';
 import type { RunClaude } from '../llm.ts';
-import { TRADABLE_SQL } from '../registry.ts';
+import { TRADABLE_SQL, loadAliases } from '../registry.ts';
+import { buildMatcher, type Matcher } from '../triage.ts';
 import { STANCE_COINGECKO_TOOLS, verifyOrgTradableViaCoinGecko, type TradableCheck } from '../tradable.ts';
 import { ARGUMENTS_PROMPT, STREAM_PROMPT, VIDEO_PROMPT, X_PROMPT, argumentsMessage, argumentsSchema, parseArguments, type ArgumentsDraft, type EpisodeInput } from './arguments.ts';
 import { SHORT_EPISODE_SQL, buildArticleEpisodes } from './episodes.ts';
 import { insertClaim, mergeArguments } from './merge.ts';
 import { MEMORY_CONTEXT, assembleContext, contextTrace, lessonAgent } from './memory.ts';
-import { createAgentEntities, rewriteNew } from './new-entities.ts';
+import { createAgentEntities, qualifyNewKeys, rewriteNew } from './new-entities.ts';
 import { labelVideoTurns, noiseOnce, type NoiseSummary } from './noise.ts';
 import { assignSpeakers } from './speaker.ts';
 import { adoptCards } from './cards.ts';
@@ -40,7 +41,8 @@ export async function argumentsAgent(
     tools: (input) => (useCgTools(input) ? STANCE_COINGECKO_TOOLS : []),
     maxToolTurns: 4,
     store: async (tx, callId, input, original) => {
-      let draft = original;
+      // A proposal named by its bare key is still that proposal.
+      let draft = qualifyNewKeys(original, new Set(input.candidates.map((c) => c.id)));
       // The model's own CoinGecko lookups are advice: an org's stance stands only once the verifier finds its listing,
       // which is saved on the entity so later calls see it as tradable.
       const referenced = new Set(draft.claims.flatMap((c) => [...c.about, c.stance?.entity_id, ...c.evidence.map((e) => e.speaker.entity_id)]));
@@ -78,7 +80,9 @@ export async function argumentsAgent(
       const ids = new Map<string, string>();
       for (const c of claims) ids.set(c.key, await insertClaim(tx, c, callId));
       for (const l of links) {
-        await addEdge(tx, { src_kind: 'claim', src_id: ids.get(l.from)!, rel: l.rel, dst_kind: 'claim', dst_id: ids.get(l.to)!, call_id: callId });
+        // An end that is not a key of this answer is a claim an earlier window filed, named "e" and its id (mergeArguments checked it).
+        const claimId = (key: string) => ids.get(key) ?? key.slice(1);
+        await addEdge(tx, { src_kind: 'claim', src_id: claimId(l.from), rel: l.rel, dst_kind: 'claim', dst_id: claimId(l.to), call_id: callId });
       }
       return { filed: claims.length, links: links.length, dropped };
     },
@@ -86,6 +90,13 @@ export async function argumentsAgent(
 }
 
 export const MAX_ATTEMPTS = 3;
+// An error of the account, not of the subject: no credit, a login that expired, a rate limit, an API that is down. The
+// subject would have failed whatever it held, so such a call does not count towards its MAX_ATTEMPTS, and the pass stops
+// arguing at the first one: every call after it would fail the same way. (A Postgres and a JavaScript regex, no flags.)
+export const ACCOUNT_ERROR = '[Cc]redit balance|[Ff]ailed to authenticate|[Rr]ate.?limit|[Oo]verloaded|HTTP (401|403|429|5[0-9][0-9])';
+export const isAccountError = (error: string | null | undefined): boolean => !!error && new RegExp(ACCOUNT_ERROR).test(error);
+// Over an llm_calls row aliased `c`: the call counts as an attempt on its subject.
+const ATTEMPT_SQL = `(c.error is null or c.error !~ '${ACCOUNT_ERROR}')`;
 export const DEFAULT_X_ARGUE_PER_PASS: number | null = null;
 export const X_REARGUE_DAYS = 14;
 
@@ -139,7 +150,7 @@ const pendingEpisodesSql = (scope: 'article' | 'x') => `
      where e.kind = '${scope}' and exists (select 1 from spans s where s.episode_id = e.id)
        ${scope === 'article' ? `and not ${SHORT_EPISODE_SQL('e.id')}` : ''}
        and not exists (select 1 from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text and c.prompt_version = $1 and c.error is null)
-       and (select count(*) from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text and c.prompt_version = $1) < $2
+       and (select count(*) from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text and c.prompt_version = $1 and ${ATTEMPT_SQL}) < $2
        ${scope === 'article'
          ? `and ($3::int is null or coalesce(e.published_at, e.created_at) > now() - make_interval(days => $3::int))`
          : `and (e.created_at > now() - make_interval(days => ${X_REARGUE_DAYS}) or not exists (select 1 from llm_calls c where c.step = 'arguments' and c.subject_kind = 'episode' and c.subject_id = e.id::text and c.prompt_version like 'x-%' and c.error is null))`}`;
@@ -193,7 +204,7 @@ export async function pendingWindows(db: Db, limit: number | null, scope: 'live'
            and (select count(*) from llm_calls c where c.step = 'noise' and c.subject_kind = 'span' and c.subject_id = sp.id::text) < $3)
        and (exists (select 1 from spans sp where sp.episode_id = e.id and sp.t0 >= (b.bucket + 1) * $1) or ${FINAL_SQL})
        and not exists (select 1 from llm_calls c where c.step = 'arguments' and c.subject_kind = 'window' and c.subject_id = e.id || ':' || b.bucket and c.prompt_version = $2 and c.error is null and c.created_at >= b.labelled_at)
-       and (select count(*) from llm_calls c where c.step = 'arguments' and c.subject_kind = 'window' and c.subject_id = e.id || ':' || b.bucket and c.prompt_version = $2 and c.created_at >= b.labelled_at) < $3
+       and (select count(*) from llm_calls c where c.step = 'arguments' and c.subject_kind = 'window' and c.subject_id = e.id || ':' || b.bucket and c.prompt_version = $2 and c.created_at >= b.labelled_at and ${ATTEMPT_SQL}) < $3
      order by e.id, b.bucket
      limit $4`, [WINDOW_S, scope === 'video' ? VIDEO_PROMPT : STREAM_PROMPT, MAX_ATTEMPTS, limit]);
   const out: (EpisodeInput & { windowId: string })[] = [];
@@ -202,7 +213,10 @@ export async function pendingWindows(db: Db, limit: number | null, scope: 'live'
 }
 
 // The conversation turns of one stream window, with their speakers and the entities they mention.
-export async function loadWindowInput(db: Db, episodeId: string, bucket: number): Promise<EpisodeInput & { windowId: string }> {
+// How many claims of earlier windows a video window is shown.
+export const EARLIER_CLAIMS = 80;
+
+export async function loadWindowInput(db: Db, episodeId: string, bucket: number, match?: Matcher): Promise<EpisodeInput & { windowId: string }> {
   const { rows: [w] } = await db.query('select id::text, source_id, kind, title, url from episodes where id = $1', [episodeId]);
   if (!w) throw new Error(`episode ${episodeId} not found`);
   // A fetched video: its window may propose new entities and is read with the whole talk's entities in view.
@@ -219,12 +233,19 @@ export async function loadWindowInput(db: Db, episodeId: string, bucket: number)
   // The speaker a video's title names, resolved when the video was fetched.
   const titleSpeaker = (await db.query(
     `select p.id, p.name from videos v join episodes e on e.stream_session_id = v.session_id::text join entities p on p.id = v.speaker_id where e.id = $1`, [episodeId])).rows[0] ?? null;
+  // A video's title and description name what it is about ("SOL, ZEC and Privacy") in the publisher's spelling, where the
+  // speech-to-text may write it apart ("z cash") and no turn matches: those entities are candidates of every window.
+  const titled = video
+    ? [...new Set((match ?? buildMatcher(await loadAliases(db)))(`${w.title}\n${video.description ?? ''}`).map((m) => m.entity_id))]
+    : [];
   const candidates = (await db.query(candidatesSql(`
        select m.entity_id from span_mentions m where m.span_id = any($1::bigint[])
        union
        select sp.person_id from spans sp where sp.id = any($1::bigint[]) and sp.person_id is not null
        union
        select $2::text where $2::text is not null
+       union
+       select unnest($4::text[])
        -- For a video ($3 is its episode): what the whole talk is about, not only these three minutes. A talk names its
        -- subject once and then says "we" and "it", so a window sees the talk's most mentioned entities, its speakers,
        -- and every entity an earlier window's claims are about (which is how a proposed entity reaches the next window).
@@ -238,10 +259,27 @@ export async function loadWindowInput(db: Db, episodeId: string, bucket: number)
        select ab.dst_id from edges ab join claims c on c.id::text = ab.src_id and c.status = 'live'
          join llm_calls l on l.id = c.call_id and l.step = 'arguments' and l.subject_kind = 'window'
        where ab.rel = 'about' and ab.src_kind = 'claim' and ab.dst_kind = 'entity' and ab.retracted_at is null
-         and split_part(l.subject_id, ':', 1) = $3`), [spans.map((sp) => sp.id), titleSpeaker?.id ?? null, video ? episodeId : null])).rows;
+         and split_part(l.subject_id, ':', 1) = $3`), [spans.map((sp) => sp.id), titleSpeaker?.id ?? null, video ? episodeId : null, titled])).rows;
+  // What the windows before this one hold: their claims, so a rebuttal or a reason can link to a claim made minutes earlier
+  // and nothing is filed twice, and their last turn, so a sentence the window cut in half can be read whole.
+  const earlier = video ? {
+    claims: (await db.query(
+      `select c.id::text, c.statement from claims c join llm_calls l on l.id = c.call_id
+       where c.status = 'live' and l.step = 'arguments' and l.subject_kind = 'window'
+         and split_part(l.subject_id, ':', 1) = $1 and split_part(l.subject_id, ':', 2)::int < $2
+       order by c.id desc limit ${EARLIER_CLAIMS}`, [episodeId, bucket])).rows.reverse(),
+    turn: (await db.query(
+      `select sp.ord, sp.text, sp.voice_label, sp.person_id,
+              case when ss.name is null then null when ss.role is null then ss.name else ss.name || ', ' || ss.role end as speaker
+       from spans sp join episodes e on e.id = sp.episode_id
+       left join stream_speakers ss on ss.session_id::text = e.stream_session_id and ss.label = sp.voice_label and ss.retracted_at is null
+       where sp.episode_id = $1 and floor(sp.t0 / $2) < $3 and sp.noise = 'conversation'
+       order by sp.ord desc limit 1`, [episodeId, WINDOW_S, bucket])).rows[0] ?? null,
+  } : null;
   return {
     episode: { ...w, published_at: spans[0].said_at, ...(titleSpeaker ? { title_speaker: titleSpeaker } : {}), ...(video ? { video: true, description: video.description } : {}) },
     spans, candidates, windowId: `${episodeId}:${bucket}`,
+    ...(earlier && (earlier.claims.length || earlier.turn) ? { earlier } : {}),
   };
 }
 
@@ -274,7 +312,7 @@ export async function reextractOnce(
      where c.status = 'live' and c.reextract is not null and l.step = 'arguments' and l.subject_kind in ('episode', 'window')
      group by 1, 2
      having (select count(*) from llm_calls e where e.step = 'arguments' and e.subject_kind = l.subject_kind and e.subject_id = l.subject_id
-             and e.id > max(l.id) and e.error is not null) < $1
+             and e.id > max(l.id) and e.error is not null and e.error !~ '${ACCOUNT_ERROR}') < $1
      order by max(l.id) limit $2`, [MAX_ATTEMPTS, limit]);
   sum.subjects = rows.length;
   if (!rows.length) return sum;
@@ -302,6 +340,8 @@ export async function reextractOnce(
         sum.cost_usd += a.cost_usd;
         if (a.error) sum.errors++;
         sum.filed += a.filed;
+        // The account cannot pay or log in: the subjects after this one would fail the same way.
+        if (isAccountError(a.error)) break;
       }
     } catch (err) {
       // One subject that cannot be read does not stop the others, or the pipeline step after this one.
@@ -328,6 +368,8 @@ export async function pipelineOnce(
     { limit?: number | null; run?: RunClaude; version?: string; prompt?: Prompt; streams?: boolean | 'only'; context?: boolean; maxAgeDays?: number | null; concurrency?: number; gateConcurrency?: number; lookUp?: (url: string) => Promise<Page> } = {},
 ): Promise<PipelineSummary> {
   const sum: PipelineSummary = { episodes: 0, calls: 0, errors: 0, filed: 0, dropped: 0, cost_usd: 0 };
+  // Set by the first account error (see ACCOUNT_ERROR): nothing more is argued in this pass.
+  let halted = false;
   const argueAndCount = async (agent: Agent<EpisodeInput, ArgumentsDraft, Filed>, subject: { kind: 'episode' | 'window'; id: string }, input: EpisodeInput) => {
     const a = await argue(db, agent, subject, input, run, context);
     sum.calls++;
@@ -335,6 +377,10 @@ export async function pipelineOnce(
     if (a.error) sum.errors++;
     sum.filed += a.filed;
     sum.dropped += a.dropped.length;
+    if (isAccountError(a.error) && !halted) {
+      halted = true;
+      console.error(`pipeline halted: account error, nothing more is argued in this pass: ${a.error!.slice(0, 200)}`);
+    }
   };
 
   if (streams !== 'only') {
@@ -386,7 +432,7 @@ export async function pipelineOnce(
       // context; resolve merges any repeats afterwards.
       const queue = await pendingEpisodes(db, v, scopeLimit, age, scope);
       const worker = async () => {
-        for (let input = queue.shift(); input; input = queue.shift()) await argueAndCount(agent, { kind: 'episode', id: input.episode.id }, input);
+        for (let input = queue.shift(); input && !halted; input = queue.shift()) await argueAndCount(agent, { kind: 'episode', id: input.episode.id }, input);
       };
       await Promise.all(Array.from({ length: Math.max(1, concurrency) }, worker));
     }
@@ -404,18 +450,20 @@ export async function pipelineOnce(
     sum.cost_usd += noise.cost_usd;
     let windows = 0;
     for (const [scope, version] of [['live', STREAM_PROMPT], ['video', VIDEO_PROMPT]] as const) {
-      const pending = await pendingWindows(db, limit, scope);
+      const pending = halted ? [] : await pendingWindows(db, limit, scope);
       const agent = await argumentsAgent(version);
+      const match = scope === 'video' && pending.length ? buildMatcher(await loadAliases(db)) : undefined;
       for (const w of pending) {
+        if (halted) break;
         // A video window is loaded again just before its call, so it sees the entities the windows before it proposed.
         const [ep, bucket] = w.windowId.split(':');
-        await argueAndCount(agent, { kind: 'window', id: w.windowId }, scope === 'video' ? await loadWindowInput(db, ep, Number(bucket)) : w);
+        await argueAndCount(agent, { kind: 'window', id: w.windowId }, scope === 'video' ? await loadWindowInput(db, ep, Number(bucket), match) : w);
       }
       windows += pending.length;
     }
     sum.streams = { spans: built.spans, noise, voices: { ...voices, stored }, assigned, windows, cards };
   }
-  const reextract = await reextractOnce(db, { limit, run, context });
+  const reextract = halted ? { subjects: 0, calls: 0, errors: 0, retracted: 0, filed: 0, cost_usd: 0 } : await reextractOnce(db, { limit, run, context });
   if (reextract.subjects) {
     sum.reextract = reextract;
     sum.cost_usd += reextract.cost_usd;

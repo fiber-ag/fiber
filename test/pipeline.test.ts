@@ -294,7 +294,7 @@ test('an org not yet known to be tradable keeps a stance only once the verifier 
   assert.deepEqual((await db.query(`select dropped from llm_calls`)).rows, [{ dropped: ['claim c2: stance on non-tradable o:sec'] }]);
 }));
 
-test('video windows use video-v2 and live windows keep stream-v4', () => withSchema('pipeline_video_test', async (db) => {
+test('video windows use video-v3 and live windows keep stream-v4', () => withSchema('pipeline_video_test', async (db) => {
   const VIDEO = '00000000-0000-0000-0000-0000000000c1';
   const LIVE = '00000000-0000-0000-0000-0000000000c2';
   await db.query(`
@@ -322,7 +322,7 @@ test('video windows use video-v2 and live windows keep stream-v4', () => withSch
   };
   await pipelineOnce(db, { run, streams: 'only' });
   const rows = (await db.query(`select prompt_version, count(*)::int n from llm_calls where step = 'arguments' group by 1 order by 1`)).rows;
-  assert.deepEqual(rows, [{ prompt_version: 'stream-v4', n: 1 }, { prompt_version: 'video-v2', n: 1 }]);
+  assert.deepEqual(rows, [{ prompt_version: 'stream-v4', n: 1 }, { prompt_version: 'video-v3', n: 1 }]);
   assert.equal(messages.filter((m) => m.includes('Likely speaker (from title): Greg Osuri [p:greg-osuri]')).length, 1);
   assert.deepEqual((await db.query(`select kind from claims order by id`)).rows.map((r) => r.kind), ['opinion', 'opinion'], 'live windows file a kind too');
   assert.equal((await db.query(`select count(*)::int n from video_claims`)).rows[0].n, 1);
@@ -400,7 +400,7 @@ test('a video is read whole: no noise call, new entities and topics are created,
     if (props.labels) throw new Error('a video turn was sent to the noise agent');
     if (props.reviews) return { output: { reviews: props.reviews.items.properties.key.enum.map((key: string) => ({ key, grounded: true, faithful: true, entities: true, target: true, no_outlet: true, prediction: true, speaker: true, kind: true, certainty: true, note: '' })) }, meta: meta() };
     requests.push(req);
-    const first = req.user.includes('[0] ');
+    const first = req.user.includes('Turns:\n[0] ');
     return { output: first
       ? { claims: [{ ...claim('c1', 'new:n1', 0, 'The market for physical AI will be larger', null), kind: 'opinion' }], links: [], new_entities: [{ key: 'n1', name: 'physical AI', type: 'topic' }, { key: 'n9', name: 'Unused Corp', type: 'org' }] }
       : { claims: [{ ...claim('c1', 'new:n1', 1, 'Path Robotics won a 600 million dollar contract', null), kind: 'fact' }], links: [], new_entities: [{ key: 'n1', name: 'Path Robotics', type: 'org' }] }, meta: meta() };
@@ -456,4 +456,76 @@ test('a video turn the noise agent labelled earlier is read again, and a label s
     'the noise agent\'s label and the turn it gave up on are freed; the person\'s label stays');
   assert.equal(messages.length, 1);
   assert.ok(messages[0].includes('[0] (S1) Solana shipped') && messages[0].includes('[2] (S1) Solana fees fell') && !messages[0].includes('Buy our'));
+}));
+
+const videoSetup = (id: string, title: string, segs: [number, string, string][], description = '') => `
+    insert into sources (id, kind, url, tier) values ('bb', 'stream', 'u', 1);
+    insert into entities (id, type, name) values ('cg:solana', 'asset', 'Solana'), ('cg:zcash', 'asset', 'Zcash');
+    insert into entity_aliases (entity_id, alias, mode) values ('cg:solana', 'Solana', 'word_ci'), ('cg:zcash', 'ZEC', 'exact_cs');
+    insert into stream_sessions (id, source_id, video_id, started_at, status, kind) values ('${id}', 'bb', 'yt1', '2026-11-19T10:00:00Z', 'stopped', 'video');
+    insert into videos (video_id, source_id, title, status, session_id, description) values ('yt1', 'bb', '${title}', 'fetched', '${id}', '${description}');
+    insert into stream_segments (session_id, seq, t0, t1, text, speaker) values
+      ${segs.map(([t0, text, voice], i) => `('${id}', ${i + 1}, ${t0}, ${t0 + 5}, '${text}', '${voice}')`).join(', ')};`;
+
+test('a later video window sees the claims and the last turn of the windows before it, and may link to those claims', () => withSchema('pipeline_video_earlier', async (db) => {
+  await db.query(videoSetup('00000000-0000-0000-0000-0000000000e1', 'Debate', [
+    [0, 'Every treasury company is an ETF.', 'S1'], [100, 'We compounded Solana per share at roughly', 'S2'], [200, '33 percent. I disagree with that.', 'S1']]));
+  const requests: string[] = [];
+  const run: RunClaude = async (req) => {
+    requests.push(req.user);
+    const first = requests.length === 1;
+    const earlier = /^- (e\d+) \| c1$/m.exec(req.user)?.[1];
+    return { output: first
+      ? { claims: [{ ...claim('c1', 'cg:solana', 0, 'Every treasury company is an ETF', null), kind: 'opinion' }], links: [], new_entities: [] }
+      : { claims: [{ ...claim('c9', 'cg:solana', 2, 'I disagree with that', null), kind: 'fact' }], links: [{ from: 'c9', rel: 'attacks', to: earlier }], new_entities: [] }, meta: meta() };
+  };
+  const s = await pipelineOnce(db, { run, streams: 'only', context: false });
+  assert.deepEqual([s.calls, s.filed, s.dropped], [2, 2, 0]);
+  assert.ok(!requests[0].includes('Claims already filed') && !requests[0].includes('Turn before this window'), 'the first window has nothing before it');
+  assert.ok(requests[1].includes('Turn before this window'));
+  assert.ok(requests[1].includes('[1] (S2) We compounded Solana per share at roughly'));
+  assert.ok(requests[1].indexOf('[1] (S2) We compounded') < requests[1].indexOf('Turns:'), 'the turn before is shown ahead of the window, not inside it');
+  const ids = (await db.query(`select id::text, statement from claims where status = 'live' order by id`)).rows;
+  assert.deepEqual((await db.query(`select src_id, dst_id from edges where rel = 'attacks'`)).rows, [{ src_id: ids[1].id, dst_id: ids[0].id }],
+    'the rebuttal is linked to the claim it answers, filed three minutes earlier');
+}));
+
+test('a video window sees the entities its title and description name, though no turn says them', () => withSchema('pipeline_video_titled', async (db) => {
+  await db.query(videoSetup('00000000-0000-0000-0000-0000000000e2', 'SOL, ZEC and Privacy', [[0, 'There is no such thing as a privacy coin like z cash.', 'S1']]));
+  const requests: string[] = [];
+  const run: RunClaude = async (req) => { requests.push(req.user); return { output: { claims: [], links: [], new_entities: [] }, meta: meta() }; };
+  await pipelineOnce(db, { run, streams: 'only', context: false });
+  assert.ok(requests[0].includes('- cg:zcash | Zcash | asset'));
+}));
+
+test('an account error (no credit, an expired login) stops the pass and does not use up a window\'s attempts', () => withSchema('pipeline_account_error', async (db) => {
+  await db.query(videoSetup('00000000-0000-0000-0000-0000000000e3', 'Talk', [[0, 'Solana is fast.', 'S1'], [200, 'Solana is cheap.', 'S2']]));
+  let credit = false;
+  const run: RunClaude = async () => {
+    if (!credit) return { output: null, meta: { ...meta(), error: 'anthropic HTTP 400: {"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low to access the Anthropic API."}}' } };
+    return { output: { claims: [], links: [], new_entities: [] }, meta: meta() };
+  };
+  const log = console.log;
+  console.log = () => {};
+  try {
+    for (let pass = 0; pass < 5; pass++) {
+      const s = await pipelineOnce(db, { run, streams: 'only', context: false });
+      assert.deepEqual([s.calls, s.errors], [1, 1], 'one failed call, then the pass stops: the next window would fail the same way');
+    }
+    credit = true;
+    const s = await pipelineOnce(db, { run, streams: 'only', context: false });
+    assert.deepEqual([s.calls, s.errors], [2, 0], 'both windows are read once the account works, after more than three failed passes');
+  } finally { console.log = log; }
+}));
+
+test('an error of the subject itself still gives up after three attempts', () => withSchema('pipeline_subject_error', async (db) => {
+  await db.query(videoSetup('00000000-0000-0000-0000-0000000000e4', 'Talk', [[0, 'Solana is fast.', 'S1']]));
+  const run: RunClaude = async () => ({ output: { nonsense: true }, meta: meta() });
+  const log = console.log;
+  console.log = () => {};
+  try {
+    let calls = 0;
+    for (let pass = 0; pass < 5; pass++) calls += (await pipelineOnce(db, { run, streams: 'only', context: false })).calls;
+    assert.equal(calls, 3);
+  } finally { console.log = log; }
 }));
