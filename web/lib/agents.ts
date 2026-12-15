@@ -118,16 +118,25 @@ export async function agentDetail(id: string) {
   return { id, info: AGENT_INFO[id] ?? null, totals: t, current: t.current, versions: rows, calls: calls.rows, lessons: lessons.rows, hasPrompts: files.length > 0 };
 }
 
-/** The text of one prompt file, or null. `version` must be one of the agent's files, so no path leaves prompts/. */
+/** The text of one prompt file (with any shared partials expanded), or null. `version` must be one of the agent's files, so no path leaves prompts/. */
 export async function readPrompt(id: string, version: string): Promise<string | null> {
+  if (id.startsWith("_")) return null;
   const files = await promptFiles(id);
   if (!files.includes(version)) return null;
-  return readFile(path.join(PROMPTS, id, `${version}.md`), "utf8");
+  const raw = await readFile(path.join(PROMPTS, id, `${version}.md`), "utf8");
+  const matches = [...raw.matchAll(/\{\{>\s*([\w-]+)\s*\}\}/g)];
+  if (!matches.length) return raw;
+  const names = [...new Set(matches.map((m) => m[1]))];
+  const partials = new Map(await Promise.all(names.map(async (name) => [
+    name,
+    (await readFile(path.join(PROMPTS, "_shared", `${name}.md`), "utf8")).trimEnd(),
+  ] as const)));
+  return raw.replace(/\{\{>\s*([\w-]+)\s*\}\}/g, (_m, name: string) => partials.get(name)!);
 }
 
 /** Agent ids that exist: any step with calls, or any prompt folder. Guards the [id] route against arbitrary paths. */
 export async function agentExists(id: string): Promise<boolean> {
-  if (!/^[\w:-]+$/.test(id)) return false;
+  if (!/^[\w:-]+$/.test(id) || id.startsWith("_")) return false;
   if ((await promptFiles(id)).length) return true;
   return (await pool.query("select 1 from llm_calls where step = $1 limit 1", [id])).rowCount! > 0;
 }

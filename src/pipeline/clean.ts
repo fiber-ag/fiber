@@ -228,7 +228,7 @@ export async function cleanAgent(version: string = CLEAN_PROMPT, prompt?: Prompt
             properties: {
               edit: { type: 'string', enum: EDITS },
               edge_id: nullable({ type: 'string' }), claim_id: nullable({ type: 'string' }), span_id: nullable({ type: 'string' }),
-              entity_id: nullable({ type: 'string' }), to: nullable({ type: 'string' }), label: nullable({ type: 'string' }),
+              entity_id: nullable({ type: 'string' }), to: nullable({ type: 'string' }), label: nullable({ type: 'string', enum: ['promo', 'prompting', 'replay', 'other'] }),
               name: nullable({ type: 'string', maxLength: 80 }),
               reason: { type: 'string', minLength: 1, maxLength: 300 },
             },

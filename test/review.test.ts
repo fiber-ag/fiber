@@ -34,7 +34,8 @@ test('reviewMessage lists spans, candidates and each claim with its evidence', (
   assert.ok(msg.includes('about: t:rates (Interest rates)'));
   assert.ok(msg.includes('certainty: certain; condition: none'), 'the judge sees the certainty it scores');
   assert.ok(msg.includes('[1] "Powell said a rate cut is coming in March" — Powell, reported'));
-  assert.deepEqual((reviewSchema(fixture) as any).properties.reviews.items.properties.key.enum, ['c1']);
+  assert.deepEqual((reviewSchema(fixture) as any).properties.reviews.items.properties.key, { type: 'string', minLength: 1 });
+  assert.deepEqual(reviewSchema(fixture), reviewSchema({ ...fixture, claims: [...fixture.claims, { ...fixture.claims[0], key: 'c2' }] }), 'reviewSchema is invariant across episodes so the cached prefix is shared');
 });
 
 test('review store rejects answers whose keys do not match the claims', async () => {
@@ -70,9 +71,9 @@ test('scoreReviews rates each criterion over reviewed claims and counts episodes
 
 const prompt = { version: 'v1', body: 'review test' };
 const argsRun = (output: object): RunClaude => async () => ({ output, meta: meta() });
-// Answers for every key the schema allows, failing no_outlet on c2; `only` narrows the answer to break it.
+// Answers for every key in the review message, failing no_outlet on c2; `only` narrows the answer to break it.
 const reviewRun = (only?: string[]): RunClaude => async (req) => {
-  const keys: string[] = (req.schema as any).properties.reviews.items.properties.key.enum;
+  const keys = [...req.user.matchAll(/^key: (\S+)$/gm)].map((m) => m[1]);
   return { output: { reviews: keys.filter((k) => !only || only.includes(k)).map((k) => verdict(k, { no_outlet: k !== 'c2' })) }, meta: meta(0.02) };
 };
 
@@ -104,6 +105,7 @@ test('criteriaFor gates new criteria by version', () => {
   assert.ok(criteriaFor('v2').includes('prediction'));
   assert.ok(criteriaFor('v3').includes('speaker') && criteriaFor('v3').includes('kind'));
   assert.ok(!criteriaFor('v3').includes('certainty') && criteriaFor('v4').includes('certainty'));
+  assert.ok(!criteriaFor('v3').includes('stance') && criteriaFor('v4').includes('stance'));
 });
 
 test('claim_reviews picks the newest review and the claim\'s own key', () => withSchema('claim_reviews', async (db) => {
@@ -143,7 +145,7 @@ test('reviewOnce reviews video window calls', () => withSchema('review_windows',
   const messages: string[] = [];
   const run: RunClaude = async (req) => {
     messages.push(req.user);
-    const keys: string[] = (req.schema as any).properties.reviews.items.properties.key.enum;
+    const keys = [...req.user.matchAll(/^key: (\S+)$/gm)].map((m) => m[1]);
     return { output: { reviews: keys.map((k) => ({ ...verdict(k), prediction: true, speaker: true, kind: true })) }, meta: meta(0.02) };
   };
   assert.equal((await reviewOnce(db, { run })).calls, 0, 'article mode ignores windows');
@@ -177,7 +179,7 @@ test('reviewOnce skips a window that cannot be loaded and reviews the next one',
   // The newest window (selected first) loses all its turns to noise after it was argued.
   await db.query(`update spans set noise = 'promo' where floor(t0 / 180) = 1`);
   const run: RunClaude = async (req) => {
-    const keys: string[] = (req.schema as any).properties.reviews.items.properties.key.enum;
+    const keys = [...req.user.matchAll(/^key: (\S+)$/gm)].map((m) => m[1]);
     return { output: { reviews: keys.map((k) => ({ ...verdict(k), prediction: true, speaker: true, kind: true })) }, meta: meta(0.02) };
   };
   const r = await reviewOnce(db, { run, subjects: 'window', limit: 1 });
@@ -212,7 +214,7 @@ test('reviewOnce with predictionsOnly skips non-prediction calls', () => withSch
   });
   await pipelineOnce(db, { run: argue, streams: 'only' });
   const run: RunClaude = async (req) => {
-    const keys: string[] = (req.schema as any).properties.reviews.items.properties.key.enum;
+    const keys = [...req.user.matchAll(/^key: (\S+)$/gm)].map((m) => m[1]);
     return { output: { reviews: keys.map((k) => ({ ...verdict(k), prediction: true, speaker: true, kind: true })) }, meta: meta(0.02) };
   };
   assert.equal((await reviewOnce(db, { run, subjects: 'window', predictionsOnly: true })).calls, 0, 'opinion-only call skipped');

@@ -38,7 +38,8 @@ export const toolCatalogText = (tools: readonly Definition[], finals: readonly D
   [...tools, ...finals].map((t) => `${t.name}(${t.args.join(', ')}): ${t.description}`).join('\n');
 
 export function renderTranscript(dossier: string, steps: readonly Step[], remainingBudget: Budget): string {
-  return `${dossier}\n\nRemaining budget: ${JSON.stringify(remainingBudget)}\n${steps.map((s) => `${JSON.stringify(s.action)}\n${s.observation.slice(0, 1500)}`).join('\n\n')}`;
+  const budgetNote = remainingBudget.fetches === 0 ? ' (no fetches remaining: choose a final action)' : '';
+  return `${dossier}\n\nRemaining budget: ${JSON.stringify(remainingBudget)}${budgetNote}\n${steps.map((s) => `${JSON.stringify(s.action)}\n${s.observation.slice(0, 1500)}`).join('\n\n')}`;
 }
 
 export function parseTurn(output: unknown, allowedNames: readonly string[]): TurnAction {
@@ -56,12 +57,14 @@ export async function runToolLoop<Session, Done>(db: Db, spec: LoopSpec<Session,
   const steps = [...initialSteps];
   let spent: Spent = { turns: 0, fetches: steps.reduce((n, s) => n + (s.fetches ?? 0), 0), costUsd: 0 };
   let callId: string | null = null;
+  // Keep the system prompt invariant across turns so the cached prefix is reused even as remaining fetches drop.
+  const staticPrompt: Prompt = { ...spec.prompt, body: `${spec.prompt.body}\n\n${toolCatalogText(spec.tools, spec.finals)}\nReturn one tool choice. Set unused args to null.` };
   while (spent.turns < spec.budget.turns && spent.costUsd < spec.budget.costUsd) {
     const remaining = spend(spec.budget, spent, {}).remaining;
     const tools = remaining.fetches === 0 ? [] : spec.tools.filter((t) => (t.fetches ?? 1) <= remaining.fetches);
     const allowed = [...tools, ...spec.finals];
     const agent: Agent<null, TurnAction, { action: TurnAction; final: { done: Done } | { rejected: string } | null }> = {
-      id: spec.id, prompt: { ...spec.prompt, body: `${spec.prompt.body}\n\n${toolCatalogText(tools, spec.finals)}\nReturn one tool choice. Set unused args to null.` },
+      id: spec.id, prompt: staticPrompt,
       model: spec.model, thinking: spec.thinking,
       schema: () => turnSchema(tools, spec.finals, remaining.fetches === 0),
       message: () => renderTranscript(spec.dossier, steps, remaining),

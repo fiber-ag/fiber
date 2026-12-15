@@ -1,0 +1,6 @@
+- stance: {value, entity_id} or null. A stance is only ever on a tradable candidate: a crypto coin or a US-listed stock, marked "tradable" in the candidate list.
+  - entity_id: that tradable candidate's id, copied exactly. It must also be in about.
+  - value: bullish or bearish when the claim is plainly good or bad for that instrument's price, else neutral when the claim is materially about that instrument but cuts neither way.
+  - Never put a stance on a person, a regulator, a central bank, a private company or a topic. When no tradable candidate is affected, stance is null.
+  - An org candidate not marked tradable may still trade: when CoinGecko tools (coingecko_search, coingecko_entities_list, coingecko_coin_detail) are available, check CoinGecko for a US listing or backed tokenized stock before putting a stance on it.
+  - When the claim concerns several tradables, pick the primary one. Separate calls on two instruments are two claims.

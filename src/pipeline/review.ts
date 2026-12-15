@@ -13,11 +13,11 @@ export const REVIEW_PROMPT = 'v4';
 // v5 is the video judge: it reads diarized turns with their speaker labels, which v3 and v4 were told do not exist.
 export const VIDEO_REVIEW_PROMPT = 'v5';
 
-export const CRITERIA = ['grounded', 'faithful', 'entities', 'target', 'no_outlet', 'prediction', 'speaker', 'kind', 'certainty'] as const;
+export const CRITERIA = ['grounded', 'faithful', 'entities', 'target', 'no_outlet', 'prediction', 'speaker', 'kind', 'certainty', 'stance'] as const;
 export type Criterion = (typeof CRITERIA)[number];
-// Review v1 judged the prediction inside target, so its verdicts have no prediction field; speaker and kind arrive with v3 (videos), certainty with v4.
-export type Verdict = { key: string } & Record<Exclude<Criterion, 'prediction' | 'speaker' | 'kind' | 'certainty'>, boolean> & { prediction?: boolean; speaker?: boolean; kind?: boolean; certainty?: boolean; note: string };
-const SINCE: Partial<Record<Criterion, string>> = { prediction: 'v2', speaker: 'v3', kind: 'v3', certainty: 'v4' };
+// Review v1 judged the prediction inside target, so its verdicts have no prediction field; speaker and kind arrive with v3 (videos), certainty and stance with v4.
+export type Verdict = { key: string } & Record<Exclude<Criterion, 'prediction' | 'speaker' | 'kind' | 'certainty' | 'stance'>, boolean> & { prediction?: boolean; speaker?: boolean; kind?: boolean; certainty?: boolean; stance?: boolean; note: string };
+const SINCE: Partial<Record<Criterion, string>> = { prediction: 'v2', speaker: 'v3', kind: 'v3', certainty: 'v4', stance: 'v4' };
 const versionNo = (v: string) => Number(/^v(\d+)$/.exec(v)?.[1] ?? Infinity);
 export const criteriaFor = (version: string): readonly Criterion[] => CRITERIA.filter((c) => versionNo(version) >= versionNo(SINCE[c] ?? 'v1'));
 // A criterion the judge did not score does not fail the claim.
@@ -26,7 +26,8 @@ export const passes = (v: Partial<Record<Criterion, boolean>>) => CRITERIA.every
 // What the review agent sees: the article as the arguments agent saw it, and the claims the merge checks kept.
 export type ReviewInput = { input: EpisodeInput; claims: ReadyClaim[] };
 
-export function reviewSchema(r: ReviewInput, criteria: readonly Criterion[] = CRITERIA): object {
+// Keep the schema independent of the episode's claim keys so the cached prefix is shared across episodes; `store` verifies exact key equality.
+export function reviewSchema(_r: ReviewInput, criteria: readonly Criterion[] = CRITERIA): object {
   return {
     type: 'object',
     additionalProperties: false,
@@ -39,7 +40,7 @@ export function reviewSchema(r: ReviewInput, criteria: readonly Criterion[] = CR
           additionalProperties: false,
           required: ['key', ...criteria, 'note'],
           properties: {
-            key: { type: 'string', enum: r.claims.map((c) => c.key) },
+            key: { type: 'string', minLength: 1 },
             ...Object.fromEntries(criteria.map((c) => [c, { type: 'boolean' }])),
             note: { type: 'string' },
           },
@@ -63,7 +64,7 @@ export function reviewMessage({ input, claims }: ReviewInput): string {
     ...spans.map((s) => `[${s.ord}] ${turnVoice(s)}${s.text}`),
     '',
     'Candidate entities:',
-    ...candidates.map((c) => `- ${c.id} | ${c.name} | ${c.type}`),
+    ...candidates.map((c) => `- ${c.id} | ${c.name} | ${c.type}${c.tradable ? ' | tradable' : ''}`),
     '',
     'Claims:',
     ...claims.flatMap((c) => [

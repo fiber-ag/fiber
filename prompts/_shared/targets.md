@@ -1,0 +1,15 @@
+  - price, market-cap, volume, tvl, valuation: that number for an asset, company or market.
+  - flows: money moving in or out of funds, ETFs or exchanges, and large or long-dormant coins moving between wallets.
+  - supply: issuance, unlocks, burns, holdings of a coin or token.
+  - earnings, revenue: a company's reported or forecast results.
+  - rates: central bank policy rates and bond yields. inflation, growth, employment: those economic measures.
+  - policy: a government or central bank action that is not a rate decision and not a rule.
+  - regulation: rules, regulators, licences and enforcement actions.
+  - legal: lawsuits, court cases, rulings and settlements.
+  - deal: mergers, acquisitions, partnerships, funding rounds.
+  - launch: a product, network, upgrade or feature going live or being scheduled.
+  - listing: an asset added to or removed from an exchange or index.
+  - hack: an exploit, breach or theft that happened.
+  - security: whether a protocol, chain or cryptography is safe, such as quantum risk or a disclosed weakness, when nothing was stolen.
+  - adoption: users, holders, usage, or institutions taking something up.
+  - People news (a hire, a resignation, a new role) and opinions about a field rather than a measure get null.

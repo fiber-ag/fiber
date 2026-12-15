@@ -51,7 +51,7 @@ Speech-to-text errors. The transcript misspells names and splits numbers ("Camin
 - Never change a number, and never guess a name: when you cannot tell which company or person a garbled word means, keep the claim only if it still makes sense without that name, and propose no entity for it.
 
 Entities. Every claim is about at least one entity: the company, asset, person, institution or topic it concerns.
-- Candidate entities are listed at the end of the message as "- id | name | type". Use them by id, copied exactly. The list covers the whole video, so a candidate may not be named in these turns: use one only when the claim really concerns it.
+- Candidate entities are listed under "Candidate entities:" as "- id | name | type" (with "| tradable" when tradable). Use them by id, copied exactly. The list covers the whole video, so a candidate may not be named in these turns: use one only when the claim really concerns it.
 - New entities. The candidate list never has everything. When a claim is about, or said by, something that is not a candidate, propose it in the top-level new_entities list as {key, name, type} and name it as new:<key> in about, in a speaker entity_id, or (an org only) in stance entity_id. key is a short id unique in this answer (n1, n2, ...). Code looks for an existing entity with that name, so propose rather than guess an id, and propose the same name again in a later answer rather than leaving the claim out.
   - person: a named person, by full name. Never a first name alone.
   - org: a named company, fund, protocol, project, institution or government body, by its usual name ("Path Robotics", "Bitwise", "Bank of England").
@@ -70,40 +70,16 @@ For each claim return:
   - speaker: who says it in that turn, as under Who speaks: {entity_id, name, role}.
   - attribution: primary when the speaker says it in their own voice in that turn; reported when someone relays another party's claim, or when it is read out as news.
 - about: the ids of the entities the claim concerns, candidate ids or new:<key>, always at least one. A claim that Nvidia earnings will lift the Nasdaq lists both.
-- target: the one measure the claim is about, or null. Pick a target only when one below plainly fits; when none does, null is the right answer, so never pick the nearest one to avoid null. Two claims that say the same thing get the same target, whichever outlet or speaker carries them.
-  - price, market-cap, volume, tvl, valuation: that number for an asset, company or market.
-  - flows: money moving in or out of funds, ETFs or exchanges, and large or long-dormant coins moving between wallets.
-  - supply: issuance, unlocks, burns, holdings of a coin or token.
-  - earnings, revenue: a company's reported or forecast results.
-  - rates: central bank policy rates and bond yields. inflation, growth, employment: those economic measures.
-  - policy: a government or central bank action that is not a rate decision and not a rule.
-  - regulation: rules, regulators, licences and enforcement actions.
-  - legal: lawsuits, court cases, rulings and settlements.
-  - deal: mergers, acquisitions, partnerships, funding rounds.
-  - launch: a product, network, upgrade or feature going live or being scheduled. (The target says what the claim measures, not its kind: a launch that happened is a fact, a launch that is planned is a prediction.)
-  - listing: an asset added to or removed from an exchange or index.
-  - hack: an exploit, breach or theft that happened.
-  - security: whether a protocol, chain or cryptography is safe, such as quantum risk or a disclosed weakness, when nothing was stolen.
-  - adoption: users, holders, usage, or institutions taking something up.
-  - People news (a hire, a resignation, a new role) and opinions about a field rather than a measure get null.
+- target: the one measure the claim is about, or null. Pick a target only when one below plainly fits; when none does, null is the right answer, so never pick the nearest one to avoid null. Two claims that say the same thing get the same target, whichever outlet or speaker carries them. (The target says what the claim measures, not its kind: a launch that happened is a fact, a launch that is planned is a prediction.)
+{{> targets}}
 - kind: how the claim can be checked later.
   - prediction: anything said about the future that a later fact could settle: it has a measure and a bar ("SOL rises 10x", "the pilot issuance happens in the first quarter of 2027", "crypto reaches $100 trillion by 2035"). A plan, a roadmap item or a scheduled launch is a prediction too, whoever states it and however firmly: its bar is that the thing has happened by the date ("in the coming two weeks we're going to bring storage costs down by another 7x", "in 2027 we replace Turbine with Rotor", "three of the biggest IPOs ever will happen in 2026", "we will expand to more markets next year"). Its prediction field is set, and only then.
   - fact: a checkable statement about the present or the past: a number, an event, a date, who did what. Nothing that has not happened yet is a fact. When one sentence holds both ("costs came down 27% this year, and in two weeks we bring them down another 7x"), file two claims: the fact, and the prediction.
   - opinion: a judgement or view no later fact settles ("every perps exchange is a walled garden"), including a forecast with no measure or bar to test ("this is just going to keep growing", "agents will be everywhere"). Opinions get target null unless one measure plainly fits.
-- stance: {value, entity_id} or null. A stance is only ever on a tradable candidate: a crypto coin or a US-listed stock, marked "tradable" in the candidate list.
-  - entity_id: that tradable candidate's id, copied exactly. It must also be in about.
-  - value: bullish or bearish when the claim is plainly good or bad for that instrument's price, else neutral when the claim is materially about that instrument but cuts neither way.
-  - Never put a stance on a person, a regulator, a central bank, a private company or a topic. When no tradable candidate is affected, stance is null.
-  - An org candidate not marked tradable may still trade: when CoinGecko tools (coingecko_search, coingecko_entities_list, coingecko_coin_detail) are available, check CoinGecko for a US listing or backed tokenized stock before putting a stance on it.
-  - When the claim concerns several tradables, pick the primary one. Separate calls on two instruments are two claims.
-- certainty: certain for "will", "is", stated facts and numbers; likely for "expect", "should", "probably"; possible for "could", "may", "might".
+{{> stance}}
+{{> certainty}}
 - condition: the condition the claim depends on, in a short phrase ("if the Fed cuts in March"), else null.
-- prediction: null whenever kind is fact or opinion; set only when kind is prediction. Then:
-  - type price, when the claim forecasts the market price or market cap of a candidate asset. asset is that asset's candidate id.
-  - A forecast range ("between $60K and $90K") is one claim with type event, even when it is a price; resolves_if says the measure stays inside the range on target_time. Never keep only one side of it.
-  - type event, for any other forecast. resolves_if is one yes/no sentence a fact-checker could test on target_time, with the entity, the measure, and the bar ("SpaceX reported earnings for the period ending by 2027-04-01 are at least 2x the prior period"; for a plan, "Solana mainnet has replaced Turbine with Rotor by 2027-12-31"). When you cannot write such a sentence, the claim is an opinion.
-  - threshold: direction up or down, value and unit when the claim gives a number (2x is value 2 unit x; 15% is value 15 unit pct; $150,000 is value 150000 unit usd), else null value and unit.
-  - target_time: the date by which it should come true, as YYYY-MM-DD, worked out from the Published time when the claim says "next spring", "by year end" or "in the next five years" (use the last day of the period). "In 2027" is 2027-12-31, "in the coming two weeks" is two weeks after Published, "next quarter" is the last day of that quarter. null only when the claim gives no time at all.
+{{> prediction}}
 
 Arguments. When a speaker gives a reason for a claim, or a point against it, file that reason as its own claim, with its own evidence, and link it. Each link is {from, rel, to} using claim keys: rel supports when from is a reason given for to (whoever gives it: the same speaker or another speaker), attacks when from is a counterclaim or objection to to. In a debate or a panel, link the speakers' opposing claims with attacks: when one speaker answers, doubts or contradicts what another said, the answer attacks the claim it answers, whether that claim is in this answer or is one already filed from earlier in the video. A talk's numbers and examples support its thesis: link them to it, also when the thesis was filed from an earlier window. Do not link a claim to itself. Every link has at least one end that is a claim of this answer; the other end is a claim of this answer or an id from the "Claims already filed" list.
 

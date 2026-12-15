@@ -37,7 +37,7 @@ test('a lesson moves from active to retired or promoted once, with a reason', ()
 const argsRun: RunClaude = async () => ({ output: GOOD_DRAFT, meta: meta() });
 // Review v2 answers for every key; `fail` maps a key to the criterion it fails and the note.
 const reviewRun = (fail: Record<string, [string, string]>): RunClaude => async (req) => {
-  const keys: string[] = (req.schema as any).properties.reviews.items.properties.key.enum;
+  const keys = [...req.user.matchAll(/^key: (\S+)$/gm)].map((m) => m[1]);
   return {
     output: {
       reviews: keys.map((key) => ({
@@ -124,7 +124,7 @@ const videoRun: RunClaude = async (req) => {
 };
 
 const videoReviewFail: RunClaude = async (req) => {
-  const keys: string[] = (req.schema as any).properties.reviews.items.properties.key.enum;
+  const keys = [...req.user.matchAll(/^key: (\S+)$/gm)].map((m) => m[1]);
   return {
     output: {
       reviews: keys.map((key) => ({

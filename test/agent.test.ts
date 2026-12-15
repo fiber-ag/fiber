@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { makePool } from '../src/db/pool.ts';
 import { migrate } from '../src/db/migrate.ts';
-import { runAgent, shadowModel, shadowsSettled, stepModel, type Agent } from '../src/agent.ts';
+import { loadPrompt, runAgent, shadowModel, shadowsSettled, stepModel, type Agent } from '../src/agent.ts';
 import { withSchema } from './schema.ts';
 import type { ClaudeMeta } from '../src/llm.ts';
 
@@ -141,3 +141,15 @@ test('a mistyped FIBER_SHADOW_<STEP> skips the shadow and leaves the step runnin
     console.error = error;
   }
 }));
+
+test('loadPrompt expands shared partials across active arguments and review prompts', async () => {
+  for (const [dir, version] of [
+    ['arguments', 'v6'], ['arguments', 'stream-v4'], ['arguments', 'video-v3'], ['arguments', 'x-v1'],
+    ['review', 'v4'], ['review', 'v5'],
+  ] as const) {
+    const p = await loadPrompt(dir, version);
+    assert.ok(!p.body.includes('{{'), `${dir}/${version} has unexpanded template syntax`);
+    assert.ok(p.body.includes('price, market-cap, volume, tvl, valuation'), `${dir}/${version} missing shared targets`);
+    assert.ok(p.body.includes('certain') && p.body.includes('NEVER certain') || p.body.includes('never certain'), `${dir}/${version} missing aligned certainty rule`);
+  }
+});

@@ -398,7 +398,10 @@ test('a video is read whole: no noise call, new entities and topics are created,
   const run: RunClaude = async (req) => {
     const props = (req.schema as any).properties;
     if (props.labels) throw new Error('a video turn was sent to the noise agent');
-    if (props.reviews) return { output: { reviews: props.reviews.items.properties.key.enum.map((key: string) => ({ key, grounded: true, faithful: true, entities: true, target: true, no_outlet: true, prediction: true, speaker: true, kind: true, certainty: true, note: '' })) }, meta: meta() };
+    if (props.reviews) {
+      const keys = [...req.user.matchAll(/^key: (\S+)$/gm)].map((m) => m[1]);
+      return { output: { reviews: keys.map((key) => ({ key, grounded: true, faithful: true, entities: true, target: true, no_outlet: true, prediction: true, speaker: true, kind: true, certainty: true, stance: true, note: '' })) }, meta: meta() };
+    }
     requests.push(req);
     const first = req.user.includes('Turns:\n[0] ');
     return { output: first

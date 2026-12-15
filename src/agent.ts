@@ -30,7 +30,17 @@ export type Agent<In, Out, Result> = {
 
 export async function loadPrompt(dir: string, version: string, vars: Record<string, string> = {}): Promise<Prompt> {
   const raw = await readFile(new URL(`../prompts/${dir}/${version}.md`, import.meta.url), 'utf8');
-  const body = raw.replace(/\{\{(\w+)\}\}/g, (m, k: string) => {
+  const includeMatches = [...raw.matchAll(/\{\{>\s*([\w-]+)\s*\}\}/g)];
+  let expanded = raw;
+  if (includeMatches.length) {
+    const names = [...new Set(includeMatches.map((m) => m[1]))];
+    const partials = new Map(await Promise.all(names.map(async (name) => [
+      name,
+      (await readFile(new URL(`../prompts/_shared/${name}.md`, import.meta.url), 'utf8')).trimEnd(),
+    ] as const)));
+    expanded = raw.replace(/\{\{>\s*([\w-]+)\s*\}\}/g, (_m, name: string) => partials.get(name)!);
+  }
+  const body = expanded.replace(/\{\{(\w+)\}\}/g, (m, k: string) => {
     if (!(k in vars)) throw new Error(`prompts/${dir}/${version}.md: no value for {{${k}}}`);
     return vars[k];
   });

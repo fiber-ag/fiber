@@ -33,7 +33,7 @@ const example: ArgumentsExample = { key: 'e1', input, reference: GOOD_DRAFT as A
 const run: RunClaude = async (req) => {
   const reviews = (req.schema as any).properties.reviews;
   if (!reviews) return { output: GOOD_DRAFT, meta: meta(0.01) };
-  const keys: string[] = reviews.items.properties.key.enum;
+  const keys = [...req.user.matchAll(/^key: (\S+)$/gm)].map((m) => m[1]);
   return { output: { reviews: keys.map((key) => ({ key, grounded: true, faithful: true, entities: true, target: true, no_outlet: key !== 'c2', note: '' })) }, meta: meta(0.02) };
 };
 
@@ -166,7 +166,7 @@ test('seedArgumentsSet for arguments-video freezes window examples', () => withS
   const v3Run: RunClaude = async (req) => {
     const itemProps = (req.schema as any).properties.reviews.items.properties;
     seenSchemas.push(Object.keys(itemProps));
-    const keys: string[] = itemProps.key.enum;
+    const keys = [...req.user.matchAll(/^key: (\S+)$/gm)].map((m) => m[1]);
     return {
       output: {
         reviews: keys.map((key) => ({
@@ -212,7 +212,7 @@ test('evalArguments for arguments-video runs video-v4 and scores with v5', () =>
     if (props.reviews) {
       const itemProps = props.reviews.items.properties;
       sawSpeakerInJudge = 'speaker' in itemProps && 'kind' in itemProps;
-      const keys: string[] = itemProps.key.enum;
+      const keys = [...req.user.matchAll(/^key: (\S+)$/gm)].map((m) => m[1]);
       return {
         output: {
           reviews: keys.map((key) => ({
