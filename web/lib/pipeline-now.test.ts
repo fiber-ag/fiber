@@ -140,3 +140,11 @@ test("an old video sync command is not the video arguments worker", async () => 
   await log("videos", [line(1, "> node --env-file=.env src/cli.ts videos sync"), line(2, "ELIFECYCLE Command failed.")]);
   assert.deepEqual((await pipelineNow()).videos, empty);
 });
+
+test("individual decisions update progress without resetting a long pass", async () => {
+  await log("stories", [line(1, "worker stories started"), line(6, "story claim 402 -> story 12")]);
+  await log("resolve", [line(2, "worker resolve started"), line(8, "resolve 11:22 -> kept apart")]);
+  const snapshot = await pipelineNow();
+  assert.deepEqual(snapshot.stories, { ...empty, passStartedAt: ms(1), lastSignalAt: ms(6) });
+  assert.deepEqual(snapshot.resolve, { ...empty, passStartedAt: ms(2), lastSignalAt: ms(8) });
+});

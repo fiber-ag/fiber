@@ -310,7 +310,7 @@ async function argue(db: Db, agent: Agent<EpisodeInput, ArgumentsDraft, Filed>, 
   if (context) input.context = await assembleContext(db, input, lessonAgent(agent.id, agent.prompt.version));
   const r = await runAgent(db, agent, subject, input, run);
   const outcome = r.error ? `ERROR ${r.error}` : `${r.result!.filed} filed${r.result!.dropped.length ? `, dropped: ${r.result!.dropped.join('; ')}` : ''}`;
-  console.log(`pipeline ${input.episode.source_id} ${subject.kind === 'window' ? `window ${subject.id}` : input.episode.title.slice(0, 70)} -> ${outcome}`);
+  console.log(`pipeline result ${subject.kind} ${subject.id} ${input.episode.source_id} ${subject.kind === 'window' ? `window ${subject.id}` : input.episode.title.slice(0, 70)} -> ${outcome}`);
   return { error: r.error, filed: r.result?.filed ?? 0, dropped: r.result?.dropped ?? [], cost_usd: r.meta.cost_usd ?? 0 };
 }
 

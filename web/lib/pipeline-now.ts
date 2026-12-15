@@ -35,6 +35,12 @@ function snapshot(worker: WorkerId, lines: string[]): WorkerSnapshot {
     }
     if (text === `worker ${worker} started` || restart.test(text)) {
       start(at);
+    } else if (
+      (worker === "stories" && /^(story claim \d+|story-merge \d+:\d+|story-brief \d+@\d+) -> /.test(text)) ||
+      (worker === "resolve" && /^(resolve \d+:\d+|events claim \d+) -> /.test(text))
+    ) {
+      state.passStartedAt ??= at;
+      if (text.includes(" -> ERROR")) state.failed = true;
     } else if (summary.test(text)) {
       if (state.passStartedAt === null) state.failed = false;
       if (worker !== "stories" || /^(briefs:|stories: held,)/.test(text)) end();

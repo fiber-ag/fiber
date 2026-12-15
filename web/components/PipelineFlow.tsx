@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import styles from "./MonitorMap.module.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatAgo } from "@/lib/format";
 import type { WorkerId, WorkerSnapshot } from "@/lib/pipeline-now";
@@ -207,7 +208,7 @@ function StageCard({ s, now, pinned }: { s: Stage; now: number; pinned: boolean 
   return s.href ? (
     <Link href={s.href} title={s.job} className={cls}>{body}</Link>
   ) : (
-    <div title={s.job} data-stage={s.id} className={`${cls} cursor-pointer`}>{body}</div>
+    <button type="button" title={s.job} data-stage={s.id} aria-pressed={pinned} className={`${cls} min-w-0 cursor-pointer`}>{body}</button>
   );
 }
 
@@ -237,8 +238,7 @@ const TONE = { bad: "text-bear", good: "text-ink", muted: "text-ink-faint", head
 const BADGE = { bad: "bg-bear/10 text-bear", good: "bg-bull/10 text-bull", muted: "bg-sunk text-ink-faint", head: "bg-sunk text-ink-soft" } as const;
 const clock = (d: Date) => d.toLocaleTimeString("en-GB", { hour12: false });
 
-/** The live log of the process behind one stage, polled every 2 seconds while the stage is hovered or pinned. */
-export function LogPanel({ stage, title, pinned, style }: { stage: string; title: string; pinned?: boolean; style?: React.CSSProperties }) {
+function LogPanel({ stage, title }: { stage: string; title: string }) {
   const [log, setLog] = useState<{ task: string; at: string | null; lines: string[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
@@ -268,10 +268,8 @@ export function LogPanel({ stage, title, pinned, style }: { stage: string; title
   const rows = useMemo(() => (log?.lines ?? []).map(parseLog), [log]);
 
   return (
-    // While only hovered it lets the mouse through, so it never steals the hover from the stage beside it.
     <div
-      style={style}
-      className={`${style ? "absolute z-20 w-[min(440px,95%)]" : "w-full"} flex max-h-[340px] flex-col rounded-md border border-ink-faint/40 bg-bg ${style && !pinned ? "pointer-events-none" : ""}`}
+      className="flex h-[min(340px,40vh)] w-full flex-col rounded-md border border-ink-faint/40 bg-bg"
       data-log-panel={stage}
     >
       <div className="flex items-center justify-between gap-3 border-b border-line px-3 py-2">
@@ -280,7 +278,6 @@ export function LogPanel({ stage, title, pinned, style }: { stage: string; title
         </span>
         <span className="font-mono text-[11px] text-ink-faint" suppressHydrationWarning>
           {log?.task ?? "…"}.log{log?.at ? ` · ${formatAgo(log.at, Date.now())}` : ""}
-          {pinned ? " · pinned" : ""}
         </span>
       </div>
       <div ref={box} className="overflow-y-auto py-1 text-[12px] leading-snug">
@@ -323,18 +320,121 @@ const LOG: Record<string, string> = { in: "articles", gate: "gate", articles: "a
 function laneState(lane: Lane, w: WorkerRow | undefined, now: number): State {
   const last = Math.max(0, ...lane.stages.map((s) => s.lastAt ?? 0));
   const since = last ? `last output ${age(now, last)} ago` : "no output yet";
-  if (!w) return now - last < ACTIVE_MS ? { kind: "running", label: "Running", why: "writing now" } : { kind: "idle", label: "Idle", why: since };
-  if (w.working.length) return { kind: "running", label: "Running", why: `${w.working.length} open · ${w.working[0].title}` };
-  if (w.status === "Running") return { kind: "running", label: "Running", why: w.passStartedAt ? `pass open ${age(now, w.passStartedAt)}` : "in a pass" };
-  if (ALERT.has(w.status)) return { kind: "attention", label: w.status, why: since };
-  if (w.status === "Waiting for articles") return { kind: "idle", label: "Idle", why: `holding until ${n(w.held ?? 0)} articles are argued` };
-  return { kind: "idle", label: "Idle", why: since };
+  if (!w) return { kind: "idle", label: now - last < ACTIVE_MS ? "Recent output" : "Idle", why: since };
+  const signal = Math.max(w.lastSignalAt ?? 0, w.output ?? 0);
+  const progress = signal ? `last signal ${age(now, signal)} ago` : "no signal yet";
+  if (ALERT.has(w.status)) {
+    const oldest = Math.min(...w.working.map((job) => Date.parse(job.since)));
+    const why = w.status === "Possibly stuck" && Number.isFinite(oldest) ? `job open ${age(now, oldest)}` : progress;
+    return { kind: "attention", label: w.status, why };
+  }
+  if (w.status === "Running") {
+    const job = w.working.length ? `${w.working.length} open · ${w.working[0].title}` : `pass open ${age(now, w.passStartedAt ?? now)}`;
+    return { kind: "running", label: "Running", why: `${job} · ${progress}` };
+  }
+  if (w.status === "Waiting for articles") return { kind: "idle", label: w.status, why: `${n(w.held ?? 0)} articles pending` };
+  return { kind: "idle", label: w.status, why: progress };
 }
 
-/**
- * One row per process `pnpm start` runs; all of them run at the same time. A row says only whether the loop is
- * running, needs attention or is idle, and what it is doing. Click a row for its stages and live log.
- */
+type LaneView = { lane: Lane; state: State; w?: WorkerRow };
+
+function Wires({ paths, height }: { paths: [string, number, boolean][]; height: number }) {
+  return (
+    <svg className={styles.wire} viewBox={`0 0 50 ${height}`} preserveAspectRatio="none" aria-hidden="true">
+      {paths.map(([d, y, active]) => (
+        <g key={d} className={active ? "text-bull" : ""}>
+          <path d={d} fill="none" stroke="currentColor" vectorEffect="non-scaling-stroke" className={active ? styles.active : ""} />
+          <path d={`M42 ${y - 4}L50 ${y}L42 ${y + 4}Z`} fill="currentColor" />
+        </g>
+      ))}
+    </svg>
+  );
+}
+
+const outputs = [
+  ["resolve", "Resolve duplicates", ICON.link],
+  ["stories", "Stories & briefs", ICON.news],
+  ["moves", "Price moves", ICON.trend],
+  ["enrich", "People & profiles", ICON.person],
+  ["cli", "Quality checks", ICON.shield],
+] as const;
+
+function MonitorMap({ states, totals, open, log, pick }: {
+  states: LaneView[];
+  totals: Record<string, number | null>;
+  open: string | null;
+  log: string | null;
+  pick: (id: string, stage: string) => void;
+}) {
+  const byId = new Map(states.map((s) => [s.lane.id, s]));
+  const active = (id: string) => byId.get(id)?.state.kind === "running";
+  const arrow = (id: string) => <Wires height={22} paths={[["M0 11H43", 11, active(id)]]} />;
+  function node(id: string, name: string, icon: string, source?: { stage: string; detail: string }) {
+    const { lane, state } = byId.get(id)!;
+    const stage = source?.stage ?? LOG[id];
+    const selected = open === id && (!source || log === stage);
+    const input = source || id === "gate" || id === "articles" || id === "videos";
+    const kind = source ? "idle" : state.kind;
+    const color = kind === "running" ? "border-bull/60 bg-bull/[.07]" : kind === "attention" ? "border-bear/60 bg-bear/[.06]" : "border-ink-faint/30";
+    return (
+      <button type="button" data-node={source ? `in-${stage}` : id} aria-expanded={selected} onClick={() => pick(id, stage)}
+        className={`min-w-0 rounded-xl bg-bg text-left hover:ring-1 hover:ring-accent aria-expanded:ring-2 aria-expanded:ring-accent ${input ? "min-h-[98px]" : ""}`}>
+        <span className={`flex h-full min-h-[inherit] flex-col justify-center gap-1 rounded-xl border px-2.5 py-2 ${color}`}>
+          <span className="flex items-center gap-1.5 text-[14px] font-semibold leading-tight text-ink">
+            <svg className={`size-4 shrink-0 ${kind === "idle" ? "text-ink-soft" : KIND[kind].text}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={icon} /></svg>
+            {name}
+          </span>
+          {source ? <span className="text-xs text-ink-soft">{source.detail}</span> : (
+            <span className="flex flex-wrap items-center gap-x-2 text-xs leading-4 tabular-nums">
+              <span className={`inline-flex items-center gap-1 font-medium ${KIND[kind].text}`}>
+                <span className={`size-1.5 rounded-full ${kind === "idle" ? "bg-ink-faint/60" : KIND[kind].dot}`} />{state.label}
+              </span>
+              {lane.waiting != null && <span className="text-ink-soft">{n(lane.waiting)} queued</span>}
+            </span>
+          )}
+        </span>
+      </button>
+    );
+  }
+  return (
+    <div className={styles.map} data-flow-diagram>
+      <div className={styles.inputs}>
+        <div className={styles.branch}>
+          {node("in", "Articles & X", ICON.rss, { stage: "articles", detail: "News feeds and posts" })}
+          {arrow("gate")}
+          {node("gate", "Gate & full text", ICON.filter)}
+          {arrow("articles")}
+          {node("articles", "Article claims", ICON.spark)}
+        </div>
+        <div className={styles.branch}>
+          {node("in", "Streams & videos", ICON.video, { stage: "streams", detail: `${n(totals.live_sessions ?? 0)} live streams` })}
+          {arrow("in")}
+          {node("in", "Transcription", ICON.mic, { stage: "videos", detail: `${n(totals.videos_pending ?? 0)} videos queued` })}
+          {arrow("videos")}
+          {node("videos", "Video claims", ICON.spark)}
+        </div>
+      </div>
+      <Wires height={370} paths={[
+        ["M0 92.5H14Q24 92.5 24 102.5V175Q24 185 34 185H43", 185, active("articles")],
+        ["M0 277.5H14Q24 277.5 24 267.5V195Q24 185 34 185H43", 185, active("videos")],
+      ]} />
+      <Link href="/feed" className="flex flex-col items-center rounded-xl border border-accent/40 bg-accent-chip px-2 py-4 text-accent hover:border-accent">
+        <svg className="mb-1 size-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.6} aria-hidden="true"><path d={ICON.db} /></svg>
+        <span className="text-lg font-semibold tabular-nums">{n(totals.live ?? 0)}</span>
+        <span className="text-xs font-medium">Live claims ↗</span>
+      </Link>
+      <Wires height={370} paths={outputs.map(([id], i) => {
+        const y = 37 + i * 74;
+        const sign = Math.sign(y - 185);
+        return [sign ? `M0 185H12Q22 185 22 ${185 + 10 * sign}V${y - 10 * sign}Q22 ${y} 32 ${y}H43` : "M0 185H43", y, active(id)];
+      })} />
+      <div className={styles.outputs}>
+        {outputs.map(([id, name, icon]) => <div key={id} className="grid">{node(id, name, icon)}</div>)}
+      </div>
+    </div>
+  );
+}
+
 export function PipelineFlow({ totals, failedCalls, initial, counts }: { totals: Record<string, number | null>; failedCalls: ArgueErrors; initial: Sample; counts: QueueCounts | null }) {
   const { workers, at: now, offline } = useWorkers(initial);
   const all = useMemo(() => lanes(totals, failedCalls, counts), [totals, failedCalls, counts]);
@@ -344,25 +444,47 @@ export function PipelineFlow({ totals, failedCalls, initial, counts }: { totals:
   const attention = states.filter((s) => s.state.kind === "attention");
   const [open, setOpen] = useState<string | null>(null);
   const [log, setLog] = useState<string | null>(null);
+  const [diagram, setDiagram] = useState(true);
+  const detail = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (diagram && open) detail.current?.scrollIntoView({ block: "nearest" });
+  }, [diagram, open, log]);
+  function pick(id: string, stage: string) {
+    setOpen(open === id && (id !== "in" || stage === log) ? null : id);
+    setLog(stage);
+  }
 
   return (
     <div data-pipeline-map>
-      <div className="mb-3 flex flex-wrap items-baseline gap-x-6 gap-y-1" data-worker-summary>
-        <h2 className="text-[17px] font-semibold text-ink">
-          {offline ? "Last known activity" : running.length ? `Running now: ${running.map((s) => s.lane.name).join(", ")}` : "Nothing is running right now"}
-        </h2>
-        <span className="text-[13px] text-ink-faint tabular-nums">
-          {running.length} of {states.length} running
-          {attention.length > 0 && <span className="font-medium text-bear"> · {attention.length} need attention</span>}
-        </span>
-        {offline && <span role="alert" className="text-[13px] text-bear">Live updates interrupted.</span>}
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2" data-worker-summary>
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+          <h2 className="text-base font-semibold text-ink">{offline ? "Last known activity" : attention.length ? "Needs attention" : running.length ? "Running now" : "No active pass detected"}</h2>
+          {[...attention, ...running].map(({ lane, state }) => (
+            <button key={lane.id} type="button" onClick={() => pick(lane.id, LOG[lane.id])} className={`max-w-full truncate text-[13px] hover:underline ${KIND[state.kind].text}`}>
+              <strong className="capitalize">{lane.name}</strong> · {attention.length > 0 && `${state.label} · `}{state.why}
+            </button>
+          ))}
+          {offline && <span role="alert" className="text-[13px] text-bear">Live updates interrupted.</span>}
+        </div>
+        <div role="group" aria-label="Pipeline layout" className="flex rounded-lg border border-line bg-surface p-0.5">
+          {["Diagram", "List"].map((label) => (
+            <button type="button" key={label} aria-pressed={diagram === (label === "Diagram")} onClick={() => setDiagram(label === "Diagram")}
+              className="flex items-center gap-1.5 rounded-md px-3 py-1 text-[13px] text-ink-soft aria-pressed:bg-bg aria-pressed:font-medium aria-pressed:text-accent aria-pressed:shadow-xs">
+              <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.7} aria-hidden="true">
+                <path d={label === "Diagram" ? "M2 9h6v6H2zM16 3h6v6h-6zM16 15h6v6h-6zM8 12h4M16 6h-4v12h4" : "M3 5h3m3 0h12M3 12h3m3 0h12M3 19h3m3 0h12"} />
+              </svg>{label}
+            </button>
+          ))}
+        </div>
       </div>
       <div className="divide-y divide-line overflow-hidden rounded-xl border border-line">
+        {diagram && <MonitorMap states={states} totals={totals} open={open} log={log} pick={pick} />}
         {states.map(({ lane, w, state }) => {
+          if (diagram && open !== lane.id) return null;
           const k = KIND[state.kind];
           const expanded = open === lane.id;
           return (
-            <div key={lane.id} data-lane={lane.id} data-state={state.kind}>
+            <div ref={expanded ? detail : undefined} className="scroll-mt-24 scroll-mb-16" key={lane.id} data-lane={lane.id} data-state={state.kind}>
               <button
                 type="button"
                 aria-expanded={expanded}
@@ -370,11 +492,11 @@ export function PipelineFlow({ totals, failedCalls, initial, counts }: { totals:
                   setOpen(expanded ? null : lane.id);
                   setLog(LOG[lane.id]);
                 }}
-                className={`grid w-full grid-cols-[150px_210px_1fr_110px_16px] items-center gap-4 px-4 py-3 text-left hover:bg-sunk/60 ${k.row}`}
+                className={`grid w-full grid-cols-[1fr_auto] lg:grid-cols-[150px_175px_minmax(0,1fr)_110px_16px] items-center gap-2 lg:gap-4 px-4 py-3 text-left hover:bg-sunk/60 ${k.row}`}
               >
                 <span className={`flex items-center gap-2 text-[13px] font-semibold ${k.text}`}>
                   <span className="relative flex size-2.5">
-                    {state.kind === "running" && <span className="absolute inline-flex size-full animate-ping rounded-full bg-bull opacity-60" />}
+                    {state.kind === "running" && <span className="absolute inline-flex size-full motion-safe:animate-ping rounded-full bg-bull opacity-60" />}
                     <span className={`relative inline-flex size-2.5 rounded-full ${k.dot}`} />
                   </span>
                   {state.label}
@@ -383,13 +505,13 @@ export function PipelineFlow({ totals, failedCalls, initial, counts }: { totals:
                   <span className={`block truncate text-[14px] font-semibold ${state.kind === "idle" ? "text-ink-soft" : "text-ink"}`}>{lane.name}</span>
                   <span className="block truncate text-[11.5px] text-ink-faint">{lane.pace}</span>
                 </span>
-                <span className={`truncate text-[13px] ${state.kind === "idle" ? "text-ink-faint" : "text-ink"}`} suppressHydrationWarning>
+                <span className={`min-w-0 truncate text-[13px] ${state.kind === "idle" ? "text-ink-faint" : "text-ink"}`} suppressHydrationWarning>
                   {state.why}
                 </span>
                 <span className={`text-right text-[13px] tabular-nums ${lane.waiting ? "text-ink" : "text-ink-faint"}`}>
                   {lane.waiting != null ? `${n(lane.waiting)} waiting` : ""}
                 </span>
-                <svg viewBox="0 0 24 24" className={`size-4 text-ink-faint transition-transform ${expanded ? "rotate-90" : ""}`} fill="none" stroke="currentColor" strokeWidth={2}>
+                <svg viewBox="0 0 24 24" className={`hidden size-4 text-ink-faint transition-transform lg:block ${expanded ? "rotate-90" : ""}`} fill="none" stroke="currentColor" strokeWidth={2}>
                   <path d="M9 6l6 6-6 6" />
                 </svg>
               </button>
@@ -410,7 +532,7 @@ export function PipelineFlow({ totals, failedCalls, initial, counts }: { totals:
                     </ul>
                   )}
                   <div
-                    className="grid grid-cols-4 gap-3"
+                    className="grid grid-cols-2 gap-3 xl:grid-cols-4"
                     onClick={(e) => {
                       const id = (e.target as Element).closest("[data-stage]")?.getAttribute("data-stage");
                       if (id) setLog(id);
@@ -428,7 +550,7 @@ export function PipelineFlow({ totals, failedCalls, initial, counts }: { totals:
         })}
       </div>
       <p className="mt-2 text-[12px] text-ink-faint">
-        All loops run at the same time and hand work over through Postgres. Status refreshes every 3 seconds; waiting counts about every 30 seconds.
+        {diagram && "Arrows show where data goes. Select a step for its live log. "}Workers run in parallel. Queue counts refresh about every 30 seconds.
       </p>
     </div>
   );
