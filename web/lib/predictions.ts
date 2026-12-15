@@ -14,6 +14,8 @@ export type PredictionRow = {
   /** The day it was said (UTC), YYYY-MM-DD. */
   said_on: string;
   target_time: string | null;
+  /** The date was worked out from a rough horizon ("in the next few years"), not given by the speaker. */
+  time_estimated: boolean;
   resolves_if: string | null;
   speaker_id: string | null;
   speaker_name: string | null;
@@ -37,6 +39,7 @@ const columns = (counted: boolean) => {
   const keep = (col: string, as: string) => (counted ? `case when p.counts then ${col} end as ${as}` : `${col} as ${as}`);
   return `p.claim_id::text, p.source_kind, p.statement, p.quote, p.video_id, v.title as video_title, p.t0,
     to_char(c.first_said_at at time zone 'UTC', 'YYYY-MM-DD') as said_on, to_char(p.target_time, 'YYYY-MM-DD') as target_time,
+    coalesce((c.prediction->>'time_estimated')::boolean, false) as time_estimated,
     p.resolves_if, ${keep("p.speaker_id", "speaker_id")}, ${keep("p.speaker_name", "speaker_name")}, ${keep("ei.image_url", "speaker_image")},
     p.verdict, p.verdict_reason, p.counts`;
 };

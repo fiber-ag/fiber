@@ -729,7 +729,7 @@ try {
         const { verdictsOnce } = await import('./verdicts/run.ts');
         const v = await verdictsOnce(db, {});
         const counts = Object.entries(v.byVerdict).map(([k, n]) => `${k} ${n}`).join(', ') || 'none';
-        console.log(`${C.bold}verdicts${C.reset}: ${v.checked} checked (${counts}), ${v.errors} errors, cost_usd ${v.cost_usd.toFixed(4)}`);
+        console.log(`${C.bold}verdicts${C.reset}: ${v.checked} checked (${counts}), ${v.errors} errors, cost_usd ${v.cost_usd.toFixed(4)}; open calls: ${v.open.checked} looked at, ${v.open.hit} came true`);
       } else if (sub === 'report') {
         const { videosReport, formatVideosReport } = await import('./videos/report.ts');
         console.log(formatVideosReport(await videosReport(db)));
@@ -781,7 +781,7 @@ try {
       if (limit !== undefined && !(Number(limit) > 0)) throw new Error('usage: fiber verdicts [--limit N]');
       const s = await verdictsOnce(db, { limit: limit ? Number(limit) : undefined });
       const counts = Object.entries(s.byVerdict).map(([k, v]) => `${k} ${v}`).join(', ') || 'none';
-      console.log(`${C.bold}verdicts${C.reset}: ${s.checked} checked (${counts}), ${s.errors} errors, cost_usd ${s.cost_usd.toFixed(4)}`);
+      console.log(`${C.bold}verdicts${C.reset}: ${s.checked} checked (${counts}), ${s.errors} errors, cost_usd ${s.cost_usd.toFixed(4)}; open calls: ${s.open.checked} looked at, ${s.open.hit} came true`);
       break;
     }
     case 'moves': {

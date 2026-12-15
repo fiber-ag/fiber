@@ -51,7 +51,7 @@ export function VoiceDetail({ claim: c }: { claim: ClaimView }) {
   const { quote, lead, additional } = voiceDetail(c);
   const at = quote && lead ? lead.said_at : c.first_said_at;
   const topics = c.entities.filter(e => !c.speakers.some(s => s.entity_id === e.id));
-  const prediction = c.prediction as { resolves_if?: string } | null;
+  const prediction = c.prediction as { resolves_if?: string; time_estimated?: boolean } | null;
   return (
     <article data-claim={c.id} className="wrap-anywhere">
       <header className="flex items-start justify-between gap-3">
@@ -94,7 +94,7 @@ export function VoiceDetail({ claim: c }: { claim: ClaimView }) {
       {c.kind === "prediction" && (
         <div className="mt-5 space-y-1 rounded-xl bg-surface p-4 text-sm">
           <p className="font-semibold">{forecastLabel(c)}</p>
-          {c.target_time && <p>Due {c.target_time}</p>}
+          {c.target_time && <p>{prediction?.time_estimated ? `Due about ${c.target_time} · estimated, the speaker gave no exact date` : `Due ${c.target_time}`}</p>}
           {prediction?.resolves_if && <p>What would settle it · {prediction.resolves_if}</p>}
           {c.verdict_reason && <p>{c.verdict_reason}</p>}
           <Link href="/predictions" className="text-accent">How forecasts are checked →</Link>

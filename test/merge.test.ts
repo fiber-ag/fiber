@@ -192,6 +192,18 @@ test('kind must be a known value; a draft without one gets it from its predictio
   assert.deepEqual(out.dropped, ['claim c1: kind rumor not allowed']);
 });
 
+test('an estimated date needs a date: the mark is cleared on a prediction with none', () => {
+  const price = (target_time: string | null) => ({ type: 'price' as const, asset: id('cg:solana'), threshold: { direction: 'up' as const, value: 500, unit: 'usd' as const }, target_time, time_estimated: true });
+  const out = mergeArguments({
+    claims: [
+      claim('c1', { kind: 'prediction', prediction: price(null), about: [id('cg:solana')], evidence: [ev(2, 'SOL rallied 5%')] }),
+      claim('c2', { kind: 'prediction', prediction: price('2029-12-01'), about: [id('cg:solana')], evidence: [ev(2, 'SOL rallied 5%')] }),
+    ],
+    links: [],
+  }, fixture);
+  assert.deepEqual(out.claims.map((c) => [c.prediction?.target_time, c.prediction?.time_estimated]), [[null, false], ['2029-12-01', true]]);
+});
+
 test('evidence records where its speaker came from', () => {
   const input: EpisodeInput = {
     ...fixture,

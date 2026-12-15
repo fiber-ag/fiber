@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Db } from '../src/db/pool.ts';
 import type { RunClaude } from '../src/llm.ts';
-import { dueClaims, verdictsOnce } from '../src/verdicts/run.ts';
+import { dueClaims, openCallsOnce, verdictsOnce } from '../src/verdicts/run.ts';
 import { meta, withSchema } from './schema.ts';
 
 const VIDEO = '00000000-0000-0000-0000-0000000000d1';
@@ -256,4 +256,42 @@ test('a claim whose price data fails three times is no longer due', () => withSc
   assert.deepEqual(errors, [1, 1, 1, 0]);
   assert.deepEqual(await dueClaims(db, 20), []);
   assert.deepEqual(await verdicts(db), [], 'a failure is not a verdict');
+}));
+
+// Open calls: a price forecast with a bar and no date ("Solana will reach $500").
+const OPEN_NOW = Date.parse('2025-03-01T12:00:00Z');
+const open = (id: number, value: number | null): Seed => ({ id, kind: 'prediction', prediction: { type: 'price', asset: 'cg:solana', threshold: { direction: 'up', value, unit: 'usd' }, target_time: null } });
+const seedOpenPrices = (db: Db, prices: number[][]) =>
+  db.query(`insert into coingecko_cache (cache_key, payload) values ($1, $2) on conflict (cache_key) do update set payload = excluded.payload, fetched_at = now()`,
+    [`open-call:solana:${SAID.slice(0, 10)}`, JSON.stringify({ prices })]);
+
+test('an open price call gets a verdict only once its bar is touched, and is looked at once a day', () => withSchema('verdicts_open', async (db) => {
+  await seed(db, [open(20, 200), open(21, 1000), open(22, null), { id: 23, ...DUE, prediction: { ...DUE.prediction, target_time: null }, target: null }]);
+  await seedOpenPrices(db, [[Date.parse(SAID), 130], [Date.parse('2024-11-20'), 240], [Date.parse('2025-02-28'), 190]]);
+  assert.deepEqual(await dueClaims(db, 20), [], 'an open call is never due by date');
+  assert.deepEqual(await openCallsOnce(db, { now: OPEN_NOW }), { checked: 2, hit: 1, errors: 0 });
+  const rows = await verdicts(db);
+  assert.deepEqual(rows.map((v) => [v.claim_id, v.verdict, v.method]), [[20, 'true', 'price']]);
+  assert.match(rows[0].reason, /reached 240 on 2024-11-20/);
+  assert.deepEqual(await openCallsOnce(db, { now: OPEN_NOW }), { checked: 0, hit: 0, errors: 0 }, 'not looked at twice in a day');
+  // A day later the missed call is looked at again, and the price has now touched its bar.
+  await db.query(`update open_call_checks set checked_at = checked_at - interval '25 hours'`);
+  await seedOpenPrices(db, [[Date.parse(SAID), 130], [Date.parse('2025-03-02'), 1005]]);
+  assert.deepEqual(await openCallsOnce(db, { now: OPEN_NOW + DAY }), { checked: 1, hit: 1, errors: 0 });
+  assert.deepEqual((await verdicts(db)).map((v) => [v.claim_id, v.verdict]), [[20, 'true'], [21, 'true']]);
+}));
+
+test('verdictsOnce also looks at open calls', () => withSchema('verdicts_open_pass', async (db) => {
+  await seed(db, [open(20, 200)]);
+  await seedOpenPrices(db, [[Date.parse(SAID), 130], [Date.parse('2024-11-20'), 240]]);
+  const r = await verdictsOnce(db, { run: answer(TRUE_FD) });
+  assert.deepEqual([r.checked, r.open], [0, { checked: 1, hit: 1, errors: 0 }]);
+}));
+
+test('the verdict agent is told when a target date was estimated from a vague horizon', () => withSchema('verdicts_estimated', async (db) => {
+  await seed(db, [{ id: 1, ...DUE, prediction: { ...DUE.prediction, time_estimated: true } }]);
+  const messages: string[] = [];
+  const run: RunClaude = async (req) => { messages.push(req.user); return { output: TRUE_FD, meta: meta(0.03) }; };
+  await verdictsOnce(db, { run, fetch: page('Reporters confirmed that Firedancer launched on mainnet this week after years of work.') });
+  assert.ok(messages[0].includes('Target time: 2025-01-31 (estimated: the speaker gave only a rough horizon)'), messages[0]);
 }));

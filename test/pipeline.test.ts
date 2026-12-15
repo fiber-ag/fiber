@@ -294,7 +294,7 @@ test('an org not yet known to be tradable keeps a stance only once the verifier 
   assert.deepEqual((await db.query(`select dropped from llm_calls`)).rows, [{ dropped: ['claim c2: stance on non-tradable o:sec'] }]);
 }));
 
-test('video windows use video-v3 and live windows keep stream-v4', () => withSchema('pipeline_video_test', async (db) => {
+test('video windows use video-v4 and live windows keep stream-v4', () => withSchema('pipeline_video_test', async (db) => {
   const VIDEO = '00000000-0000-0000-0000-0000000000c1';
   const LIVE = '00000000-0000-0000-0000-0000000000c2';
   await db.query(`
@@ -322,7 +322,7 @@ test('video windows use video-v3 and live windows keep stream-v4', () => withSch
   };
   await pipelineOnce(db, { run, streams: 'only' });
   const rows = (await db.query(`select prompt_version, count(*)::int n from llm_calls where step = 'arguments' group by 1 order by 1`)).rows;
-  assert.deepEqual(rows, [{ prompt_version: 'stream-v4', n: 1 }, { prompt_version: 'video-v3', n: 1 }]);
+  assert.deepEqual(rows, [{ prompt_version: 'stream-v4', n: 1 }, { prompt_version: 'video-v4', n: 1 }]);
   assert.equal(messages.filter((m) => m.includes('Likely speaker (from title): Greg Osuri [p:greg-osuri]')).length, 1);
   assert.deepEqual((await db.query(`select kind from claims order by id`)).rows.map((r) => r.kind), ['opinion', 'opinion'], 'live windows file a kind too');
   assert.equal((await db.query(`select count(*)::int n from video_claims`)).rows[0].n, 1);
@@ -542,7 +542,7 @@ test('a new video prompt version does not read a window again on its own: a re-r
   assert.equal((await pipelineOnce(db, { run, streams: 'only', context: false })).calls, 2, 'asked for, both windows are read at the new version');
   assert.equal((await pipelineOnce(db, { run, streams: 'only', context: false })).calls, 0);
   assert.deepEqual((await db.query(`select prompt_version, count(*)::int n from llm_calls where step = 'arguments' group by 1 order by 1`)).rows,
-    [{ prompt_version: 'video-v2', n: 2 }, { prompt_version: 'video-v3', n: 2 }]);
+    [{ prompt_version: 'video-v2', n: 2 }, { prompt_version: 'video-v4', n: 2 }]);
 }));
 
 test('a re-read of every video is asked for with all, and covers only fetched videos', () => withSchema('pipeline_video_reread_all', async (db) => {

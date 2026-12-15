@@ -44,7 +44,7 @@ export function PredictionItem({ p, rate, outlet, showSpeaker = true }: { p: Pre
         <span className={`rounded-md px-2 py-0.5 font-medium ${outcome?.tone ?? "bg-accent-chip text-accent"}`}>
           {outcome?.label ?? (p.target_time && p.target_time < new Date().toISOString().slice(0, 10) ? "Unchecked" : "Open")}
         </span>
-        <span>{p.target_time ? `Target · ${day(p.target_time)}` : "No deadline"}</span>
+        <span>{p.target_time ? `Target · ${p.time_estimated ? "about " : ""}${day(p.target_time)}` : "No deadline"}</span>
         <span>{{ video: "Recording", x: "X post", article: "Article" }[p.source_kind]}</span>
       </div>
       {p.verdict_reason && <p className="mt-2 line-clamp-2 text-sm text-ink-soft [&:has(+details[open])]:hidden">{p.verdict_reason}</p>}

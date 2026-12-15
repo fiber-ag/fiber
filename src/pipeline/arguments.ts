@@ -9,7 +9,9 @@ export const STREAM_PROMPT = 'stream-v4';
 // Recorded videos (diarized turns from the stream box): every distinct claim is filed, opinions included, and the
 // model may propose the people, organisations and topics the registry lacks. v3: a plan or a dated forecast is a
 // prediction, each name on a list is filed, and a window sees the claims and the last turn of the windows before it.
-export const VIDEO_PROMPT = 'video-v3';
+// v4: a forecast has a date (given, or estimated from a rough horizon and marked so) or is an open price call; a plan with
+// no time is a stated plan, not a forecast; a quote covers every number its statement carries; tighter links.
+export const VIDEO_PROMPT = 'video-v4';
 // X post episodes (one author's posts): like video-v1 (opinions are filed), with the author as speaker.
 export const X_PROMPT = 'x-v1';
 export const CLAIM_KINDS = ['prediction', 'fact', 'opinion'] as const;
@@ -89,6 +91,9 @@ export function argumentsSchema(input?: EpisodeInput): object {
   const video = input?.episode.video === true;
   // Live windows never propose: a name only heard on air is too easily misspelt to become an entity.
   const articles = input?.episode.kind !== 'stream' || video;
+  // Only the video prompt works a date out of a rough horizon, so only its predictions say whether they did.
+  const estimated = video ? { time_estimated: { type: 'boolean' } } : {};
+  const estimatedKey = video ? ['time_estimated'] : [];
   const stance = nullable({
     type: 'object',
     additionalProperties: false,
@@ -127,14 +132,14 @@ export function argumentsSchema(input?: EpisodeInput): object {
                 {
                   type: 'object',
                   additionalProperties: false,
-                  required: ['type', 'asset', 'threshold', 'target_time'],
-                  properties: { type: { const: 'price' }, asset: { type: 'string' }, threshold, target_time: nullable(date) },
+                  required: ['type', 'asset', 'threshold', 'target_time', ...estimatedKey],
+                  properties: { type: { const: 'price' }, asset: { type: 'string' }, threshold, target_time: nullable(date), ...estimated },
                 },
                 {
                   type: 'object',
                   additionalProperties: false,
-                  required: ['type', 'resolves_if', 'threshold', 'target_time'],
-                  properties: { type: { const: 'event' }, resolves_if: { type: 'string', minLength: 1 }, threshold: nullable(threshold), target_time: nullable(date) },
+                  required: ['type', 'resolves_if', 'threshold', 'target_time', ...estimatedKey],
+                  properties: { type: { const: 'event' }, resolves_if: { type: 'string', minLength: 1 }, threshold: nullable(threshold), target_time: nullable(date), ...estimated },
                 },
               ],
             }),
