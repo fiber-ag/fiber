@@ -183,6 +183,21 @@ export const EPISODE_CANDIDATES = 30;
 // A stream window is the conversation turns of one episode whose t0 falls in one WINDOW_S bucket. It is ready when
 // none of its turns still waits for a noise label (a turn that gave up after 3 noise calls does not hold it back),
 // and either a later turn exists, so every turn starting in it has closed, or the session is final.
+const REREAD_SQL = `
+       -- A window an older video prompt read is read at this version only when a re-read of its video was asked for
+       -- (requestReread): a new version alone starts nothing. A window never read needs no asking.
+       and (not exists (select 1 from llm_calls c where c.step = 'arguments' and c.subject_kind = 'window' and c.subject_id = e.id || ':' || b.bucket and c.prompt_version like 'video-%' and c.prompt_version <> $2 and c.error is null)
+            or exists (select 1 from videos v where v.session_id::text = e.stream_session_id and v.reread_version = $2))`;
+
+/** Asks for the fetched videos named (or all of them) to be read again at today's video prompt. Answers the ids taken. */
+export async function requestReread(db: Db, videoIds: string[] | 'all'): Promise<string[]> {
+  const { rows } = await db.query(
+    `update videos set reread_version = $1
+     where status = 'fetched' and session_id is not null and ($2::text[] is null or video_id = any($2)) returning video_id`,
+    [VIDEO_PROMPT, videoIds === 'all' ? null : videoIds]);
+  return rows.map((r) => r.video_id).sort();
+}
+
 // scope 'video' is the windows of fetched YouTube videos, argued with VIDEO_PROMPT; 'live' is every other stream.
 export async function pendingWindows(db: Db, limit: number | null, scope: 'live' | 'video' = 'live'): Promise<(EpisodeInput & { windowId: string })[]> {
   const { rows } = await db.query(
@@ -205,6 +220,7 @@ export async function pendingWindows(db: Db, limit: number | null, scope: 'live'
        and (exists (select 1 from spans sp where sp.episode_id = e.id and sp.t0 >= (b.bucket + 1) * $1) or ${FINAL_SQL})
        and not exists (select 1 from llm_calls c where c.step = 'arguments' and c.subject_kind = 'window' and c.subject_id = e.id || ':' || b.bucket and c.prompt_version = $2 and c.error is null and c.created_at >= b.labelled_at)
        and (select count(*) from llm_calls c where c.step = 'arguments' and c.subject_kind = 'window' and c.subject_id = e.id || ':' || b.bucket and c.prompt_version = $2 and c.created_at >= b.labelled_at and ${ATTEMPT_SQL}) < $3
+       ${scope === 'video' ? REREAD_SQL : ''}
      order by e.id, b.bucket
      limit $4`, [WINDOW_S, scope === 'video' ? VIDEO_PROMPT : STREAM_PROMPT, MAX_ATTEMPTS, limit]);
   const out: (EpisodeInput & { windowId: string })[] = [];

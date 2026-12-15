@@ -39,6 +39,7 @@ const FINAL = `(s.status in ('stopped', 'error')
   or coalesce((select max(g.created_at) from stream_segments g where g.session_id = s.id) < now() - interval '10 minutes', true))`;
 
 // src/pipeline/run.ts pendingWindows: closed windows of conversation turns with no arguments call since their newest label.
+// A video window an older prompt version read waits only once a re-read of its video was asked for (REREAD_SQL).
 const windows = (video: boolean) => `(select count(*) from episodes e join stream_sessions s on s.id::text = e.stream_session_id
   cross join lateral (
     select floor(sp.t0 / ${WINDOW_S})::int as bucket, coalesce(max(n.created_at), '-infinity'::timestamptz) as labelled_at
@@ -53,7 +54,10 @@ const windows = (video: boolean) => `(select count(*) from episodes e join strea
     and not exists (select 1 from llm_calls c where c.step = 'arguments' and c.subject_kind = 'window' and c.subject_id = e.id || ':' || b.bucket
       and c.prompt_version = '${video ? V.video : V.stream}' and c.error is null and c.created_at >= b.labelled_at)
     and (select count(*) from llm_calls c where c.step = 'arguments' and c.subject_kind = 'window' and c.subject_id = e.id || ':' || b.bucket
-      and c.prompt_version = '${video ? V.video : V.stream}' and c.created_at >= b.labelled_at) < ${TRIES})::int`;
+      and c.prompt_version = '${video ? V.video : V.stream}' and c.created_at >= b.labelled_at) < ${TRIES}
+    ${video ? `and (not exists (select 1 from llm_calls c where c.step = 'arguments' and c.subject_kind = 'window' and c.subject_id = e.id || ':' || b.bucket
+        and c.prompt_version like 'video-%' and c.prompt_version <> '${V.video}' and c.error is null)
+      or exists (select 1 from videos v where v.session_id::text = e.stream_session_id and v.reread_version = '${V.video}'))` : ""})::int`;
 
 // src/pipeline/review.ts reviewOnce: production arguments calls that filed a claim and have no review at this version.
 const unreviewed = (video: boolean) => `(select count(*) from llm_calls c
