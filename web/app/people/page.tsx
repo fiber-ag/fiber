@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Directory } from "./Directory";
+import { PeopleFilter } from "./PeopleFilter";
 import { listVoices } from "@/lib/claims";
 import { editable } from "@/lib/profile-edit";
 
@@ -40,27 +41,7 @@ export default async function PeoplePage({ searchParams }: { searchParams: Promi
               Edit profiles
             </Link>
           )}
-          <form action="/people" role="search" className="relative w-full sm:ml-auto sm:w-[290px]">
-            {active.id && <input type="hidden" name="tab" value={active.id} />}
-            <input
-              type="search"
-              name="q"
-              key={q}
-              defaultValue={q}
-              placeholder="Filter by name"
-              aria-label="Filter by name"
-              className="h-10 w-full rounded-lg border border-line pl-3 pr-11 outline-none focus:border-accent"
-            />
-            <button
-              aria-label="Find people or companies"
-              className="absolute inset-y-0 right-0 grid w-10 place-items-center text-ink-soft"
-            >
-              <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <circle cx="10" cy="10" r="7" />
-                <path d="m15 15 6 6" />
-              </svg>
-            </button>
-          </form>
+          <PeopleFilter q={q} tab={active.id} />
         </div>
         <p className="mt-2 text-base text-ink-soft">
           {companies
