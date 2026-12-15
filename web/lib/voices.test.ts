@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ClaimView } from "./claims.ts";
 import { groupTalks } from "./posts.ts";
-import { pairViews, voiceDetail, voicePost } from "./voices.ts";
+import { byArgument, contested, debates, voiceDetail, voicePost } from "./voices.ts";
 
 function claim(name: string, side: "bullish" | "bearish", topic = "Bitcoin"): ClaimView {
   const at = "2026-12-01T12:00:00Z";
@@ -67,21 +67,36 @@ test("reported claims, fragments and another person's words stay out of quotatio
   assert.equal(voicePost(c, "p:other"), null);
 });
 
-test("a comparison needs two people with opposing stances on one instrument within 30 days", () => {
-  const up = voicePost(claim("Sam", "bullish"))!;
-  const down = voicePost(claim("Jo", "bearish"))!;
+test("a debate gathers each person once per topic, best quote first, contested topics first", () => {
+  const post = (name: string, side: "bullish" | "bearish", topic?: string) => voicePost(claim(name, side, topic))!;
+  const names = (posts: { person: { name: string } }[]) => posts.map((p) => p.person.name);
+  const plain = { ...post("Al", "bullish"), quote: undefined };
+  const list = debates([
+    post("Sol1", "bullish", "Solana"), post("Sol2", "bullish", "Solana"), post("Sol3", "bullish", "Solana"),
+    plain, post("Sam", "bullish"), post("Jo", "bearish"), post("Sam", "bearish"),
+  ]);
   assert.deepEqual(
-    pairViews([up, down]).map((p) => [p.topic.name, p.bullish.person.name, p.bearish.person.name]),
-    [["Bitcoin", "Sam", "Jo"]],
+    list.map((d) => [d.topic.name, names(d.bullish), names(d.bearish), d.counts, contested(d)]),
+    [
+      ["Bitcoin", ["Sam", "Al"], ["Jo"], { bullish: 2, bearish: 1 }, true],
+      ["Solana", ["Sol1", "Sol2", "Sol3"], [], { bullish: 3, bearish: 0 }, false],
+    ],
   );
-  for (const other of [
-    voicePost(claim("Sam", "bearish"))!,
-    voicePost(claim("Jo", "bullish"))!,
-    voicePost(claim("Jo", "bearish", "Ether"))!,
-    { ...down, at: "2026-10-01T00:00:00Z" },
-  ]) {
-    assert.deepEqual(pairViews([up, other]), []);
-  }
+  const totals = new Map([["Bitcoin", { bullish: 23, bearish: 18 }]]);
+  assert.deepEqual(debates([post("Sam", "bullish")], totals)[0].counts, { bullish: 23, bearish: 18 });
+});
+
+test("arguments split a debate's voices by sub-question and keep ungrouped voices in a last row", () => {
+  const post = (name: string, side: "bullish" | "bearish") => voicePost(claim(name, side))!;
+  const [debate] = debates([post("Sam", "bullish"), post("Al", "bullish"), post("Jo", "bearish"), post("New", "bearish")]);
+  const rows = byArgument(debate, { arguments: [
+    { title: "Empty", bullish: "", bearish: "", claims: ["gone"] },
+    { title: "Security", bullish: "It is safe", bearish: "It can break", claims: ["Sam", "Jo", "Al"] },
+  ] });
+  assert.deepEqual(
+    rows.map((r) => [r.title, r.positions.bearish, r.bullish.map((p) => p.claim.id), r.bearish.map((p) => p.claim.id)]),
+    [["Security", "It can break", ["Sam", "Al"], ["Jo"]], ["Other views", "", [], ["New"]]],
+  );
 });
 
 test("speaker sessions include direct videos and exclude other speakers and secondhand coverage", () => {

@@ -14,7 +14,7 @@ export function ScrollTrigger({ onVisible }: { onVisible: () => void }) {
     observer.observe(target.current!);
     return () => observer.disconnect();
   }, [onVisible]);
-  return <div ref={target} className="h-px" aria-hidden />;
+  return <div ref={target} className="col-span-full h-px" aria-hidden />;
 }
 
 type Row = { id: string; content: ReactNode };
@@ -62,7 +62,7 @@ export function InfiniteList({ initialIds, cursor, loadAction }: {
         {batch.rows.map(row => <Fragment key={row.id}>{row.content}</Fragment>)}
       </Suspense>
       {batch.next && status === "idle" && <ScrollTrigger onVisible={load} />}
-      <div role="status" className="text-center text-sm text-ink-soft">
+      <div role="status" className="col-span-full text-center text-sm text-ink-soft">
         {status === "loading" && <p className="flex items-center justify-center gap-2 py-4"><LogoSpinner size={20} label="" />Loading…</p>}
         {status === "failed" && <button onClick={load} className="py-4 text-accent hover:underline">Couldn’t load more. Retry</button>}
       </div>

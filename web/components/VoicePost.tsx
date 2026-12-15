@@ -6,6 +6,7 @@ import { PlatformLogo } from "./PlatformLogo";
 import { Avatar } from "./Avatar";
 import { PostTime } from "./PostTime";
 import { CoinGeckoCredit } from "./CoinGeckoCredit";
+import { SIDES } from "./StanceSplit";
 
 export function Speaker({ post, compact = false }: { post: VoicePost; compact?: boolean }) {
   const { person, claim } = post;
@@ -86,6 +87,23 @@ export function VoiceTargets({ claim }: { claim: VoicePost["claim"] }) {
   ));
 }
 
+export function VoiceCard({ post }: { post: VoicePost }) {
+  const stance = post.claim.stance?.value;
+  return (
+    <article className={`flex min-w-0 flex-col rounded-2xl border p-5 ${stance === "bullish" || stance === "bearish" ? SIDES[stance].panel : "border-line bg-white"}`}>
+      <Speaker post={post} compact />
+      <div className="flex-1">
+        <Words post={post} compact />
+      </div>
+      <div className="flex flex-wrap items-center gap-2 text-[13px] font-medium">
+        <VoiceTargets claim={post.claim} />
+        <div className="ml-auto min-w-0">
+          <Source post={post} />
+        </div>
+      </div>
+    </article>
+  );
+}
 export function VoiceRow({ post }: { post: VoicePost }) {
   const { claim } = post;
   return (

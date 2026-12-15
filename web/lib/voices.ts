@@ -1,3 +1,4 @@
+import type { DebateBody } from "../../src/debate-types.ts";
 import { claimsByIds, type ClaimView } from "./claims.ts";
 import { pool } from "./db.ts";
 import { formatClock, sourceName, withStart } from "./format.ts";
@@ -75,57 +76,78 @@ export function storySpeakers(claims: ClaimView[]) {
   return [...speakers.values()].map(posts => posts.sort(compare)).sort((a, b) => compare(a[0], b[0]));
 }
 
-export type Comparison = {
+export type Side = "bullish" | "bearish";
+export type Debate = {
   topic: { id: string; name: string };
-  bullish: VoicePost;
-  bearish: VoicePost;
+  bullish: VoicePost[];
+  bearish: VoicePost[];
+  counts: Record<Side, number>;
 };
 
-export function pairViews(posts: VoicePost[]): Comparison[] {
-  const groups = new Map<string, VoicePost[]>();
+export const contested = (d: Debate) => d.bullish.length > 0 && d.bearish.length > 0;
+
+/** One entry per topic people took a side on: each side's voices, best quote first, most contested topic first. */
+export function debates(posts: VoicePost[], totals = new Map<string, Record<Side, number>>()): Debate[] {
+  const groups = new Map<string, Debate>();
   for (const post of posts) {
-    const id = post.claim.stance?.entity_id;
-    if (!id) continue;
-    const group = groups.get(id) ?? [];
-    if (!group.some((p) => p.person.id === post.person.id)) group.push(post);
-    groups.set(id, group);
+    const stance = post.claim.stance;
+    const topic = stance && post.claim.entities.find((e) => e.id === stance.entity_id);
+    if (!topic || stance.value === "neutral") continue;
+    const debate = groups.get(topic.id) ?? { topic, bullish: [], bearish: [], counts: { bullish: 0, bearish: 0 } };
+    groups.set(topic.id, debate);
+    if ([...debate.bullish, ...debate.bearish].some((p) => p.person.id === post.person.id)) continue;
+    debate[stance.value].push(post);
   }
-  const pairs: Comparison[] = [];
-  for (const [id, group] of groups) {
-    const quality = (p: VoicePost) => {
-      const topic = p.claim.entities.find((e) => e.id === id);
-      if (!p.quote || !topic) return 0;
-      return p.quote.toLowerCase().includes(topic.name.toLowerCase()) ? 2 : 1;
-    };
-    group.sort((a, b) => quality(b) - quality(a));
-    const bullish = group.find((p) => p.claim.stance?.value === "bullish");
-    const bearish = group.find((p) => p.claim.stance?.value === "bearish");
-    const topic = bullish?.claim.entities.find((e) => e.id === id);
-    if (topic && bullish && bearish && Math.abs(Date.parse(bullish.at) - Date.parse(bearish.at)) <= 30 * 86400000)
-      pairs.push({ topic, bullish, bearish });
+  const list = [...groups.values()];
+  for (const debate of list) {
+    const quality = (p: VoicePost) =>
+      !p.quote ? 0 : p.quote.toLowerCase().includes(debate.topic.name.toLowerCase()) ? 2 : 1;
+    const order = (a: VoicePost, b: VoicePost) => quality(b) - quality(a) || Date.parse(b.at) - Date.parse(a.at);
+    debate.bullish.sort(order);
+    debate.bearish.sort(order);
+    debate.counts = totals.get(debate.topic.id) ?? { bullish: debate.bullish.length, bearish: debate.bearish.length };
   }
-  const score = (pair: Comparison) => Number(!!pair.bullish.quote) + Number(!!pair.bearish.quote);
-  const earlier = (pair: Comparison) => Math.min(Date.parse(pair.bullish.at), Date.parse(pair.bearish.at));
-  return pairs.sort((a, b) => score(b) - score(a) || earlier(b) - earlier(a));
+  const minority = (d: Debate) => Math.min(d.counts.bullish, d.counts.bearish);
+  const voices = (d: Debate) => d.counts.bullish + d.counts.bearish;
+  return list.sort((a, b) => minority(b) - minority(a) || voices(b) - voices(a));
 }
 
-export async function comparisons() {
-  const { rows } = await pool.query<{ id: string }>(`
-    with latest as (
-      select distinct on (c.stance_entity_id, v.src_id) c.id, c.first_said_at, c.stance_entity_id, c.stance
-      from claims c join edges v on v.dst_id = c.id::text and v.rel = 'voices' and v.retracted_at is null
-      join entities p on p.id = v.src_id and p.type = 'person'
-      where c.status = 'live' and c.kind in ('opinion', 'prediction') and c.stance_entity_id is not null
-        and not exists (select 1 from edges s where s.rel='voices' and s.dst_id=v.dst_id and s.retracted_at is null and s.src_id<>v.src_id)
-      order by c.stance_entity_id, v.src_id, c.first_said_at desc, c.id desc
-    ), sides as (
-      select *, row_number() over (partition by stance_entity_id, stance order by first_said_at desc, id desc) as rank
-      from latest where stance in ('bullish', 'bearish')
+/** Topics with people on both sides: each person's latest stance from the 30 days before the newest one, up to `perSide` voices a side. */
+export async function listDebates(perSide: number) {
+  const { rows } = await pool.query<{ id: string; topic: string; stance: Side; total: number }>(`
+    with sides as (
+      select *, count(*) over (partition by topic, stance) as total,
+        row_number() over (partition by topic, stance order by first_said_at desc, id desc) as rank
+      from debate_voices
     )
-    select id::text from sides where rank <= 6 and stance_entity_id in (
-      select stance_entity_id from sides group by stance_entity_id having count(distinct stance) = 2
-      order by max(first_said_at) desc limit 12
-    )`);
+    select id::text, topic, stance, total::int from sides where rank <= $1 and topic in (
+      select topic from sides group by topic having count(distinct stance) = 2 order by count(*) desc limit 12
+    )`, [perSide]);
+  const totals = new Map<string, Record<Side, number>>();
+  for (const row of rows) totals.set(row.topic, { bullish: 0, bearish: 0, ...totals.get(row.topic), [row.stance]: row.total });
   const claims = await claimsByIds(rows.map((row) => row.id));
-  return pairViews(claims.flatMap((c) => voicePost(c) ?? []));
+  return debates(claims.flatMap((c) => voicePost(c) ?? []), totals).filter(contested);
+}
+
+export type ArgumentRow = { title: string; positions: Record<Side, string> } & Record<Side, VoicePost[]>;
+
+/** A debate's voices split by the sub-question they argue over, busiest first; voices newer than the grouping land in a last "Other views" row. */
+export function byArgument(debate: Debate, body: DebateBody): ArgumentRow[] {
+  const left = new Set([...debate.bullish, ...debate.bearish].map((p) => p.claim.id));
+  const rows: ArgumentRow[] = body.arguments.map((arg) => {
+    const ids = new Set(arg.claims.filter((id) => left.delete(id)));
+    const on = (side: Side) => debate[side].filter((p) => ids.has(p.claim.id));
+    return { title: arg.title, positions: { bullish: arg.bullish, bearish: arg.bearish }, bullish: on("bullish"), bearish: on("bearish") };
+  });
+  const size = (r: ArgumentRow) => r.bullish.length + r.bearish.length;
+  rows.sort((a, b) => size(b) - size(a));
+  const on = (side: Side) => debate[side].filter((p) => left.has(p.claim.id));
+  rows.push({ title: "Other views", positions: { bullish: "", bearish: "" }, bullish: on("bullish"), bearish: on("bearish") });
+  return rows.filter(size);
+}
+
+export async function debateBody(topic: string): Promise<DebateBody | null> {
+  const { rows } = await pool.query<{ body: DebateBody }>(
+    `select body from topic_debates where topic = $1 order by version desc limit 1`, [topic]);
+  return rows[0]?.body ?? null;
 }

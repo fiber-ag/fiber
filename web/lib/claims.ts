@@ -270,6 +270,8 @@ export type ClaimQuery = {
   entity?: string | null;
   entities?: string[];
   kind?: FeedKind | null;
+  /** Only claims that lean this way on an instrument. */
+  stance?: "bullish" | "bearish" | null;
   /** Only claims first said within this many days. */
   days?: number | null;
   recordings?: boolean;
@@ -324,6 +326,7 @@ export async function listClaims(q: ClaimQuery = {}) {
       and a.dst_kind = 'entity' and a.dst_id = any(${arg(q.entity ? [q.entity] : q.entities)}::text[]) and a.retracted_at is null)`;
   }
   if (q.kind) where += ` and ${KIND_SQL[q.kind]}`;
+  if (q.stance) where += ` and c.stance = ${arg(q.stance)} and c.stance_entity_id is not null`;
   if (q.days && q.days > 0) where += ` and c.first_said_at >= now() - make_interval(days => ${arg(Math.trunc(q.days))}::int)`;
   const text = q.q?.trim();
   if (text) {
