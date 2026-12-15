@@ -6,15 +6,14 @@ import type { IChartApi, ISeriesApi, UTCTimestamp } from "lightweight-charts";
 import { Avatar } from "./Avatar";
 import type { Bar } from "./PriceChart";
 import { formatAgo } from "@/lib/format";
-import { groupByBar } from "@/lib/terminal";
-import type { SignalView } from "@/lib/types";
+import { groupByBar, type ChartPin } from "@/lib/terminal";
 
 type Props = {
   api: { chart: IChartApi; price: ISeriesApi<"Area"> };
   bars: Bar[];
   last: Bar;
   barMs: number;
-  claims: SignalView[];
+  claims: ChartPin[];
   selected: number | null;
   onSelect: (id: number) => void;
   sinceAt: (iso: string) => number | null;
@@ -197,7 +196,7 @@ export function ClaimPins({ api, bars, last, barMs, claims, selected, onSelect, 
   );
 }
 
-function ClaimDetail({ claim, since, back, count }: { claim: SignalView; since: number | null; back: (() => void) | null; count: number }) {
+function ClaimDetail({ claim, since, back, count }: { claim: ChartPin; since: number | null; back: (() => void) | null; count: number }) {
   const s = claim;
   return (
     <div>
@@ -236,7 +235,7 @@ function ClaimDetail({ claim, since, back, count }: { claim: SignalView; since: 
           </p>
         )}
         <div className="flex gap-2">
-          <Link href={`/signals/${s.id}`} className="flex-1 rounded-md bg-sunk py-1.5 text-center text-[13px] font-medium hover:bg-line">
+          <Link href={s.href ?? `/signals/${s.id}`} className="flex-1 rounded-md bg-sunk py-1.5 text-center text-[13px] font-medium hover:bg-line">
             Open claim
           </Link>
           <a href={s.url} target="_blank" rel="noreferrer" className="flex-1 rounded-md bg-sunk py-1.5 text-center text-[13px] font-medium hover:bg-line">

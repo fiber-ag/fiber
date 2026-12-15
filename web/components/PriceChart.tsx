@@ -16,8 +16,7 @@ import { ClaimPins } from "./ClaimPins";
 import { applyTick, type Market, type PriceEvent } from "@/lib/market";
 import { loadCandles, marketSource, priceStreamUrl } from "@/lib/prices";
 import type { Candle } from "@/lib/quant";
-import { BARS, INTERVALS, type Interval } from "@/lib/terminal";
-import type { SignalView } from "@/lib/types";
+import { BARS, INTERVALS, type ChartPin, type Interval } from "@/lib/terminal";
 
 type Feed = "loading" | "live" | "reconnecting" | "missing";
 export type Bar = CandlestickData<UTCTimestamp> & { volume: number };
@@ -33,7 +32,7 @@ type Props = {
   logo: string | undefined;
   interval: Interval;
   /** Claims about `symbol`, pinned over the bar each one landed in. */
-  claims: SignalView[];
+  claims: ChartPin[];
   selected: number | null;
   onSelect: (id: number) => void;
   focus: string | null;
@@ -83,8 +82,22 @@ export function PriceChart({ symbol, logo, interval, claims, selected, onSelect,
     const bump = () => setView((v) => v + 1);
     chart.timeScale().subscribeVisibleLogicalRangeChange(bump);
     chart.timeScale().subscribeSizeChange(bump);
+    // The library reports time-scale changes only. A dragged price axis, a new height or an autoscale moves the line
+    // under the pins without an event, so each frame compares where two fixed prices land and re-places the pins on a change.
+    let frame = 0;
+    let seen = "";
+    const watch = () => {
+      const now = `${price.priceToCoordinate(1)}|${price.priceToCoordinate(2)}`;
+      if (now !== seen) {
+        seen = now;
+        bump();
+      }
+      frame = requestAnimationFrame(watch);
+    };
+    frame = requestAnimationFrame(watch);
     setApi({ chart, price, volume });
     return () => {
+      cancelAnimationFrame(frame);
       chart.remove();
       setApi(null);
     };

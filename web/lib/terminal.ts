@@ -29,6 +29,20 @@ export function fitInterval(claimAt: string, now: number): Interval {
   return (INTERVALS.find((i) => i.ms * BARS * 0.8 > age) ?? INTERVALS.at(-1)!).id;
 }
 
+/** What the price chart needs of a claim to pin it: a signal fits as it is, a claim is mapped to this. */
+export type ChartPin = {
+  id: number;
+  at: string;
+  statement: string;
+  polarity: string;
+  quote: string;
+  url: string;
+  /** Where "Open claim" leads; the signal's own page when absent. */
+  href?: string;
+  source: { name: string };
+  speaker: { name: string; detail: string; avatar?: string; image: string | null };
+};
+
 /** Claims bucketed into the chart bar they fall in (bar open time in seconds), oldest bar first, newest claim first within a bar. */
 export function groupByBar<T extends { at: string }>(claims: T[], barMs: number): { time: number; claims: T[] }[] {
   const groups = new Map<number, T[]>();
@@ -76,4 +90,21 @@ export function placeCallouts(points: Point[], obstacles: Point[], area: Box, si
     }
     return null;
   });
+}
+
+const LEAN = { up: { talk: "bullish", trade: "buyers" }, down: { talk: "bearish", trade: "sellers" } } as const;
+const lean = (pct: number) => (pct >= 55 ? "up" : pct <= 45 ? "down" : "flat");
+
+/** One line on whether what people say matches what traders do, from the bullish share of sided claims and the buy share of volume. */
+export function talkVsTrade(bullPct: number, buyPct: number): { verdict: string; detail: string } {
+  const talk = lean(bullPct), trade = lean(buyPct);
+  if (talk === "flat" || trade === "flat") {
+    return {
+      verdict: "No clear signal.",
+      detail: `${talk === "flat" ? "Voices are split" : `Most voices are ${LEAN[talk].talk}`} and ${trade === "flat" ? "trades are balanced" : `${LEAN[trade].trade} lead recent trades`}.`,
+    };
+  }
+  return talk === trade
+    ? { verdict: "Talk and trade agree.", detail: `Most voices are ${LEAN[talk].talk} and ${LEAN[trade].trade} lead recent trades.` }
+    : { verdict: "Talk and trade disagree.", detail: `Most voices are ${LEAN[talk].talk}, but ${LEAN[trade].trade} lead recent trades.` };
 }

@@ -2,8 +2,9 @@
 
 import { PostTime } from "@/components/PostTime";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { MintInspectionResult } from "@/lib/solana";
+import { talkVsTrade } from "@/lib/terminal";
 
 const usdCompact = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -23,7 +24,32 @@ const fmtPrice = (n: number | null) =>
 const fmtPct = (n: number | null) => (n === null ? "—" : `${n > 0 ? "+" : ""}${n.toFixed(2)}%`);
 const fmtCount = (n: number | null) => (n === null ? "—" : n.toLocaleString("en-US"));
 
-export function MintInspector({ initialMint, discussionHref }: { initialMint: string; discussionHref?: string }) {
+/** What people say about the token's company, set beside what traders do with the token. */
+export type Talk = { name: string; bull: number; bear: number; neutral: number; people: number };
+
+function Share({ title, lead, tone, note, parts }: {
+  title: string; lead: string; tone: string; note: string; parts: { label: string; n: number; text: string; bar: string }[];
+}) {
+  return (
+    <div className="min-w-0">
+      <p className="font-mono text-xs tracking-wider text-ink-faint uppercase">{title}</p>
+      <p className={`mt-2 text-3xl font-semibold tracking-tight ${tone}`}>{lead}</p>
+      <p className="mb-3 text-[13px] text-ink-soft">{note}</p>
+      <div className="mb-1.5 flex justify-between gap-2 font-mono text-[11px] tabular-nums">
+        {parts.map(p => <span key={p.label} className={p.text}>{p.label}</span>)}
+      </div>
+      <div className="flex h-2.5 gap-0.5 overflow-hidden rounded-full">
+        {parts.map(p => p.n > 0 && <span key={p.label} className={p.bar} style={{ flexGrow: p.n }} />)}
+      </div>
+    </div>
+  );
+}
+
+const side = (upPct: number, up: string, down: string) =>
+  upPct >= 50 ? { lead: `${upPct.toFixed(0)}% ${up}`, tone: "text-bull" } : { lead: `${(100 - upPct).toFixed(0)}% ${down}`, tone: "text-bear" };
+
+/** `talk` adds the talk-versus-trade card on top; `chart` renders between it and the token card, so one lookup feeds both. */
+export function MintInspector({ initialMint, discussionHref, talk, chart }: { initialMint: string; discussionHref?: string; talk?: Talk; chart?: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<MintInspectionResult | null>(null);
@@ -48,14 +74,50 @@ export function MintInspector({ initialMint, discussionHref }: { initialMint: st
   }, [initialMint]);
 
   const ins = result?.inspection;
-  const buyPct = ins?.tradeFlow.buySharePct ?? null;
+  const flow = ins?.tradeFlow;
+  const buyPct = flow?.buySharePct ?? null;
+  const sided = talk ? talk.bull + talk.bear : 0;
+  const bullPct = sided ? (talk!.bull / sided) * 100 : 50;
 
   return (
-    <section aria-label="Solana trading activity" className="min-w-0">
-      {loading && <p role="status" className="mt-5 text-sm text-ink-soft">Loading token activity…</p>}
+    <section aria-label="Solana trading activity" className="min-w-0 space-y-5">
+      {talk && sided > 0 && (
+        <div className="rounded-2xl border border-line bg-white p-4 sm:p-6">
+          <div className="grid gap-x-10 gap-y-6 md:grid-cols-2">
+            <Share title="What people say" {...side(bullPct, "bullish", "bearish")}
+              note={`of ${sided} claims that take a side on ${talk.name}, from ${talk.people} ${talk.people === 1 ? "person" : "people"}`}
+              parts={[
+                { label: `${talk.bull} bullish`, n: talk.bull, text: "text-bull", bar: "bg-emerald-600" },
+                { label: `${talk.neutral} neutral`, n: talk.neutral, text: "text-ink-soft", bar: "bg-[#cfd3de]" },
+                { label: `${talk.bear} bearish`, n: talk.bear, text: "text-bear", bar: "bg-red-500" },
+              ]} />
+            {flow && buyPct !== null ? (
+              <Share title="What traders do" {...side(buyPct, "buying", "selling")}
+                note={`of recent DEX volume on ${ins?.pools[0]?.name ?? "the top pool"}`}
+                parts={[
+                  { label: `${usdCompact.format(flow.buyVolumeUsd)} bought (${flow.buyCount})`, n: flow.buyVolumeUsd, text: "text-bull", bar: "bg-emerald-600" },
+                  { label: `${usdCompact.format(flow.sellVolumeUsd)} sold (${flow.sellCount})`, n: flow.sellVolumeUsd, text: "text-bear", bar: "bg-red-500" },
+                ]} />
+            ) : (
+              <div>
+                <p className="font-mono text-xs tracking-wider text-ink-faint uppercase">What traders do</p>
+                <p className="mt-2 text-sm text-ink-soft">{loading ? "Loading trades…" : "No recent trades to compare."}</p>
+              </div>
+            )}
+          </div>
+          {buyPct !== null && (
+            <p className="mt-5 border-t border-line pt-4 text-[17px]">
+              <span className="font-semibold">{talkVsTrade(bullPct, buyPct).verdict}</span>{" "}
+              <span className="text-ink-soft">{talkVsTrade(bullPct, buyPct).detail}</span>
+            </p>
+          )}
+        </div>
+      )}
+      {chart}
+      {loading && <p role="status" className="text-sm text-ink-soft">Loading token activity…</p>}
 
       {error && (
-        <p role="alert" className="mt-4 break-all rounded-lg border border-bear/30 bg-bear/10 px-3 py-2 text-sm text-bear">
+        <p role="alert" className="break-all rounded-lg border border-bear/30 bg-bear/10 px-3 py-2 text-sm text-bear">
           {error}
         </p>
       )}
@@ -109,7 +171,7 @@ export function MintInspector({ initialMint, discussionHref }: { initialMint: st
             <Metric label="GT Score" value={ins.gtScore !== null ? `${ins.gtScore.toFixed(0)}/100` : "—"} />
           </dl>
 
-          {buyPct !== null && (
+          {buyPct !== null && !talk && (
             <div className="rounded-lg border border-line bg-sunk/30 p-3">
               <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
                 <span className="font-medium text-ink">

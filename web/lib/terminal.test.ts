@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { claimTokens, fitInterval, groupByBar, placeCallouts } from "./terminal.ts";
+import { claimTokens, fitInterval, groupByBar, placeCallouts, talkVsTrade } from "./terminal.ts";
 import type { EntityRef } from "./types.ts";
 
 const ent = (type: EntityRef["type"], symbol: string | null): EntityRef => ({
@@ -46,4 +46,11 @@ test("callouts take the roomier side, stack clear of each other and the line, an
   assert.ok(placeCallouts([{ x: 390, y: 10 }], [], area, size)[0]!.y > 10);
   // A plot too short for any callout.
   assert.deepEqual(placeCallouts([{ x: 50, y: 20 }], [], { x: 0, y: 0, w: 400, h: 50 }, size), [null]);
+});
+
+test("talk versus trade names agreement, disagreement and the no-signal middle", () => {
+  assert.deepEqual(talkVsTrade(21, 31.3), { verdict: "Talk and trade agree.", detail: "Most voices are bearish and sellers lead recent trades." });
+  assert.deepEqual(talkVsTrade(80, 30), { verdict: "Talk and trade disagree.", detail: "Most voices are bullish, but sellers lead recent trades." });
+  assert.deepEqual(talkVsTrade(50, 70), { verdict: "No clear signal.", detail: "Voices are split and buyers lead recent trades." });
+  assert.deepEqual(talkVsTrade(60, 50), { verdict: "No clear signal.", detail: "Most voices are bullish and trades are balanced." });
 });

@@ -4,11 +4,10 @@ import { useState } from "react";
 import { Dropdown } from "./Dropdown";
 import { PriceChart } from "./PriceChart";
 import { TokenDetails } from "./TokenDetails";
-import { INTERVALS, fitInterval, type Interval } from "@/lib/terminal";
-import type { SignalView } from "@/lib/types";
+import { INTERVALS, fitInterval, type ChartPin, type Interval } from "@/lib/terminal";
 
 /** An asset's price with its claims pinned where they were made, beside the same details panel as the terminal. */
-export function EntityChart({ symbol, logo, claims }: { symbol: string; logo: string | null; claims: SignalView[] }) {
+export function EntityChart({ symbol, logo, claims }: { symbol: string; logo: string | null; claims: ChartPin[] }) {
   const [expanded, setExpanded] = useState(false);
   const oldest = claims.at(-1);
   // The finest interval whose history still reaches the oldest claim on the page, so every pin has a bar.

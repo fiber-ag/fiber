@@ -14,6 +14,7 @@ import { getEntity } from "@/lib/queries";
 import { listStories } from "@/lib/stories";
 import { parseSourceGroup, SOURCE_GROUP_LABEL, SOURCE_GROUPS } from "@/lib/sources";
 import { ComparePeople } from "./ComparePeople";
+import { CompanyDetail, companyTab } from "./CompanyDetail";
 import { MintInspector } from "@/app/solana/MintInspector";
 import { ClaimFeed } from "@/components/ClaimFeed";
 import { CoinGeckoCredit } from "@/components/CoinGeckoCredit";
@@ -79,6 +80,10 @@ export default async function TopicPage({ params, searchParams }: { params: Prom
   const company = entity.type === "org" || tokens.length > 0;
   const home = company || entity.symbol || mints.length ? "claims" : "latest";
   const rawTab = one(sp, "tab");
+  if (company) {
+    const view = companyTab(rawTab, { mint: !!one(sp, "mint"), filtered: FILTERS.some((k) => one(sp, k)), tokens: tokens.length > 0 });
+    if (view) return <CompanyDetail entity={entity} tokens={tokens} tab={view} mint={one(sp, "mint")} kind={one(sp, "kind")} />;
+  }
   const tab =
     rawTab === "compare" || rawTab === "latest" || rawTab === "talks" || rawTab === "opinions" ? rawTab
     : mints.length && (rawTab === "solana" || (!rawTab && one(sp, "mint"))) ? "solana"
@@ -136,7 +141,7 @@ export default async function TopicPage({ params, searchParams }: { params: Prom
   );
   return (
     <Page>
-      <Label><Link href="/solana" className="hover:text-ink">Topics</Link>　/　{ENTITY_TYPE_LABEL[entity.type]}</Label>
+      <Label><Link href="/solana" className="hover:text-ink">Companies</Link>　/　{ENTITY_TYPE_LABEL[entity.type]}</Label>
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
         <EntityHeader entity={{ ...entity, image: entity.image ?? tokens.find((t) => t.image)?.image ?? null }} />
         {!feeds && (entity.symbol || token) && <CoinGeckoCredit />}
@@ -151,8 +156,8 @@ export default async function TopicPage({ params, searchParams }: { params: Prom
 
       <PageTabs label={`${entity.name} views`} tabs={[
         ...(home === "claims" ? [
-          { href: base, label: "All claims", on: tab === "claims" },
-          { href: `${base}?tab=opinions`, label: "Opinions", on: tab === "opinions" },
+          { href: base, label: company ? "Overview" : "All claims", on: tab === "claims" },
+          { href: `${base}?tab=${company ? "claims" : "opinions"}`, label: company ? "Claims" : "Opinions", on: tab === "opinions" },
         ] : []),
         ...(!company || tab === "latest" ? [{ href: withParam(base, { q, source, days: here.days }, "tab", tabParam("latest")), label: company ? "Search" : "Latest", on: tab === "latest" }] : []),
         // No tab of its own: only the Opposing Views card links here.
