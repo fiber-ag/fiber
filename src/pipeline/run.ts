@@ -9,6 +9,7 @@ import { TRADABLE_SQL, loadAliases } from '../registry.ts';
 import { buildMatcher, type Matcher } from '../triage.ts';
 import { STANCE_COINGECKO_TOOLS, verifyOrgTradableViaCoinGecko, type TradableCheck } from '../tradable.ts';
 import { ARGUMENTS_PROMPT, STREAM_PROMPT, VIDEO_PROMPT, X_PROMPT, argumentsMessage, argumentsSchema, parseArguments, type ArgumentsDraft, type EpisodeInput } from './arguments.ts';
+import { eachConcurrent } from './concurrent.ts';
 import { SHORT_EPISODE_SQL, buildArticleEpisodes } from './episodes.ts';
 import { insertClaim, mergeArguments } from './merge.ts';
 import { MEMORY_CONTEXT, assembleContext, contextTrace, lessonAgent } from './memory.ts';
@@ -319,17 +320,18 @@ export type ReextractSummary = { subjects: number; calls: number; errors: number
 // subject back to the arguments agent at today's default version. Its store retracts every live claim of earlier calls on
 // that subject. A subject stops after MAX_ATTEMPTS errored calls since its newest flagged claim's call.
 export async function reextractOnce(
-  db: Db, { limit = null, run, context = MEMORY_CONTEXT }: { limit?: number | null; run?: RunClaude; context?: boolean } = {},
+  db: Db, { limit = null, run, context = MEMORY_CONTEXT, subjectKind }: { limit?: number | null; run?: RunClaude; context?: boolean; subjectKind?: 'episode' | 'window' } = {},
 ): Promise<ReextractSummary> {
   const sum: ReextractSummary = { subjects: 0, calls: 0, errors: 0, retracted: 0, filed: 0, cost_usd: 0 };
+  const kinds = subjectKind ? [subjectKind] : ['episode', 'window'];
   const { rows } = await db.query(
     `select l.subject_kind, l.subject_id, array_agg(c.id::text) as flagged
      from claims c join llm_calls l on l.id = c.call_id
-     where c.status = 'live' and c.reextract is not null and l.step = 'arguments' and l.subject_kind in ('episode', 'window')
+     where c.status = 'live' and c.reextract is not null and l.step = 'arguments' and l.subject_kind = any($3::text[])
      group by 1, 2
      having (select count(*) from llm_calls e where e.step = 'arguments' and e.subject_kind = l.subject_kind and e.subject_id = l.subject_id
              and e.id > max(l.id) and e.error is not null and e.error !~ '${ACCOUNT_ERROR}') < $1
-     order by max(l.id) limit $2`, [MAX_ATTEMPTS, limit]);
+     order by max(l.id) limit $2`, [MAX_ATTEMPTS, limit, kinds]);
   sum.subjects = rows.length;
   if (!rows.length) return sum;
   const agents = { episode: await argumentsAgent(ARGUMENTS_PROMPT), x: await argumentsAgent(X_PROMPT), window: await argumentsAgent(STREAM_PROMPT), video: await argumentsAgent(VIDEO_PROMPT) };
@@ -377,14 +379,59 @@ export type StreamSummary = {
 // reextract is set only when a subject was re-read.
 export type PipelineSummary = { episodes: number; calls: number; errors: number; filed: number; dropped: number; cost_usd: number; streams?: StreamSummary; reextract?: ReextractSummary };
 
-export async function pipelineOnce(
+export type GateStageSummary = { episodes: number; cost_usd: number };
+
+/** Wide gate, article fetch, episode building, daily topic discovery and X promotion. Runs independently of arguing. */
+export async function gateStageOnce(
   db: Db,
-  { limit = null, run, version = ARGUMENTS_PROMPT, prompt, streams = true, context = MEMORY_CONTEXT, maxAgeDays = null, concurrency = 1, gateConcurrency = concurrency, lookUp }:
-    // maxAgeDays: articles published longer ago are never argued; old news is not worth a model call. null = no cutoff.
-    { limit?: number | null; run?: RunClaude; version?: string; prompt?: Prompt; streams?: boolean | 'only'; context?: boolean; maxAgeDays?: number | null; concurrency?: number; gateConcurrency?: number; lookUp?: (url: string) => Promise<Page> } = {},
+  { limit = null, run, maxAgeDays = null, concurrency = 4, lookUp }:
+    { limit?: number | null; run?: RunClaude; maxAgeDays?: number | null; concurrency?: number; lookUp?: (url: string) => Promise<Page> } = {},
+): Promise<GateStageSummary> {
+  const sum: GateStageSummary = { episodes: 0, cost_usd: 0 };
+  if (limit !== 0) {
+    sum.cost_usd += (await gateUntriaged(db, { limit, maxAgeDays: maxAgeDays ?? undefined, run, concurrency })).cost_usd;
+    await fetchArticleText(db, { limit, maxAgeDays, lookUp });
+  }
+  sum.episodes += (await buildArticleEpisodes(db, { limit, maxAgeDays })).episodes;
+  if (limit !== 0) {
+    try {
+      const ranRecently = (await db.query<{ ran: boolean }>(
+        `select exists (
+           select 1 from llm_calls
+           where step = 'topics'
+             and ((error is null and created_at > now() - interval '24 hours')
+               or created_at > now() - interval '1 hour')
+         ) or (
+           select count(*) from llm_calls
+           where step = 'topics'
+             and created_at > now() - interval '24 hours'
+         ) >= $1 as ran`,
+        [MAX_ATTEMPTS],
+      )).rows[0].ran;
+      if (!ranRecently) {
+        const discovered = await discoverOnce(db, { run });
+        sum.cost_usd += discovered.cost_usd;
+      }
+    } catch (err) {
+      console.error(`pipeline topics: ${(err as Error).message}`);
+    }
+    try {
+      await promoteAuthors(db);
+    } catch (err) {
+      console.error(`pipeline promote: ${(err as Error).message}`);
+    }
+    sum.episodes += (await buildXEpisodes(db)).episodes;
+  }
+  return sum;
+}
+
+/** Argues pending X and article episodes concurrently, then re-extracts any flagged episodes. */
+export async function argueArticlesOnce(
+  db: Db,
+  { limit = null, run, version = ARGUMENTS_PROMPT, prompt, context = MEMORY_CONTEXT, maxAgeDays = null, concurrency = 1, reextract = true }:
+    { limit?: number | null; run?: RunClaude; version?: string; prompt?: Prompt; context?: boolean; maxAgeDays?: number | null; concurrency?: number; reextract?: boolean } = {},
 ): Promise<PipelineSummary> {
   const sum: PipelineSummary = { episodes: 0, calls: 0, errors: 0, filed: 0, dropped: 0, cost_usd: 0 };
-  // Set by the first account error (see ACCOUNT_ERROR): nothing more is argued in this pass.
   let halted = false;
   const argueAndCount = async (agent: Agent<EpisodeInput, ArgumentsDraft, Filed>, subject: { kind: 'episode' | 'window'; id: string }, input: EpisodeInput) => {
     const a = await argue(db, agent, subject, input, run, context);
@@ -398,88 +445,117 @@ export async function pipelineOnce(
       console.error(`pipeline halted: account error, nothing more is argued in this pass: ${a.error!.slice(0, 200)}`);
     }
   };
-
-  if (streams !== 'only') {
-    if (limit !== 0) {
-      // No cutoff here means the gate's own default, not every historical item.
-      sum.cost_usd += (await gateUntriaged(db, { limit, maxAgeDays: maxAgeDays ?? undefined, run, concurrency: gateConcurrency })).cost_usd;
-      await fetchArticleText(db, { limit, maxAgeDays, lookUp });
-    }
-    sum.episodes += (await buildArticleEpisodes(db, { limit, maxAgeDays })).episodes;
-    if (limit !== 0) {
-      try {
-        const ranRecently = (await db.query<{ ran: boolean }>(
-          `select exists (
-             select 1 from llm_calls
-             where step = 'topics'
-               and ((error is null and created_at > now() - interval '24 hours')
-                 or created_at > now() - interval '1 hour')
-           ) or (
-             select count(*) from llm_calls
-             where step = 'topics'
-               and created_at > now() - interval '24 hours'
-           ) >= $1 as ran`,
-          [MAX_ATTEMPTS],
-        )).rows[0].ran;
-        if (!ranRecently) {
-          const discovered = await discoverOnce(db, { run });
-          sum.cost_usd += discovered.cost_usd;
-        }
-      } catch (err) {
-        console.error(`pipeline topics: ${(err as Error).message}`);
-      }
-      try {
-        await promoteAuthors(db);
-      } catch (err) {
-        console.error(`pipeline promote: ${(err as Error).message}`);
-      }
-      sum.episodes += (await buildXEpisodes(db)).episodes;
-    }
-    // X episodes run first (always using X_PROMPT, uncapped unless FIBER_X_ARGUE_PER_PASS or --limit is set),
-    // followed by articles using `version` / `prompt` and maxAgeDays.
-    const xCap = xArguePerPass();
-    const xLimit = xCap === null ? limit : limit === null ? xCap : Math.min(limit, xCap);
-    for (const [scope, v, p, age, scopeLimit] of [
-      ['x', X_PROMPT, undefined, null, xLimit],
-      ['article', version, prompt, maxAgeDays, limit],
-    ] as const) {
-      const agent = await argumentsAgent(v, p);
-      // `concurrency` workers pull from one queue. Episodes argued side by side do not see each other's new claims in their
-      // context; resolve merges any repeats afterwards.
-      const queue = await pendingEpisodes(db, v, scopeLimit, age, scope);
-      const worker = async () => {
-        for (let input = queue.shift(); input && !halted; input = queue.shift()) await argueAndCount(agent, { kind: 'episode', id: input.episode.id }, input);
-      };
-      await Promise.all(Array.from({ length: Math.max(1, concurrency) }, worker));
+  const xCap = xArguePerPass();
+  const xLimit = xCap === null ? limit : limit === null ? xCap : Math.min(limit, xCap);
+  for (const [scope, v, p, age, scopeLimit] of [
+    ['x', X_PROMPT, undefined, null, xLimit],
+    ['article', version, prompt, maxAgeDays, limit],
+  ] as const) {
+    const agent = await argumentsAgent(v, p);
+    const queue = await pendingEpisodes(db, v, scopeLimit, age, scope);
+    const worker = async () => {
+      for (let input = queue.shift(); input && !halted; input = queue.shift()) await argueAndCount(agent, { kind: 'episode', id: input.episode.id }, input);
+    };
+    await Promise.all(Array.from({ length: Math.max(1, concurrency) }, worker));
+  }
+  if (reextract && !halted) {
+    const re = await reextractOnce(db, { limit, run, context, subjectKind: 'episode' });
+    if (re.subjects) {
+      sum.reextract = re;
+      sum.cost_usd += re.cost_usd;
     }
   }
-  if (streams) {
-    const built = await buildStreamEpisodes(db);
-    sum.episodes += built.episodes;
-    // Videos skip the noise agent: their turns are all conversation.
-    await labelVideoTurns(db);
-    const noise = await noiseOnce(db, { run, limit });
-    const voices = await matchVoices(db);
-    const { assigned } = await assignSpeakers(db);
-    const cards = await adoptCards(db);
-    const { stored } = await storeVoiceprints(db);
-    sum.cost_usd += noise.cost_usd;
-    let windows = 0;
-    for (const [scope, version] of [['live', STREAM_PROMPT], ['video', VIDEO_PROMPT]] as const) {
-      const pending = halted ? [] : await pendingWindows(db, limit, scope);
-      const agent = await argumentsAgent(version);
-      const match = scope === 'video' && pending.length ? buildMatcher(await loadAliases(db)) : undefined;
-      for (const w of pending) {
-        if (halted) break;
-        // A video window is loaded again just before its call, so it sees the entities the windows before it proposed.
+  return sum;
+}
+
+/**
+ * Builds stream/video episodes, labels live noise, links speakers/voiceprints/cards, then argues pending windows.
+ * Different videos run in parallel up to `concurrency`; windows of the same video stay ordered via `eachConcurrent`
+ * so window k+1 sees window k's claims and newly proposed entities.
+ */
+export async function argueVideosOnce(
+  db: Db,
+  { limit = null, run, context = MEMORY_CONTEXT, concurrency = 1, reextract = true }:
+    { limit?: number | null; run?: RunClaude; context?: boolean; concurrency?: number; reextract?: boolean } = {},
+): Promise<PipelineSummary> {
+  const sum: PipelineSummary = { episodes: 0, calls: 0, errors: 0, filed: 0, dropped: 0, cost_usd: 0 };
+  let halted = false;
+  const argueAndCount = async (agent: Agent<EpisodeInput, ArgumentsDraft, Filed>, subject: { kind: 'episode' | 'window'; id: string }, input: EpisodeInput) => {
+    const a = await argue(db, agent, subject, input, run, context);
+    sum.calls++;
+    sum.cost_usd += a.cost_usd;
+    if (a.error) sum.errors++;
+    sum.filed += a.filed;
+    sum.dropped += a.dropped.length;
+    if (isAccountError(a.error) && !halted) {
+      halted = true;
+      console.error(`pipeline halted: account error, nothing more is argued in this pass: ${a.error!.slice(0, 200)}`);
+    }
+  };
+  const built = await buildStreamEpisodes(db);
+  sum.episodes += built.episodes;
+  await labelVideoTurns(db);
+  const noise = await noiseOnce(db, { run, limit });
+  const voices = await matchVoices(db);
+  const { assigned } = await assignSpeakers(db);
+  const cards = await adoptCards(db);
+  const { stored } = await storeVoiceprints(db);
+  sum.cost_usd += noise.cost_usd;
+  let windows = 0;
+  for (const [scope, version] of [['live', STREAM_PROMPT], ['video', VIDEO_PROMPT]] as const) {
+    const pending = halted ? [] : await pendingWindows(db, limit, scope);
+    const agent = await argumentsAgent(version);
+    const match = scope === 'video' && pending.length ? buildMatcher(await loadAliases(db)) : undefined;
+    await eachConcurrent(
+      pending,
+      concurrency,
+      async (w) => {
+        if (halted) return;
         const [ep, bucket] = w.windowId.split(':');
         await argueAndCount(agent, { kind: 'window', id: w.windowId }, scope === 'video' ? await loadWindowInput(db, ep, Number(bucket), match) : w);
-      }
-      windows += pending.length;
-    }
-    sum.streams = { spans: built.spans, noise, voices: { ...voices, stored }, assigned, windows, cards };
+      },
+      (w) => [w.episode.id],
+    );
+    windows += pending.length;
   }
-  const reextract = halted ? { subjects: 0, calls: 0, errors: 0, retracted: 0, filed: 0, cost_usd: 0 } : await reextractOnce(db, { limit, run, context });
+  sum.streams = { spans: built.spans, noise, voices: { ...voices, stored }, assigned, windows, cards };
+  if (reextract && !halted) {
+    const re = await reextractOnce(db, { limit, run, context, subjectKind: 'window' });
+    if (re.subjects) {
+      sum.reextract = re;
+      sum.cost_usd += re.cost_usd;
+    }
+  }
+  return sum;
+}
+
+export async function pipelineOnce(
+  db: Db,
+  { limit = null, run, version = ARGUMENTS_PROMPT, prompt, streams = true, context = MEMORY_CONTEXT, maxAgeDays = null, concurrency = 1, gateConcurrency = concurrency, lookUp }:
+    // maxAgeDays: articles published longer ago are never argued; old news is not worth a model call. null = no cutoff.
+    { limit?: number | null; run?: RunClaude; version?: string; prompt?: Prompt; streams?: boolean | 'only'; context?: boolean; maxAgeDays?: number | null; concurrency?: number; gateConcurrency?: number; lookUp?: (url: string) => Promise<Page> } = {},
+): Promise<PipelineSummary> {
+  const sum: PipelineSummary = { episodes: 0, calls: 0, errors: 0, filed: 0, dropped: 0, cost_usd: 0 };
+  const add = (part: PipelineSummary) => {
+    sum.episodes += part.episodes;
+    sum.calls += part.calls;
+    sum.errors += part.errors;
+    sum.filed += part.filed;
+    sum.dropped += part.dropped;
+    sum.cost_usd += part.cost_usd;
+  };
+  if (streams !== 'only') {
+    const gated = await gateStageOnce(db, { limit, run, maxAgeDays, concurrency: gateConcurrency, lookUp });
+    sum.episodes += gated.episodes;
+    sum.cost_usd += gated.cost_usd;
+    add(await argueArticlesOnce(db, { limit, run, version, prompt, context, maxAgeDays, concurrency, reextract: false }));
+  }
+  if (streams) {
+    const vids = await argueVideosOnce(db, { limit, run, context, concurrency, reextract: false });
+    add(vids);
+    sum.streams = vids.streams;
+  }
+  const reextract = await reextractOnce(db, { limit, run, context });
   if (reextract.subjects) {
     sum.reextract = reextract;
     sum.cost_usd += reextract.cost_usd;

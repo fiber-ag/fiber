@@ -107,6 +107,7 @@ export async function storyAgent(version: string = STORY_PROMPT, prompt?: Prompt
   return {
     id: 'story',
     model: 'haiku',
+    thinking: false,
     prompt: prompt ?? await loadPrompt('story', version),
     schema: () => ({
       type: 'object', additionalProperties: false, required: ['story_id', 'new_title', 'none'],
@@ -240,6 +241,7 @@ export async function storyMergeAgent(version: string = MERGE_PROMPT): Promise<A
   return {
     id: 'story-merge',
     model: 'haiku',
+    thinking: false,
     prompt: await loadPrompt('story-merge', version),
     schema: () => ({
       type: 'object', additionalProperties: false, required: ['same', 'reason'],

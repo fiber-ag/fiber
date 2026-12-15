@@ -10,31 +10,39 @@ export type PipelineNow =
   | { state: "waiting"; at: string }
   | { state: "stopped" };
 
-const LOG = path.join(process.cwd(), "..", "logs", "pipeline.log");
+const LOG_DIR = path.join(process.cwd(), "..", "logs");
+const LOGS = ["articles.log", "videos.log", "pipeline.log"].map((f) => path.join(LOG_DIR, f));
 const TAIL = 16 * 1024;
 // A pipeline that has written nothing for this long is not working on anything, whatever its last line says.
 const QUIET_MS = 10 * 60_000;
 
-/** Every subject the pipeline is arguing right now ("pipeline working" lines with no result line yet), else its current step. */
-export async function pipelineNow(): Promise<PipelineNow> {
-  let text: string;
+async function readRecentTail(file: string): Promise<string | null> {
   try {
-    const fh = await open(LOG);
+    const fh = await open(file);
     try {
       const { size, mtimeMs } = await fh.stat();
-      if (Date.now() - mtimeMs > QUIET_MS) return { state: "stopped" };
+      if (Date.now() - mtimeMs > QUIET_MS) return null;
       const buf = Buffer.alloc(Math.min(size, TAIL));
       await fh.read(buf, 0, buf.length, size - buf.length);
-      text = buf.toString("utf8");
+      return buf.toString("utf8");
     } finally {
       await fh.close();
     }
   } catch {
-    return { state: "stopped" }; // no log: pipeline not started by `pnpm start`, or a deployed site
+    return null;
   }
+}
+
+/** Every subject any arguing worker is running right now ("pipeline working" lines with no result line yet), else its current step. */
+export async function pipelineNow(): Promise<PipelineNow> {
+  const chunks = (await Promise.all(LOGS.map(readRecentTail))).filter((t): t is string => t !== null);
+  if (!chunks.length) return { state: "stopped" };
   // A result line names its subject by source and title, the same text its working line ends with.
   const open_ = new Map<string, Working>();
-  const lines = text.replace(/\x1b\[[0-9;]*m/g, "").split("\n").filter((l) => /^\S+Z \S/.test(l) && !/^\S+Z > /.test(l));
+  const lines = chunks
+    .flatMap((text) => text.replace(/\x1b\[[0-9;]*m/g, "").split("\n"))
+    .filter((l) => /^\S+Z \S/.test(l) && !/^\S+Z > /.test(l))
+    .sort();
   for (const line of lines) {
     let m = line.match(/^(\S+Z) pipeline working (\S+) (\S+) (\S+) (.*)$/);
     if (m) {
@@ -47,7 +55,7 @@ export async function pipelineNow(): Promise<PipelineNow> {
   if (working.length) return { state: "arguing", working };
   const last = lines.at(-1)?.match(/^(\S+Z) (.*)$/);
   if (!last) return { state: "stopped" };
-  // The pass summary is printed last; the loop then sleeps 30 s before the next pass.
-  if (/^(pipeline|resolve|stories|story-merge|briefs): /.test(last[2])) return { state: "waiting", at: last[1] };
+  // The pass summary is printed last; the loop then sleeps before the next pass.
+  if (/^(pipeline|articles|videos|gate|resolve|stories|story-merge|briefs): /.test(last[2])) return { state: "waiting", at: last[1] };
   return { state: "step", step: last[2].split(" ")[0], line: last[2], at: last[1] };
 }

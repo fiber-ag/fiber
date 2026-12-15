@@ -37,6 +37,17 @@ export async function pendingPairs(db: Db, version: string, limit: number | null
      where a.status = 'live' and b.status = 'live'
        and ($7::bigint is null or a.id > $7)
        and a.call_id is distinct from b.call_id
+       and a.stance is not distinct from b.stance
+       and a.stance_entity_id is not distinct from b.stance_entity_id
+       and (a.prediction is null) = (b.prediction is null)
+       and (a.prediction is null or (
+         a.prediction->>'type' is not distinct from b.prediction->>'type'
+         and (a.prediction->'threshold' is null) = (b.prediction->'threshold' is null)
+         and a.prediction->'threshold'->>'direction' is not distinct from b.prediction->'threshold'->>'direction'
+         and a.prediction->'threshold'->>'value' is not distinct from b.prediction->'threshold'->>'value'
+         and a.prediction->'threshold'->>'unit' is not distinct from b.prediction->'threshold'->>'unit'
+         and a.prediction->>'target_time' is not distinct from b.prediction->>'target_time'))
+       and (a.condition is null) = (b.condition is null)
        and b.first_said_at between a.first_said_at - make_interval(days => $3) and a.first_said_at + make_interval(days => $3)
        and ea.entities && eb.entities
        and (similarity(a.statement, b.statement) >= $4
@@ -230,7 +241,8 @@ type Resolved = { merged: boolean; verdict: Verdict['verdict']; dropped: string[
 export async function resolveAgent(version: string = RESOLVE_PROMPT, prompt?: Prompt): Promise<Agent<[ClaimCard, ClaimCard], Verdict, Resolved>> {
   return {
     id: 'resolve',
-    model: 'sonnet',
+    model: 'haiku',
+    thinking: false,
     prompt: prompt ?? await loadPrompt('resolve', version),
     schema: () => ({
       type: 'object', additionalProperties: false, required: ['verdict', 'reason'],
@@ -306,6 +318,7 @@ export async function eventsAgent(version: string = EVENTS_PROMPT, prompt?: Prom
   return {
     id: 'events',
     model: 'haiku',
+    thinking: false,
     prompt: prompt ?? await loadPrompt('events', version),
     schema: () => ({
       type: 'object', additionalProperties: false, required: ['events'],

@@ -47,17 +47,23 @@ export function createVideoNamer(deps: VideoNamerDeps): Loop {
   const thumbPrompt = { ...loadPrompt("thumbnail", config.thumbnail_prompt), model: config.thumbnail_model };
   const cardPrompt = { ...loadPrompt("card", config.card_prompt), model: config.card_model };
 
-  /** The cards the video showed, the few worth it read once each; a frame read before is not read again. */
+  const CARD_CONCURRENCY = 4;
+
+  /** The cards the video showed, the few worth it read once each in parallel; a frame read before is not read again. */
   async function printedCards(title: string | null): Promise<PrintedCard[]> {
     if (!config.cards) return [];
-    for (const frame of chooseCards(await cards.list(db, sessionId), config.card_max_reads)) {
-      if (frame.people !== null) continue;
-      const image = await cards.frameImage(db, sessionId, frame.id);
-      if (!image) continue;
-      const read = await readCard({ db, llm, sessionId, prompt: cardPrompt }, { jpegB64: image.toString("base64"), title, t: frame.t });
-      hub.publish(sessionId, { type: "call", data: read.call });
-      await cards.setPeople(db, frame.id, read.people, read.callId);
-    }
+    const todo = chooseCards(await cards.list(db, sessionId), config.card_max_reads).filter((f) => f.people === null);
+    const queue = [...todo];
+    const worker = async () => {
+      for (let frame = queue.shift(); frame; frame = queue.shift()) {
+        const image = await cards.frameImage(db, sessionId, frame.id);
+        if (!image) continue;
+        const read = await readCard({ db, llm, sessionId, prompt: cardPrompt }, { jpegB64: image.toString("base64"), title, t: frame.t });
+        hub.publish(sessionId, { type: "call", data: read.call });
+        await cards.setPeople(db, frame.id, read.people, read.callId);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(CARD_CONCURRENCY, queue.length) }, worker));
     return cardSpans(await cards.list(db, sessionId));
   }
 
@@ -83,14 +89,16 @@ export function createVideoNamer(deps: VideoNamerDeps): Loop {
       const session = await sessions.get(db, sessionId);
       if (!session?.complete) return;
       const media = session.media ?? NO_MEDIA;
-      const thumbnail = await thumbnailPeople(session.video_id, media.title).catch((error: unknown) => {
-        log.error({ sessionId, err: error instanceof Error ? error.message : String(error) }, "thumbnail read failed");
-        return [];
-      });
-      const shown = await printedCards(media.title).catch((error: unknown) => {
-        log.error({ sessionId, err: error instanceof Error ? error.message : String(error) }, "card read failed");
-        return [] as PrintedCard[];
-      });
+      const [thumbnail, shown] = await Promise.all([
+        thumbnailPeople(session.video_id, media.title).catch((error: unknown) => {
+          log.error({ sessionId, err: error instanceof Error ? error.message : String(error) }, "thumbnail read failed");
+          return [];
+        }),
+        printedCards(media.title).catch((error: unknown) => {
+          log.error({ sessionId, err: error instanceof Error ? error.message : String(error) }, "card read failed");
+          return [] as PrintedCard[];
+        }),
+      ]);
       // Everyone the publisher printed, on the thumbnail or on a card in the video; the naming call and code use it alike.
       const printed = printedRoster(thumbnail, shown, config.card_max_people);
       const onStage = shown.filter((c) => c.people.length <= config.card_max_people);

@@ -2,11 +2,13 @@ import { loadPrompt, runAgent, type Agent, type Prompt } from '../agent.ts';
 import type { Db } from '../db/pool.ts';
 import type { RunClaude } from '../llm.ts';
 import type { Brief, BriefItem } from '../brief-types.ts';
+import { eachConcurrent } from './concurrent.ts';
 import { MAX_ATTEMPTS } from './resolve.ts';
 
 export const BRIEF_PROMPT = 'v4';
 const MAX_TITLE = 60;
-const NEW_CLAIMS = 3;
+const FIRST_BRIEF_CLAIMS = 3;
+const REWRITE_CLAIMS = 6;
 const MAX_TIMELINE = 6;
 const MAX_VIEWS = 4;
 const MAX_QUESTIONS = 3;
@@ -149,14 +151,15 @@ async function pendingStories(db: Db, limit: number | null): Promise<{ id: strin
        select b.claim_count, l.prompt_version from story_briefs b left join llm_calls l on l.id = b.call_id
        where b.story_id = s.id order by b.version desc limit 1) last on true
      where s.status <> 'merged'
-       and (n.count - coalesce(last.claim_count, 0) >= $2
+       and ((last.claim_count is null and n.count >= $2)
+            or (last.claim_count is not null and n.count - last.claim_count >= $3)
             -- An open story's brief from an older prompt is rewritten once, so a new brief field reaches live stories.
             or (s.status = 'open' and last.claim_count is not null and n.count >= $2 and last.prompt_version is distinct from $1))
        and not exists (select 1 from llm_calls l where l.step = 'story-brief' and l.subject_kind = 'story' and l.subject_id = s.id || '@' || n.count
                        and l.prompt_version = $1 and l.error is null)
        and (select count(*) from llm_calls l where l.step = 'story-brief' and l.subject_kind = 'story' and l.subject_id = s.id || '@' || n.count
-            and l.prompt_version = $1 and l.error is not null) < $3
-     order by s.id limit $4`, [BRIEF_PROMPT, NEW_CLAIMS, MAX_ATTEMPTS, limit]);
+            and l.prompt_version = $1 and l.error is not null) < $4
+     order by s.id limit $5`, [BRIEF_PROMPT, FIRST_BRIEF_CLAIMS, REWRITE_CLAIMS, MAX_ATTEMPTS, limit]);
   return rows.map((r) => ({ id: r.id, title: r.title, count: r.count }));
 }
 
@@ -176,18 +179,18 @@ async function loadBriefClaims(db: Db, storyId: string): Promise<BriefClaim[]> {
 
 export type BriefsSummary = { calls: number; written: number; rejected: number; cost_usd: number };
 
-/** Writes a brief for each story with 3 or more live claims and no brief, or 3 or more live claims since the last one; a brief that fails its check is not stored. */
-export async function briefsOnce(db: Db, { run, limit = null }: { run?: RunClaude; limit?: number | null } = {}): Promise<BriefsSummary> {
+/** Writes a brief for each story with 3 or more live claims and no brief, or 6 or more live claims since the last one; a brief that fails its check is not stored. */
+export async function briefsOnce(db: Db, { run, limit = null, concurrency = 1 }: { run?: RunClaude; limit?: number | null; concurrency?: number } = {}): Promise<BriefsSummary> {
   const sum: BriefsSummary = { calls: 0, written: 0, rejected: 0, cost_usd: 0 };
   const stories = await pendingStories(db, limit);
   const prompt = stories.length ? await loadPrompt('story-brief', BRIEF_PROMPT) : null;
-  for (const story of stories) {
+  await eachConcurrent(stories, concurrency, async (story) => {
     const claims = await loadBriefClaims(db, story.id);
     const r = await runAgent(db, briefAgent(prompt!, claims), { kind: 'story', id: `${story.id}@${story.count}` }, { story, claims }, run);
     sum.calls++;
     sum.cost_usd += r.meta.cost_usd ?? 0;
     if (r.error) sum.rejected++; else sum.written++;
     console.log(`story-brief ${story.id}@${story.count} -> ${r.error ? `ERROR ${r.error}` : `v${r.result}`}`);
-  }
+  });
   return sum;
 }

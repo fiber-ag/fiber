@@ -193,7 +193,7 @@ test('resolveOnce merges re-reports and independent voices, skips chains, and un
       await seedClaim(db, { id: 4, call: 204, day: 0.5, source: 's-c', stance: 'bearish', statement: 'Elon Musk says Bitcoin remains safe for now amid quantum concerns' });
       await resolveOnce(db, { run: fake });
       assert.equal((await db.query(`select status from claims where id = 4`)).rows[0].status, 'live');
-      assert.deepEqual((await db.query(`select dropped from llm_calls where step = 'resolve' and subject_id = '1:4'`)).rows[0].dropped, ['pair 1:4: stance differs']);
+      assert.deepEqual(await resolveCalls(), ['1:2', '1:3'], 'stance mismatch is pre-filtered in SQL without an LLM call');
     } finally {
       console.log = log;
     }

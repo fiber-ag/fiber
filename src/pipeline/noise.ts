@@ -39,6 +39,7 @@ export async function noiseAgent(prompt?: Prompt): Promise<Agent<NoiseInput, Noi
   return {
     id: 'noise',
     model: 'haiku',
+    thinking: false,
     prompt: prompt ?? await loadPrompt('noise', NOISE_PROMPT),
     schema: () => ({
       type: 'object',

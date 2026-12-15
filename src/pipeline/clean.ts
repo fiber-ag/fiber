@@ -215,7 +215,8 @@ const nullable = (schema: object) => ({ anyOf: [schema, { type: 'null' }] });
 export async function cleanAgent(version: string = CLEAN_PROMPT, prompt?: Prompt): Promise<Agent<Case, ProposedEdit[], { proposals: string[] }>> {
   return {
     id: 'clean',
-    model: 'sonnet',
+    model: 'haiku',
+    thinking: false,
     prompt: prompt ?? await loadPrompt('clean', version),
     schema: () => ({
       type: 'object', additionalProperties: false, required: ['edits'],

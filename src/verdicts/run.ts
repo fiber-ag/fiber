@@ -124,7 +124,7 @@ export async function verdictAgent(opts: { fetch?: typeof globalThis.fetch } = {
     prompt: await loadPrompt('verdict', VERDICT_PROMPT),
     webSearch: true,
     tools: TOOLS,
-    maxToolTurns: 8,
+    maxToolTurns: 4,
     schema: () => SCHEMA,
     message: verdictMessage,
     parse: parseVerdict,

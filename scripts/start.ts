@@ -10,19 +10,19 @@ const TASKS: Record<string, string[]> = {
   poll: ['fiber', 'poll'],
   // Receives the GPU box's pushes on 127.0.0.1:3200; Caddy routes fiber.ag/speech/* here.
   speech: ['fiber', 'speech', 'serve'],
-  // No limit: each pass drains every queue. After a long outage the first pass is hours long and new articles wait behind it.
-  pipeline: ['fiber', 'pipeline', '--concurrency', '4', '--gate-concurrency', '6'],
+  // Independent parallel agent loops: each polls its own SQL queue and never blocks another stage.
+  gate: ['fiber', 'gate', '--concurrency', '6'],
+  articles: ['fiber', 'argue', 'articles', '--concurrency', '4'],
+  videos: ['fiber', 'argue', 'videos', '--concurrency', '4'],
+  resolve: ['fiber', 'resolve', '--concurrency', '6'],
+  stories: ['fiber', 'stories', '--concurrency', '4'],
   moves: ['fiber', 'moves', '--watch'],
-  // Review and verdicts for video claims, once an hour. Videos themselves come in as links the stream box runs.
-  videos: ['fiber', 'videos', 'sync'],
   // One-shot passes over their own pending queues, rerun every EVERY seconds once they exit cleanly.
-  classify: ['fiber', 'classify'],
-  review: ['fiber', 'review'],
-  clean: ['fiber', 'clean'],
+  // review, clean and verdicts stay on-demand CLI commands rather than always-on hourly loops.
   enrich: ['fiber', 'enrich'],
   avatars: ['fiber', 'avatars'],
 };
-const EVERY: Record<string, number> = { classify: 60, review: 3600, clean: 3600, enrich: 3600, avatars: 3600, videos: 3600 };
+const EVERY: Record<string, number> = { enrich: 3600, avatars: 3600 };
 const COLORS = [36, 33, 35, 32, 34, 31, 96, 93];
 const children = new Map<string, ChildProcess>();
 let stopping = false;

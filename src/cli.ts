@@ -19,7 +19,7 @@ import { classifyOnce } from './classify.ts';
 import { fetchImages } from './images.ts';
 import { resolveOnce, undoMerge } from './pipeline/resolve.ts';
 import { storyStageLines, storyStagesOnce } from './pipeline/story-stages.ts';
-import { pipelineOnce } from './pipeline/run.ts';
+import { argueArticlesOnce, argueVideosOnce, gateStageOnce, pipelineOnce } from './pipeline/run.ts';
 import { addAlias, retractAlias, retractSpeaker } from './identity.ts';
 import { assignSpeakers } from './pipeline/speaker.ts';
 import { matchVoices, storeVoiceprints } from './pipeline/voiceprints.ts';
@@ -524,14 +524,88 @@ try {
       } while (!args.includes('--once'));
       break;
     }
-    case 'stories': {
+    case 'gate': {
       const limit = flag(args, '--limit') ? Number(flag(args, '--limit')) : null;
-      const sinceFlag = flag(args, '--since');
-      const since = sinceFlag ? new Date(`${sinceFlag}T00:00:00Z`) : undefined;
-      if (since && Number.isNaN(since.getTime())) throw new Error('usage: fiber stories [--since YYYY-MM-DD] [--limit N] [--once]');
+      const maxAgeDays = Number(flag(args, '--max-age-days') ?? 7) || null;
+      const concurrency = Number(flag(args, '--concurrency') ?? 6) || 6;
       do {
         try {
-          for (const line of storyStageLines(await storyStagesOnce(db, { limit, since }), C.bold, C.reset)) console.log(line);
+          const s = await gateStageOnce(db, { limit, maxAgeDays, concurrency });
+          console.log(`${C.bold}gate${C.reset}: ${s.episodes} episodes, cost_usd ${s.cost_usd.toFixed(4)}`);
+        } catch (err) {
+          if (args.includes('--once')) throw err;
+          console.error(`gate: ${(err as Error).message}`);
+        }
+        if (!args.includes('--once')) await new Promise((r) => setTimeout(r, 15_000));
+      } while (!args.includes('--once'));
+      break;
+    }
+    case 'argue': {
+      const [scope] = positional(args);
+      if (scope !== 'articles' && scope !== 'videos') throw new Error('usage: fiber argue <articles | videos> [--once] [--limit N] [--max-age-days N] [--concurrency N] [--prompt vN] [--context | --no-context]');
+      const limit = flag(args, '--limit') ? Number(flag(args, '--limit')) : null;
+      const maxAgeDays = Number(flag(args, '--max-age-days') ?? 7) || null;
+      const concurrency = Number(flag(args, '--concurrency') ?? 4) || 4;
+      const version = flag(args, '--prompt');
+      const ctxOpt = args.includes('--no-context') ? { context: false } : args.includes('--context') ? { context: true } : {};
+      const sleepMs = scope === 'videos' ? 10_000 : 15_000;
+      do {
+        let full = false;
+        try {
+          const s = scope === 'articles'
+            ? await argueArticlesOnce(db, { limit, version, maxAgeDays, concurrency, ...ctxOpt })
+            : await argueVideosOnce(db, { limit, concurrency, ...ctxOpt });
+          console.log(`${C.bold}${scope}${C.reset}: ${s.episodes} episodes, ${s.calls} calls, ${s.filed} filed, ${s.dropped} dropped, ${s.errors} errors, cost_usd ${s.cost_usd.toFixed(4)}`);
+          const st = s.streams;
+          if (st) {
+            console.log(`  streams: ${st.spans} spans, noise ${st.noise.labelled} labelled in ${st.noise.calls} calls (${st.noise.errors} errors, ${st.noise.dropped} dropped), `
+              + `voices ${st.voices.matched} matched by voiceprint, ${st.voices.stored} voiceprints stored, `
+              + `${st.assigned} turns attributed, ${st.windows} windows`);
+          }
+          if (s.reextract) console.log(`  ${reextractLine(s.reextract)}`);
+          full = limit !== null && s.calls >= limit;
+        } catch (err) {
+          if (args.includes('--once')) throw err;
+          console.error(`${scope}: ${(err as Error).message}`);
+        }
+        if (!args.includes('--once') && !full) await new Promise((r) => setTimeout(r, sleepMs));
+      } while (!args.includes('--once'));
+      break;
+    }
+    case 'resolve': {
+      const limit = flag(args, '--limit') ? Number(flag(args, '--limit')) : null;
+      const concurrency = Number(flag(args, '--concurrency') ?? 6) || 6;
+      let since: string | null = null;
+      let sweptAt = 0;
+      do {
+        let full = false;
+        try {
+          const sweep = Date.now() - sweptAt > 3_600_000;
+          const r = await resolveOnce(db, { limit, concurrency, since: sweep ? null : since });
+          if (limit === null || r.pairs < limit) {
+            since = r.newest;
+            if (sweep) sweptAt = Date.now();
+          }
+          console.log(`${C.bold}resolve${C.reset}: ${r.pairs} pairs, ${r.merged} merged, ${r.re_reports} re-reports, ${r.refers} refers (${r.events} new events), ${r.dropped} dropped, ${r.errors} errors, cost_usd ${r.cost_usd.toFixed(4)}`);
+          await embedMissing(db).then((n) => n && console.log(`${C.bold}embed${C.reset}: ${n} claims`), (err) => console.error(`embed: ${(err as Error).message}`));
+          full = limit !== null && r.pairs >= limit;
+        } catch (err) {
+          if (args.includes('--once')) throw err;
+          console.error(`resolve: ${(err as Error).message}`);
+        }
+        if (!args.includes('--once') && !full) await new Promise((r) => setTimeout(r, 15_000));
+      } while (!args.includes('--once'));
+      break;
+    }
+    case 'stories': {
+      const limit = flag(args, '--limit') ? Number(flag(args, '--limit')) : null;
+      const concurrency = Number(flag(args, '--concurrency') ?? 1) || 1;
+      const sinceFlag = flag(args, '--since');
+      const since = sinceFlag ? new Date(`${sinceFlag}T00:00:00Z`) : undefined;
+      if (since && Number.isNaN(since.getTime())) throw new Error('usage: fiber stories [--since YYYY-MM-DD] [--limit N] [--concurrency N] [--once]');
+      do {
+        try {
+          for (const line of storyStageLines(await storyStagesOnce(db, { limit, since, concurrency }), C.bold, C.reset)) console.log(line);
         } catch (err) {
           if (args.includes('--once')) throw err;
           console.error(`stories: ${(err as Error).message}`);
