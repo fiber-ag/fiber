@@ -316,6 +316,27 @@ test('grounded X avatar fast-paths without LLM using x_authors.avatar_url before
   assert.match(row.image_url, /^\/api\/profile-images\/p-x-alice-[a-f0-9]{8}\.png$/);
 }));
 
+test('person with Wikidata QID or official profile portrait does not fast-path to X avatar', () => withSchema('avatar_official_first', async (db) => {
+  await db.query(`insert into entities (id, type, name, meta) values ('p:vitalik', 'person', 'Vitalik Buterin', '{"wikidata":"Q16197959","x_handle":"VitalikButerin"}')`);
+  await db.query(`insert into entity_profiles (entity_id, source, image_url, url) values ('p:vitalik', 'wikipedia', 'https://commons.wikimedia.org/wiki/Special:FilePath/Vitalik.jpg?width=256', 'https://en.wikipedia.org/wiki/Vitalik_Buterin')`);
+  await db.query(`insert into x_authors (handle, name, avatar_url) values ('vitalikbuterin', 'Vitalik', 'https://pbs.twimg.com/profile_images/1/moonkin_400x400.jpg')`);
+  const fetched: string[] = [];
+  let llmCalled = 0;
+  const r = await findAvatar(db, 'p:vitalik', {
+    fetch: async (raw) => { fetched.push(String(raw)); return new Response(png(300, 300)); },
+    run: scripted([step('choose', { ref: 'img1', reason: 'Official Wikipedia portrait beats X avatar' })], (user) => {
+      llmCalled++;
+      assert.match(user, /ref img1:.*profile/);
+    }),
+  });
+  assert.equal(r.kind, 'done');
+  assert.equal(llmCalled, 1);
+  assert.equal(fetched[0], 'https://commons.wikimedia.org/wiki/Special:FilePath/Vitalik.jpg?width=256');
+  const row = (await db.query(`select status, provenance from entity_avatars where entity_id = 'p:vitalik'`)).rows[0];
+  assert.equal(row.status, 'found');
+  assert.equal(JSON.parse(row.provenance).kind, 'profile');
+}));
+
 test('Wikidata aliases ground acronyms, search_wikipedia surfaces QIDs, wide org logos pass, and transient failures mark error', () => withSchema('avatar_improvements', async (db) => {
   const session = toolSession(async (raw) => {
     const url = new URL(String(raw));

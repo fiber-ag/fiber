@@ -59,9 +59,10 @@ export async function loadDossier(db: Db, entityId: string): Promise<Dossier | n
      order by c.first_said_at desc limit 5`, [entityId],
   )).rows;
   const seeds: Dossier['seeds'] = [];
-  if (remote(row.x_avatar_url)) seeds.push({ url: row.x_avatar_url, provenance: { kind: 'x', source: row.meta.x_handle ?? entityId, grounded: true } });
+  // Official/editorial portraits come first; X avatars are backup seeds only.
   if (remote(row.image_url)) seeds.push({ url: row.image_url, provenance: { kind: 'profile', source: row.profile_url ?? row.source, grounded: true } });
   if (remote(row.meta.image)) seeds.push({ url: row.meta.image, provenance: { kind: 'metadata', source: entityId, grounded: true } });
+  if (remote(row.x_avatar_url)) seeds.push({ url: row.x_avatar_url, provenance: { kind: 'x', source: row.meta.x_handle ?? entityId, grounded: true } });
   if (typeof row.meta.x_handle === 'string' && row.meta.x_handle) seeds.push({ url: xUrl(row.meta.x_handle), provenance: { kind: 'x', source: row.meta.x_handle, grounded: true } });
   return {
     id: row.id, name: row.name, type: row.type, aliases: row.aliases, headline: row.headline, summary: row.summary,
@@ -388,14 +389,16 @@ export async function findAvatar(db: Db, entityId: string, deps: AvatarDeps = {}
   if (dossier.website) surface(session, dossier.website, { kind: 'profile', source: dossier.id, grounded: true }, true);
   if (dossier.profileUrl) surface(session, dossier.profileUrl, { kind: 'profile', source: dossier.id, grounded: true }, true);
   const initial: Step[] = [];
+  const hasNonXSeed = dossier.seeds.some((s) => s.provenance.kind !== 'x');
+  const xOnlyAuto = dossier.id.startsWith('p:x-') && !hasNonXSeed && !dossier.qid && !dossier.website && !dossier.profileUrl;
   for (const seed of dossier.seeds) surface(session, seed.url, seed.provenance);
   for (const url of [...session.surfaced.keys()].slice(0, budget.fetches)) {
     const observation = await inspect(session, url);
     initial.push({ action: { note: 'Known dossier image', tool: 'inspect_image', args: { url } }, observation, fetches: 1 });
-    // Stop inspecting fallback seeds once a grounded X avatar verifies.
-    if ([...session.verified.values()].some((v) => v.provenance.kind === 'x' && v.provenance.grounded)) break;
+    // For X-only auto-promoted accounts, stop once the primary X avatar verifies so unavatar fallback is not fetched unnecessarily.
+    if (xOnlyAuto && [...session.verified.values()].some((v) => v.provenance.kind === 'x' && v.provenance.grounded)) break;
   }
-  const directX = [...session.verified.entries()].find(([, v]) => v.provenance.kind === 'x' && v.provenance.grounded);
+  const directX = xOnlyAuto ? [...session.verified.entries()].find(([, v]) => v.provenance.kind === 'x' && v.provenance.grounded) : undefined;
   if (directX) {
     const [ref, verified] = directX;
     const reason = `Grounded X profile picture for ${verified.provenance.source}`;
