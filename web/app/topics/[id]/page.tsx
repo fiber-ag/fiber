@@ -20,6 +20,7 @@ import { ClaimFeed } from "@/components/ClaimFeed";
 import { CoinGeckoCredit } from "@/components/CoinGeckoCredit";
 import { EntityChart } from "@/components/EntityChart";
 import { EntityAbout, EntityHeader, hasAbout } from "@/components/EntityHeader";
+import { LiveChart } from "@/components/LiveChart";
 import { MarketSnapshot } from "@/components/MarketSnapshot";
 import { TreasurySplit } from "@/components/TreasurySplit";
 import { activity, stockListings, topVoices } from "@/lib/company-markets";
@@ -76,15 +77,15 @@ export default async function TopicPage({ params, searchParams }: { params: Prom
   const tokens = listings.filter((t) => t.company === id);
   const own = entity.type === "asset" && !tokens.length ? await solanaMint(pool, id) : null;
   const mints = own ? [{ mint: own, symbol: entity.symbol ?? entity.name }] : tokens;
-  // Only entities with a price or a Solana token have an Overview; the rest open on Compare.
+  // Only entities with a price or a Solana token have an Overview; the rest open on Latest.
   const market = !!entity.symbol || mints.length > 0;
-  const home = market ? "overview" : "compare";
+  const home = market ? "overview" : "latest";
   const rawTab = one(sp, "tab");
   const tab: "overview" | "compare" | "latest" | "talks" | "solana" =
     rawTab === "compare" || rawTab === "latest" || rawTab === "talks" ? rawTab
     : mints.length && (rawTab === "solana" || (!rawTab && one(sp, "mint"))) ? "solana"
-    // Links that carry only a filter were written for the comparison.
-    : !rawTab && FILTERS.some((k) => one(sp, k)) ? "compare"
+    // A link that carries only a filter wants the filtered feed.
+    : !rawTab && FILTERS.some((k) => one(sp, k)) ? "latest"
     : home;
   const tabParam = (t: string) => (t === home ? null : t);
   const token = mints.find((t) => t.mint === one(sp, "mint")) ?? mints[0];
@@ -148,16 +149,16 @@ export default async function TopicPage({ params, searchParams }: { params: Prom
       {feeds && (
         <p className="mt-3 text-[14px] text-ink-soft">
           {s ? <>
-            <Link href={`${withParam(base, { tab: tabParam("compare"), days: here.days }, "story", "all")}#voices`} className={link}>{s.people} {s.people === 1 ? "person" : "people"} ↓</Link>
-            {" · "}{s.claims} statement{s.claims === 1 ? "" : "s"} · {window}
+            {s.people} {s.people === 1 ? "person" : "people"}{" · "}{s.claims} statement{s.claims === 1 ? "" : "s"} · {window}
           </> : `No speakers on record ${days ? "in the " + window : "yet"}`}
         </p>
       )}
 
       <PageTabs label={`${entity.name} views`} tabs={[
         ...(market ? [{ href: base, label: "Overview", on: overview }] : []),
-        { href: withParam(base, { q, source, days: here.days }, "tab", tabParam("compare")), label: "Compare", on: tab === "compare" },
-        { href: withParam(base, { q, source, days: here.days }, "tab", "latest"), label: "Latest", on: tab === "latest" },
+        { href: withParam(base, { q, source, days: here.days }, "tab", tabParam("latest")), label: "Latest", on: tab === "latest" },
+        // No tab of its own: only the Opposing Views card links here.
+        ...(tab === "compare" ? [{ href: withParam(base, here, "tab", "compare"), label: "Compare", on: true }] : []),
         ...(token ? [{ href: `${base}?tab=solana&mint=${token.mint}`, label: "Solana activity", on: tab === "solana" }] : []),
       ]} />
       {overview && feed && (
@@ -168,7 +169,7 @@ export default async function TopicPage({ params, searchParams }: { params: Prom
             <div className="min-w-0 space-y-6">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <SubTitle>What people are saying</SubTitle>
-                <Link href={`${base}?tab=compare`} className={link}>Compare people →</Link>
+                <Link href={`${base}?tab=latest`} className={link}>All statements →</Link>
               </div>
               {splits.length > 0 && <div id="sol-treasury" className="scroll-mt-36"><TreasurySplit splits={splits} /></div>}
               <ClaimFeed initial={feed.claims} cursor={feed.next_cursor} query={new URLSearchParams({ entity: id }).toString()} />
@@ -195,6 +196,7 @@ export default async function TopicPage({ params, searchParams }: { params: Prom
               ))}
             </nav>
           )}
+          <LiveChart key={token.symbol} symbol={token.symbol.toUpperCase()} logo={tokens.find((t) => t.mint === token.mint)?.image ?? entity.image} />
           <MintInspector key={token.mint} initialMint={token.mint} discussionHref={`${base}?tab=latest`} />
         </div>
       )}
