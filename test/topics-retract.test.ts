@@ -25,7 +25,6 @@ const DEFAULT_HANDLES: Record<string, string> = {
 
 async function seedBase(db: Db) {
   await db.query(`
-    insert into sources (id, kind, url, tier) values ('x', 'x', 'https://x.com', 2);
     insert into entities (id, type, name, meta) values
       ('p:alice', 'person', 'Alice Chen', '{"follow": true, "x_handle": "AliceChen"}'::jsonb),
       ('p:bob', 'person', 'Bob Ray', '{"follow": true, "x_handle": "@bobray"}'::jsonb),

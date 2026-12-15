@@ -250,7 +250,6 @@ test('evalArguments for arguments-video runs video-v3 and scores with v5', () =>
 
 test('seedArgumentsSet and evalArguments support arguments-x stage with x-v1 prompt', () => withSchema('evals_arguments_x', async (db) => {
   await db.query(`
-    insert into sources (id, kind, url, tier) values ('x', 'x', 'https://x.com', 2);
     insert into entities (id, type, name) values
       ('p:ann', 'person', 'Ann Lee'),
       ('cg:solana', 'asset', 'Solana');

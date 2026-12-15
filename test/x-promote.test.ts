@@ -6,7 +6,6 @@ import { promoteAuthors } from '../src/x/promote.ts';
 import { meta, withSchema } from './schema.ts';
 
 const seedXSource = async (db: Parameters<Parameters<typeof withSchema>[1]>[0]) => {
-  await db.query(`insert into sources (id, kind, url, tier) values ('x', 'x', 'https://x.com', 2)`);
 };
 
 test('a triaged-in stranger post gets a new auto person with no aliases', () => withSchema('x_promote_stranger', async (db) => {

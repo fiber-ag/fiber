@@ -22,7 +22,6 @@ const NOW_MS = Date.parse('2026-12-13T12:00:00Z');
 const ACTOR = { actor: 'human:owner', reason: 'manual curation' };
 
 async function seedXSource(db: Db) {
-  await db.query(`insert into sources (id, kind, url, tier) values ('x', 'x', 'https://x.com', 2)`);
 }
 
 async function seedTopic(db: Db, id: string, name: string) {

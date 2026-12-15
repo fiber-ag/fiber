@@ -197,7 +197,6 @@ test('a stored gate-v2 decision does not satisfy gate-v3', () => withSchema('gat
 
 test('gateUntriaged wide-gates high-like and seed X posts while skipping low-like and short X noise', () => withSchema('gate_x_selective', async (db) => {
   await db.query(`
-    insert into sources (id, kind, url, tier) values ('x', 'x', 'https://x.com', 2);
     insert into x_accounts (handle, name, origin, status) values
       ('vip', 'VIP Person', 'seed', 'active'),
       ('crowd1', 'Crowd One', 'auto', 'active');

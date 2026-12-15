@@ -46,7 +46,6 @@ function rawRow(o: RawRowOpts) {
 }
 
 const seedXSource = async (db: Parameters<Parameters<typeof withSchema>[1]>[0]) => {
-  await db.query(`insert into sources (id, kind, url, tier) values ('x', 'x', 'https://x.com', 2)`);
 };
 
 test('buildTopicQuery quotes phrases and stays under 500 chars', () => {

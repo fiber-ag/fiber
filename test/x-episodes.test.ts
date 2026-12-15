@@ -9,7 +9,6 @@ import { meta, withSchema } from './schema.ts';
 
 test('posts become one episode per author with the author on every span', () => withSchema('x_episodes_basic', async (db) => {
   await db.query(`
-    insert into sources (id, kind, url, tier) values ('x', 'x', 'https://x.com', 2);
     insert into entities (id, type, name) values
       ('p:ann', 'person', 'Ann Lee'),
       ('p:bob', 'person', 'Bob Ray'),
@@ -104,7 +103,6 @@ test('posts become one episode per author with the author on every span', () => 
 
 test('more than 40 posts split into chunks', () => withSchema('x_episodes_chunks', async (db) => {
   await db.query(`
-    insert into sources (id, kind, url, tier) values ('x', 'x', 'https://x.com', 2);
     insert into entities (id, type, name) values ('p:ann', 'person', 'Ann Lee'), ('cg:bitcoin', 'asset', 'Bitcoin');
     insert into entity_aliases (entity_id, alias, mode) values ('cg:bitcoin', 'Bitcoin', 'word_ci');
   `);
@@ -140,7 +138,6 @@ test('more than 40 posts split into chunks', () => withSchema('x_episodes_chunks
 test('a 30-day-old post episode is still pending', () => withSchema('x_episodes_age', async (db) => {
   await db.query(`
     insert into sources (id, kind, url, tier) values
-      ('x', 'x', 'https://x.com', 2),
       ('s-rss', 'rss', 'https://example.com/feed', 1);
     insert into entities (id, type, name) values ('p:ann', 'person', 'Ann Lee'), ('cg:bitcoin', 'asset', 'Bitcoin');
     insert into entity_aliases (entity_id, alias, mode) values ('cg:bitcoin', 'Bitcoin', 'word_ci');
@@ -159,7 +156,6 @@ test('a 30-day-old post episode is still pending', () => withSchema('x_episodes_
 test('buildArticleEpisodes never picks up x items', () => withSchema('x_episodes_no_article', async (db) => {
   await db.query(`
     insert into sources (id, kind, url, tier) values
-      ('x', 'x', 'https://x.com', 2),
       ('s-rss', 'rss', 'https://example.com/feed', 1);
     insert into entities (id, type, name) values ('p:ann', 'person', 'Ann Lee'), ('cg:bitcoin', 'asset', 'Bitcoin');
     insert into entity_aliases (entity_id, alias, mode) values ('cg:bitcoin', 'Bitcoin', 'word_ci');
@@ -175,7 +171,6 @@ test('buildArticleEpisodes never picks up x items', () => withSchema('x_episodes
 
 test('loadEpisodeInput, argumentsMessage, and pipelineOnce wire X posts with author as verified speaker', () => withSchema('x_episodes_pipeline', async (db) => {
   await db.query(`
-    insert into sources (id, kind, url, tier) values ('x', 'x', 'https://x.com', 2);
     insert into entities (id, type, name) values
       ('p:ann', 'person', 'Ann Lee'),
       ('cg:bitcoin', 'asset', 'Bitcoin');
