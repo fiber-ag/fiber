@@ -7,7 +7,8 @@ from fastapi.testclient import TestClient
 
 from speech.asr import FakeTranscriber
 from speech.diarizer import FakeDiarizer
-from speech.events import Word, parse_event
+from speech import server
+from speech.events import Health, SessionEnded, Word, parse_event
 from speech.server import create_app
 
 FIXTURE = str(Path(__file__).parent / "fixtures" / "tone-3s.wav")
@@ -389,3 +390,42 @@ def test_a_recording_with_cards_on_reads_its_whole_pictures_for_cards():
     finally:
         on.close()
         off.close()
+
+
+def _quiet_session(start, source, transcriber, **_):
+    """A session that reports once, then says nothing for a while (a video run waiting for its captions), then ends."""
+    yield Health(t=5.0, lag_s=0.0, gpu_ms_asr=0.0, buffer_s=0.0)
+    time.sleep(0.5)
+    yield SessionEnded(reason="source_ended")
+
+
+def _events_of(app, config: dict) -> list:
+    with TestClient(app) as client, client.websocket_connect("/sessions") as ws:
+        ws.send_json({"session_id": "quiet", "file": FIXTURE, "config": config})
+        events = []
+        while True:
+            event = parse_event(ws.receive_text())
+            events.append(event)
+            if event.type == "session.ended":
+                return events
+
+
+def test_a_quiet_video_run_sends_its_last_health_again(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(server, "run_session", _quiet_session)
+    app = create_app(lambda: FakeTranscriber([]), data_root=tmp_path, keepalive_s=0.1)
+    events = _events_of(app, {"diar_mode": "whole"})
+    healths = [e for e in events if e.type == "health"]
+    assert len(healths) >= 3 and all(h.t == 5.0 for h in healths)
+    assert events[-1].reason == "source_ended"
+
+
+def test_a_video_run_quiet_past_the_limit_is_left_to_the_watchdog(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(server, "run_session", _quiet_session)
+    app = create_app(lambda: FakeTranscriber([]), data_root=tmp_path, keepalive_s=0.1, max_quiet_s=0.0)
+    assert [e.type for e in _events_of(app, {"diar_mode": "whole"})] == ["health", "session.ended"]
+
+
+def test_a_quiet_live_session_is_not_kept_alive(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(server, "run_session", _quiet_session)
+    app = create_app(lambda: FakeTranscriber([]), data_root=tmp_path, keepalive_s=0.1)
+    assert [e.type for e in _events_of(app, {"diar_mode": "rolling"})] == ["health", "session.ended"]

@@ -4,6 +4,7 @@ import asyncio
 import logging
 import os
 import threading
+import time
 from pathlib import Path
 from typing import Callable
 
@@ -13,7 +14,7 @@ from pydantic import ValidationError
 from speech.asr import Transcriber, WhisperTranscriber
 from speech.captions import CaptionFeed, CaptionGate, CardReading, LiveCaptionFeed, RapidReader, ReplayCaptionFeed, TextReader
 from speech.diarizer import DEFAULT_DIAR_MODEL, Diarizer, PyannoteDiarizer
-from speech.events import Region, SessionEnded, StartMessage
+from speech.events import Health, Region, SessionEnded, StartMessage
 from speech.recorder import Recorder
 from speech.registry import Registry
 from speech.registry_store import RegistryStore
@@ -23,6 +24,13 @@ from speech.source import BlockedError, FileSource, Probe, Source, SourceError, 
 log = logging.getLogger(__name__)
 
 WHOLE = Region(x0=0.0, y0=0.0, x1=1.0, y1=1.0)
+
+# A video run (whole mode) has waits that send nothing: at the end of the audio it waits for its caption video to catch
+# up, then for the crops still queued to be read. The worker closes a link that says nothing for 5 minutes, so while a
+# video run is quiet its last health goes out again this often.
+KEEPALIVE_S = 30.0
+# Past this much quiet the keepalive stops, so a run that really hangs is still closed by the worker's watchdog.
+MAX_QUIET_S = 30 * 60.0
 
 
 # One reader for the process, like the transcriber: its models load once, on the first crop of the first session.
@@ -112,6 +120,8 @@ def create_app(
     data_root: Path,
     diarizer_factory: Callable[[], Diarizer] | None = None,
     probe: Callable[[str], Probe] = probe_youtube,
+    keepalive_s: float = KEEPALIVE_S,
+    max_quiet_s: float = MAX_QUIET_S,
 ) -> FastAPI:
     app = FastAPI()
     state: dict = {"transcriber": None, "diarizer": None}
@@ -232,8 +242,26 @@ def create_app(
                 close_captions()
 
         watcher = asyncio.create_task(watch_close())
+        # Only a video run is kept alive: a live session that goes quiet is broken, and the worker should close it.
+        keep_alive = start.config.diar_mode == "whole"
+        last_health: Health | None = None
+        quiet_since = time.monotonic()
         try:
-            while (event := await queue.get()) is not None:
+            while True:
+                if not keep_alive:
+                    event = await queue.get()
+                else:
+                    try:
+                        event = await asyncio.wait_for(queue.get(), timeout=keepalive_s)
+                    except asyncio.TimeoutError:
+                        if last_health is not None and time.monotonic() - quiet_since < max_quiet_s:
+                            await ws.send_text(last_health.model_dump_json())
+                        continue
+                if event is None:
+                    break
+                if isinstance(event, Health):
+                    last_health = event
+                quiet_since = time.monotonic()
                 await ws.send_text(event.model_dump_json())
         finally:
             # Whatever ended the loop (disconnect, shutdown, a failed send), nobody is listening any more.
