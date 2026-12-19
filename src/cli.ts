@@ -29,7 +29,7 @@ import { cleanOnce, decideProposal } from './pipeline/clean.ts';
 import { markNoise, markReextract, mergeClaims, reassignSpan, renameEntity, retractEdge, undoRevision, type NoiseLabel } from './edits.ts';
 import { seedArgumentsSet, STAGE_EVALS } from './pipeline/evals.ts';
 import { importPhotos, setProfile } from './profile.ts';
-import { addLesson, listLessons, mineLessons, parseScope, scopeLabel, setLessonStatus, type Lesson } from './pipeline/memory.ts';
+import { addLesson, consolidateLessons, isIneffective, listLessons, mineLessons, parseScope, scopeLabel, scoreLessons, setLessonStatus, type Lesson } from './pipeline/memory.ts';
 import { allTools, coingeckoProTools, coingeckoTools, serveMcpStdio, webTools, wikiTools } from './tools/index.ts';
 import { shadowsSettled } from './agent.ts';
 import { costReport, type CostRow } from './cost-report.ts';
@@ -315,16 +315,17 @@ function flag(args: string[], name: string): string | undefined {
   return i >= 0 ? args[i + 1] : undefined;
 }
 
-const LESSONS_USAGE = 'usage: fiber lessons <list [--agent A] [--status active|retired|promoted] | add --agent A --scope global|source:ID|entity:ID|episode:ID --body TEXT | retire ID --reason TEXT | promote ID --to TEXT | mine>';
+const LESSONS_USAGE = 'usage: fiber lessons <list [--agent A] [--status active|retired|promoted] | add --agent A --scope global|source:ID|entity:ID|episode:ID --body TEXT | retire ID --reason TEXT | promote ID --to TEXT | mine | score | consolidate entity:ID [--agent A] [--apply]>';
 
 async function lessons(db: Db, [sub, ...rest]: string[]): Promise<void> {
   switch (sub) {
     case 'list': {
       const rows = await listLessons(db, { agent: flag(rest, '--agent'), status: flag(rest, '--status') as Lesson['status'] | undefined });
       for (const l of rows) {
-        console.log(`${l.id.padStart(5)} ${l.status.padEnd(8)} ${l.agent_id.padEnd(9)} ${scopeLabel(l.scope_kind, l.scope_id).padEnd(24)} ${l.body}${l.reason ? `  [${l.reason}]` : ''}`);
+        const record = `${l.repeated}/${l.shown}`.padStart(6);
+        console.log(`${l.id.padStart(5)} ${l.status.padEnd(8)} ${l.agent_id.padEnd(9)} ${scopeLabel(l.scope_kind, l.scope_id).padEnd(24)} ${record}${isIneffective(l) ? ' ineffective' : ''} ${l.body}${l.reason ? `  [${l.reason}]` : ''}`);
       }
-      console.log(`${rows.length} lessons`);
+      console.log(`${rows.length} lessons (repeated/shown: reviewed calls that had the lesson and still made its mistake)`);
       return;
     }
     case 'add': {
@@ -336,6 +337,20 @@ async function lessons(db: Db, [sub, ...rest]: string[]): Promise<void> {
     case 'mine': {
       const r = await mineLessons(db);
       console.log(`${r.created} lessons created, ${r.skipped} skipped (eval set)`);
+      return;
+    }
+    case 'score': {
+      console.log(`${await scoreLessons(db)} lessons shown to reviewed calls`);
+      const bad = (await listLessons(db, { status: 'active' })).filter(isIneffective);
+      for (const l of bad) console.log(`ineffective ${l.id}: ${l.repeated}/${l.shown} ${l.body}`);
+      return;
+    }
+    case 'consolidate': {
+      const scope = parseScope(rest[0] ?? '');
+      if (scope.kind !== 'entity') throw new Error(LESSONS_USAGE);
+      const r = await consolidateLessons(db, { agent: flag(rest, '--agent') ?? 'arguments', entity: scope.id!, apply: rest.includes('--apply') });
+      console.log(`lessons ${r.sources.join(', ')} -> draft (call ${r.callId}):\n${r.draft}`);
+      console.log(r.applied ? `filed as lesson ${r.applied}; sources retired` : 'nothing changed: re-run with --apply to file this draft and retire the sources');
       return;
     }
     case 'retire':
@@ -645,8 +660,8 @@ try {
     case 'review-eval': {
       const [stage] = args;
       const version = flag(args, '--prompt');
-      if (!STAGE_EVALS[stage] || !version) throw new Error(`usage: fiber review-eval <${Object.keys(STAGE_EVALS).join(' | ')}> --prompt vN [--judge vN] [--context]`);
-      const r = await STAGE_EVALS[stage](db, { version, judge: flag(args, '--judge'), context: args.includes('--context') });
+      if (!STAGE_EVALS[stage] || !version) throw new Error(`usage: fiber review-eval <${Object.keys(STAGE_EVALS).join(' | ')}> --prompt vN [--judge vN] [--context [--semantic]]`);
+      const r = await STAGE_EVALS[stage](db, { version, judge: flag(args, '--judge'), context: args.includes('--context'), semantic: args.includes('--semantic') || undefined });
       console.log(`${C.bold}review-eval ${stage} ${version}${r.lessons ? '+ctx' : ''}${C.reset}${r.lessons ? ` (${r.lessons.length} lessons in context)` : ''}${r.judge_version ? ` judged by review ${r.judge_version}` : ''}: set ${r.set_hash}, ${r.n} examples, ${r.calls} new calls, cost_usd ${r.cost_usd.toFixed(4)}`);
       if (stage === 'review' && !r.scores.labeled) console.log('  no labels checked by a person yet: set `by` to your name in eval/sets/arguments.json');
       // The latest run of every prompt version on the same set and judge, side by side.
@@ -966,7 +981,7 @@ try {
       break;
     }
     default:
-      console.log('usage: fiber <migrate | seed | avatars [ID...] [--limit N] [--concurrency N] [--force] [--dry-run] | images [--limit N] | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | stories [--since YYYY-MM-DD] [--limit N] [--once] | debates | pipeline [--once] [--streams] [--limit N] [--max-age-days N] [--concurrency N] [--gate-concurrency N] [--prompt vN] [--context | --no-context] | unmerge CALL_ID | lessons <list [--agent A] [--status S] | add --agent A --scope SCOPE --body TEXT | retire ID --reason TEXT | promote ID --to TEXT | mine> | review [--windows] [--limit N] [--prompt vN] | review-set arguments [--n N] | review-eval <arguments | review> --prompt vN [--judge vN] [--context] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N | --from ISO [--to ISO]] | speakers [SESSION] | speakers backfill | alias <add FROM TO --reason TEXT [--name NAME] | retract FROM --reason TEXT | list> | speaker retract SESSION LABEL --reason TEXT [--to PERSON] | clean [--limit N] [--prompt vN] | clean pending | clean <approve | reject> ID --reason TEXT | edit <merge CLAIM CLAIM | retract-edge EDGE | rename ENTITY NAME | span-speaker SPAN PERSON|none | noise SPAN LABEL | reextract CLAIM> --reason TEXT | revisions [--limit N] [--actor A] | undo REVISION --reason TEXT | photos import [DIR] | profile set ENTITY [--image URL|PATH] [--headline TEXT] [--url URL] | identity | stream <stop ID | status> | speech <serve | on SOURCE | off SOURCE | list> | treasury backfill [ID...] | verdicts [--limit N] | x report [--days N] | x crowd <list | add @HANDLE --reason TEXT | remove @HANDLE --reason TEXT> | topics <discover | list | retract ID --reason TEXT> | mcp [all | coingecko | wiki | web] [--pro] | eval <set | v2 | report> [--n N]>');
+      console.log('usage: fiber <migrate | seed | avatars [ID...] [--limit N] [--concurrency N] [--force] [--dry-run] | images [--limit N] | enrich [ID...] [--all] [--force] | poll [--once] | extract [--once] [--limit N] [--prompt vN] [--source ID] | classify [--backfill] [--source ID] [--limit N] [--prompt vN] | moves [--backfill] [--watch] | stories [--since YYYY-MM-DD] [--limit N] [--once] | debates | pipeline [--once] [--streams] [--limit N] [--max-age-days N] [--concurrency N] [--gate-concurrency N] [--prompt vN] [--context | --no-context] | unmerge CALL_ID | lessons <list [--agent A] [--status S] | add --agent A --scope SCOPE --body TEXT | retire ID --reason TEXT | promote ID --to TEXT | mine | score | consolidate entity:ID [--agent A] [--apply]> | review [--windows] [--limit N] [--prompt vN] | review-set arguments [--n N] | review-eval <arguments | review> --prompt vN [--judge vN] [--context [--semantic]] | tail [--all] [--items] [--prompt vN] | label [--prompt vN] | score | stats | cost [--hours N | --from ISO [--to ISO]] | speakers [SESSION] | speakers backfill | alias <add FROM TO --reason TEXT [--name NAME] | retract FROM --reason TEXT | list> | speaker retract SESSION LABEL --reason TEXT [--to PERSON] | clean [--limit N] [--prompt vN] | clean pending | clean <approve | reject> ID --reason TEXT | edit <merge CLAIM CLAIM | retract-edge EDGE | rename ENTITY NAME | span-speaker SPAN PERSON|none | noise SPAN LABEL | reextract CLAIM> --reason TEXT | revisions [--limit N] [--actor A] | undo REVISION --reason TEXT | photos import [DIR] | profile set ENTITY [--image URL|PATH] [--headline TEXT] [--url URL] | identity | stream <stop ID | status> | speech <serve | on SOURCE | off SOURCE | list> | treasury backfill [ID...] | verdicts [--limit N] | x report [--days N] | x crowd <list | add @HANDLE --reason TEXT | remove @HANDLE --reason TEXT> | topics <discover | list | retract ID --reason TEXT> | mcp [all | coingecko | wiki | web] [--pro] | eval <set | v2 | report> [--n N]>');
       process.exitCode = cmd ? 1 : 0;
   }
 } finally {
