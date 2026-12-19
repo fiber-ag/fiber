@@ -102,7 +102,7 @@ export async function seedArgumentsSet(
 
 // lessons: the lesson ids the run had in context, null when context was off.
 export type EvalResult = { stage: string; prompt_version: string; judge_version: string | null; set_hash: string; n: number; scores: Record<string, number>; cost_usd: number; calls: number; lessons?: string[] | null };
-export type EvalOpts = { version?: string; judge?: string; run?: RunClaude; dir?: URL; context?: boolean; stage?: ArgumentsStage };
+export type EvalOpts = { version?: string; judge?: string; run?: RunClaude; dir?: URL; context?: boolean; semantic?: boolean; stage?: ArgumentsStage };
 
 async function storeRun(db: Db, r: EvalResult): Promise<EvalResult> {
   await db.query(
@@ -131,7 +131,7 @@ async function evalArgumentsAgent(version: string) {
 // the example again, and an empty block reuses the no-context call.
 export async function evalArguments(
   db: Db,
-  { stage = 'arguments', version, judge, run, dir, context = false }: EvalOpts,
+  { stage = 'arguments', version, judge, run, dir, context = false, semantic }: EvalOpts,
 ): Promise<EvalResult> {
   const video = stage === 'arguments-video';
   const x = stage === 'arguments-x';
@@ -144,7 +144,7 @@ export async function evalArguments(
   let calls = 0;
   let cost = 0;
   for (const raw of set.examples) {
-    const ex = context ? { ...raw, input: { ...raw.input, context: await assembleContext(db, raw.input, lessonAgent('arguments', promptVersion)) } } : raw;
+    const ex = context ? { ...raw, input: { ...raw.input, context: await assembleContext(db, raw.input, lessonAgent('arguments', promptVersion), { semantic }) } } : raw;
     const block = ex.input.context ? contextBlock(ex.input.context) : '';
     for (const l of block ? ex.input.context!.lessons : []) lessons.add(l.id);
     const subject: Subject = { kind: 'eval', id: `${stage}:${ex.key}${block ? `:ctx:${createHash('sha256').update(block).digest('hex').slice(0, 8)}` : ''}` };

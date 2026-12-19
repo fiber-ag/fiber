@@ -5,7 +5,7 @@ import { parseArguments, turnVoice, type ArgumentsDraft, type EpisodeInput } fro
 import { resolveNewEntities, rewriteNew } from './new-entities.ts';
 import { TRADABLE_SQL } from '../registry.ts';
 import { mergeArguments, type ReadyClaim } from './merge.ts';
-import { mineLessons } from './memory.ts';
+import { mineLessons, scoreLessons } from './memory.ts';
 import { loadEpisodeInput, loadWindowInput, MAX_ATTEMPTS } from './run.ts';
 
 export const REVIEW_PROMPT = 'v6';
@@ -207,7 +207,7 @@ export async function reviewOnce(db: Db, { limit = 10, dir, subjects = 'episode'
     const notes = v.filter((x) => x.note).map((x) => `${x.key}: ${x.note}`);
     console.log(`review ${input.episode.source_id} ${input.episode.title.slice(0, 70)} -> ${r.error ? `ERROR ${r.error}` : `${v.length} claims, ${v.filter(passes).length}/${v.length} pass${notes.length ? ` (${notes.join('; ')})` : ''}`}`);
   }
-  return {
+  const summary = {
     reviewed: done.reduce((a, r) => a + (r.row.verdicts?.length ?? 0), 0),
     calls: done.filter((r) => r.called).length,
     errors: done.filter((r) => r.error).length,
@@ -215,4 +215,6 @@ export async function reviewOnce(db: Db, { limit = 10, dir, subjects = 'episode'
     cost_usd: done.reduce((a, r) => a + r.cost_usd, 0),
     lessons: (await mineLessons(db, { dir })).created,
   };
+  await scoreLessons(db);
+  return summary;
 }

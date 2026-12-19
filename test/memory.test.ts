@@ -8,7 +8,7 @@ import type { RunClaude } from '../src/llm.ts';
 import { writeSet } from '../src/pipeline/evals.ts';
 import { argumentsMessage } from '../src/pipeline/arguments.ts';
 import { buildArticleEpisodes } from '../src/pipeline/episodes.ts';
-import { addLesson, assembleContext, contextBlock, contextTrace, lessonAgent, listLessons, mineLessons, parseScope, setLessonStatus, X_LESSON_AGENT } from '../src/pipeline/memory.ts';
+import { addLesson, assembleContext, consolidateLessons, contextBlock, contextTrace, isIneffective, lessonAgent, listLessons, mineLessons, parseScope, scoreLessons, setLessonStatus, X_LESSON_AGENT } from '../src/pipeline/memory.ts';
 import { reviewOnce } from '../src/pipeline/review.ts';
 import { loadEpisodeInput, pipelineOnce } from '../src/pipeline/run.ts';
 import { ARTICLE_SQL, GOOD_DRAFT, meta, withSchema } from './schema.ts';
@@ -265,3 +265,120 @@ test('lessonAgent isolates x-* prompts into arguments-x', () => {
   assert.equal(lessonAgent('arguments', 'v6'), 'arguments');
   assert.equal(lessonAgent('review', 'x-v1'), 'review');
 });
+
+// One production arguments call that had `lessons` in context, filing GOOD_DRAFT (c1 about t:rates, c2 and c3 about
+// cg:solana), and a review of it failing `fail` (key -> criterion). Returns the call id.
+async function reviewedCall(db: any, lessons: string[], fail: Record<string, string>, stale?: Record<string, string>): Promise<string> {
+  const { rows: [a] } = await db.query(`insert into llm_calls (step, subject_kind, subject_id, prompt_version, model, input, output, context)
+    values ('arguments', 'episode', '1', 'v6', 'test', '', $1, $2) returning id::text`, [GOOD_DRAFT, { lessons, claims: [], speakers: [] }]);
+  const verdicts = (f: Record<string, string>) => ({ reviews: ['c1', 'c2', 'c3'].map((key) => ({
+    key, grounded: true, faithful: true, entities: true, target: true, no_outlet: true, prediction: true, ...(f[key] ? { [f[key]]: false } : {}), note: '' })) });
+  for (const f of stale ? [stale, fail] : [fail]) {
+    await db.query(`insert into llm_calls (step, subject_kind, subject_id, prompt_version, model, input, output) values ('review', 'call', $1, 'v6', 'test', '', $2)`, [a.id, verdicts(f)]);
+  }
+  return a.id;
+}
+
+test('scoreLessons counts reviewed calls that had a lesson and those that still made its mistake', () => withSchema('memory_score', async (db) => {
+  const target = { key: 'c9', failed: ['target'] };
+  const sol = await addLesson(db, { agent: 'arguments', scope: parseScope('entity:cg:solana'), body: 'sol target', origin: 'review', example: target });
+  const rates = await addLesson(db, { agent: 'arguments', scope: parseScope('entity:t:rates'), body: 'rates target', origin: 'review', example: { ...target, key: 'c8' } });
+  const human = await addLesson(db, { agent: 'arguments', scope: parseScope('global'), body: 'any mistake' });
+  const unseen = await addLesson(db, { agent: 'arguments', scope: parseScope('global'), body: 'never shown' });
+  // c2 (about cg:solana) fails target; c1 (about t:rates) passes. The newest review wins over a stale one.
+  await reviewedCall(db, [sol, rates, human], { c2: 'target' }, { c1: 'target' });
+  await reviewedCall(db, [sol, human], { c3: 'grounded' });
+  await reviewedCall(db, [sol], { c2: 'target' });
+  await db.query(`insert into llm_calls (step, subject_kind, subject_id, prompt_version, model, input, output, context)
+    values ('arguments', 'episode', '2', 'v6', 'test', '', '{}', $1)`, [{ lessons: [sol, rates], claims: [], speakers: [] }]);
+
+  assert.equal(await scoreLessons(db), 3);
+  const record = async () => Object.fromEntries((await listLessons(db)).map((l) => [l.body, [l.repeated, l.shown]]));
+  const want = { 'sol target': [2, 3], 'rates target': [0, 1], 'any mistake': [2, 2], 'never shown': [0, 0] };
+  assert.deepEqual(await record(), want, 'an unreviewed call counts for nothing; a grounded fail is not a target lesson repeating');
+  assert.equal(await scoreLessons(db), 3);
+  assert.deepEqual(await record(), want, 'idempotent');
+  assert.deepEqual((await listLessons(db)).filter(isIneffective).map((l) => l.body), ['sol target']);
+  await db.query(`insert into llm_calls (step, subject_kind, subject_id, prompt_version, model, input, output) values ('review', 'call', (select id::text from llm_calls where subject_id = '2'), 'v6', 'test', '', '{}')`);
+  assert.equal(await scoreLessons(db), 3, 'an unreadable review is skipped, not fatal');
+  assert.ok(unseen);
+}));
+
+test('an ineffective lesson sinks below the rest of its scope; otherwise the newest lead', () => withSchema('memory_rank', async (db) => {
+  await db.query(ARTICLE_SQL);
+  await pipelineOnce(db, { run: argsRun, streams: false, context: false });
+  const input = await loadEpisodeInput(db, await episodeId(db));
+  const working = await addLesson(db, { agent: 'arguments', scope: parseScope('entity:cg:solana'), body: 'working' });
+  await addLesson(db, { agent: 'arguments', scope: parseScope('entity:cg:solana'), body: 'new' });
+  const failing = await addLesson(db, { agent: 'arguments', scope: parseScope('entity:cg:solana'), body: 'failing' });
+  await db.query(`update memories set shown = 600, repeated = case id when $1 then 300 else 3 end where id in ($1, $2)`, [failing, working]);
+  assert.deepEqual((await assembleContext(db, input)).lessons.map((l) => l.body), ['new', 'working', 'failing'], 'a well-proven lesson does not jump a newer one');
+}));
+
+test('similar lessons from other scopes fill the room left, never from the future, and are embedded once', () => withSchema('memory_similar', async (db) => {
+  const { A, B } = await twoEpisodes(db);
+  await db.query(`update memories set status = 'retired', reason = 'room under the cap' where body like 'rates %'`);
+  await addLesson(db, { agent: 'arguments', scope: parseScope('entity:cg:other'), body: 'Powell speaks carefully' });
+  await addLesson(db, { agent: 'arguments', scope: parseScope('entity:cg:other'), body: 'unrelated text' });
+  await addLesson(db, { agent: 'arguments', scope: parseScope(`episode:${B}`), body: 'Powell in another article' });
+  await addLesson(db, { agent: 'arguments', scope: parseScope('entity:cg:other'), body: 'Powell future', origin: 'review', example: { key: 'b9', episode_id: B } });
+  const embedded: string[] = [];
+  const fakeEmbed = async (texts: string[]) => texts.map((t) => {
+    embedded.push(t);
+    return new Float32Array(t.includes('Powell') ? [1, 0] : [0, 1]);
+  });
+  const input = await loadEpisodeInput(db, A);
+  const off = await assembleContext(db, input);
+  assert.ok(!off.lessons.some((l) => l.scope.startsWith('similar')), 'off by default');
+  const on = await assembleContext(db, input, 'arguments', { semantic: true, embedFn: fakeEmbed });
+  assert.deepEqual(on.lessons.filter((l) => l.scope.startsWith('similar')).map((l) => [l.scope, l.body]), [['similar 1.00, entity:cg:other', 'Powell speaks carefully']]);
+  assert.equal(on.lessons.length, off.lessons.length + 1, 'scoped lessons stay, in front');
+  assert.match(contextBlock(on), /- \(similar 1\.00, entity:cg:other\) Powell speaks carefully/);
+  const lessonTexts = embedded.length - 1;
+  assert.equal((await db.query(`select count(*)::int as n from lesson_embeddings`)).rows[0].n, lessonTexts);
+  const again = await assembleContext(db, input, 'arguments', { semantic: true, embedFn: fakeEmbed });
+  assert.equal(embedded.length, lessonTexts + 2, 'the second call embeds only its input');
+  assert.deepEqual(again.lessons, on.lessons, 'stored vectors decode to the same scores');
+  await db.query(`update memories set shown = 3, repeated = 2 where body = 'Powell speaks carefully'`);
+  assert.ok(!(await assembleContext(db, input, 'arguments', { semantic: true, embedFn: fakeEmbed })).lessons.some((l) => l.scope.startsWith('similar')), 'an ineffective lesson is not recalled as similar');
+}));
+
+test('consolidation drafts without changing anything, then files that draft and retires the sources', () => withSchema('memory_consolidate', async (db) => {
+  await db.query(ARTICLE_SQL);
+  await pipelineOnce(db, { run: argsRun, streams: false, context: false });
+  const ep = await episodeId(db);
+  const mined = await addLesson(db, { agent: 'arguments', scope: parseScope('entity:cg:solana'), body: 'On "c2": target is price', origin: 'review', example: { key: 'c2', failed: ['target'], episode_id: ep } });
+  const human = await addLesson(db, { agent: 'arguments', scope: parseScope('entity:cg:solana'), body: 'SOL means Solana' });
+  await addLesson(db, { agent: 'arguments', scope: parseScope('entity:t:rates'), body: 'other entity' });
+  let calls = 0;
+  const run: RunClaude = async (req) => {
+    calls++;
+    assert.match(req.user, /Entity: cg:solana\nLessons:\n- On "c2": target is price\n- SOL means Solana$/);
+    return { output: { body: ' Target price; SOL is Solana. ' }, meta: meta() };
+  };
+  await assert.rejects(consolidateLessons(db, { agent: 'arguments', entity: 'cg:solana', apply: true, run }), /no draft/);
+  const draft = await consolidateLessons(db, { agent: 'arguments', entity: 'cg:solana', run });
+  assert.deepEqual([draft.sources, draft.draft, draft.applied], [[mined, human], 'Target price; SOL is Solana.', null]);
+  assert.equal((await listLessons(db, { status: 'active' })).length, 3, 'a draft changes nothing');
+  const done = await consolidateLessons(db, { agent: 'arguments', entity: 'cg:solana', apply: true, run });
+  assert.equal(calls, 1, 'apply files the stored draft');
+  const all = await listLessons(db);
+  const made = all.find((l) => l.id === done.applied)!;
+  assert.deepEqual([made.origin, made.scope_id, made.body, made.example], ['consolidated', 'cg:solana', 'Target price; SOL is Solana.', { sources: [mined, human], failed: null, episode_id: ep }]);
+  assert.deepEqual(all.filter((l) => l.status === 'retired').map((l) => [l.id, l.reason]), [[human, `consolidated into ${done.applied}`], [mined, `consolidated into ${done.applied}`]]);
+  await assert.rejects(consolidateLessons(db, { agent: 'arguments', entity: 'cg:solana', run }), /needs 2 or more/);
+  await assert.rejects(consolidateLessons(db, { agent: 'arguments', entity: 'new:n1', run }), /placeholder/);
+  const ctx = await assembleContext(db, await loadEpisodeInput(db, ep));
+  assert.ok(ctx.lessons.some((l) => l.id === done.applied), 'its own source episode sees it');
+}));
+
+test('a consolidated lesson stays out of input published before its newest source episode', () => withSchema('memory_consolidate_leak', async (db) => {
+  const { A, B } = await twoEpisodes(db);
+  await db.query(`update memories set status = 'retired', reason = 'room under the cap' where body like 'rates %'`);
+  await addLesson(db, { agent: 'arguments', scope: parseScope('entity:cg:solana'), body: 'from A', origin: 'review', example: { key: 'a9', failed: ['target'], episode_id: A } });
+  const run: RunClaude = async () => ({ output: { body: 'merged' }, meta: meta() });
+  await consolidateLessons(db, { agent: 'arguments', entity: 'cg:solana', run });
+  const { applied } = await consolidateLessons(db, { agent: 'arguments', entity: 'cg:solana', apply: true, run });
+  assert.ok(!(await assembleContext(db, await loadEpisodeInput(db, A))).lessons.some((l) => l.id === applied), 'A came before B, a source');
+  assert.ok((await assembleContext(db, await loadEpisodeInput(db, B))).lessons.some((l) => l.id === applied));
+}));
