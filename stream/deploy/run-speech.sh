@@ -15,7 +15,9 @@ PIDFILE="${SPEECH_PIDFILE:-$STACK/speech.pid}"
 export SPEECH_HOST="${SPEECH_HOST:-172.17.0.1}"
 export SPEECH_PORT="${SPEECH_PORT:-8101}"
 export SPEECH_DATA="${SPEECH_DATA:-$STACK/data}"
-export SPEECH_MODEL="${SPEECH_MODEL:-large-v3}"
+# large-v2, not large-v3: on 52 one-minute samples of three Bloomberg videos v3 wrote 22-50% of words in capitals,
+# shortened and invented sentences, and matched YouTube's captions 4-9 points worse (yt-list test, 2026-12-22).
+export SPEECH_MODEL="${SPEECH_MODEL:-large-v2}"
 export SPEECH_DIAR_MODEL="${SPEECH_DIAR_MODEL:-pyannote/speaker-diarization-community-1}"
 # The pyannote model is gated; it is in this user's Hugging Face cache, so load it offline and need no token.
 export HF_HUB_OFFLINE="${HF_HUB_OFFLINE:-1}"

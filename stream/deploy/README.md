@@ -79,7 +79,7 @@ Run these first. Stop if any one fails.
 - GPU memory is free enough: `nvidia-smi --query-gpu=memory.used,memory.total --format=csv`.
   This stack needs about 14 GB of the 24 GB. yt-stream's speech and Ollama use the same GPU.
 - Ports 8095, 8101 and 4045 are free: `ss -ltn | grep -E ':(8095|8101|4045)\b'` prints nothing.
-- The speech environment exists: `ls ~/miniforge3/envs/diarize`, and the model cache has `large-v3` and the pyannote model.
+- The speech environment exists: `ls ~/miniforge3/envs/diarize`, and the model cache has `large-v2` and the pyannote model.
 - `~/fiber-stream/.env` exists with mode 600, and, for an attached start, `FIBER_URL` and `BOX_INGEST_TOKEN` are filled in (they may be empty, see Start by hand).
 
 ## Start by hand

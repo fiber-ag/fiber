@@ -15,7 +15,7 @@ flowchart LR
 
   subgraph SPEECH["speech service (Python, GPU, no LLM)"]
     SRC["Source<br/>0.5 s frames"] --> CHK["Chunker<br/>cut at silence, 5 to 15 s"]
-    CHK --> ASR["Whisper large-v3<br/>words + times + confidence"]
+    CHK --> ASR["Whisper large-v2<br/>words + times + confidence"]
     SRC --> RING["Ring buffer<br/>last 60 s"]
     RING -->|"every 10 s"| DIAR["pyannote<br/>who speaks when, in 60 s"]
     DIAR --> REG["Speaker registry<br/>voiceprint match, merges every 120 s"]
@@ -131,7 +131,7 @@ flowchart LR
   B -->|"otherwise"| F
   CUT --> S{"all silent?"}
   S -->|"yes"| DROP["dropped<br/>(Whisper invents text on silence)"]
-  S -->|"no"| W["faster-whisper large-v3<br/>beam 5, VAD on, language en,<br/>no previous-text conditioning"]
+  S -->|"no"| W["faster-whisper large-v2<br/>beam 5, VAD on, language en,<br/>no previous-text conditioning"]
   W --> SEG["asr.segment"]
 ```
 

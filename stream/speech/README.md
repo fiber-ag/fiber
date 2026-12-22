@@ -46,7 +46,7 @@ The server imports torch before faster-whisper so ctranslate2 can find the pip-i
 the `diarize` env has torch, and an env without it needs `LD_LIBRARY_PATH` pointing at
 `site-packages/nvidia/cublas/lib` and `site-packages/nvidia/cudnn/lib`.
 
-Env: `SPEECH_HOST`, `SPEECH_PORT`, `SPEECH_DATA`, `SPEECH_MODEL` (default `large-v3`;
+Env: `SPEECH_HOST`, `SPEECH_PORT`, `SPEECH_DATA`, `SPEECH_MODEL` (default `large-v2`, which keeps more of what is said than `large-v3` and does not drift into capitals;
 `small` is handy for a quick check), `SPEECH_DIAR_MODEL` (default
 `pyannote/speaker-diarization-community-1`), `HF_HUB_OFFLINE=1`. The gated diarization
 model is already in `~/.cache/huggingface` on the box, so no token is needed there. A

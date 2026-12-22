@@ -131,7 +131,7 @@ def create_app(
     running: set[str] = set()
 
     def transcriber() -> Transcriber:
-        # One model for the process: loading large-v3 takes seconds and gigabytes.
+        # One model for the process: loading a large Whisper model takes seconds and gigabytes.
         with lock:
             if state["transcriber"] is None:
                 state["transcriber"] = transcriber_factory()
@@ -282,7 +282,7 @@ def create_app(
 def main() -> None:
     import uvicorn
 
-    model = os.environ.get("SPEECH_MODEL", "large-v3")
+    model = os.environ.get("SPEECH_MODEL", "large-v2")
     diar_model = os.environ.get("SPEECH_DIAR_MODEL", DEFAULT_DIAR_MODEL)
     app = create_app(
         lambda: WhisperTranscriber(model=model),
