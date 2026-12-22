@@ -9,7 +9,7 @@ from typing import Callable, Iterator
 
 import numpy as np
 
-from speech.asr import Transcriber, drop_repeat, read_chunk
+from speech.asr import ReadOptions, Transcriber, drop_repeat, read_chunk
 from speech.captions import CaptionFeed
 from speech.chunker import Chunk, Chunker
 from speech.clock import StreamClock
@@ -78,12 +78,13 @@ def run_session(
             recorder.write_event(event)
         return event
 
+    read_opts = ReadOptions(prompt=cfg.asr_prompt, vad=cfg.asr_vad, gap_s=cfg.asr_gap_s)
     # The last words sent, so the next chunk does not repeat one heard either side of the boundary.
     last_words: list = []
 
     def transcribe(chunk: Chunk) -> Iterator[Event]:
         before = now()
-        segment = read_chunk(transcriber, chunk)
+        segment = read_chunk(transcriber, chunk, read_opts)
         # Only overlapping chunks hear a word twice; without overlap a repeat at the join was said twice.
         if len(chunk.context):
             segment = drop_repeat(segment, last_words)

@@ -32,6 +32,11 @@ class SessionConfig(BaseModel):
     chunk_holdback_s: float = Field(1.0, ge=0)
     model: str = "large-v3"
     language: str = "en"
+    # How each chunk is read (asr.ReadOptions). The defaults read as before 2026-12-22; a recording can ask for a style
+    # prompt and for chunks with unread speech to be read again.
+    asr_prompt: str | None = None
+    asr_vad: bool = True
+    asr_gap_s: float | None = Field(None, gt=0)
     # Diarization. Thresholds live here so a replay can change them without a deploy.
     diarize: bool = True
     diar_window_s: float = 60.0
